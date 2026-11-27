@@ -46,7 +46,9 @@ jobs:
           cd "$RUNNER_TEMP/crm-b4-local-stack"
           if ! supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor >"$RUNNER_TEMP/crm-b4-local-start.log" 2>&1; then
             echo "CRM_B4_LOCAL_STACK=BLOCKED: local Supabase startup failed; no remote target was contacted."
-            grep -Ei 'error:|failed|migration' "$RUNNER_TEMP/crm-b4-local-start.log" | sed -E 's/(eyJ[A-Za-z0-9._-]{20,}|sb_secret_[A-Za-z0-9_-]+)/[redacted]/g' | head -25 || true
+            # Last migration attempted plus the error lines (never keys/tokens).
+            grep -E 'Applying migration' "$RUNNER_TEMP/crm-b4-local-start.log" | tail -1 || true
+            grep -Ei 'error|failed|SQLSTATE|At statement' "$RUNNER_TEMP/crm-b4-local-start.log" | grep -v 'Applying migration' | sed -E 's/(eyJ[A-Za-z0-9._-]{20,}|sb_secret_[A-Za-z0-9_-]+)/[redacted]/g' | head -25 || true
             exit 1
           fi
           supabase status -o env > "$RUNNER_TEMP/crm-b4-local-status.env"
