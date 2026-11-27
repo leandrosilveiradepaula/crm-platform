@@ -1,4 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
 import { PdfColors } from './pdfStyles';
@@ -14,6 +16,7 @@ interface PdfCoverPageProps {
     sellerName?: string;
     pdfColors: PdfColors;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
 export function PdfCoverPage({
@@ -25,7 +28,7 @@ export function PdfCoverPage({
     clientLogo,
     sellerName,
     pdfColors,
-    pdfStyles,
+    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND
 }: PdfCoverPageProps) {
     return (
         <Page size="A4" style={[pdfStyles.page, { paddingTop: 0, paddingBottom: 0, paddingLeft: 0, paddingRight: 0 }]}>
@@ -44,7 +47,7 @@ export function PdfCoverPage({
                 <View style={{ width: '65%', padding: '60px 50px', flexDirection: 'column' }}>
                     {/* Logos */}
                     <View style={{ marginBottom: 80, flexDirection: 'row', alignItems: 'center', gap: 24 }}>
-                        <Image src={LOGO_BASE64} style={{ height: 50, width: 'auto' }} />
+                        <Image src={pdfLogoSource(brand)} style={{ height: 50, width: 'auto' }} />
                         {clientLogo && (
                             <>
                                 <View style={{ width: 1, height: 40, backgroundColor: proposalDocumentPrimitives.slate200 }} />
@@ -67,7 +70,7 @@ export function PdfCoverPage({
                     <Text style={{
                         fontSize: 16, color: pdfColors.accent, marginBottom: 100, fontWeight: 'bold',
                     }}>
-                        Infodive IT - Soluções Inteligentes
+                        {brand.displayName} - {brand.tagline}
                     </Text>
 
                     {/* Metadata Table */}
@@ -75,7 +78,7 @@ export function PdfCoverPage({
                         {[
                             { label: 'Projeto', value: dealTitle },
                             { label: 'Cliente', value: companyName },
-                            { label: 'Responsável', value: sellerName ? `${sellerName} (Infodive IT)` : 'Infodive IT' },
+                            { label: 'Responsável', value: sellerName ? `${sellerName} (${brand.displayName})` : brand.displayName },
                             { label: 'Data', value: date },
                             ...(proposalNumber ? [{ label: 'Nº Proposta', value: proposalNumber, isAccent: true }] : []),
                         ].map((row, i) => (

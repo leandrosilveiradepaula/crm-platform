@@ -24,7 +24,7 @@ describe('Legacy Tailwind typography inherits configurable Design System weight 
   });
 });
 
-describe('Configurable single-source Infodive Design System', () => {
+describe('Configurable single-source platform Design System', () => {
   it('centralizes primitive values, semantic aliases and Tailwind v4 mappings', () => {
     const css = read('src/app/globals.css');
     expect(css).toContain('@import "../design-system/tokens.css"');

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
-describe('Infodive design-system foundation', () => {
+describe('Platform design-system foundation', () => {
     it('defines semantic surfaces in both themes while inheriting shared geometry', () => {
         const css = source('src/design-system/tokens.css');
         const light = css.match(/:root\s*\{([^}]+)\}/)?.[1];
@@ -36,8 +36,8 @@ describe('Infodive design-system foundation', () => {
         expect(() => source('src/app/design-preview/page.tsx')).toThrow();
     });
 
-    it('uses the Infodive identity and accessible mobile-menu dismissal', () => {
-        expect(source('src/components/layout/Sidebar.tsx')).toContain('Infodive CRM');
+    it('uses the central platform identity and accessible mobile-menu dismissal', () => {
+        expect(source('src/components/layout/Sidebar.tsx')).toContain('{PLATFORM_PRODUCT.name}');
         expect(source('src/components/layout/DashboardShell.tsx')).toContain('aria-label="Fechar menu"');
     });
 

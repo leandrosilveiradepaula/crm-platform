@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { PLATFORM_PRODUCT } from '@/config/brand';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { BarChart3, Bell, Building2, Calendar, CircleDollarSign, FileSpreadsheet, Target, Inbox, Kanban, LayoutDashboard, LogOut, Package, PieChart, Plug, ScrollText, Settings, Users, X, Zap } from 'lucide-react';
@@ -80,7 +81,7 @@ export function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed }: 
             isCollapsed ? 'lg:w-[var(--ds-nav-rail-width)]' : 'lg:w-[var(--ds-nav-expanded-width)]',
         )}>
             <div className="flex w-[var(--ds-nav-rail-width)] shrink-0 flex-col items-center border-r border-sidebar-border py-3">
-                <Link href="/dashboard" aria-label="Infodive CRM — Início" className="focus-ring mb-5 flex size-[var(--ds-nav-target-size)] items-center justify-center rounded-[var(--radius-control)] bg-primary text-primary-foreground shadow-control-ui">
+                <Link href="/dashboard" aria-label={`${PLATFORM_PRODUCT.name} — Início`} className="focus-ring mb-5 flex size-[var(--ds-nav-target-size)] items-center justify-center rounded-[var(--radius-control)] bg-primary text-primary-foreground shadow-control-ui">
                     <BarChart3 className="size-[var(--ds-nav-icon-size)]" aria-hidden="true" />
                 </Link>
                 <nav aria-label="Áreas principais" className="flex w-full flex-1 flex-col items-center gap-1 px-2">
@@ -97,7 +98,7 @@ export function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen, isCollapsed }: 
 
             <div className={cn('flex min-w-0 flex-1 flex-col overflow-hidden', isCollapsed && 'lg:hidden')}>
                 <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
-                    <div className="min-w-0"><p className="ds-type-label font-medium text-muted-foreground">Infodive CRM</p><h2 className="truncate ds-type-body font-semibold tracking-tight">{activeArea.label}</h2></div>
+                    <div className="min-w-0"><p className="ds-type-label font-medium text-muted-foreground">{PLATFORM_PRODUCT.name}</p><h2 className="truncate ds-type-body font-semibold tracking-tight">{activeArea.label}</h2></div>
                     <button type="button" data-slot="crm-mobile-menu-close" aria-label="Fechar menu" onClick={() => setIsMobileMenuOpen(false)} className="focus-ring rounded-[var(--radius-control)] p-2 text-sidebar-foreground/70 hover:bg-sidebar-accent lg:hidden"><X className="size-5" /></button>
                 </div>
                 <nav aria-label={`Navegação de ${activeArea.label}`} className="flex-1 space-y-1 overflow-y-auto px-3 py-4">

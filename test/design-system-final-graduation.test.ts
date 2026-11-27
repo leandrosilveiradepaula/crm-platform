@@ -32,7 +32,6 @@ describe('DS12 final source graduation gate', () => {
   "src/components/charts/AccessibleChart.tsx",
   "src/components/proposals/pdf/PdfCustomNotesPage.tsx",
   "src/components/layout/Header.tsx",
-  "src/app/debug/page.tsx",
   "src/components/proposals/ProposalContentPage.tsx",
   "src/app/(dashboard)/activities/components/ActivityModal.tsx",
   "src/app/(dashboard)/integrations/client-page.tsx",

@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OWN_BILLING_ENTITY_VALUE } from '@/config/brand';
 import type { SalesOrder, SalesOrderItem } from '@/hooks/useSalesOrders';
 import type { DealProduct } from '@/types/deal';
 
@@ -157,7 +158,7 @@ export class SalesService {
         // 3. Create a Sales Order for each group
         for (const [distId, groupItems] of Object.entries(groups)) {
             const totalValue = groupItems.reduce((sum, item: any) => sum + (item.unit_price * item.quantity), 0);
-            const billingEntity = deal.billing_type === 'direct' ? 'infodive' : 'distributor';
+            const billingEntity = deal.billing_type === 'direct' ? OWN_BILLING_ENTITY_VALUE : 'distributor';
 
             // Create Order
             const { data: order, error: orderError } = await supabase

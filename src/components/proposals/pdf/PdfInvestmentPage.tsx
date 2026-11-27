@@ -1,4 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
 import { PdfColors } from './pdfStyles';
@@ -28,6 +30,7 @@ interface PdfInvestmentPageProps {
     billingOverrides?: Record<string, BillingOverride>;
     pdfColors: PdfColors;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
 export function PdfInvestmentPage({
@@ -39,7 +42,7 @@ export function PdfInvestmentPage({
     distributors = [],
     billingOverrides = {},
     pdfColors,
-    pdfStyles,
+    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND
 }: PdfInvestmentPageProps) {
     // Separate main and optional products
     const rawMainProducts = products.filter(p => !p.is_optional);
@@ -76,7 +79,7 @@ export function PdfInvestmentPage({
                 {/* Header */}
                 <View style={{ marginBottom: 20 }} wrap={false}>
                     <View style={pdfStyles.logoRow}>
-                        <Image src={LOGO_BASE64} style={pdfStyles.logo} />
+                        <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
                         <Text style={pdfStyles.sectionTitle}>
@@ -287,11 +290,12 @@ export function PdfInvestmentPage({
                             const resellerProducts = rawMainProducts.filter(p => p.billing_type === 'direct' || !p.billing_type);
                             if (resellerProducts.length > 0) {
                                 billingGroups.push({
-                                    title: 'Faturamento Direto', // Label used for Infodive card header
-                                    displayTitle: 'Infodive Representações e Serviços Ltda',
+                                    title: 'Faturamento Direto', // Card header for the organization's own billing
+                                    displayTitle: brand.legalName,
+                                    stateRegistration: brand.stateRegistration,
                                     products: resellerProducts,
                                     type: 'reseller',
-                                    displayCnpj: resellerProducts.find(p => p.distributor_cnpj && p.distributor_cnpj.length > 5)?.distributor_cnpj || '05.613.186/0001-78'
+                                    displayCnpj: resellerProducts.find(p => p.distributor_cnpj && p.distributor_cnpj.length > 5)?.distributor_cnpj || brand.cnpj
                                 });
                             }
 
@@ -354,14 +358,18 @@ export function PdfInvestmentPage({
                                         </Text>
                                         
                                         <View style={{ flexDirection: 'row', gap: 20, marginBottom: isReseller ? 0 : 8 }}>
+                                            {group.displayCnpj ? (
                                             <View style={{ flexDirection: 'row' }}>
                                                 <Text style={{ fontSize: 9, fontWeight: 'bold', color: pdfColors.primary }}>CNPJ: </Text>
                                                 <Text style={{ fontSize: 9, color: proposalDocumentPrimitives.slate600 }}>{formatCNPJ(group.displayCnpj)}</Text>
                                             </View>
+                                            ) : null}
+                                            {(!isReseller || group.stateRegistration) ? (
                                             <View style={{ flexDirection: 'row' }}>
                                                 <Text style={{ fontSize: 9, fontWeight: 'bold', color: pdfColors.primary }}>IE: </Text>
-                                                <Text style={{ fontSize: 9, color: proposalDocumentPrimitives.slate600 }}>Isento</Text>
+                                                <Text style={{ fontSize: 9, color: proposalDocumentPrimitives.slate600 }}>{isReseller ? group.stateRegistration : 'Isento'}</Text>
                                             </View>
+                                            ) : null}
                                         </View>
 
                                         {/* Products in this billing entity */}
@@ -425,7 +433,7 @@ export function PdfInvestmentPage({
                 borderTopColor: proposalDocumentPrimitives.slate100,
                 alignItems: 'center',
             }}>
-                <Text style={pdfStyles.footerText}>Infodive IT Solutions - Confidencial</Text>
+                <Text style={pdfStyles.footerText}>{brand.displayName} - Confidencial</Text>
             </View>
         </Page>
     );

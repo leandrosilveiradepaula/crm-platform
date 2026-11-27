@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { OWN_BILLING_ENTITY_VALUE, OWN_BILLING_LABEL } from '@/config/brand';
 import { SalesOrder } from '@/hooks/useSalesOrders';
 import { formatCurrency } from '@/utils/format';
 import { processInvoiceAction, getSalesOrderDocuments, uploadSalesOrderDocument, getSalesDocumentSignedUrl, deleteSalesDocument } from '../actions';
@@ -315,9 +316,9 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                             <Badge 
                                                 variant="outline" 
                                                 onClick={(e) => e.stopPropagation()}
-                                                className={`text-metadata-ui uppercase font-black ${order.billing_entity === 'infodive' ? 'border-primary/50 text-primary bg-primary/5' : 'border-muted-foreground/30'}`}
+                                                className={`text-metadata-ui uppercase font-black ${order.billing_entity === OWN_BILLING_ENTITY_VALUE ? 'border-primary/50 text-primary bg-primary/5' : 'border-muted-foreground/30'}`}
                                             >
-                                                {order.billing_entity === 'infodive' ? 'Infodive' : 'Distribuidor'}
+                                                {order.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : 'Distribuidor'}
                                             </Badge>
                                         </td>
                                         <td className="px-5 py-3 font-black text-body-ui tracking-tight">

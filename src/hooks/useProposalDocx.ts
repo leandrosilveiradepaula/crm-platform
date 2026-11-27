@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_PRODUCT, type OrganizationBrand } from '@/config/brand';
 import { toast } from 'sonner';
 import { 
     Document, 
@@ -30,7 +31,7 @@ import {
 } from '@/components/proposals/proposalDisplayValues';
 import { sortProductsHierarchically } from '@/utils/productSorting';
 
-// Infodive Brand Colors
+// Default document palette (matches proposalDocumentPrimitives defaults)
 const COLORS = {
     primary: "1E3A5F", // Deep Blue
     accent: "E31837",  // Power Red
@@ -42,7 +43,7 @@ const COLORS = {
 export function useProposalDocx() {
     const [generatingDocx, setGeneratingDocx] = useState(false);
 
-    const handleDownloadDocx = async (proposal: any) => {
+    const handleDownloadDocx = async (proposal: any, brand: OrganizationBrand = DEFAULT_ORGANIZATION_BRAND) => {
         if (!proposal.content) {
             toast.error('Conteúdo da proposta não disponível para geração de DOCX.');
             return;
@@ -90,7 +91,7 @@ export function useProposalDocx() {
                 }
             };
 
-            const logoBuffer = await loadImage('/assets/logo-infodive.png');
+            const logoBuffer = await loadImage(brand.logoUrl);
             const dataCenterBuffer = await loadImage('/assets/datacenter-corridor.jpg');
             const clientLogoBuffer = config.clientLogo ? await loadImage(config.clientLogo) : null;
 
@@ -131,7 +132,7 @@ export function useProposalDocx() {
                         alignment: AlignmentType.LEFT,
                         children: [
                             new TextRun({
-                                text: `Infodive IT - Soluções Inteligentes`,
+                                text: `${brand.displayName} - ${brand.tagline}`,
                                 size: 28, // 14pt
                                 color: COLORS.accent,
                                 bold: true,
@@ -184,7 +185,7 @@ export function useProposalDocx() {
                                     }),
                                     new TableCell({
                                         width: { size: 70, type: WidthType.PERCENTAGE },
-                                        children: [new Paragraph({ children: [new TextRun({ text: "Infodive IT", color: "64748B", size: 22 })] })],
+                                        children: [new Paragraph({ children: [new TextRun({ text: brand.displayName, color: "64748B", size: 22 })] })],
                                     }),
                                 ]
                             }),
@@ -815,7 +816,7 @@ export function useProposalDocx() {
 
             const doc = new Document({
                 title: proposal.title,
-                creator: "Infodive Sales Engine",
+                creator: PLATFORM_PRODUCT.name,
                 description: "Proposta Comercial",
                 styles: {
                     default: {
@@ -855,7 +856,7 @@ export function useProposalDocx() {
                                         new TableRow({
                                             children: [
                                                 new TableCell({
-                                                    children: [new Paragraph({ children: [new TextRun({ text: "INFODIVE IT SOLUTIONS", bold: true, size: 18, color: COLORS.primary })] })],
+                                                    children: [new Paragraph({ children: [new TextRun({ text: brand.displayName.toUpperCase(), bold: true, size: 18, color: COLORS.primary })] })],
                                                     verticalAlign: VerticalAlign.CENTER
                                                 }),
                                                 new TableCell({
@@ -885,7 +886,7 @@ export function useProposalDocx() {
                                         new TableRow({
                                             children: [
                                                 new TableCell({
-                                                    children: [new Paragraph({ children: [new TextRun({ text: "Infodive - Inteligência para o seu negócio", size: 18, color: "94A3B8" })] })],
+                                                    children: [new Paragraph({ children: [new TextRun({ text: `${brand.displayName} - ${brand.tagline}`, size: 18, color: "94A3B8" })] })],
                                                     verticalAlign: VerticalAlign.CENTER
                                                 }),
                                                 new TableCell({
@@ -907,7 +908,7 @@ export function useProposalDocx() {
             });
 
             const buffer = await Packer.toBlob(doc);
-            const filename = `Proposta-Infodive-${(proposal.company_name || proposal.title).replace(/[^a-zA-Z0-9]/g, '-')}.docx`;
+            const filename = `Proposta-${brand.displayName.replace(/[^a-zA-Z0-9]/g, '-')}-${(proposal.company_name || proposal.title).replace(/[^a-zA-Z0-9]/g, '-')}.docx`;
             saveAs(buffer, filename);
             
             toast.success('Documento Word de Alta Fidelidade gerado!', { id: toastId });

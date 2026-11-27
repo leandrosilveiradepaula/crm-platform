@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import type { OrganizationBrand } from '@/config/brand';
 
 import { Trash2, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
@@ -83,7 +84,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
     const confidentialityRef = useRef<HTMLDivElement>(null);
     const customNotesRef = useRef<HTMLDivElement>(null);
 
-    const [orgTheme, setOrgTheme] = useState<{ theme_primary: string | null; theme_accent: string | null }>({
+    const [orgTheme, setOrgTheme] = useState<{ theme_primary: string | null; theme_accent: string | null; brand?: OrganizationBrand }>({
         theme_primary: null,
         theme_accent: null
     });
@@ -129,7 +130,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
 
     const onDownloadDocxClick = async () => {
         if (!proposal) return;
-        await handleDownloadDocx(proposal);
+        await handleDownloadDocx(proposal, orgTheme.brand);
     };
 
     const handleCopyLink = () => {
@@ -485,7 +486,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                     companyName={pseudoDeal.company}
                                     date={new Date(proposal.createdAt).toLocaleDateString('pt-BR')}
                                     clientLogo={config.clientLogo}
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                     hideValues={generatingPpt}
@@ -494,7 +495,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
 
                             <div ref={confidentialityRef}>
                                 <ProposalConfidentialityPage
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                 />
@@ -504,7 +505,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                 <ProposalOverviewPage
                                     dealTitle={pseudoDeal.title}
                                     aiSummary={aiSummary}
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                 />
@@ -513,7 +514,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                             <div ref={hardwareRef}>
                                 <ProposalHardwarePage
                                     deal={pseudoDeal}
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                 />
@@ -522,7 +523,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                             <div ref={softwareRef}>
                                 <ProposalSoftwarePage
                                     deal={pseudoDeal}
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                 />
@@ -533,7 +534,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                     deal={pseudoDeal}
                                     distributors={distributors}
                                     config={config}
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                 />
@@ -541,7 +542,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
 
                             <div ref={differentialsRef}>
                                 <ProposalDifferentialsPage
-                                    themePrimary={orgTheme.theme_primary || undefined}
+                                    themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                                     themeAccent={orgTheme.theme_accent || undefined}
                                     layout={generatingPpt ? 'landscape' : 'portrait'}
                                 />

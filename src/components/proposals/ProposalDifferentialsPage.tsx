@@ -1,12 +1,14 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
 
 interface ProposalDifferentialsPageProps {
     themePrimary?: string;
     themeAccent?: string;
+    brand?: OrganizationBrand;
 }
 
-export function ProposalDifferentialsPage({ themePrimary, themeAccent, layout = 'portrait' }: ProposalDifferentialsPageProps & { layout?: 'portrait' | 'landscape' }) {
+export function ProposalDifferentialsPage({ themePrimary, themeAccent, brand = DEFAULT_ORGANIZATION_BRAND, layout = 'portrait' }: ProposalDifferentialsPageProps & { layout?: 'portrait' | 'landscape' }) {
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -61,8 +63,8 @@ export function ProposalDifferentialsPage({ themePrimary, themeAccent, layout = 
             <div style={{ marginBottom: isLandscape ? '30px' : '50px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '20px' : '40px' }}>
                     <img
-                        src="/assets/logo-infodive.png"
-                        alt="Infodive"
+                        src={brand.logoUrl}
+                        alt={brand.displayName}
                         style={{ height: '42px' }}
                     />
                 </div>
@@ -85,7 +87,7 @@ export function ProposalDifferentialsPage({ themePrimary, themeAccent, layout = 
                         textTransform: 'uppercase',
                         letterSpacing: '0.5px'
                     }}>
-                        Por que escolher a Infodive IT como parceira estratégica
+                        Por que escolher a {brand.displayName} como parceira estratégica
                     </p>
                 </div>
             </div>
@@ -169,7 +171,7 @@ export function ProposalDifferentialsPage({ themePrimary, themeAccent, layout = 
                 color: proposalDocumentPrimitives.gray400,
                 fontSize: '11px'
             }}>
-                Infodive IT Solutions - Confidencial
+                {brand.displayName} - Confidencial
             </div>
         </div>
     );

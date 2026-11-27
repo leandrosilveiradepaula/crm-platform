@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import type { OWN_BILLING_ENTITY_VALUE } from '@/config/brand';
 import { getSalesOrders, createSalesOrder as createSalesOrderAction, updateSalesOrder as updateSalesOrderAction, deleteSalesOrder } from '@/app/(dashboard)/sales/actions';
 import { toast } from 'sonner';
 
@@ -9,7 +10,7 @@ export interface SalesOrder {
     distributor_branch_id?: string;
     status: 'pedido_gerado' | 'nf_emitida' | 'entregue' | 'cliente_pagou' | 'distribuidor_pagou' | 'comissao_paga';
     tax_invoice_number?: string;
-    billing_entity?: 'infodive' | 'distributor';
+    billing_entity?: typeof OWN_BILLING_ENTITY_VALUE | 'distributor';
     payment_status?: 'pending' | 'paid' | 'partial';
     commission_status?: 'pending' | 'paid';
     total_value: number;

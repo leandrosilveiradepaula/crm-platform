@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect } from 'react';
+import { PLATFORM_PRODUCT } from '@/config/brand';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { login, signup, logout, getSessionData } from './actions';
@@ -201,7 +202,7 @@ export default function LoginPage() {
             <div className="mb-12 relative z-10 flex flex-col items-center">
                 <div className="text-metric-ui font-black text-foreground tracking-tighter flex items-center gap-2">
                     <div className="w-10 h-10 bg-primary rounded-[var(--radius-panel)]" />
-                    INFODIVE<span className="text-primary">CRM</span>
+                    {PLATFORM_PRODUCT.wordmark.lead}<span className="text-primary">{PLATFORM_PRODUCT.wordmark.accent}</span>
                 </div>
                 <div className="text-metadata-ui font-black text-muted-foreground uppercase tracking-[0.4em] mt-2">Next Gen Business Intelligence</div>
             </div>
@@ -211,7 +212,7 @@ export default function LoginPage() {
             </Suspense>
 
             <div className="relative z-10 mt-12 bg-background text-metadata-ui font-medium text-muted-foreground tracking-wide select-none">
-                © 2026 INFODIVE S.A. | Todos os direitos reservados
+                © {new Date().getFullYear()} {PLATFORM_PRODUCT.copyrightHolder} | Todos os direitos reservados
             </div>
         </div>
     );

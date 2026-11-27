@@ -1,4 +1,5 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
 
 interface ProposalCustomNotesPageProps {
@@ -6,6 +7,7 @@ interface ProposalCustomNotesPageProps {
     content: string;
     themePrimary?: string;
     themeAccent?: string;
+    brand?: OrganizationBrand;
     layout?: 'portrait' | 'landscape';
 }
 
@@ -13,7 +15,7 @@ export function ProposalCustomNotesPage({
     title, 
     content, 
     themePrimary, 
-    themeAccent, 
+    themeAccent, brand = DEFAULT_ORGANIZATION_BRAND,
     layout = 'portrait' 
 }: ProposalCustomNotesPageProps) {
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
@@ -57,7 +59,7 @@ export function ProposalCustomNotesPage({
             {/* Standardized Header */}
             <div style={{ marginBottom: isLandscape ? '30px' : '50px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '15px' : '30px' }}>
-                    <img src="/assets/logo-infodive.png" alt="Infodive" style={{ height: '42px' }} />
+                    <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                 </div>
                 <h1 style={{ fontSize: '32px', fontWeight: '800', color: primaryColor, marginBottom: '8px', letterSpacing: '-1px' }}>
                     {title || 'Notas Adicionais'}
@@ -88,7 +90,7 @@ export function ProposalCustomNotesPage({
                 alignItems: 'center',
                 gap: '8px'
             }}>
-                <img src="/assets/icon.png" alt="Infodive Icon" style={{ height: '32px', filter: 'grayscale(100%)' }} onError={(e) => e.currentTarget.style.display = 'none'} />
+                <img src={PLATFORM_ASSETS.icon} alt="" style={{ height: '32px', filter: 'grayscale(100%)' }} onError={(e) => e.currentTarget.style.display = 'none'} />
             </div>
         </div>
     );

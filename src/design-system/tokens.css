@@ -1,4 +1,4 @@
-/* Infodive CRM Design System core v1.
+/* CRM Platform Design System core v1.
  * Edit ONLY these shared primitive values to change all consuming modules.
  * Semantic aliases --background, --primary, --success etc stay backward compatible.
  * Future branding config must override vetted --ds-base-* values, not inject arbitrary CSS.
@@ -143,7 +143,7 @@
 }
 
 :root {
-  /* Infodive interface foundation: semantic values, never product-specific hex values. */
+  /* Platform interface foundation: semantic values, never product-specific hex values. */
   --ds-spacing-unit: 0.25rem;
   --spacing: var(--ds-spacing-unit);
   --ds-base-radius: 0.75rem;

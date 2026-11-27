@@ -1,13 +1,15 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
 
 export function ProposalConfidentialityPage({
     themePrimary,
-    themeAccent,
+    themeAccent, brand = DEFAULT_ORGANIZATION_BRAND,
     layout = 'portrait'
 }: {
     themePrimary?: string;
     themeAccent?: string;
+    brand?: OrganizationBrand;
     layout?: 'portrait' | 'landscape';
 }) {
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
@@ -49,8 +51,8 @@ export function ProposalConfidentialityPage({
                 {/* Standardized Logo Area */}
                 <div style={{ marginBottom: isLandscape ? '30px' : '60px' }}>
                     <img
-                        src="/assets/logo-infodive.png"
-                        alt="Infodive Logo"
+                        src={brand.logoUrl}
+                        alt={brand.displayName}
                         style={{ height: '42px' }}
                     />
                 </div>
@@ -109,7 +111,7 @@ export function ProposalConfidentialityPage({
                 padding: isLandscape ? '40px' : '80px'
             }}>
                 <img
-                    src="/assets/digital-handshake.jpg"
+                    src={PLATFORM_ASSETS.closingImage}
                     alt="Digital Partnership"
                     style={{
                         width: '100%',

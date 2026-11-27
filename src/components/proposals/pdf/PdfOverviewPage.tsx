@@ -1,4 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
 import { PdfColors } from './pdfStyles';
@@ -10,6 +12,7 @@ interface PdfOverviewPageProps {
     objectives?: any[];
     pdfColors: PdfColors;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
 export function PdfOverviewPage({ 
@@ -17,7 +20,7 @@ export function PdfOverviewPage({
     aiSummary, 
     objectives = [], 
     pdfColors, 
-    pdfStyles 
+    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND
 }: PdfOverviewPageProps) {
     return (
         <Page size="A4" style={pdfStyles.page} wrap>
@@ -30,7 +33,7 @@ export function PdfOverviewPage({
                 {/* Header */}
                 <View style={{ marginBottom: 20 }}>
                     <View style={pdfStyles.logoRow}>
-                        <Image src={LOGO_BASE64} style={pdfStyles.logo} />
+                        <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
 
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
@@ -111,7 +114,7 @@ export function PdfOverviewPage({
                 borderTopColor: proposalDocumentPrimitives.slate100,
                 alignItems: 'center',
             }}>
-                <Text style={pdfStyles.footerText}>Infodive IT Solutions - Confidencial</Text>
+                <Text style={pdfStyles.footerText}>{brand.displayName} - Confidencial</Text>
             </View>
         </Page>
     );

@@ -15,7 +15,7 @@ export default function DesignPreviewPage() {
         <div className="space-y-6 pb-6">
             <PageHeader
                 title="Catálogo do design system"
-                description="Referência interna das primitivas compartilhadas do CRM Infodive."
+                description="Referência interna das primitivas compartilhadas do CRM Platform."
             >
                 <Button><Plus /> Nova ação</Button>
             </PageHeader>
@@ -67,7 +67,7 @@ export default function DesignPreviewPage() {
                         <TableHeader><TableRow><TableHead className="whitespace-normal break-words px-2">Cliente</TableHead><TableHead className="whitespace-normal break-words px-2">Status</TableHead><TableHead className="whitespace-normal break-words px-2 text-right">Responsável</TableHead></TableRow></TableHeader>
                         <TableBody>
                             <TableRow><TableCell className="whitespace-normal break-words px-2 font-medium">Empresa exemplo</TableCell><TableCell className="whitespace-normal break-words px-2"><Badge variant="secondary" className="whitespace-normal">Em andamento</Badge></TableCell><TableCell className="whitespace-normal break-words px-2 text-right">Equipe comercial</TableCell></TableRow>
-                            <TableRow><TableCell className="whitespace-normal break-words px-2 font-medium">Conta demonstração</TableCell><TableCell className="whitespace-normal break-words px-2"><Badge className="whitespace-normal bg-info text-info-foreground">Qualificado</Badge></TableCell><TableCell className="whitespace-normal break-words px-2 text-right">Infodive</TableCell></TableRow>
+                            <TableRow><TableCell className="whitespace-normal break-words px-2 font-medium">Conta demonstração</TableCell><TableCell className="whitespace-normal break-words px-2"><Badge className="whitespace-normal bg-info text-info-foreground">Qualificado</Badge></TableCell><TableCell className="whitespace-normal break-words px-2 text-right">Faturamento próprio</TableCell></TableRow>
                         </TableBody>
                     </Table>
                 </CardContent>

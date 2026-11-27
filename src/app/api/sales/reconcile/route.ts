@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { OWN_BILLING_ENTITY_VALUE } from '@/config/brand';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireSessionContext } from '@/lib/auth-server';
 
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
                 )
             `)
             .eq('organization_id', organizationId)
-            .eq('sales_orders.billing_entity', 'infodive')
+            .eq('sales_orders.billing_entity', OWN_BILLING_ENTITY_VALUE)
             .in('status', ['pending', 'overdue']);
 
         if (instError) throw instError;

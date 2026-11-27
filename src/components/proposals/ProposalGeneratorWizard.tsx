@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import type { OrganizationBrand } from '@/config/brand';
 
 import { CheckCircle2, ChevronRight, FileText, Loader2, Sparkles, Zap, Globe, TrendingUp, Shield, Coins, ArrowLeft, FileSignature, CreditCard, Target } from 'lucide-react';
 
@@ -62,7 +63,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
     const confidentialityRef = useRef<HTMLDivElement>(null);
     const customNotesRef = useRef<HTMLDivElement>(null);
 
-    const [orgTheme, setOrgTheme] = useState<{ theme_primary: string | null; theme_accent: string | null }>({
+    const [orgTheme, setOrgTheme] = useState<{ theme_primary: string | null; theme_accent: string | null; brand?: OrganizationBrand }>({
         theme_primary: null,
         theme_accent: null
     });
@@ -248,7 +249,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                                     color="text-success-readable"
                                 />
                                 <ConfigToggle
-                                    label="Diferenciais Infodive"
+                                    label="Diferenciais da empresa"
                                     description="Página institucional de valor"
                                     icon={TrendingUp}
                                     checked={config.includeDifferentials}
@@ -421,7 +422,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                                                 proposalTitle: config.customTitle
                                             }
                                         }
-                                    })}
+                                    }, orgTheme.brand)}
                                     disabled={loading || generatingDocx}
                                     className="border-primary/20 hover:bg-primary/10 text-primary"
                                 >
@@ -461,14 +462,14 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                             clientLogo={config.clientLogo}
                             mainTitle={config.customTitle}
                             proposalNumber={proposalNumber || undefined}
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>
 
                     <div ref={confidentialityRef}>
                         <ProposalConfidentialityPage
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>
@@ -478,7 +479,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                             dealTitle={deal.title}
                             aiSummary={aiSummary}
                             objectives={objectives}
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>
@@ -487,7 +488,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                         <ProposalHardwarePage
                             deal={deal}
                             simplifiedProductNames={simplifiedProductNames}
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>
@@ -498,7 +499,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                             softwareHighlights={softwareHighlights}
                             benefitTiles={benefitTiles}
                             simplifiedProductNames={simplifiedProductNames}
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>
@@ -509,14 +510,14 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                             distributors={distributors as any}
                             config={config}
                             simplifiedProductNames={simplifiedProductNames}
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>
 
                     <div ref={differentialsRef}>
                         <ProposalDifferentialsPage
-                            themePrimary={orgTheme.theme_primary || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined}
                         />
                     </div>

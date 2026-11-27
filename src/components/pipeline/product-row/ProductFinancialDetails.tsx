@@ -339,12 +339,12 @@ export function ProductFinancialDetails({
                                             value={product.billing_type || 'indirect'}
                                             onChange={e => handleUpdateProduct(product.id, 'billing_type', e.target.value)}
                                         >
-                                            <option value="direct">Revenda (Infodive)</option>
+                                            <option value="direct">Revenda (faturamento próprio)</option>
                                             <option value="indirect">Direto (Distribuidor)</option>
                                         </select>
                                     ) : (
                                         <div className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-3 py-2 text-metadata-ui font-bold text-muted-foreground h-[34px] flex items-center">
-                                            {product.billing_type === 'indirect' ? 'Direto (Distribuidor)' : 'Revenda (Infodive)'}
+                                            {product.billing_type === 'indirect' ? 'Direto (Distribuidor)' : 'Revenda (faturamento próprio)'}
                                         </div>
                                     )}
                                 </div>

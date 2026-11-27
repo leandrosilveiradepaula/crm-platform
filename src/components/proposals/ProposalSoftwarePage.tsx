@@ -1,4 +1,5 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
 import type { Deal, DealProduct } from '@/types/deal';
 import { ProposalSoftwareMainHighlight, ProposalSoftwareAdditional } from './ProposalSoftwareComponents';
@@ -11,9 +12,10 @@ interface ProposalSoftwarePageProps {
     simplifiedProductNames?: Record<string, string>;
     themePrimary?: string;
     themeAccent?: string;
+    brand?: OrganizationBrand;
 }
 
-export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, simplifiedProductNames = {}, themePrimary, themeAccent, layout = 'portrait' }: ProposalSoftwarePageProps & { layout?: 'portrait' | 'landscape' }) {
+export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, simplifiedProductNames = {}, themePrimary, themeAccent, brand = DEFAULT_ORGANIZATION_BRAND, layout = 'portrait' }: ProposalSoftwarePageProps & { layout?: 'portrait' | 'landscape' }) {
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -103,7 +105,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
                 {/* Header */}
                 <div style={{ marginBottom: isLandscape ? '25px' : '50px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '15px' : '30px' }}>
-                        <img src="/assets/logo-infodive.png" alt="Infodive" style={{ height: '42px' }} />
+                        <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                     </div>
                     <h1 style={{ fontSize: '32px', fontWeight: '800', color: primaryColor, marginBottom: '8px', letterSpacing: '-1px' }}>
                         {sectionTitle} & <span style={{ color: accentColor }}>{sectionAccent}</span>
@@ -154,7 +156,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
                 />
 
                 <div style={{ marginTop: 'auto', paddingTop: '20px', display: 'flex', justifyContent: 'center', borderTop: `1px solid ${proposalDocumentPrimitives.slate100}`, color: proposalDocumentPrimitives.gray400, fontSize: '11px' }}>
-                    Infodive IT Solutions - Pag 1 de {totalPages}
+                    {brand.displayName} - Pag 1 de {totalPages}
                 </div>
             </div>
 
@@ -181,7 +183,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
                     <div style={{ position: 'absolute', top: 0, right: 0, width: '100%', height: '6px', background: proposalDocumentBand(accentColor, primaryColor) }} />
                     <div style={{ marginBottom: isLandscape ? '25px' : '50px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '20px' : '40px' }}>
-                            <img src="/assets/logo-infodive.png" alt="Infodive" style={{ height: '42px' }} />
+                            <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                         </div>
                         <h1 style={{ fontSize: '32px', fontWeight: '800', color: primaryColor, marginBottom: '8px', letterSpacing: '-1px' }}>
                             {sectionTitle} & <span style={{ color: accentColor }}>{sectionAccent}</span>
@@ -200,7 +202,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
                     </div>
 
                     <div style={{ marginTop: 'auto', paddingTop: '20px', display: 'flex', justifyContent: 'center', borderTop: `1px solid ${proposalDocumentPrimitives.slate100}`, color: proposalDocumentPrimitives.gray400, fontSize: '11px' }}>
-                        Infodive IT Solutions - Pag {index + 2} de {totalPages}
+                        {brand.displayName} - Pag {index + 2} de {totalPages}
                     </div>
                 </div>
             ))}

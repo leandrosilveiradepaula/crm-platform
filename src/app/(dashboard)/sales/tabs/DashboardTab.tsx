@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { OWN_BILLING_ENTITY_VALUE, OWN_BILLING_LABEL } from '@/config/brand';
 import { SalesOrder } from '@/hooks/useSalesOrders';
 import { formatCurrency } from '@/utils/format';
 import {
@@ -177,7 +178,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
 
     // --- Chart Data Processing: Entity ---
     const entityVolumes = orders.reduce((acc, o) => {
-        const entity = o.billing_entity === 'infodive' ? 'Infodive' : 'Distribuidor';
+        const entity = o.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : 'Distribuidor';
         acc[entity] = (acc[entity] || 0) + (o.total_value || 0);
         return acc;
     }, {} as Record<string, number>);
@@ -508,7 +509,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                                     {entityData.map((entry, index) => (
                                         <Cell
                                             key={`cell-${index}`}
-                                            fill={entry.name === 'Infodive' ? 'var(--primary)' : 'var(--success)'}
+                                            fill={entry.name === OWN_BILLING_LABEL ? 'var(--primary)' : 'var(--success)'}
                                         />
                                     ))}
                                 </Bar>

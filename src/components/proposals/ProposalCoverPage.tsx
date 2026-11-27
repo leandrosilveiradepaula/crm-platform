@@ -1,4 +1,5 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
 
 // Using inline styles for jsPDF/modern-screenshot compatibility
@@ -10,7 +11,7 @@ export function ProposalCoverPage({
     mainTitle,
     proposalNumber,
     themePrimary,
-    themeAccent,
+    themeAccent, brand = DEFAULT_ORGANIZATION_BRAND,
     layout = 'portrait',
     hideValues = false,
     sellerName
@@ -24,6 +25,7 @@ export function ProposalCoverPage({
     mainTitle?: string;
     themePrimary?: string;
     themeAccent?: string;
+    brand?: OrganizationBrand;
     layout?: 'portrait' | 'landscape';
     hideValues?: boolean;
     sellerName?: string;
@@ -68,8 +70,8 @@ export function ProposalCoverPage({
                 {/* Logos */}
                 <div style={{ marginBottom: isLandscape ? '40px' : '80px', display: 'flex', alignItems: 'center', gap: '24px' }}>
                     <img
-                        src="/assets/logo-infodive.png"
-                        alt="Infodive Logo"
+                        src={brand.logoUrl}
+                        alt={brand.displayName}
                         style={{
                             height: '50px',
                             width: 'auto'
@@ -111,7 +113,7 @@ export function ProposalCoverPage({
                     color: accentColor,
                     fontWeight: '600'
                 }}>
-                    Infodive IT - Soluções Inteligentes
+                    {brand.displayName} - {brand.tagline}
                 </div>
             </div>
 
@@ -164,7 +166,7 @@ export function ProposalCoverPage({
                             Responsável
                         </div>
                         <div style={{ fontSize: '14px', color: proposalDocumentPrimitives.slate500 }}>
-                            {sellerName ? `${sellerName} (Infodive IT)` : 'Infodive IT'}
+                            {sellerName ? `${sellerName} (${brand.displayName})` : brand.displayName}
                         </div>
                     </div>
 
@@ -206,7 +208,7 @@ export function ProposalCoverPage({
                 overflow: 'hidden'
             }}>
                 <img
-                    src="/assets/datacenter-corridor.jpg"
+                    src={PLATFORM_ASSETS.coverImage}
                     alt="Data Center"
                     style={{
                         width: '100%',

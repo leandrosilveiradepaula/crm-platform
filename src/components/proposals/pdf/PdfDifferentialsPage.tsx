@@ -1,4 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image, Svg, Path, Circle, Polygon } from '@react-pdf/renderer';
 import { PdfColors } from './pdfStyles';
@@ -14,6 +16,7 @@ interface PdfDifferentialsPageProps {
     differentials: Differential[];
     pdfColors: PdfColors;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
 const getCardColors = (pdfColors: PdfColors) => [
@@ -57,7 +60,7 @@ const renderIcon = (iconText: string, color: string) => {
     );
 };
 
-export function PdfDifferentialsPage({ differentials, pdfColors, pdfStyles }: PdfDifferentialsPageProps) {
+export function PdfDifferentialsPage({ differentials, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND }: PdfDifferentialsPageProps) {
     const cardColors = getCardColors(pdfColors);
     return (
         <Page size="A4" style={pdfStyles.page} wrap>
@@ -69,7 +72,7 @@ export function PdfDifferentialsPage({ differentials, pdfColors, pdfStyles }: Pd
                 {/* Header */}
                 <View style={{ marginBottom: 35 }}>
                     <View style={pdfStyles.logoRow}>
-                        <Image src={LOGO_BASE64} style={pdfStyles.logo} />
+                        <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
 
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
@@ -85,7 +88,7 @@ export function PdfDifferentialsPage({ differentials, pdfColors, pdfStyles }: Pd
                         fontSize: 12.5, color: pdfColors.textLight, fontWeight: 'bold',
                         textTransform: 'uppercase', letterSpacing: 0.5,
                     }}>
-                        Por que escolher a Infodive IT como parceira estratégica
+                        Por que escolher a {brand.displayName} como parceira estratégica
                     </Text>
                 </View>
 
@@ -143,7 +146,7 @@ export function PdfDifferentialsPage({ differentials, pdfColors, pdfStyles }: Pd
                 borderTopColor: proposalDocumentPrimitives.slate100,
                 alignItems: 'center',
             }}>
-                <Text style={pdfStyles.footerText}>Infodive IT Solutions - Confidencial</Text>
+                <Text style={pdfStyles.footerText}>{brand.displayName} - Confidencial</Text>
             </View>
         </Page>
     );

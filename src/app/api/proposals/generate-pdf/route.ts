@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveOrganizationBrand } from '@/config/brand';
 import { requireSessionContext } from '@/lib/auth-server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { renderToBuffer } from '@react-pdf/renderer';
@@ -52,7 +53,8 @@ export async function POST(request: Request) {
         }
 
         // Fetch organization theme safely
-        let orgTheme = { theme_primary: null, theme_accent: null };
+        let orgTheme: { theme_primary?: string | null; theme_accent?: string | null } = { theme_primary: null, theme_accent: null };
+        let orgBrand = resolveOrganizationBrand(null);
         try {
             const { data: settingData } = await supabase
                 .from('app_settings')
@@ -67,6 +69,7 @@ export async function POST(request: Request) {
                     theme_primary: val.primary_color || undefined,
                     theme_accent: val.secondary_color || undefined
                 };
+                orgBrand = resolveOrganizationBrand(val);
             }
         } catch {
             console.warn('[ProposalGeneratePdfRoute] organization theme fetch failed');
@@ -110,6 +113,7 @@ export async function POST(request: Request) {
             distributors,
             themePrimary: orgTheme.theme_primary || undefined,
             themeAccent: orgTheme.theme_accent || undefined,
+            brand: orgBrand,
         });
         const pdfBuffer = await renderToBuffer(element as any);
 

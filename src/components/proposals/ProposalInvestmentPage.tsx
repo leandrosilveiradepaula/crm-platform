@@ -1,4 +1,5 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
 import type { Deal, DealProduct } from '@/types/deal';
 import type { Account } from '@/types/account';
@@ -15,9 +16,10 @@ interface ProposalInvestmentPageProps {
     billingOverrides?: Record<string, BillingOverride>;
     themePrimary?: string;
     themeAccent?: string;
+    brand?: OrganizationBrand;
 }
 
-export function ProposalInvestmentPage({ deal, distributors = [], config, simplifiedProductNames = {}, billingOverrides = {}, themePrimary, themeAccent, layout = 'portrait' }: ProposalInvestmentPageProps & { layout?: 'portrait' | 'landscape' }) {
+export function ProposalInvestmentPage({ deal, distributors = [], config, simplifiedProductNames = {}, billingOverrides = {}, themePrimary, themeAccent, brand = DEFAULT_ORGANIZATION_BRAND, layout = 'portrait' }: ProposalInvestmentPageProps & { layout?: 'portrait' | 'landscape' }) {
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -55,7 +57,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
         const resellerCnpjOverride = resellerProducts.find(p => p.distributor_cnpj && p.distributor_cnpj.length > 5)?.distributor_cnpj;
         
         groups.push({
-            title: 'Faturamento Revenda (Infodive)',
+            title: `Faturamento Revenda (${brand.displayName})`,
             products: resellerProducts,
             type: 'reseller',
             // Pass the override directly in the group metadata for easier access
@@ -127,7 +129,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
 
                 <div style={{ padding: isLandscape ? '25px 80px 15px 80px' : '40px 80px 20px 80px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '15px' : '20px' }}>
-                        <img src="/assets/logo-infodive.png" alt="Infodive" style={{ height: '42px' }} />
+                        <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                     </div>
                     <h1 style={{ fontSize: '32px', fontWeight: '800', color: primaryColor, marginBottom: '8px', letterSpacing: '-1px' }}>
                         Estrutura de <span style={{ color: accentColor }}>Investimento</span>
@@ -165,6 +167,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             {groups.map((group, gIdx) => (
                                 <GroupBillingInfo
+                                    brand={brand}
                                     key={gIdx}
                                     type={group.type}
                                     distributor={group.distributor}
@@ -199,7 +202,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                 )}
 
                 <div style={{ marginTop: 'auto', paddingTop: '20px', display: 'flex', justifyContent: 'center', borderTop: `1px solid ${proposalDocumentPrimitives.slate100}`, color: proposalDocumentPrimitives.gray400, fontSize: '11px', paddingBottom: '20px' }}>
-                    Infodive IT Solutions - Resumo de Investimento
+                    {brand.displayName} - Resumo de Investimento
                 </div>
             </div>
 
@@ -225,7 +228,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                     <div style={{ position: 'absolute', top: 0, right: 0, width: '100%', height: '6px', background: proposalDocumentBand(accentColor, primaryColor) }} />
                     <div style={{ padding: isLandscape ? '25px 80px 10px 80px' : '40px 80px 10px 80px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '15px' : '20px' }}>
-                            <img src="/assets/logo-infodive.png" alt="Infodive" style={{ height: '42px' }} />
+                            <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                         </div>
                         <h2 style={{ fontSize: '24px', fontWeight: '800', color: primaryColor, marginBottom: '8px' }}>
                             Condições de <span style={{ color: accentColor }}>Pagamento</span>
@@ -248,6 +251,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                             {showBilling && !config?.isPriceStudy && (
                                 <div style={{ padding: '0 80px', marginTop: '10px' }}>
                                     <GroupBillingInfo 
+                                        brand={brand}
                                         type="reseller" 
                                         formatCNPJ={formatCNPJ} 
                                         themePrimary={primaryColor} 
@@ -276,7 +280,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                     )}
 
                     <div style={{ marginTop: 'auto', paddingTop: '20px', display: 'flex', justifyContent: 'center', borderTop: `1px solid ${proposalDocumentPrimitives.slate100}`, color: proposalDocumentPrimitives.gray400, fontSize: '11px', paddingBottom: '40px' }}>
-                        Infodive IT Solutions - Condições Comerciais {totalOptionalPages > 1 ? `(${index + 1})` : ''}
+                        {brand.displayName} - Condições Comerciais {totalOptionalPages > 1 ? `(${index + 1})` : ''}
                     </div>
                 </div>
             ))}
@@ -302,7 +306,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                     <div style={{ position: 'absolute', top: 0, right: 0, width: '100%', height: '6px', background: proposalDocumentBand(accentColor, primaryColor) }} />
                     <div style={{ padding: isLandscape ? '30px 80px 20px 80px' : '60px 80px 20px 80px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isLandscape ? '15px' : '30px' }}>
-                            <img src="/assets/logo-infodive.png" alt="Infodive" style={{ height: '42px' }} />
+                            <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                         </div>
                         <h2 style={{ fontSize: '24px', fontWeight: '800', color: primaryColor, marginBottom: '8px' }}>Condições de <span style={{ color: accentColor }}>Pagamento</span></h2>
                         <div style={{ width: '30px', height: '3px', backgroundColor: accentColor, borderRadius: '2px', marginBottom: '16px' }} />
@@ -312,6 +316,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                         <div style={{ padding: '0 80px', marginTop: '10px' }}>
                             {/* If no main products and no optionals, and showBilling is true, default to reseller billing with override check */}
                             <GroupBillingInfo 
+                                brand={brand}
                                 type="reseller" 
                                 formatCNPJ={formatCNPJ} 
                                 themePrimary={primaryColor} 
@@ -331,7 +336,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
                     )}
 
                     <div style={{ marginTop: 'auto', paddingTop: '20px', display: 'flex', justifyContent: 'center', borderTop: `1px solid ${proposalDocumentPrimitives.slate100}`, color: proposalDocumentPrimitives.gray400, fontSize: '11px', paddingBottom: '40px' }}>
-                        Infodive IT Solutions - Condições Comerciais
+                        {brand.displayName} - Condições Comerciais
                     </div>
                 </div>
             )}
@@ -340,7 +345,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
 }
 
 // New helper component for Group Billing Info
-function GroupBillingInfo({ type, distributor, formatCNPJ, productNames = [], billingOverrides = {}, themePrimary, themeAccent, displayCnpjOverride }: { type: 'reseller' | 'direct', distributor?: Account, formatCNPJ: (v: string) => string, productNames?: string[], billingOverrides?: Record<string, BillingOverride>, themePrimary?: string, themeAccent?: string, displayCnpjOverride?: string }) {
+function GroupBillingInfo({ type, distributor, formatCNPJ, productNames = [], billingOverrides = {}, themePrimary, themeAccent, displayCnpjOverride, brand = DEFAULT_ORGANIZATION_BRAND }: { type: 'reseller' | 'direct', distributor?: Account, formatCNPJ: (v: string) => string, productNames?: string[], billingOverrides?: Record<string, BillingOverride>, themePrimary?: string, themeAccent?: string, displayCnpjOverride?: string, brand?: OrganizationBrand }) {
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
 
@@ -382,10 +387,10 @@ function GroupBillingInfo({ type, distributor, formatCNPJ, productNames = [], bi
             }}>
                 <div style={{ position: 'absolute', top: 0, left: 0, height: '100%', width: '4px', backgroundColor: proposalDocumentPrimitives.slate500 }} />
                 <div style={{ fontSize: '10px', fontWeight: '800', color: proposalDocumentPrimitives.slate500, marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Faturamento Direto</div>
-                <div style={{ fontSize: '14px', color: primaryColor, fontWeight: '800' }}>Infodive Representações e Serviços Ltda</div>
+                <div style={{ fontSize: '14px', color: primaryColor, fontWeight: '800' }}>{brand.legalName}</div>
                 <div style={{ display: 'flex', gap: '20px', marginTop: '10px', fontSize: '11px', color: proposalDocumentPrimitives.slate600 }}>
-                    <div><span style={{ fontWeight: '700', color: primaryColor }}>CNPJ:</span> {formatCNPJ(displayCnpjOverride || '05.613.186/0001-78')}</div>
-                    <div><span style={{ fontWeight: '700', color: primaryColor }}>IE:</span> Isento</div>
+                    {(displayCnpjOverride || brand.cnpj) && <div><span style={{ fontWeight: '700', color: primaryColor }}>CNPJ:</span> {formatCNPJ(displayCnpjOverride || brand.cnpj)}</div>}
+                    {brand.stateRegistration && <div><span style={{ fontWeight: '700', color: primaryColor }}>IE:</span> {brand.stateRegistration}</div>}
                 </div>
                 {productList}
             </div>

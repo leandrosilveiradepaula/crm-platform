@@ -3,7 +3,7 @@ import path from 'path';
 /**
  * Resolves a public asset path to an absolute filesystem path.
  * Required because @react-pdf/renderer runs server-side and
- * cannot resolve relative paths like "/assets/logo-infodive.png".
+ * cannot resolve relative paths like "/assets/brand/logo.png".
  */
 export function resolvePublicAsset(relativePath: string): string {
     // Remove leading slash if present
@@ -13,7 +13,7 @@ export function resolvePublicAsset(relativePath: string): string {
 
 // Pre-resolved common asset paths
 export const PDF_ASSETS = {
-    logo: resolvePublicAsset('assets/logo-infodive.png'),
-    datacenterImage: resolvePublicAsset('assets/datacenter-corridor.jpg'),
-    handshakeImage: resolvePublicAsset('assets/digital-handshake.jpg'),
+    logo: resolvePublicAsset('assets/brand/logo.png'),
+    datacenterImage: resolvePublicAsset('assets/brand/cover.jpg'),
+    handshakeImage: resolvePublicAsset('assets/brand/closing.jpg'),
 };

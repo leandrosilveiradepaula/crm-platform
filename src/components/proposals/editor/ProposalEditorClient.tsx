@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import type { OrganizationBrand } from '@/config/brand';
 import { useRouter } from 'next/navigation';
 import {
     ArrowLeft, Download, Loader2, Eye, EyeOff, FileText,
@@ -98,7 +99,7 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
     useEffect(() => { setIsMounted(true); }, []);
 
     // ── Org Theme ─────────────────────────────────────────────────────
-    const [orgTheme, setOrgTheme] = useState<{ theme_primary: string | null; theme_accent: string | null }>({
+    const [orgTheme, setOrgTheme] = useState<{ theme_primary: string | null; theme_accent: string | null; brand?: OrganizationBrand }>({
         theme_primary: null, theme_accent: null,
     });
 
@@ -310,8 +311,8 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
                 simplifiedProductNames: state.simplifiedProductNames,
                 activeSections: activeSections.map(s => s.id),
             },
-        });
-    }, [deal, state, activeSections, handleDownloadDocx]);
+        }, orgTheme.brand);
+    }, [deal, state, activeSections, handleDownloadDocx, orgTheme.brand]);
 
     const previewDeal = { ...deal, title: state.editableTexts.proposalTitle } as Deal;
     const isExporting = state.isGenerating || generatingPpt || generatingDocx;
@@ -580,38 +581,38 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
                         <ProposalCoverPage
                             dealTitle={previewDeal.title} companyName={previewDeal.company}
                             date={new Date().toLocaleDateString('pt-BR')} clientLogo={state.config.clientLogo}
-                            themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined}
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined}
                             layout="landscape" hideValues={true} sellerName={previewDeal.owner}
                         />
                     </div>
                     <div ref={confidentialityRef}>
-                        <ProposalConfidentialityPage themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
+                        <ProposalConfidentialityPage themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
                     </div>
                     <div ref={overviewRef}>
                         <ProposalOverviewPage dealTitle={previewDeal.title} aiSummary={state.aiSummary} objectives={state.objectives}
-                            themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
                     </div>
                     <div ref={hardwareRef}>
                         <ProposalHardwarePage deal={previewDeal} simplifiedProductNames={state.simplifiedProductNames}
-                            themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
                     </div>
                     <div ref={softwareRef}>
                         <ProposalSoftwarePage deal={previewDeal} simplifiedProductNames={state.simplifiedProductNames}
-                            themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
                     </div>
                     <div ref={investmentRef}>
                         <ProposalInvestmentPage deal={previewDeal} distributors={distributors as any} config={state.config as any}
                             simplifiedProductNames={state.simplifiedProductNames}
-                            themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
                     </div>
                     <div ref={differentialsRef}>
-                        <ProposalDifferentialsPage themePrimary={orgTheme.theme_primary || undefined} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
+                        <ProposalDifferentialsPage themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand} themeAccent={orgTheme.theme_accent || undefined} layout="landscape" />
                     </div>
                     <div ref={customNotesRef}>
                         <ProposalCustomNotesPage 
                             title={state.editableTexts.customNotesTitle} 
                             content={state.editableTexts.customNotesContent} 
-                            themePrimary={orgTheme.theme_primary || undefined} 
+                            themePrimary={orgTheme.theme_primary || undefined} brand={orgTheme.brand}
                             themeAccent={orgTheme.theme_accent || undefined} 
                             layout="landscape" 
                         />

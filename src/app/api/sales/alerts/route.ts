@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
                     severity: 'high',
                     message: isDistributor 
                         ? 'Parcela vencida com o Distribuidor. Verifique se o cliente já enviou o comprovante para liberação.'
-                        : 'Parcela vencida com a Infodive. Realize a cobrança direta ou verifique o extrato.',
+                        : 'Parcela vencida com faturamento próprio. Realize a cobrança direta ou verifique o extrato.',
                     days: 0 // Not applicable here
                 });
             }
@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
             REGRAS:
             1. Seja direto e profissional.
             2. Se o billing_entity for 'distributor', enfatize que o pagamento é feito ao DISTRIBUIDOR e sugira contato com o parceiro para validar o recebimento.
-            3. Se o billing_entity for 'infodive', a cobrança é direta.
+            3. Se o billing_entity indicar faturamento próprio, a cobrança é direta.
             4. Se houver parcela vencida, sugira cobrança ou validação de comprovante conforme a entidade.
             5. Retorne APENAS um JSON:
             {

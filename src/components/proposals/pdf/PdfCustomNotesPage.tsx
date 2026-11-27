@@ -1,4 +1,6 @@
 import React from 'react';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
 import { Page, View, Text } from '@react-pdf/renderer';
 
@@ -7,9 +9,10 @@ interface PdfCustomNotesPageProps {
     content: string;
     pdfColors: any;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
-export function PdfCustomNotesPage({ title, content, pdfColors, pdfStyles }: PdfCustomNotesPageProps) {
+export function PdfCustomNotesPage({ title, content, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND }: PdfCustomNotesPageProps) {
     if (!content?.trim()) {
         return null;
     }

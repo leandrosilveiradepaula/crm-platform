@@ -52,7 +52,12 @@ export class DistributorOrderService {
         const org = await SettingsService.getOrgSettings(organizationId);
 
         // 3. Load Template
-        const templatePath = path.join(process.cwd(), 'docs', 'templates', 'FORMULÁRIO DE PEDIDOS HW Ingram.xlsx');
+        // The distributor's own order form is not bundled with the platform (the
+        // source copy contained third-party data). Each installation provides its
+        // template; see docs/templates/README.md.
+        const templatePath = process.env.DISTRIBUTOR_ORDER_TEMPLATE_PATH
+            ? path.resolve(process.cwd(), process.env.DISTRIBUTOR_ORDER_TEMPLATE_PATH)
+            : path.join(process.cwd(), 'docs', 'templates', 'distributor-order-hw.xlsx');
 
         if (!fs.existsSync(templatePath)) {
             throw new Error('Não foi possível processar o pedido do distribuidor.');

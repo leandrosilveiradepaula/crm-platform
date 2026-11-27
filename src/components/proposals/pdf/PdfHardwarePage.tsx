@@ -1,4 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
 import { PdfColors } from './pdfStyles';
@@ -11,9 +13,10 @@ interface PdfHardwarePageProps {
     simplifiedProductNames?: Record<string, string>;
     pdfColors: PdfColors;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
-export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColors, pdfStyles }: PdfHardwarePageProps) {
+export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND }: PdfHardwarePageProps) {
     const hardwareProducts = products.filter(p =>
         (isHardware(p) || isSupport(p) || isService(p)) && p.is_visible_on_proposal !== false
     );
@@ -197,7 +200,7 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
                 {/* Header */}
                 <View style={{ marginBottom: 30 }}>
                     <View style={pdfStyles.logoRow}>
-                        <Image src={LOGO_BASE64} style={pdfStyles.logo} />
+                        <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
                         <Text style={pdfStyles.sectionTitle}>
@@ -226,7 +229,7 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
                 borderTopColor: proposalDocumentPrimitives.slate100,
                 alignItems: 'center',
             }}>
-                <Text style={pdfStyles.footerText}>Infodive IT Solutions - Confidencial</Text>
+                <Text style={pdfStyles.footerText}>{brand.displayName} - Confidencial</Text>
             </View>
         </Page>
     );

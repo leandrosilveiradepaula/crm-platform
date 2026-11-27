@@ -24,7 +24,7 @@ All acceptance is SHA-bound. The candidate bf71c217 failed TypeScript and the ac
 
 ---
 
-# Infodive CRM Design System core
+# CRM Platform Design System core
 
 **Default visual values live in one file:** tokens.css (colors, light/dark, typography, radii, shadows, gradients, spacing, control sizes). src/app/globals.css imports it.
 

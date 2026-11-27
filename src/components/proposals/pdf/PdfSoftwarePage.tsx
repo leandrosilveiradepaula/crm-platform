@@ -1,4 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
 import { PdfColors } from './pdfStyles';
@@ -13,9 +15,10 @@ interface PdfSoftwarePageProps {
     benefitTiles?: Array<{ value: string; label: string }>;
     pdfColors: PdfColors;
     pdfStyles: any;
+    brand?: OrganizationBrand;
 }
 
-export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwareHighlights, benefitTiles, pdfColors, pdfStyles }: PdfSoftwarePageProps) {
+export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwareHighlights, benefitTiles, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND }: PdfSoftwarePageProps) {
     const rawSoftware = products.filter(p => isSoftware(p) && p.is_visible_on_proposal !== false);
     const softwareProducts = rawSoftware.filter((p, i, self) =>
         i === self.findIndex(t => t.name === p.name)
@@ -70,7 +73,7 @@ export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwar
                 {/* Header */}
                 <View style={{ marginBottom: 24 }}>
                     <View style={pdfStyles.logoRow}>
-                        <Image src={LOGO_BASE64} style={pdfStyles.logo} />
+                        <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
                         <Text style={pdfStyles.sectionTitle}>
@@ -309,7 +312,7 @@ export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwar
                 borderTopColor: proposalDocumentPrimitives.slate100,
                 alignItems: 'center',
             }}>
-                <Text style={pdfStyles.footerText}>Infodive IT Solutions - Confidencial</Text>
+                <Text style={pdfStyles.footerText}>{brand.displayName} - Confidencial</Text>
             </View>
         </Page>
     );

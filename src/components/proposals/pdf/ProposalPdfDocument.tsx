@@ -1,4 +1,5 @@
 import React from 'react';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
 import { Document } from '@react-pdf/renderer';
 import type { SectionId, EditableTexts, EditorConfig } from '@/hooks/useProposalEditorState';
 import { PdfCoverPage } from './PdfCoverPage';
@@ -37,6 +38,9 @@ interface ProposalPdfDocumentProps {
     // Theme
     themePrimary?: string;
     themeAccent?: string;
+
+    // Organization identity (name, legal data, logo)
+    brand?: OrganizationBrand;
 }
 
 export function ProposalPdfDocument({
@@ -53,6 +57,7 @@ export function ProposalPdfDocument({
     distributors,
     themePrimary,
     themeAccent,
+    brand = DEFAULT_ORGANIZATION_BRAND,
     objectives,
     simplifiedProductNames,
 }: ProposalPdfDocumentProps) {
@@ -68,6 +73,7 @@ export function ProposalPdfDocument({
     const sectionComponents: Record<SectionId, React.ReactNode> = {
         cover: (
             <PdfCoverPage
+                brand={brand}
                 dealTitle={dealTitle}
                 companyName={companyName}
                 date={today}
@@ -80,6 +86,7 @@ export function ProposalPdfDocument({
         ),
         confidentiality: (
             <PdfConfidentialityPage
+                brand={brand}
                 confidentialityText={editableTexts.confidentialityText}
                 pdfColors={pdfColors}
                 pdfStyles={pdfStyles}
@@ -87,6 +94,7 @@ export function ProposalPdfDocument({
         ),
         overview: (
             <PdfOverviewPage
+                brand={brand}
                 dealTitle={dealTitle}
                 aiSummary={config.includeAISummary ? aiSummary : undefined}
                 objectives={objectives}
@@ -96,6 +104,7 @@ export function ProposalPdfDocument({
         ),
         hardware: (
             <PdfHardwarePage 
+                brand={brand}
                 products={sortedProducts}
                 simplifiedProductNames={simplifiedProductNames}
                 pdfColors={pdfColors}
@@ -104,6 +113,7 @@ export function ProposalPdfDocument({
         ),
         software: (
             <PdfSoftwarePage
+                brand={brand}
                 products={sortedProducts}
                 simplifiedProductNames={simplifiedProductNames}
                 softwareHighlights={softwareHighlights}
@@ -114,6 +124,7 @@ export function ProposalPdfDocument({
         ),
         investment: (
             <PdfInvestmentPage
+                brand={brand}
                 products={sortedProducts}
                 simplifiedProductNames={simplifiedProductNames}
                 showBillingInfo={config.showBillingInfo}
@@ -127,6 +138,7 @@ export function ProposalPdfDocument({
         ),
         differentials: (
             <PdfDifferentialsPage
+                brand={brand}
                 differentials={editableTexts.differentials}
                 pdfColors={pdfColors}
                 pdfStyles={pdfStyles}
@@ -134,6 +146,7 @@ export function ProposalPdfDocument({
         ),
         custom_notes: (
             <PdfCustomNotesPage
+                brand={brand}
                 title={editableTexts.customNotesTitle}
                 content={editableTexts.customNotesContent}
                 pdfColors={pdfColors}

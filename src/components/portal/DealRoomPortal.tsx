@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { dealRoomDefaultThemeColor } from '@/design-system/domain-visual-defaults';
 import {
@@ -39,7 +40,7 @@ interface PortalData {
     };
 }
 
-export function DealRoomPortal({ data }: { data: PortalData }) {
+export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { data: PortalData; brand?: OrganizationBrand }) {
     const { deal, room } = data;
     const products = Array.isArray(deal.products) ? deal.products : [];
     const owner = deal.owner || { name: 'Responsável não informado', email: '', phone: '', avatar: '' };
@@ -58,7 +59,7 @@ export function DealRoomPortal({ data }: { data: PortalData }) {
                             <ShieldCheck className="w-6 h-6 text-primary" />
                         </div>
                         <div>
-                            <h1 className="text-section-title font-black tracking-tight uppercase">Portal <span className="text-primary">Infodive</span></h1>
+                            <h1 className="text-section-title font-black tracking-tight uppercase">Portal <span className="text-primary">{brand.displayName}</span></h1>
                             <p className="text-metadata-ui text-muted-foreground font-bold uppercase tracking-widest leading-tight">Espaço do Cliente</p>
                         </div>
                     </div>
@@ -257,13 +258,13 @@ export function DealRoomPortal({ data }: { data: PortalData }) {
             <footer className="mt-20 border-t border-border/40 py-12 bg-muted/20">
                 <div className="container mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-8">
                     <div className="flex items-center gap-4 opacity-50 grayscale hover:grayscale-0 transition-all">
-                        <img src="/assets/logo-infodive.png" alt="Infodive" className="h-8" />
+                        <img src={brand.logoUrl} alt={brand.displayName} className="h-8" />
                     </div>
 
                     {owner.email && <a href={`mailto:${owner.email}`} className="text-body-ui text-muted-foreground hover:text-primary focus-ring">Contatar responsável</a>}
 
                     <div className="text-metadata-ui text-muted-foreground font-medium">
-                        © {new Date().getFullYear()} Infodive IT Solutions. Todos os direitos reservados.
+                        © {new Date().getFullYear()} {brand.displayName}. Todos os direitos reservados.
                     </div>
                 </div>
             </footer>

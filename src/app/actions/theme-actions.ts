@@ -1,6 +1,7 @@
 'use server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { resolveOrganizationBrand } from '@/config/brand';
 import { requireSessionContext } from '@/lib/auth-server';
 import { revalidatePath } from 'next/cache';
 import { SettingsService } from '@/services/SettingsService';
@@ -109,7 +110,7 @@ export async function getOrganizationTheme() {
     const { organizationId } = await requireSessionContext().catch(() => ({ organizationId: null }));
     
     if (!organizationId) {
-        return { theme_primary: null, theme_accent: null };
+        return { theme_primary: null, theme_accent: null, brand: resolveOrganizationBrand(null) };
     }
 
     try {
@@ -117,10 +118,11 @@ export async function getOrganizationTheme() {
         
         return {
             theme_primary: settings.primary_color || null,
-            theme_accent: settings.secondary_color || null
+            theme_accent: settings.secondary_color || null,
+            brand: resolveOrganizationBrand(settings)
         };
     } catch (error) {
         console.error('Error fetching organization theme:', error);
-        return { theme_primary: null, theme_accent: null };
+        return { theme_primary: null, theme_accent: null, brand: resolveOrganizationBrand(null) };
     }
 }
