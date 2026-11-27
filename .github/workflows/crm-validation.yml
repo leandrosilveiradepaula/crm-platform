@@ -63,7 +63,16 @@ jobs:
           base_ref="${GITHUB_BASE_REF:-main}"
           git fetch origin "$base_ref"
           merge_base="$(git merge-base "origin/$base_ref" HEAD)"
-          git diff --check "$merge_base"..HEAD
+          check_base="$merge_base"
+          # The one-time source import is byte-identical to the certified
+          # origin (pre-existing whitespace included). Prove that, then
+          # whitespace-check only what this repository changed after it.
+          import_commit="$(git log --format=%H --grep='^import: clean source-only export of CRM Infodive at certified SHA' "$merge_base"..HEAD | tail -1)"
+          if [[ -n "$import_commit" ]]; then
+            node scripts/verify-import-provenance.mjs "$import_commit"
+            check_base="$import_commit"
+          fi
+          git diff --check "$check_base"..HEAD
           node --test test/design-token-guard.check.mjs
           node scripts/check-design-token-policy.mjs "$merge_base"
           node scripts/report-design-system-debt.mjs --summary
