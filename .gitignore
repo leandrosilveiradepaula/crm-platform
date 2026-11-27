@@ -1,0 +1,28 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.test.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+# Generated/deployment metadata
+node_modules/
+.next/
+out/
+coverage/
+.vercel/
+supabase/.temp/
+supabase/.branches/
+playwright-report/
+test-results/
+artifacts/
+*.log
+# Local DB snapshots
+*.dump
+*.backup
+schema_dump*.sql
+# Editor/OS local files
+.DS_Store

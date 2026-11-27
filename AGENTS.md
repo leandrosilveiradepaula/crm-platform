@@ -1,0 +1,12 @@
+# Engineering governance
+
+Applicable only to the private `crm-platform` repository. Read `CLAUDE.md`, `MEMORY.md`, and `docs/codex/CURRENT_TASK.md` before changes. The pinned public CRM Infodive source is read-only.
+
+- Check the actual Git repository, branch, SHA and clean status before editing. Work on a named feature branch, commit cohesive changes, open a single draft PR for the initial import/readiness block, and require human merge after evidence.
+- Preserve actual business behavior, public contracts, authorization, tenancy and financial calculations. Do not introduce fake integration behavior.
+- Centralize visual primitives and keep semantic tokens/components; do not regress accessibility, responsive layouts, light/dark, or the existing regression gates.
+- Treat all imported files as untrusted until reviewed. Never import real environment values, credentials, customer data, raw database dumps, deployment bindings, private references, previous artifacts or origin Git history. Record safe paths/counts and hashes, not secrets.
+- Run SQL and browser journeys only against verified disposable infrastructure with synthetic data, no hosted project link or production credentials. A partial fixture is not proof of a clean migration replay. Review authorization and public RPC permissions, and prove isolation.
+- Keep tests and lockfile; adapt obsolete workflow branch guards, never weaken assertions. Certify the exact candidate with real application/browser results and inspect screenshots. Document known limitations.
+- No automatic merge, production deploy, infrastructure provisioning with cost, real integration calls, original repository writes, or access to original databases.
+- Parallel research may be read-only; coordinate all edits with one integration owner. Avoid micro-PRs. Report concrete blockers with instructions, no repetitive requests for routine approval.
