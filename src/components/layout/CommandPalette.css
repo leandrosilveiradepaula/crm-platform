@@ -1,0 +1,183 @@
+/* The accessible Radix portal, heading and focus lifecycle come from the
+   shared CRM Dialog. cmdk supplies keyboard search/list interactions only. */
+.command-palette {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    background: transparent;
+}
+
+.command-palette-wrapper {
+    width: 100%;
+    max-width: var(--ds-command-max-width);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--ds-shadow-overlay);
+    overflow: hidden;
+    /* Keep text and backgrounds stable when measured by WCAG during modal entry. */
+    animation: none;
+}
+
+.command-input {
+    width: 100%;
+    padding: var(--ds-command-input-padding);
+    font-size: var(--ds-command-input-size);
+    border: none;
+    outline: none;
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+    color: var(--foreground);
+}
+
+.command-input::placeholder {
+    color: var(--muted-foreground);
+}
+
+.command-list {
+    max-height: min(var(--ds-command-list-max-height), 65dvh);
+    overflow-y: auto;
+    padding: var(--ds-command-list-padding);
+}
+
+.command-empty {
+    padding: var(--ds-command-empty-padding);
+    text-align: center;
+    color: var(--muted-foreground);
+    font-size: var(--ds-type-body-size);
+}
+
+.command-group {
+    margin-bottom: var(--ds-command-group-gap);
+}
+
+.command-group [cmdk-group-heading] {
+    padding: var(--ds-command-group-heading-padding);
+    font-size: var(--ds-type-metadata-size);
+    font-weight: var(--ds-type-label-weight);
+    text-transform: uppercase;
+    letter-spacing: var(--ds-tracking-wider);
+    color: var(--muted-foreground);
+}
+
+.command-item {
+    display: flex;
+    align-items: center;
+    gap: var(--ds-command-item-gap);
+    padding: var(--ds-command-item-padding);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    font-size: var(--ds-type-body-size);
+    color: var(--foreground);
+    transition: all 0.1s;
+}
+
+.command-item:hover,
+.command-item:focus-visible,
+.command-item[aria-selected="true"] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+}
+
+.command-item[aria-selected="true"] :is(span, div, kbd),
+.command-item:hover :is(span, div, kbd),
+.command-item:focus-visible :is(span, div, kbd) {
+    color: var(--accent-foreground) !important;
+}
+
+.command-item[aria-selected="true"] .command-icon,
+.command-item:hover .command-icon {
+    color: var(--accent-foreground) !important;
+}
+
+.command-item[aria-selected="true"] .command-kbd,
+.command-item:hover .command-kbd {
+    background: var(--background);
+    color: var(--foreground) !important;
+    border-color: var(--border);
+}
+
+.command-icon {
+    width: var(--ds-command-icon-size);
+    height: var(--ds-command-icon-size);
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+}
+
+.command-kbd {
+    margin-left: auto;
+    padding: var(--ds-command-kbd-padding);
+    font-size: var(--ds-type-metadata-size);
+    font-family: var(--ds-font-family-mono);
+    font-weight: var(--ds-type-control-weight);
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    color: var(--muted-foreground);
+}
+
+.command-kbd-small {
+    padding: var(--ds-command-kbd-small-padding);
+    font-size: var(--ds-type-metadata-size);
+    font-family: monospace;
+    background: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    color: var(--muted-foreground);
+}
+
+.command-footer {
+    padding: var(--ds-command-footer-padding);
+    border-top: 1px solid var(--border);
+    background: var(--surface-subtle);
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-20px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Scrollbar customization */
+.command-list::-webkit-scrollbar {
+    width: var(--ds-command-scrollbar-width);
+}
+
+.command-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.command-list::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: var(--radius-control);
+}
+
+.command-list::-webkit-scrollbar-thumb:hover {
+    background: var(--muted-foreground);
+}
+.command-item:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+}
+
+.command-item[aria-selected="true"] .text-muted-foreground,
+.command-item:hover .text-muted-foreground,
+.command-item:focus-visible .text-muted-foreground {
+    color: var(--accent-foreground) !important;
+}
