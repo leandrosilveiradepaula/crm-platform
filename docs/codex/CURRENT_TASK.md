@@ -1,15 +1,15 @@
 # P0 — Importação limpa e certificação da base independente
 
-Status: authorized handoff and implementation scope; application source not imported by ChatGPT. Start from current private destination main. Read CLAUDE.md and AGENTS.md.
+Status: in progress by Claude Code on `platform/initial-import` (draft PR). Items marked [x] are implemented and locally tested; certification still requires the destination CI and authenticated QA on the exact SHA. Start from current private destination main. Read CLAUDE.md and AGENTS.md.
 
 Goal: transfer and adapt the existing application as one cohesive initial block, preserving the original.
 
 ## Deliverables and acceptance gates
 
-- [ ] Verify destination is private, origin read-only, pinned SHA and tree match the handoff. Use an isolated source checkout; never add the origin as a push remote.
-- [ ] Enumerate tracked files; classify include / adapt / exclude. Perform content-level credential and sensitive-data review, inspect binary assets and scripts; record sanitized path-based inventory. Use an explicit reviewed allowlist before committing anything. No copying origin Git history, dumps, secrets, linked metadata or private screenshots.
-- [ ] Import legitimate application sources, tests, lockfile, and reviewed documentation. Keep new governance files; reconcile old workflow paths/branch filters and avoid old deployment hooks.
-- [ ] Centralize identity/brand, environment variables and optional integrations; introduce placeholder-only configuration templates. Keep existing semantic Design System and functional behavior.
+- [x] Verify destination is private, origin read-only, pinned SHA and tree match the handoff. Use an isolated source checkout; never add the origin as a push remote.
+- [x] Enumerate tracked files; classify include / adapt / exclude. Perform content-level credential and sensitive-data review, inspect binary assets and scripts; record sanitized path-based inventory. Use an explicit reviewed allowlist before committing anything. No copying origin Git history, dumps, secrets, linked metadata or private screenshots.
+- [x] Import legitimate application sources, tests, lockfile, and reviewed documentation. Keep new governance files; reconcile old workflow paths/branch filters and avoid old deployment hooks.
+- [x] Centralize identity/brand, environment variables and optional integrations; introduce placeholder-only configuration templates. Keep existing semantic Design System and functional behavior.
 - [ ] Prepare independent database configuration and migration baseline in the new repository, resolve duplicate migration version only in destination, verify deterministic fresh bootstrap in disposable environment. Verify final RLS, RPC grants and tenant isolation; report failures, do not hide them.
 - [ ] Rebuild the app and run existing automated tests, TypeScript and build. Preserve prior coverage (509 baseline tests, 458+33 prior real checks; explain any legitimate changes). Run real authenticated QA using four roles and two synthetic tenants, including commercial persistence, editor/public proposal/portal, orders, access boundaries, WCAG and responsive states. No calls to external services. No reliance on fabricated results or old screenshots as new evidence.
 - [ ] Provide exact candidate SHA, source provenance, sanitized inventory, fresh test receipts, screenshot review, remaining limitations and a single human-reviewed PR. Keep draft until gates pass. Human merge only.

@@ -10,6 +10,16 @@ The owner chose Claude with Claude Code to implement the new CRM Platform as an 
 
 Portability findings at source: 1,007 tracked files, 10 exclude/review paths, seven environment-linked sources, 25 identity-linked application files, 37 environment variable names, 75 migration files with 74 distinct versions. No tracked .env.example or supabase/config.toml identified. Repeat discovery independently and resolve in the destination only. No secrets or customer data are included in this handoff.
 
+## 27/11/2026 — bloco P0 em andamento (Claude Code)
+
+Branch `platform/initial-import`, PR rascunho. Importação limpa: 619 de 1.007 arquivos, 388 excluídos com motivo (`docs/handoff/IMPORT_INVENTORY.md`). Achados reais: chave `service_role` literal em 3 scripts da origem pública (excluídos; rotação recomendada ao proprietário, ele adiou); modelo XLSX de distribuidor com dados de terceiros (excluído); imagens da origem embutidas em base64 nos PDFs (substituídas).
+
+Identidade centralizada em `src/config/brand.ts`, por organização via `app_settings.organization`. Valor de dados `billing_entity='infodive'` mantido como constante de compatibilidade.
+
+Banco: histórico da origem não reconstrói o schema (tabelas e colunas criadas manualmente no banco hospedado, inclusive `profiles.organization_id`). 75 migrations mantidas byte a byte (manifesto SHA-256), colisão resolvida em `20240129000061`, 4 migrations de reconstrução antes da RLS definitiva. Replay local 79/79 e verificador PASS em PostgreSQL 16 com stub; prova oficial é o CI com Supabase local (`docs/handoff/DATABASE_BASELINE.md`). QA autenticado local passa a rodar sobre o banco migrado, não sobre o schema sintético.
+
+Lane de QA hospedado desligada (sem ambiente próprio autorizado); valores aprovados por variáveis do repositório.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

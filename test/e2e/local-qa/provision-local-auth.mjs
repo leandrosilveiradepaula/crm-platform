@@ -94,6 +94,16 @@ for (const [table, key, value, owner, tenantKey] of [
         const code = /^[A-Z0-9]{3,8}$/.test(result.error.code || '') ? result.error.code : 'UNKNOWN';
         throw new Error('LOCAL_QA_ASSIGN_OWNER_FAILED:' + safeTable + ':' + code);
     }
+    if (table === 'scenarios' && result.data?.length === 0) {
+        // Migrated platform schema: scenarios.user_id is NOT NULL, so the SQL
+        // fixture cannot pre-create it; create it here with its synthetic owner.
+        const created = await admin.from('scenarios').insert({
+            organization_id: tenant[tenantKey], name: value, user_id: users.get(owner),
+            year: new Date().getFullYear(), revenue_goal: 100000,
+        }).select('id');
+        if (created.error || created.data?.length !== 1) throw new Error('LOCAL_QA_ASSIGN_OWNER_FAILED:scenarios:INSERT');
+        continue;
+    }
     if (result.data?.length !== 1) throw new Error('LOCAL_QA_OWNER_FIXTURE_MISSING:' + table);
 }
 const dir = await mkdtemp(join(env.RUNNER_TEMP, 'crm-b4-local-accounts-'));

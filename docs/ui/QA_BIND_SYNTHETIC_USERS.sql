@@ -1,5 +1,5 @@
 -- CRM #214 B4 — bind synthetic Auth users to trusted QA profiles.
--- Target: lwpjiufsetnpjuoyline ONLY. Do not run in production.
+-- Target: a disposable local Supabase ONLY. Do not run in production.
 -- Must be run AFTER creating + auto-confirming the four users via Supabase Auth
 -- Dashboard. No passwords or secret keys are stored in this file.
 -- Roles follow src/lib/constants.ts (admin,manager,vendedor/sales).

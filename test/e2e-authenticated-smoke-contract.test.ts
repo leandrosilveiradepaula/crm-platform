@@ -125,9 +125,11 @@ describe('authenticated E2E smoke contract', () => {
 
     it('ships a protected PR-specific E2E workflow that fails while QA is unconfigured', () => {
         const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/crm-b4-authenticated.yml'), 'utf8');
-        expect(workflow).toContain("github.head_ref == 'ux-ui/crm214-b4-integrated-qa'");
+        expect(workflow).toContain("vars.CRM_QA_HOSTED_LANE == 'enabled'");
+        expect(workflow).toContain('github.head_ref == vars.CRM_QA_APPROVED_BRANCH');
         expect(workflow).toContain('environment: crm-ui-qa');
-        expect(workflow).toContain('github.event.number == 218');
+        expect(workflow).toContain("format('{0}', github.event.number) == vars.CRM_QA_APPROVED_PR_NUMBER");
+        expect(workflow).not.toMatch(/supabase\.co/);
         expect(workflow).toContain('cancel-in-progress: false');
         expect(workflow).toContain('node test/e2e/prepare-qa-preview.mjs prepare');
         expect(workflow).toContain('node test/e2e/prepare-qa-preview.mjs cleanup');
@@ -188,7 +190,8 @@ describe('authenticated E2E smoke contract', () => {
 
     it('provisions synthetic QA users through Supabase Auth Admin only in a protected environment', () => {
         const bootstrap = readFileSync(resolve(process.cwd(), 'test/e2e/provision-qa-auth.mjs'), 'utf8');
-        expect(bootstrap).toContain("QA_URL = 'https://lwpjiufsetnpjuoyline.supabase.co'");
+        expect(bootstrap).toContain("QA_URL = process.env.CRM_QA_APPROVED_SUPABASE_URL || ''");
+        expect(bootstrap).toContain('if (!QA_URL || env.CRM_B4_SUPABASE_URL !== QA_URL)');
         expect(bootstrap).toContain('CRM_B4_BACKEND_ISOLATED');
         expect(bootstrap).toContain('auth.admin.createUser');
         expect(bootstrap).toContain('auth.admin.updateUserById');
@@ -222,13 +225,16 @@ describe('authenticated E2E smoke contract', () => {
         expect(wf).toContain('environment: crm-ui-qa');
         const local = readFileSync(resolve(process.cwd(), '.github/workflows/crm-b4-local-authenticated.yml'), 'utf8');
         expect(local).toContain('Start pristine ephemeral Supabase');
-        expect(local).toContain('ref: ${{ github.event.pull_request.head.sha }}');
+        expect(local).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
+        expect(local).toContain('scripts/verify_platform_bootstrap.sql');
+        expect(local).toContain('test "$migrations" = "$applied"');
+        expect(local).not.toContain('QA_SUPABASE_COMMERCIAL_SCHEMA.sql');
         expect(local).toContain('Compile real Next.js application');
         expect(local).toContain('node test/e2e/run-authenticated-smoke.mjs');
         expect(local).toContain('CRM_E2E_CAPTURE_SANITIZED=true');
         expect(local).toContain('CRM_E2E_ARTIFACT_DIR="$RUNNER_TEMP/crm-b4-local-visual-evidence"');
         expect(local).toContain('Upload sanitized local visual evidence');
-        expect(local).toContain('crm-b4-local-visual-evidence-${{ github.event.pull_request.head.sha }}');
+        expect(local).toContain('crm-b4-local-visual-evidence-${{ github.event.pull_request.head.sha || github.sha }}');
         expect(local).toContain('retention-days: 7');
         expect(local).toContain('supabase stop --no-backup');
         expect(local).not.toContain('environment: crm-ui-qa');

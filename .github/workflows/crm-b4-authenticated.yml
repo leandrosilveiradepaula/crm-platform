@@ -1,5 +1,9 @@
 name: CRM B4 authenticated acceptance
 
+# Hosted QA lane (protected Vercel preview + hosted QA Supabase). Disabled in
+# CRM Platform until the owner provisions a platform-owned QA environment and
+# sets the repository variables CRM_QA_HOSTED_LANE=enabled and CRM_QA_APPROVED_*.
+# Nothing here targets the source product's infrastructure.
 on:
   pull_request:
     branches: [main]
@@ -14,7 +18,7 @@ permissions:
 
 # Serialize credential rotation and project-scoped Vercel bypass grants.
 concurrency:
-  group: crm214-b4-protected-authenticated-e2e
+  group: crm-platform-protected-authenticated-e2e
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +27,7 @@ jobs:
   # This job finishes BEFORE GitHub presents any environment approval request.
   local-parity-preflight:
     name: Check real local CRM E2E on this exact SHA
-    if: github.event.number == 218 && github.head_ref == 'ux-ui/crm214-b4-integrated-qa' && github.event.pull_request.head.repo.full_name == github.repository
+    if: vars.CRM_QA_HOSTED_LANE == 'enabled' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == vars.CRM_QA_APPROVED_BRANCH && format('{0}', github.event.number) == vars.CRM_QA_APPROVED_PR_NUMBER
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -51,7 +55,7 @@ jobs:
   authenticated:
     needs: local-parity-preflight
     name: B4 authenticated E2E (real CRM pages)
-    if: github.event.number == 218 && github.head_ref == 'ux-ui/crm214-b4-integrated-qa' && github.event.pull_request.head.repo.full_name == github.repository
+    if: vars.CRM_QA_HOSTED_LANE == 'enabled' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == vars.CRM_QA_APPROVED_BRANCH && format('{0}', github.event.number) == vars.CRM_QA_APPROVED_PR_NUMBER
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # GitHub requires a human reviewer to approve this exact workflow run
@@ -71,6 +75,12 @@ jobs:
       - name: Attest ready staging deployment and create ephemeral Vercel SSO bypass
         env:
           CRM_B4_BACKEND_ISOLATED: ${{ vars.CRM_B4_BACKEND_ISOLATED }}
+          CRM_QA_APPROVED_SUPABASE_URL: ${{ vars.CRM_QA_APPROVED_SUPABASE_URL }}
+          CRM_QA_APPROVED_VERCEL_PROJECT_ID: ${{ vars.CRM_QA_APPROVED_VERCEL_PROJECT_ID }}
+          CRM_QA_APPROVED_VERCEL_TEAM_ID: ${{ vars.CRM_QA_APPROVED_VERCEL_TEAM_ID }}
+          CRM_QA_APPROVED_BRANCH: ${{ vars.CRM_QA_APPROVED_BRANCH }}
+          CRM_QA_APPROVED_REPOSITORY: ${{ github.repository }}
+          CRM_QA_APPROVED_PR_NUMBER: ${{ vars.CRM_QA_APPROVED_PR_NUMBER }}
           CRM_B4_VERCEL_TEAM_ID: ${{ vars.CRM_B4_VERCEL_TEAM_ID }}
           CRM_B4_VERCEL_PROJECT_ID: ${{ vars.CRM_B4_VERCEL_PROJECT_ID }}
           CRM_B4_VERCEL_TOKEN: ${{ secrets.CRM_B4_VERCEL_TOKEN }}
@@ -80,9 +90,15 @@ jobs:
         run: node test/e2e/prepare-qa-preview.mjs prepare
       - name: Create and confirm fictitious QA users through protected Supabase Auth Admin
         env:
-          CRM_B4_SUPABASE_URL: https://lwpjiufsetnpjuoyline.supabase.co
+          CRM_B4_SUPABASE_URL: ${{ vars.CRM_QA_APPROVED_SUPABASE_URL }}
           CRM_B4_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CRM_B4_SUPABASE_SERVICE_ROLE_KEY }}
           CRM_B4_BACKEND_ISOLATED: ${{ vars.CRM_B4_BACKEND_ISOLATED }}
+          CRM_QA_APPROVED_SUPABASE_URL: ${{ vars.CRM_QA_APPROVED_SUPABASE_URL }}
+          CRM_QA_APPROVED_VERCEL_PROJECT_ID: ${{ vars.CRM_QA_APPROVED_VERCEL_PROJECT_ID }}
+          CRM_QA_APPROVED_VERCEL_TEAM_ID: ${{ vars.CRM_QA_APPROVED_VERCEL_TEAM_ID }}
+          CRM_QA_APPROVED_BRANCH: ${{ vars.CRM_QA_APPROVED_BRANCH }}
+          CRM_QA_APPROVED_REPOSITORY: ${{ github.repository }}
+          CRM_QA_APPROVED_PR_NUMBER: ${{ vars.CRM_QA_APPROVED_PR_NUMBER }}
         run: node test/e2e/provision-qa-auth.mjs
       - name: Install isolated browser QA toolchain without changing the lockfile
         run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.64.1 axe-core@4.14.0
@@ -114,6 +130,12 @@ jobs:
         if: always()
         env:
           CRM_B4_BACKEND_ISOLATED: ${{ vars.CRM_B4_BACKEND_ISOLATED }}
+          CRM_QA_APPROVED_SUPABASE_URL: ${{ vars.CRM_QA_APPROVED_SUPABASE_URL }}
+          CRM_QA_APPROVED_VERCEL_PROJECT_ID: ${{ vars.CRM_QA_APPROVED_VERCEL_PROJECT_ID }}
+          CRM_QA_APPROVED_VERCEL_TEAM_ID: ${{ vars.CRM_QA_APPROVED_VERCEL_TEAM_ID }}
+          CRM_QA_APPROVED_BRANCH: ${{ vars.CRM_QA_APPROVED_BRANCH }}
+          CRM_QA_APPROVED_REPOSITORY: ${{ github.repository }}
+          CRM_QA_APPROVED_PR_NUMBER: ${{ vars.CRM_QA_APPROVED_PR_NUMBER }}
           CRM_B4_VERCEL_TEAM_ID: ${{ vars.CRM_B4_VERCEL_TEAM_ID }}
           CRM_B4_VERCEL_PROJECT_ID: ${{ vars.CRM_B4_VERCEL_PROJECT_ID }}
           CRM_B4_VERCEL_TOKEN: ${{ secrets.CRM_B4_VERCEL_TOKEN }}

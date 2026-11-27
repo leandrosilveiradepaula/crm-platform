@@ -2,20 +2,25 @@ import { randomBytes } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
 import { verifyVercelPreview } from './verify-vercel-preview.mjs';
 
-const qaProjectId = 'prj_DhLwVxE59HpWzp2YPrWw4sZpKGXc';
-const qaTeamId = 'team_Zkee7KNuBllZCEI327veFF3d';
-const qaBranch = 'ux-ui/crm214-b4-integrated-qa';
-const qaRepository = 'leandrosilveiradepaula/crm-infodive';
+// The hosted QA lane is environment-specific. Nothing is approved until the
+// repository configures these values (GitHub repository variables, passed by
+// .github/workflows/crm-b4-authenticated.yml). Unset values fail closed.
+const qaProjectId = process.env.CRM_QA_APPROVED_VERCEL_PROJECT_ID || '';
+const qaTeamId = process.env.CRM_QA_APPROVED_VERCEL_TEAM_ID || '';
+const qaBranch = process.env.CRM_QA_APPROVED_BRANCH || '';
+const qaRepository = process.env.CRM_QA_APPROVED_REPOSITORY || '';
+const qaPrNumber = process.env.CRM_QA_APPROVED_PR_NUMBER || '';
 const apiOrigin = 'https://api.vercel.com';
 
 export function assertProtectedQa(env, needSha = true) {
+    if (!qaProjectId || !qaTeamId || !qaBranch || !qaRepository || !qaPrNumber) throw Error('QA_HOSTED_LANE_NOT_CONFIGURED');
     if (env.CRM_B4_BACKEND_ISOLATED !== 'true') throw Error('QA_BACKEND_ISOLATION_NOT_APPROVED');
     if (env.CRM_B4_VERCEL_PROJECT_ID !== qaProjectId || env.CRM_B4_VERCEL_TEAM_ID !== qaTeamId) {
         throw Error('QA_VERCEL_PROJECT_OR_TEAM_MISMATCH');
     }
     if (!env.CRM_B4_VERCEL_TOKEN || env.CRM_B4_VERCEL_TOKEN.length < 10) throw Error('QA_VERCEL_TOKEN_MISSING');
     if (env.GITHUB_EVENT_NAME !== 'pull_request' || env.GITHUB_REPOSITORY !== qaRepository ||
-        env.CRM_B4_EXPECTED_BRANCH !== qaBranch || env.CRM_B4_PR_NUMBER !== '218') {
+        env.CRM_B4_EXPECTED_BRANCH !== qaBranch || env.CRM_B4_PR_NUMBER !== qaPrNumber) {
         throw Error('QA_GITHUB_EVENT_NOT_APPROVED');
     }
     if (needSha && (!/^[a-f0-9]{40}$/.test(env.CRM_B4_EXPECTED_SHA || '') || !env.GITHUB_ENV)) {

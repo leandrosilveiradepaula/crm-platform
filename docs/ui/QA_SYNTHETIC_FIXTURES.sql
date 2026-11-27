@@ -1,5 +1,5 @@
 -- CRM Infodive #214 B4: synthetic-only QA fixtures
--- TARGET: lwpjiufsetnpjuoyline (never original/prod).
+-- TARGET: a disposable local Supabase (never original/prod).
 -- Demo names and .invalid addresses are intentionally fictitious.
 -- Seed only after QA identity and commercial bootstrap. No auth.users insert.
 BEGIN;
@@ -113,8 +113,13 @@ BEGIN
     VALUES (org1,'Modelo de Teste','Mensagem fictícia','Sem envio: QA');
   INSERT INTO public.integrations(organization_id,name,provider,status)
     VALUES (org1,'Conector Não Configurado','demo','disconnected');
-  INSERT INTO public.scenarios(organization_id,name,year,revenue_goal)
-    VALUES (org1,'Cenário Fictício',extract(year from current_date)::int,100000);
+  -- In the migrated platform schema scenarios.user_id is NOT NULL: the local
+  -- Auth provisioner then creates this scenario with its synthetic owner.
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+             AND table_name='scenarios' AND column_name='user_id' AND is_nullable='YES') THEN
+    INSERT INTO public.scenarios(organization_id,name,year,revenue_goal)
+      VALUES (org1,'Cenário Fictício',extract(year from current_date)::int,100000);
+  END IF;
   INSERT INTO public.campaigns(organization_id,name,status,start_date,end_date)
     VALUES (org1,'Campanha Fictícia','draft',current_date,current_date+60);
 END;

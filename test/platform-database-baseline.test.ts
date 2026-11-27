@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+
+const dir = 'supabase/migrations';
+const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+const reconstruction = [
+    '20260303235900_platform_untracked_baseline_tables.sql',
+    '20261026204000_platform_untracked_email_templates.sql',
+    '20261026204100_platform_schema_reconciliation.sql',
+    '20261026204200_platform_untracked_module_tables.sql',
+];
+
+describe('platform database baseline', () => {
+    it('has unique, deterministic migration versions', () => {
+        const versions = files.map((f) => f.split('_')[0]);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect(files).toContain('20240129000060_add_show_sku_on_proposal.sql');
+        expect(files).toContain('20240129000061_fix_deal_products_schema.sql');
+        expect(files).not.toContain('20240129000060_fix_deal_products_schema.sql');
+    });
+
+    it('keeps the 75 historical migrations byte-identical to the certified source', () => {
+        const manifest = readFileSync('supabase/HISTORICAL_MIGRATIONS.sha256', 'utf8')
+            .split('\n').filter((l) => l && !l.startsWith('#'))
+            .map((l) => l.split(/\s+/));
+        expect(manifest).toHaveLength(75);
+        for (const [hash, name] of manifest) {
+            expect(createHash('sha256').update(readFileSync(`${dir}/${name}`)).digest('hex'), name).toBe(hash);
+        }
+        expect(files).toHaveLength(75 + reconstruction.length);
+    });
+
+    it('orders reconstruction migrations before the authoritative tenant RLS', () => {
+        const rls = files.indexOf('20261026204500_crm_authoritative_tenant_rls.sql');
+        for (const f of reconstruction) {
+            expect(files).toContain(f);
+            expect(files.indexOf(f)).toBeLessThan(rls);
+            const sql = readFileSync(`${dir}/${f}`, 'utf8');
+            expect(sql).not.toMatch(/\bGRANT\s+[^;]*\bTO\s+anon\b/i);
+            expect(sql).not.toMatch(/\bDISABLE ROW LEVEL SECURITY\b/i);
+            expect(sql).not.toMatch(/\bCREATE POLICY\b/i);
+        }
+    });
+
+    it('ships a local-only Supabase config and a fail-closed bootstrap verifier', () => {
+        const config = readFileSync('supabase/config.toml', 'utf8');
+        expect(config).toContain('project_id = "crm-platform"');
+        expect(config).not.toMatch(/supabase\.co|project_ref/i);
+        const verify = readFileSync('scripts/verify_platform_bootstrap.sql', 'utf8');
+        for (const gate of ['PLATFORM_BOOTSTRAP_MISSING_TABLES', 'PLATFORM_BOOTSTRAP_RLS_DISABLED',
+            'PLATFORM_BOOTSTRAP_ANON_TABLE_GRANTS', 'PLATFORM_BOOTSTRAP_DEFINER_WITHOUT_SEARCH_PATH',
+            'PLATFORM_BOOTSTRAP_ANON_DEFINER_EXECUTE']) expect(verify).toContain(gate);
+    });
+});

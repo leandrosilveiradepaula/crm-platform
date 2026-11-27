@@ -2,7 +2,7 @@
 
 ## Recursos criados (18/11/2026)
 
-**Supabase de testes, sem dados reais:** `crm-infodive-qa`, ref `lwpjiufsetnpjuoyline`, organização `iymxlfzzhofeunezizgu`, região `sa-east-1`, `ACTIVE_HEALTHY`. A cotação da plataforma para o novo projeto foi `US$ 0/mês`.
+**Supabase de testes, sem dados reais:** `crm-infodive-qa`, ref `a disposable local Supabase`, organização `iymxlfzzhofeunezizgu`, região `sa-east-1`, `ACTIVE_HEALTHY`. A cotação da plataforma para o novo projeto foi `US$ 0/mês`.
 
 **Vercel de testes, sem deploy:** projeto `crm-infodive-qa` (`prj_DhLwVxE59HpWzp2YPrWw4sZpKGXc`) na equipe `team_Zkee7KNuBllZCEI327veFF3d`. Não foi associado a Git nem foi criado Preview ou deploy produtivo. Apenas as chaves **do próprio Supabase QA** foram gravadas como variáveis encrypted para Preview/Development: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Também foi configurado `SESSION_SECRET` exclusivo de QA, gerado criptograficamente. Nenhum valor secreto está neste documento.
 

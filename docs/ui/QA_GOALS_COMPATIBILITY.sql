@@ -1,5 +1,5 @@
 -- CRM Infodive #214 B4 — QA-only goal-module compatibility patch
--- Target Supabase lwpjiufsetnpjuoyline; never run on production.
+-- Target a disposable local Supabase; never run on production.
 -- Source contracts: src/types/goal.ts and src/app/(dashboard)/goals/actions.ts.
 BEGIN;
 SET LOCAL lock_timeout='5s';

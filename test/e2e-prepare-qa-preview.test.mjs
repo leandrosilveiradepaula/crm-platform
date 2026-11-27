@@ -1,17 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Synthetic approved hosted-QA configuration (GitHub repository variables in CI).
+vi.hoisted(() => {
+    process.env.CRM_QA_APPROVED_VERCEL_PROJECT_ID = 'prj_PlatformQaSynthetic0000000000';
+    process.env.CRM_QA_APPROVED_VERCEL_TEAM_ID = 'team_PlatformQaSynthetic000000';
+    process.env.CRM_QA_APPROVED_BRANCH = 'qa/platform-integrated';
+    process.env.CRM_QA_APPROVED_REPOSITORY = 'example-owner/crm-platform';
+    process.env.CRM_QA_APPROVED_PR_NUMBER = '218';
+});
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertProtectedQa, chooseApprovedDeployment, prepareQaPreview, revokeQaPreviewBypass } from './e2e/prepare-qa-preview.mjs';
 
 const sha = 'a'.repeat(40);
-const qaProjectId = 'prj_DhLwVxE59HpWzp2YPrWw4sZpKGXc';
-const qaTeamId = 'team_Zkee7KNuBllZCEI327veFF3d';
-const qaBranch = 'ux-ui/crm214-b4-integrated-qa';
+const qaProjectId = 'prj_PlatformQaSynthetic0000000000';
+const qaTeamId = 'team_PlatformQaSynthetic000000';
+const qaBranch = 'qa/platform-integrated';
 const deployment = {
     id: 'dpl_QaExample123',
     projectId: qaProjectId,
-    url: 'crm-infodive-qa-sha123.vercel.app',
+    url: 'crm-platform-qa-sha123.vercel.app',
     target: 'staging',
     readyState: 'READY',
     createdAt: 1794970856401,
@@ -30,7 +39,7 @@ function makeEnv(dir) {
         CRM_B4_EXPECTED_BRANCH: qaBranch,
         CRM_B4_PR_NUMBER: '218',
         GITHUB_EVENT_NAME: 'pull_request',
-        GITHUB_REPOSITORY: 'leandrosilveiradepaula/crm-infodive',
+        GITHUB_REPOSITORY: 'example-owner/crm-platform',
         GITHUB_ENV: filename,
     };
 }

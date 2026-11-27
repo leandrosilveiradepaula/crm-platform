@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Synthetic approved hosted-QA project (repository configuration in CI).
+vi.hoisted(() => { process.env.CRM_QA_APPROVED_SUPABASE_URL = 'https://platformqasynthetic00.supabase.co'; });
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QA_ACCOUNTS, requireQaConfiguration, provisionQaAuth } from './e2e/provision-qa-auth.mjs';
 
-const project = 'https://lwpjiufsetnpjuoyline.supabase.co';
+const project = 'https://platformqasynthetic00.supabase.co';
 const primary = '11111111-1111-4111-8111-111111111111';
 const isolated = '22222222-2222-4222-8222-222222222222';
 

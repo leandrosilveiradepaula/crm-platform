@@ -1,5 +1,5 @@
 -- CRM Infodive #214 B4 — QA identity bootstrap
--- EXCLUSIVELY FOR Supabase project lwpjiufsetnpjuoyline (crm-infodive-qa).
+-- EXCLUSIVELY FOR Supabase project <projeto QA hospedado da origem>.
 -- Do not add this file to production migration sequence or run against CRM original.
 -- Source: src/app/login/actions.ts, src/lib/auth-server.ts, src/services/UserService.ts,
 -- src/types/profile.ts and current CRM security policy. No production data included.

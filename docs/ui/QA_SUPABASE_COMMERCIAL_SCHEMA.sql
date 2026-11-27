@@ -1,5 +1,5 @@
 -- CRM Infodive #214 B4 — synthetic-only commercial schema for UI QA
--- QA ONLY: Supabase lwpjiufsetnpjuoyline. Never run in original/prod project.
+-- QA ONLY: a disposable local Supabase. Never run in original/prod project.
 -- Structured from CRM services, types, and repository migrations, NOT a production dump.
 -- Explicitly a READ-ONLY E2E fixture schema; must be checked for schema drift
 -- before interpreting passing UI smoke as business-functional equivalence.
