@@ -20,6 +20,14 @@ Banco: histórico da origem não reconstrói o schema (tabelas e colunas criadas
 
 Lane de QA hospedado desligada (sem ambiente próprio autorizado); valores aprovados por variáveis do repositório.
 
+## 27/11/2026 — gates do destino verdes (Claude Code)
+
+Correções que o Supabase real (CLI v2, PostgreSQL 17) exigiu além do replay local: `20260310144500_secure_invoice_storage.sql` adaptada (o `ALTER TABLE storage.objects` virou condicional, pois a tabela pertence a `supabase_storage_admin`; manifesto guarda o hash original, teste fixa o adaptado); nova `20261028000000_platform_remove_legacy_seed_rows.sql` remove a configuração "Minha Empresa" e as 5 etapas semeadas no tenant de fallback da origem (`b4366e33-…`), só se nenhum perfil pertencer a ele; verificador passou a exigir banco vazio antes das fixtures. O smoke herdado esperava Service Desk indisponível (schema sintético sem o módulo); agora exige o módulo real.
+
+Resultado no CI em `5005be0`: 80/80 migrations aplicadas, verificador PASS (48 tabelas, 88 políticas), matriz autenticada 458 verificações em 4 perfis, jornadas de produto 33/33, validação (tsc, 520 testes, build, render PDF, WCAG, diff), RLS e Service Desk em Postgres 16: todos verdes. Artefato de evidência visual gerado no CI; o ambiente do agente não consegue baixá-lo, então a revisão das capturas fica com uma pessoa.
+
+Limites: schema reconstruído não confirmado contra dump da origem; lane hospedada desligada; vocabulário de revenda de TI preservado; organizações novas começam sem etapas de pipeline padrão (as fixtures de QA criam as suas); rotação das chaves da origem adiada pelo proprietário.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.
