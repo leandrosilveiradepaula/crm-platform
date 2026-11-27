@@ -131,8 +131,8 @@ export function PdfDifferentialsPage({ differentials, pdfColors, pdfStyles, bran
                     borderRadius: 12, alignItems: 'center',
                 }}>
                     <Text style={{ fontSize: 16, color: pdfColors.white, fontWeight: 'bold', lineHeight: 1.6 }}>
-                        <Text style={{ color: pdfColors.accent, fontWeight: 'bold' }}>Mais de 15 anos</Text>
-                        {' '}transformando infraestruturas de TI em vantagens competitivas
+                        <Text style={{ color: pdfColors.accent, fontWeight: 'bold' }}>Compromisso</Text>
+                        {' '}com resultados que geram vantagem competitiva
                     </Text>
                 </View>
 

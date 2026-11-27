@@ -95,7 +95,7 @@ const DEFAULT_DIFFERENTIALS = [
     },
     {
         title: 'Parcerias Estratégicas',
-        description: 'Parceiros oficiais Lenovo, Microsoft, Veeam, Virtuozzo, IBM, VMware, RedHat e principais fabricantes do mercado',
+        description: 'Relacionamento com os principais fabricantes e distribuidores do mercado',
         icon: '🤝',
     },
     {

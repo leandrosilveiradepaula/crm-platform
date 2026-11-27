@@ -23,7 +23,7 @@ export function ProposalDifferentialsPage({ themePrimary, themeAccent, brand = D
         },
         {
             title: 'Parcerias Estratégicas',
-            description: 'Parceiros oficiais Lenovo, Microsoft, Veeam, Virtuozzo, IBM, VMware, RedHat e principais fabricantes do mercado',
+            description: 'Relacionamento com os principais fabricantes e distribuidores do mercado',
             icon: '🤝'
         },
         {
@@ -157,7 +157,7 @@ export function ProposalDifferentialsPage({ themePrimary, themeAccent, brand = D
                     fontWeight: '600',
                     lineHeight: '1.6'
                 }}>
-                    <span style={{ color: accentColor, fontWeight: '700' }}>Mais de 15 anos</span> transformando infraestruturas de TI em vantagens competitivas
+                    <span style={{ color: accentColor, fontWeight: '700' }}>Compromisso</span> com resultados que geram vantagem competitiva
                 </p>
             </div>
 

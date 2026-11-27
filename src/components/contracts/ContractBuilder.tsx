@@ -36,7 +36,7 @@ IDENTIFICAÇÃO DAS PARTES
 
 CONTRATANTE: ${deal.company}, representada por ${deal.contact_name || '[NOME DO RESPONSÁVEL]'}, doravante denominada CONTRATANTE.
 
-CONTRATADA: IBM BRASIL / LENOVO TECNOLOGIA, doravante denominada CONTRATADA.
+CONTRATADA: [RAZÃO SOCIAL DA CONTRATADA], doravante denominada CONTRATADA.
 
 1. DO OBJETO
 1.1. O presente contrato tem como objeto o fornecimento dos produtos e serviços descritos na Proposta Comercial #${deal.id.slice(0, 8)}, anexa a este instrumento.
@@ -118,11 +118,11 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
                     <div className="mt-24 pt-12 border-t border-border flex justify-between items-end gap-12">
                         <div className="text-center flex-1">
                             <div className="h-24 flex items-center justify-center mb-4">
-                                <span className="text-muted-foreground font-serif italic text-metric-ui opacity-20">IBM Global Services</span>
+                                <span className="text-muted-foreground font-serif italic text-metric-ui opacity-20">Assinatura</span>
                             </div>
                             <div className="w-full border-b border-border mb-4 shadow-[0_1px_0_rgba(255,255,255,0.05)]"></div>
                             <p className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest">Contratada</p>
-                            <p className="text-metadata-ui text-primary font-bold mt-1 uppercase">IBM / Lenovo Technology</p>
+                            <p className="text-metadata-ui text-primary font-bold mt-1 uppercase">[Razão social da contratada]</p>
                         </div>
 
                         <div className="text-center flex-1">
