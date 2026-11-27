@@ -2,6 +2,10 @@
 # crm-infodive@5e3bf3dfcabba6200f02e53ffef0bce919e92675 (supabase/migrations).
 # Only change: 20240129000060_fix_deal_products_schema.sql renamed to
 # 20240129000061_fix_deal_products_schema.sql (duplicate version).
+# Hashes below are always the certified source bytes. One file is adapted in
+# the destination and verified separately by test/platform-database-baseline:
+# 20260310144500_secure_invoice_storage.sql guards ALTER TABLE storage.objects
+# (storage.objects is owned by supabase_storage_admin in current Supabase).
 f328bad043f76efea2c7de9999bb6ad1de12b358f5481f3ff8f83e81183c609f  20240129000000_create_activities.sql
 c24b04e4e78eb9517961d5c9e43ad1199dd379ee63231c234f881801dcc31bb0  20240129000001_complete_schema.sql
 7b935dc11f3875052746f40f6d455679b3c8a1026c5241bba34a530356934f27  20240129000005_disable_rls.sql

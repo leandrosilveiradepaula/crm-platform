@@ -6,7 +6,17 @@ ON CONFLICT (id) DO NOTHING;
 
 -- Enable RLS on storage.objects
 -- (Assuming it's already enabled, but let's be sure)
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+-- crm-platform adaptation: current Supabase images make storage.objects owned
+-- by supabase_storage_admin with RLS already enabled, so an unconditional
+-- ALTER TABLE fails for the migration role (SQLSTATE 42501). Same end state:
+-- RLS is enabled only if it is not already.
+DO $$
+BEGIN
+  IF NOT (SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'storage' AND c.relname = 'objects') THEN
+    EXECUTE 'ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY';
+  END IF;
+END $$;
 
 -- 1. Policy for users to upload invoices to their organization folder
 CREATE POLICY "Users can upload invoices to their organization folder" 

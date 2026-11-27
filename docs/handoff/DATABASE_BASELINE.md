@@ -13,7 +13,7 @@ O QA autenticado certificado na origem rodou sobre um schema sintético (`docs/u
 
 ## Solução no destino
 
-- As 75 migrations históricas continuam **byte a byte iguais** à origem (`supabase/HISTORICAL_MIGRATIONS.sha256`, verificado por `test/platform-database-baseline.test.ts`). Única mudança: `fix_deal_products_schema` passou a `20240129000061`, preservando a ordem lexical.
+- As 75 migrations históricas continuam **byte a byte iguais** à origem (`supabase/HISTORICAL_MIGRATIONS.sha256`, verificado por `test/platform-database-baseline.test.ts`). Mudanças: `fix_deal_products_schema` passou a `20240129000061`, preservando a ordem lexical; e `20260310144500_secure_invoice_storage.sql` teve o `ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY` envolvido em um bloco condicional. Nas imagens atuais do Supabase, `storage.objects` pertence a `supabase_storage_admin` e já vem com RLS ativa, e o comando incondicional falha com `must be owner of table objects` (SQLSTATE 42501). O estado final é o mesmo (RLS ativa, bucket privado e as três políticas). O manifesto guarda o hash original e o teste confere o hash adaptado.
 - Quatro migrations de reconstrução, todas idempotentes (`IF NOT EXISTS`), sem dados, sem políticas novas, sem grant para `anon`, aplicadas antes da RLS definitiva:
   - `20260303235900_platform_untracked_baseline_tables.sql`: `profiles.organization_id` e tabelas que migrations de março já esperavam.
   - `20261026204000_platform_untracked_email_templates.sql`: criada depois dos laços de política legados (que usavam `user_metadata`, rejeitado pela RLS definitiva).
