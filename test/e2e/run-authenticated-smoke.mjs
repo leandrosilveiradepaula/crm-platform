@@ -1189,10 +1189,17 @@ try {
                     phase = 'base-layout';
                     await assertLayout(page);
                     if (local && profileIndex === 0 && ['/service-desk', '/service-desk/knowledge'].includes(route)) {
-                        // The isolated schema does not provide Service Desk data.
-                        // Its genuine unavailable screen must render successfully.
-                        const unavailable = page.getByRole('alert').filter({ hasText: 'Acesso indisponível' });
-                        await unavailable.getByRole('heading', { name: 'Acesso indisponível' }).waitFor({ state: 'visible', timeout: 8000 });
+                        // The platform QA runs on the database built from the
+                        // repository migrations, which include the Service Desk
+                        // module. The real workspace must render, never the
+                        // unavailable fallback.
+                        const workspaceText = route === '/service-desk'
+                            ? 'Chamados vinculados aos clientes e contratos já autorizados no CRM.'
+                            : 'Artigos vinculados à organização e à autenticação existentes no CRM.';
+                        await page.getByText(workspaceText, { exact: true }).first().waitFor({ state: 'visible', timeout: 12_000 });
+                        if (await page.getByText('Acesso indisponível').count() !== 0) {
+                            throw new Error('LOCAL_QA_SERVICE_DESK_UNAVAILABLE: ' + route);
+                        }
                     }
                     if (route === '/dashboard') {
                         await assertDashboardDragHandles(page, viewport.name);
