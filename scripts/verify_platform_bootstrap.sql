@@ -5,6 +5,7 @@ DO $verify$
 DECLARE
   missing text;
   offenders text;
+  row_count bigint;
   required text[] := ARRAY[
     'profiles','accounts','account_contacts','account_branches','activities','leads','deals',
     'deal_products','deal_activities','deal_rooms','products','pipeline_stages','app_settings',
@@ -43,6 +44,12 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('anon', p.oid, 'EXECUTE');
   IF offenders IS NOT NULL THEN RAISE EXCEPTION 'PLATFORM_BOOTSTRAP_ANON_DEFINER_EXECUTE: %', offenders; END IF;
+
+  -- A fresh platform database must hold no rows (it runs before fixtures).
+  FOR offenders IN SELECT format('%I.%I', schemaname, relname) FROM pg_stat_user_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('SELECT count(*) FROM %s', offenders) INTO row_count;
+    IF row_count > 0 THEN RAISE EXCEPTION 'PLATFORM_BOOTSTRAP_NOT_EMPTY: % has % rows', offenders, row_count; END IF;
+  END LOOP;
 
   RAISE NOTICE 'PLATFORM_BOOTSTRAP_VERIFY=PASS tables=% policies=%',
     (SELECT count(*) FROM pg_tables WHERE schemaname='public'),

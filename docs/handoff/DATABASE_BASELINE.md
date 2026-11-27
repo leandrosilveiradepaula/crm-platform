@@ -24,7 +24,9 @@ O QA autenticado certificado na origem rodou sobre um schema sintético (`docs/u
 
 ## Evidência local (ambiente do agente, não Supabase real)
 
-PostgreSQL 16.15 descartável com stub do Supabase: 79/79 migrations aplicadas, 48 tabelas, 88 políticas, verificador PASS, fixtures sintéticas aplicadas sobre o schema migrado. **A prova oficial é o CI** (`crm-b4-local-authenticated.yml`): `supabase start` aplica as migrations num Supabase local real, o verificador roda antes de qualquer fixture, o número de migrations aplicadas tem de bater com os arquivos, e só então o QA autenticado roda sobre esse banco.
+- `20261028000000_platform_remove_legacy_seed_rows.sql` (última): a `20260220120000` semeia uma configuração "Minha Empresa" e cinco etapas de pipeline, e a `20260224000000` as atribui ao tenant de fallback legado da origem. Num banco novo esse tenant não existe, então as linhas não pertencem a ninguém e levariam o id do tenant da origem para toda instalação. A migration remove só essas linhas e só se nenhum perfil pertencer ao tenant. O verificador agora também exige banco vazio antes das fixtures (`PLATFORM_BOOTSTRAP_NOT_EMPTY`).
+
+PostgreSQL 16.15 descartável com stub do Supabase: 80/80 migrations aplicadas, 48 tabelas, 88 políticas, verificador PASS, fixtures sintéticas aplicadas sobre o schema migrado. No CI com Supabase real (CLI v2, PostgreSQL 17), 79/79 aplicadas e verificador PASS em `8f287a1`, depois da adaptação da migration de storage. **A prova oficial é o CI** (`crm-b4-local-authenticated.yml`): `supabase start` aplica as migrations num Supabase local real, o verificador roda antes de qualquer fixture, o número de migrations aplicadas tem de bater com os arquivos, e só então o QA autenticado roda sobre esse banco.
 
 ## Riscos e limites
 

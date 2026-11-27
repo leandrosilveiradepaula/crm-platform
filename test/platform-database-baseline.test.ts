@@ -46,7 +46,7 @@ describe('platform database baseline', () => {
             expect(actual, name).toBe(ADAPTED_HISTORICAL[name]?.adapted ?? hash);
             if (ADAPTED_HISTORICAL[name]) expect(hash, name).toBe(ADAPTED_HISTORICAL[name].source);
         }
-        expect(files).toHaveLength(75 + reconstruction.length);
+        expect(files).toHaveLength(75 + reconstruction.length + 1); // + legacy seed cleanup
     });
 
     it('orders reconstruction migrations before the authoritative tenant RLS', () => {
@@ -68,6 +68,15 @@ describe('platform database baseline', () => {
         const verify = readFileSync('scripts/verify_platform_bootstrap.sql', 'utf8');
         for (const gate of ['PLATFORM_BOOTSTRAP_MISSING_TABLES', 'PLATFORM_BOOTSTRAP_RLS_DISABLED',
             'PLATFORM_BOOTSTRAP_ANON_TABLE_GRANTS', 'PLATFORM_BOOTSTRAP_DEFINER_WITHOUT_SEARCH_PATH',
-            'PLATFORM_BOOTSTRAP_ANON_DEFINER_EXECUTE']) expect(verify).toContain(gate);
+            'PLATFORM_BOOTSTRAP_ANON_DEFINER_EXECUTE', 'PLATFORM_BOOTSTRAP_NOT_EMPTY']) expect(verify).toContain(gate);
+    });
+
+    it('removes the source legacy-tenant seed rows only on a database where that tenant is unused', () => {
+        const name = '20261028000000_platform_remove_legacy_seed_rows.sql';
+        expect(files[files.length - 1]).toBe(name);
+        const sql = readFileSync(`${dir}/${name}`, 'utf8');
+        expect(sql).toContain('FROM public.profiles WHERE organization_id = legacy');
+        expect(sql).not.toMatch(/\b(INSERT|UPDATE|ALTER|GRANT|CREATE POLICY|DROP)\b/);
+        expect(sql.match(/DELETE FROM/g)).toHaveLength(2);
     });
 });
