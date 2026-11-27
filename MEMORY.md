@@ -26,7 +26,7 @@ Correções que o Supabase real (CLI v2, PostgreSQL 17) exigiu além do replay l
 
 Resultado no CI em `5005be0`: 80/80 migrations aplicadas, verificador PASS (48 tabelas, 88 políticas), matriz autenticada 458 verificações em 4 perfis, jornadas de produto 33/33, validação (tsc, 520 testes, build, render PDF, WCAG, diff), RLS e Service Desk em Postgres 16: todos verdes. Artefato de evidência visual gerado no CI; o ambiente do agente não consegue baixá-lo, então a revisão das capturas fica com uma pessoa.
 
-Limites: schema reconstruído não confirmado contra dump da origem; lane hospedada desligada; vocabulário de revenda de TI preservado; organizações novas começam sem etapas de pipeline padrão (as fixtures de QA criam as suas); rotação das chaves da origem adiada pelo proprietário.
+Limites: schema reconstruído não confirmado contra dump da origem; lane hospedada desligada; vocabulário de revenda de TI preservado; organizações novas não recebem linhas de etapas, e a aplicação usa as etapas padrão do código (`SettingsService` `DEFAULT_STAGES`); rotação das chaves da origem adiada pelo proprietário.
 
 ## Next action
 
