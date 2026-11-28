@@ -27,6 +27,7 @@ import { useProposalPpt } from '@/hooks/useProposalPpt';
 import { useProposalDocx } from '@/hooks/useProposalDocx';
 import { getOrganizationTheme } from '@/app/actions/theme-actions';
 import type { Deal } from '@/types/deal';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProposalGeneratorWizardProps {
     deal: Deal;
@@ -37,6 +38,7 @@ interface ProposalGeneratorWizardProps {
 }
 
 export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, distributors = [] }: ProposalGeneratorWizardProps) {
+    const vocabulary = useVocabulary();
     const {
         selectedTemplate,
         config,
@@ -201,7 +203,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                                         value={config.customTitle}
                                         onChange={(e) => updateConfig({ customTitle: e.target.value })}
                                         className="w-full bg-muted border border-border rounded-[var(--radius-panel)] px-4 py-3 text-body-ui focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
-                                        placeholder="Ex: Proposta de Infraestrutura e Licenciamento"
+                                        placeholder={`Ex: ${vocabulary.proposalTitle}`}
                                     />
                                     <p className="text-metadata-ui text-muted-foreground tracking-normal font-medium">Este título aparecerá em destaque na capa do PDF.</p>
                                 </div>
@@ -225,16 +227,16 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                                     color="text-primary"
                                 />
                                 <ConfigToggle
-                                    label="Infraestrutura Hardware"
-                                    description="Specs detalhadas dos equipamentos"
+                                    label={vocabulary.lineHardwareGroup}
+                                    description="Especificações detalhadas dos itens"
                                     icon={Zap}
                                     checked={config.includeHardware}
                                     onChange={(c: boolean) => updateConfig({ includeHardware: c })}
                                     color="text-warning-readable"
                                 />
                                 <ConfigToggle
-                                    label="Software & Licenças"
-                                    description="Detalhamento de licenciamento"
+                                    label={vocabulary.lineSoftwareGroup}
+                                    description={`Detalhamento: ${vocabulary.lineSoftware.toLowerCase()}`}
                                     icon={Globe}
                                     checked={config.includeSoftware}
                                     onChange={(c: boolean) => updateConfig({ includeSoftware: c })}

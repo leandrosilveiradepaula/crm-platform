@@ -1,6 +1,8 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
 import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { splitAccentTitle, usesItResellerVocabulary } from '@/config/vocabulary';
 import type { Deal, DealProduct } from '@/types/deal';
 import { ProposalSoftwareMainHighlight, ProposalSoftwareAdditional } from './ProposalSoftwareComponents';
 import { isSoftware, isHardware, isSupport } from '@/utils/productClassification';
@@ -16,6 +18,8 @@ interface ProposalSoftwarePageProps {
 }
 
 export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, simplifiedProductNames = {}, themePrimary, themeAccent, brand = DEFAULT_ORGANIZATION_BRAND, layout = 'portrait' }: ProposalSoftwarePageProps & { layout?: 'portrait' | 'landscape' }) {
+    const vocabulary = useVocabulary();
+    const itReseller = usesItResellerVocabulary(vocabulary);
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -37,8 +41,9 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
     if (softwareProducts.length === 0) return null;
 
     // Dynamic section title based on scenario
-    const sectionTitle = isSWOnly ? 'Soluções' : 'Software';
-    const sectionAccent = isSWOnly ? 'Licenciamento' : 'Licenciamento';
+    const [sectionTitle, sectionAccent] = itReseller
+        ? [isSWOnly ? 'Soluções &' : 'Software &', 'Licenciamento']
+        : splitAccentTitle(vocabulary.lineSoftwareGroup);
 
     // Main software (first or most expensive)
     const mainSoftware = softwareProducts.length > 0
@@ -47,7 +52,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
         )
         : null;
 
-    const softwareName = mainSoftware?.name || 'Licenciamento Corporativo';
+    const softwareName = mainSoftware?.name || (itReseller ? 'Licenciamento Corporativo' : vocabulary.lineSoftwareGroup);
 
     // Pagination logic for "Additional Software"
     const additionalItems = softwareProducts.filter(p => p.id !== mainSoftware?.id);
@@ -68,7 +73,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
     const tiles = benefitTiles && benefitTiles.length > 0
         ? benefitTiles
         : [
-            { value: "100%", label: "Licenciamento Legal" },
+            { value: "100%", label: itReseller ? "Licenciamento Legal" : "Conformidade" },
             { value: "24/7", label: "Suporte Especializado" },
             { value: "HIGH", label: "Performance & Valor" }
         ];
@@ -108,7 +113,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
                         <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                     </div>
                     <h1 style={{ fontSize: '32px', fontWeight: '800', color: primaryColor, marginBottom: '8px', letterSpacing: '-1px' }}>
-                        {sectionTitle} & <span style={{ color: accentColor }}>{sectionAccent}</span>
+                        {sectionTitle} <span style={{ color: accentColor }}>{sectionAccent}</span>
                         {totalPages > 1 && <span style={{ fontSize: '16px', color: proposalDocumentPrimitives.slate500, marginLeft: '12px', fontWeight: '400' }}>({1}/{totalPages})</span>}
                     </h1>
                     <div style={{ width: '40px', height: '4px', backgroundColor: accentColor, borderRadius: '2px', marginBottom: '16px' }} />
@@ -186,7 +191,7 @@ export function ProposalSoftwarePage({ deal, softwareHighlights, benefitTiles, s
                             <img src={brand.logoUrl} alt={brand.displayName} style={{ height: '42px' }} />
                         </div>
                         <h1 style={{ fontSize: '32px', fontWeight: '800', color: primaryColor, marginBottom: '8px', letterSpacing: '-1px' }}>
-                            {sectionTitle} & <span style={{ color: accentColor }}>{sectionAccent}</span>
+                            {sectionTitle} <span style={{ color: accentColor }}>{sectionAccent}</span>
                             <span style={{ fontSize: '16px', color: proposalDocumentPrimitives.slate500, marginLeft: '12px', fontWeight: '400' }}>({index + 2}/{totalPages})</span>
                         </h1>
                         <div style={{ width: '40px', height: '4px', backgroundColor: accentColor, borderRadius: '2px', marginBottom: '16px' }} />

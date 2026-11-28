@@ -1464,12 +1464,12 @@ try {
                             status: commandIssues ? 'failed' : 'passed',
                         });
                     }
-                    // The actual Dashboard header mounts the Watson AI drawer.
+                    // The actual Dashboard header mounts the Assistente IA drawer.
                     // Exercise open/close and axe in the real isolated CRM without
                     // submitting prompts or calling any external AI provider.
                     if (local && profileIndex === 0 && route === '/dashboard') {
-                        await page.getByRole('button', { name: 'Watson AI' }).first().click();
-                        const assistantDialog = page.getByRole('dialog', { name: 'Watson AI' });
+                        await page.getByRole('button', { name: 'Assistente IA' }).first().click();
+                        const assistantDialog = page.getByRole('dialog', { name: 'Assistente IA' });
                         await assistantDialog.waitFor({ state: 'visible', timeout: 8_000 });
                         const assistantAxe = await runAxe(page, source);
                         const assistantIssues = assistantAxe.violationsCount + assistantAxe.incompleteCount;
@@ -1498,13 +1498,13 @@ try {
                         await page.keyboard.press('Escape');
                         await assistantDialog.waitFor({ state: 'hidden', timeout: 7_000 });
                         const focusRestored = await page.evaluate(() =>
-                            document.activeElement?.getAttribute('title') === 'Watson AI');
+                            document.activeElement?.getAttribute('title') === 'Assistente IA');
                         if (!focusRestored) {
                             throw new Error('AI_DRAWER_FOCUS_RESTORE_FAILED: trigger did not regain focus.');
                         }
-                        await page.getByRole('button', { name: 'Watson AI' }).first().click();
+                        await page.getByRole('button', { name: 'Assistente IA' }).first().click();
                         await assistantDialog.waitFor({ state: 'visible', timeout: 7_000 });
-                        await page.getByRole('button', { name: 'Fechar Watson AI' }).click();
+                        await page.getByRole('button', { name: 'Fechar Assistente IA' }).click();
                         await assistantDialog.waitFor({ state: 'hidden', timeout: 7_000 });
                         profileResult.checks.push({
                             route, state: 'ai-drawer', viewport: viewport.name, theme,

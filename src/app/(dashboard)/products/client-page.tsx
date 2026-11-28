@@ -17,6 +17,7 @@ import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { FilterBar } from '@/components/layout/FilterBar';
 import { DirectoryResults } from '@/components/layout/DirectoryResults';
 import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProductsClientPageProps {
     initialProducts: Product[];
@@ -24,6 +25,7 @@ interface ProductsClientPageProps {
 }
 
 export default function ProductsClientPage({ initialProducts, manufacturers }: ProductsClientPageProps) {
+    const vocabulary = useVocabulary();
     const router = useRouter();
     const [searchTerm, setSearchTerm] = useState('');
     const [filterBrand, setFilterBrand] = useState('all');
@@ -103,9 +105,9 @@ export default function ProductsClientPage({ initialProducts, manufacturers }: P
             border: "border-info dark:border-info/50"
         },
         {
-            label: "Fabricantes",
+            label: vocabulary.manufacturerPlural,
             value: existingBrands.length,
-            description: "Marcas e Vendors",
+            description: "Cadastrados no catálogo",
             icon: Shield,
             color: "text-success-readable dark:text-success-readable",
             gradient: "from-success-subtle to-white dark:from-success/20",
@@ -129,7 +131,7 @@ export default function ProductsClientPage({ initialProducts, manufacturers }: P
             {/* Header */}
             <PageHeader 
                 title="Catálogo de Produtos" 
-                description="Gerencie o portfólio de hardware, software e serviços."
+                description="Gerencie o portfólio de produtos, licenças e serviços."
             >
                 <div className="flex flex-wrap gap-2">
                     <Button variant="outline">
@@ -150,7 +152,7 @@ export default function ProductsClientPage({ initialProducts, manufacturers }: P
                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                     <ThemeInput
                         aria-label="Buscar produtos"
-                        placeholder="Buscar por nome, SKU ou fabricante..."
+                        placeholder={`Buscar por nome, ${vocabulary.productCodeShort.toLowerCase()} ou ${vocabulary.manufacturer.toLowerCase()}...`}
                         className="h-10 w-full pl-11"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { DEFAULT_VOCABULARY, type BusinessVocabulary } from '@/config/vocabulary';
 import { Document } from '@react-pdf/renderer';
 import type { SectionId, EditableTexts, EditorConfig } from '@/hooks/useProposalEditorState';
 import { PdfCoverPage } from './PdfCoverPage';
@@ -41,6 +42,9 @@ interface ProposalPdfDocumentProps {
 
     // Organization identity (name, legal data, logo)
     brand?: OrganizationBrand;
+
+    // Organization business vocabulary (labels only)
+    vocabulary?: BusinessVocabulary;
 }
 
 export function ProposalPdfDocument({
@@ -58,6 +62,7 @@ export function ProposalPdfDocument({
     themePrimary,
     themeAccent,
     brand = DEFAULT_ORGANIZATION_BRAND,
+    vocabulary = DEFAULT_VOCABULARY,
     objectives,
     simplifiedProductNames,
 }: ProposalPdfDocumentProps) {
@@ -74,6 +79,7 @@ export function ProposalPdfDocument({
         cover: (
             <PdfCoverPage
                 brand={brand}
+                vocabulary={vocabulary}
                 dealTitle={dealTitle}
                 companyName={companyName}
                 date={today}
@@ -105,6 +111,7 @@ export function ProposalPdfDocument({
         hardware: (
             <PdfHardwarePage 
                 brand={brand}
+                vocabulary={vocabulary}
                 products={sortedProducts}
                 simplifiedProductNames={simplifiedProductNames}
                 pdfColors={pdfColors}
@@ -114,6 +121,7 @@ export function ProposalPdfDocument({
         software: (
             <PdfSoftwarePage
                 brand={brand}
+                vocabulary={vocabulary}
                 products={sortedProducts}
                 simplifiedProductNames={simplifiedProductNames}
                 softwareHighlights={softwareHighlights}
@@ -125,6 +133,7 @@ export function ProposalPdfDocument({
         investment: (
             <PdfInvestmentPage
                 brand={brand}
+                vocabulary={vocabulary}
                 products={sortedProducts}
                 simplifiedProductNames={simplifiedProductNames}
                 showBillingInfo={config.showBillingInfo}

@@ -37,7 +37,7 @@ export interface DistributorOrderExtraData {
 
 export class DistributorOrderService {
     /**
-     * Generates an Ingram HW Order Excel file for a specific deal using ExcelJS to preserve formatting.
+     * Generates the supplier order Excel file (installation-provided template) for a specific deal using ExcelJS to preserve formatting.
      */
     static async generateIngramHWOrder(
         dealId: string,
@@ -46,7 +46,7 @@ export class DistributorOrderService {
     ): Promise<{ buffer: Buffer, fileName: string }> {
         // 1. Fetch Deal Data
         const deal = await DealService.getDealDetails('system', dealId, organizationId);
-        if (!deal) throw new Error('Não foi possível processar o pedido do distribuidor.');
+        if (!deal) throw new Error('Não foi possível processar o pedido do parceiro de faturamento.');
 
         // 2. Fetch Organization Settings
         const org = await SettingsService.getOrgSettings(organizationId);
@@ -60,7 +60,7 @@ export class DistributorOrderService {
             : path.join(process.cwd(), 'docs', 'templates', 'distributor-order-hw.xlsx');
 
         if (!fs.existsSync(templatePath)) {
-            throw new Error('Não foi possível processar o pedido do distribuidor.');
+            throw new Error('Não foi possível processar o pedido do parceiro de faturamento.');
         }
 
         const workbook = new ExcelJS.Workbook();
@@ -68,7 +68,7 @@ export class DistributorOrderService {
         await workbook.xlsx.load(fileBuffer as unknown as any);
 
         const worksheet = workbook.getWorksheet("Pedido HW");
-        if (!worksheet) throw new Error('Não foi possível processar o pedido do distribuidor.');
+        if (!worksheet) throw new Error('Não foi possível processar o pedido do parceiro de faturamento.');
 
         // 4. Fill Dealer Data (Revenda)
         worksheet.getCell('B9').value = extraData?.dealerName || org.name || '';
@@ -169,7 +169,7 @@ export class DistributorOrderService {
 
         // 9. Generate Descriptive Filename
         const accountName = deal.account?.name?.replace(/[^a-zA-Z0-9]/g, '_') || 'Cliente';
-        const fileName = `Pedido_Ingram_${accountName}_${deal.id.substring(0, 8)}.xlsx`;
+        const fileName = `Pedido_${accountName}_${deal.id.substring(0, 8)}.xlsx`;
 
         return { buffer, fileName };
     }

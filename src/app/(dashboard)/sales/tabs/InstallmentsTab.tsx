@@ -232,7 +232,7 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                             </DialogTitle>
                         </DialogHeader>
                         <div className="py-4 space-y-4">
-                            <p className="text-metadata-ui text-muted-foreground font-medium">Cole o texto do extrato bancário para que a IA Watson cruze os dados automaticamente.</p>
+                            <p className="text-metadata-ui text-muted-foreground font-medium">Cole o texto do extrato bancário para que a IA cruze os dados automaticamente.</p>
                             <Textarea
                                 placeholder="Ex: 10/05 PIX RECEBIDO - JOAO SILVA R$ 1.500,00..."
                                 className="min-h-[200px] bg-background/50 text-metadata-ui font-mono leading-relaxed rounded-[var(--radius-panel)] border-border focus:ring-primary/20"
@@ -274,7 +274,7 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                                         className="text-metadata-ui font-black tracking-normal gap-2 bg-primary hover:bg-primary/90 h-11 px-8 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-primary/20"
                                     >
                                         {isAnalyzing ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-white/30 border-t-white" /> : <Sparkles className="w-4 h-4" />}
-                                        {isAnalyzing ? 'Analisando...' : 'Analisar com Watson IA'}
+                                        {isAnalyzing ? 'Analisando...' : 'Analisar com IA'}
                                     </Button>
                                 )}
                             </div>

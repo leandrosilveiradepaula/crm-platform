@@ -18,12 +18,12 @@ export function ProposalDifferentialsPage({ themePrimary, themeAccent, brand = D
     const differentials = [
         {
             title: 'Expertise Técnica Comprovada',
-            description: 'Equipe certificada com anos de experiência em infraestrutura crítica e soluções enterprise',
+            description: 'Equipe experiente em projetos de missão crítica e soluções corporativas',
             icon: '🎯'
         },
         {
             title: 'Parcerias Estratégicas',
-            description: 'Relacionamento com os principais fabricantes e distribuidores do mercado',
+            description: 'Relacionamento próximo com os principais parceiros do mercado',
             icon: '🤝'
         },
         {

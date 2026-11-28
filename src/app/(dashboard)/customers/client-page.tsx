@@ -20,12 +20,15 @@ import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { FilterBar } from '@/components/layout/FilterBar';
 import { DirectoryResults } from '@/components/layout/DirectoryResults';
 import { ImportCustomersModal } from '@/components/customers/ImportCustomersModal';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { RELATIONSHIP_TYPE_MANUFACTURER, RELATIONSHIP_TYPE_SUPPLIER } from '@/config/vocabulary';
 
 interface CustomersClientPageProps {
     initialAccounts: Account[];
 }
 
 export default function CustomersClientPage({ initialAccounts }: CustomersClientPageProps) {
+    const vocabulary = useVocabulary();
     const router = useRouter();
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState('Todos');
@@ -208,8 +211,8 @@ export default function CustomersClientPage({ initialAccounts }: CustomersClient
                         <SelectContent className="bg-popover border-border text-popover-foreground">
                             <SelectItem value="Todos">Relacionamento: Todos</SelectItem>
                             <SelectItem value="Cliente">Cliente</SelectItem>
-                            <SelectItem value="Fabricante">Fabricante</SelectItem>
-                            <SelectItem value="Distribuidor">Distribuidor</SelectItem>
+                            <SelectItem value={RELATIONSHIP_TYPE_MANUFACTURER}>{vocabulary.manufacturer}</SelectItem>
+                            <SelectItem value={RELATIONSHIP_TYPE_SUPPLIER}>{vocabulary.supplier}</SelectItem>
                             <SelectItem value="Parceiro">Parceiro</SelectItem>
                             <SelectItem value="Outro">Outro</SelectItem>
                         </SelectContent>

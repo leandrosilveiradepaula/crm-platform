@@ -6,6 +6,8 @@ import { Deal } from '@/types/deal';
 import { Account, AccountContact } from '@/types/account';
 import { Contact } from '@/types/contact';
 import { toast } from 'sonner';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { RELATIONSHIP_TYPE_SUPPLIER } from '@/config/vocabulary';
 
 interface PartnersTabProps {
     deal: Deal;
@@ -25,6 +27,7 @@ export const PartnersTab = ({
     allAccounts = [],
     allContacts = [],
 }: PartnersTabProps) => {
+    const vocabulary = useVocabulary();
     const [selectedDistributor, setSelectedDistributor] = useState<string>(deal.distributor_id || '');
     const [selectedDistributorContact, setSelectedDistributorContact] = useState<string>(deal.distributor_contact_id || '');
     const [selectedManufacturerContact, setSelectedManufacturerContact] = useState<string>(deal.manufacturer_contact_id || '');
@@ -32,7 +35,7 @@ export const PartnersTab = ({
     // Distributors: prefer prop list (server), fall back to filtering allAccounts
     const distributors = propDistributors.length > 0
         ? propDistributors
-        : allAccounts.filter((a) => a.relationship_type === 'Distribuidor');
+        : allAccounts.filter((a) => a.relationship_type === RELATIONSHIP_TYPE_SUPPLIER);
 
     const selectedDistributorObj = distributors.find((d) => d.id === selectedDistributor);
 
@@ -93,8 +96,8 @@ export const PartnersTab = ({
         setSelectedDistributorContact('');
         try {
             await updateDeal(deal.id, { distributor_id: id || null, distributor_contact_id: null });
-            toast.success('Distribuidor atualizado!');
-        } catch { toast.error('Erro ao atualizar distribuidor'); }
+            toast.success(`${vocabulary.supplier}: vínculo atualizado!`);
+        } catch { toast.error(`Erro ao atualizar ${vocabulary.supplier.toLowerCase()}`); }
     };
 
     const handleDistributorContactChange = async (id: string) => {
@@ -109,7 +112,7 @@ export const PartnersTab = ({
         setSelectedManufacturerContact(id);
         try {
             await updateDeal(deal.id, { manufacturer_contact_id: id || null });
-            toast.success('Contato do fabricante atualizado!');
+            toast.success(`Contato (${vocabulary.manufacturer.toLowerCase()}) atualizado!`);
         } catch { toast.error('Erro ao atualizar contato'); }
     };
 
@@ -155,7 +158,7 @@ export const PartnersTab = ({
     return (
         <div
             role="region"
-            aria-label="Parceiros e distribuidores da oportunidade"
+            aria-label={`Parceiros e ${vocabulary.supplierPlural.toLowerCase()} da oportunidade`}
             tabIndex={0}
             className="flex h-full min-w-0 flex-col space-y-6 overflow-y-auto p-4 sm:p-6 lg:p-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -163,7 +166,7 @@ export const PartnersTab = ({
                 <div className="p-2 bg-info-subtle rounded-[var(--radius-panel)]"><Globe className="h-6 w-6 text-primary" /></div>
                 <div>
                     <h3 className="ds-type-section-title font-[var(--ds-type-control-weight)] text-foreground">Ecosistema de Parceiros</h3>
-                    <p className="ds-type-body text-muted-foreground">Gerencie os fabricantes e distribuidores envolvidos.</p>
+                    <p className="ds-type-body text-muted-foreground">Gerencie {vocabulary.manufacturerPlural.toLowerCase()} e {vocabulary.supplierPlural.toLowerCase()} envolvidos.</p>
                 </div>
             </div>
 
@@ -177,15 +180,15 @@ export const PartnersTab = ({
 
                     <div className="bg-card border border-border rounded-[var(--radius-panel)] p-6 space-y-5">
                         <div className="space-y-2">
-                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Distribuidor Selecionado</label>
+                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">{vocabulary.supplier} selecionado</label>
                             <div className="relative">
                                 <select
-                                    aria-label="Selecionar distribuidor" className="w-full bg-muted/50 border border-border rounded-[var(--radius-panel)] px-4 py-3 ds-type-body text-foreground outline-none appearance-none cursor-pointer hover:bg-muted disabled:opacity-60 disabled:cursor-default pr-8 focus:ring-2 focus:ring-success/20"
+                                    aria-label={`Selecionar ${vocabulary.supplier.toLowerCase()}`} className="w-full bg-muted/50 border border-border rounded-[var(--radius-panel)] px-4 py-3 ds-type-body text-foreground outline-none appearance-none cursor-pointer hover:bg-muted disabled:opacity-60 disabled:cursor-default pr-8 focus:ring-2 focus:ring-success/20"
                                     value={selectedDistributor}
                                     onChange={e => handleDistributorChange(e.target.value)}
                                     disabled={!isEditing}
                                 >
-                                    <option value="">Selecione um Distribuidor...</option>
+                                    <option value="">Selecionar {vocabulary.supplier.toLowerCase()}...</option>
                                     {distributors.map((d: any) => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}
@@ -224,7 +227,7 @@ export const PartnersTab = ({
                         )}
 
                         {!selectedDistributorObj && !isEditing && (
-                            <p className="text-center py-4 ds-type-metadata text-muted-foreground italic">Nenhum distribuidor vinculado.</p>
+                            <p className="text-center py-4 ds-type-metadata text-muted-foreground italic">Nenhum vínculo com {vocabulary.supplier.toLowerCase()}.</p>
                         )}
                     </div>
                 </div>
@@ -233,7 +236,7 @@ export const PartnersTab = ({
                 <div className="space-y-6">
                     <div className="flex items-center gap-2 pb-4 border-b border-border">
                         <Building2 className="h-5 w-5 text-primary" />
-                        <h4 className="font-[var(--ds-type-control-weight)] text-primary tracking-normal ds-type-metadata">Fabricantes Identificados</h4>
+                        <h4 className="font-[var(--ds-type-control-weight)] text-primary tracking-normal ds-type-metadata">{vocabulary.manufacturerPlural} identificados</h4>
                     </div>
 
                     <div className="space-y-4">
@@ -263,7 +266,7 @@ export const PartnersTab = ({
 
                                     {!isVirtual && isFirst && (
                                         <div className="space-y-2 border-t border-border/50 pt-4">
-                                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Contato no Fabricante</label>
+                                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Contato ({vocabulary.manufacturer.toLowerCase()})</label>
                                             <ContactSelect
                                                 value={selectedManufacturerContact}
                                                 onChange={handleManufacturerContactChange}
@@ -288,14 +291,14 @@ export const PartnersTab = ({
                             );
                         }) : (
                             <div className="text-center p-8 bg-muted/30 rounded-[var(--radius-panel)] border-2 border-dashed border-border">
-                                <p className="ds-type-body text-muted-foreground font-[var(--ds-type-label-weight)]">Nenhum fabricante identificado.</p>
-                                <p className="ds-type-metadata text-muted-foreground mt-2">Adicione produtos com fabricantes conhecidos (IBM, Lenovo, etc).</p>
+                                <p className="ds-type-body text-muted-foreground font-[var(--ds-type-label-weight)]">Nenhum item com {vocabulary.manufacturer.toLowerCase()} identificado.</p>
+                                <p className="ds-type-metadata text-muted-foreground mt-2">Adicione produtos com {vocabulary.manufacturer.toLowerCase()} cadastrado no catálogo.</p>
                             </div>
                         )}
 
                         {isEditing && (
                             <button className="w-full py-3 border border-dashed border-border rounded-[var(--radius-panel)] ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground hover:text-foreground transition-all">
-                                + Adicionar Fabricante Manualmente
+                                + Adicionar {vocabulary.manufacturer.toLowerCase()} manualmente
                             </button>
                         )}
                     </div>

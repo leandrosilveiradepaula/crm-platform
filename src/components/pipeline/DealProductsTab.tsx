@@ -20,6 +20,7 @@ import { sortProductsHierarchically } from '@/utils/productSorting';
 import { normalizePricingModel } from './product-row/pricingModel';
 import { normalizeDealProductCurrencyFields } from '@/services/dealProductCurrencyPayload';
 import { normalizePresentInUsdState } from './product-row/presentInUsd';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface DealProductsTabProps {
     deal: Deal;
@@ -31,6 +32,7 @@ interface DealProductsTabProps {
 }
 
 export function DealProductsTab({ deal, setDeal, isEditing, setIsEditing, distributors = [], isLoading = false }: DealProductsTabProps) {
+    const vocabulary = useVocabulary();
     // Local State for Products Tab
     const [selectedProducts, setSelectedProducts] = useState<Set<string>>(new Set());
     const [expandedProducts, setExpandedProducts] = useState<Set<string>>(new Set());
@@ -460,7 +462,7 @@ export function DealProductsTab({ deal, setDeal, isEditing, setIsEditing, distri
                                         {isEditing && <span className="text-metadata-ui font-bold text-muted-foreground tracking-normal">Sel.</span>}
                                     </div>
                                 </th>
-                                <th className="px-4 py-5 text-left text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide">Produto / SKU</th>
+                                <th className="px-4 py-5 text-left text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide">Produto / {vocabulary.productCodeShort}</th>
                                 <th className="px-4 py-5 text-center text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide w-24">Qtd</th>
                                 <th className="px-4 py-5 text-right text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide w-32">Preço Unit.</th>
                                 <th className="px-6 py-5 text-right text-metadata-ui font-bold text-foreground uppercase tracking-wide w-32">Total</th>

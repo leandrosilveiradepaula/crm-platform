@@ -5,12 +5,14 @@ import { UserGoalData } from '@/types/goal';
 import { updateUserGoals } from '@/app/(dashboard)/goals/actions';
 import { DollarSign, TrendingUp, Calculator, Cpu, Code, Wrench } from 'lucide-react';
 import { CommissionSimulator } from '../CommissionSimulator';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface CommissionsTabProps {
     users: UserGoalData[];
 }
 
 export function CommissionsTab({ users }: CommissionsTabProps) {
+    const vocabulary = useVocabulary();
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
     const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
 
@@ -25,24 +27,24 @@ export function CommissionsTab({ users }: CommissionsTabProps) {
     const productTypes = [
         {
             key: 'hardware',
-            label: 'Hardware',
+            label: vocabulary.lineHardware,
             icon: Cpu,
             tone: 'primary',
-            description: 'Equipamentos físicos'
+            description: vocabulary.lineHardwareDescription
         },
         {
             key: 'software',
-            label: 'Software',
+            label: vocabulary.lineSoftware,
             icon: Code,
             tone: 'info',
-            description: 'Licenças e sistemas'
+            description: vocabulary.lineSoftwareDescription
         },
         {
             key: 'services',
-            label: 'Serviços',
+            label: vocabulary.lineService,
             icon: Wrench,
             tone: 'warning',
-            description: 'Consultoria e suporte'
+            description: vocabulary.lineServiceDescription
         },
     ] as const;
 

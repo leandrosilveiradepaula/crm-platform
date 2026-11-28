@@ -17,6 +17,8 @@ import {
     Save
 } from 'lucide-react';
 import { processInvoiceAction, getSalesDocumentSignedUrl, getSignedUrlForRawPath } from '@/app/(dashboard)/sales/actions';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { supplierPaidLabel } from '@/config/vocabulary';
 
 interface SalesOrderDetailsProps {
     order: SalesOrder;
@@ -25,6 +27,7 @@ interface SalesOrderDetailsProps {
 }
 
 export const SalesOrderDetails: React.FC<SalesOrderDetailsProps> = ({ order, onClose, onUpdate }) => {
+    const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
     const [invoiceUrl, setInvoiceUrl] = useState(order.invoice_url || '');
     const [uploading, setUploading] = useState(false);
@@ -47,7 +50,7 @@ export const SalesOrderDetails: React.FC<SalesOrderDetailsProps> = ({ order, onC
         { id: 'nf_emitida', label: 'NF Emitida', icon: FileText },
         { id: 'entregue', label: 'Entregue', icon: Truck },
         { id: 'cliente_pagou', label: 'Cliente Pagou', icon: CheckCircle2 },
-        { id: 'distribuidor_pagou', label: 'Distr. Pagou', icon: DollarSign },
+        { id: 'distribuidor_pagou', label: supplierPaidLabel(vocabulary), icon: DollarSign },
         { id: 'comissao_paga', label: 'Comissão Paga', icon: CheckCircle2 },
     ];
 

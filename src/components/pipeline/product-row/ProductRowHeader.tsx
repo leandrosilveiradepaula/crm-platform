@@ -142,7 +142,7 @@ export function ProductRowHeader({
                     <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                             <div className="min-w-0 flex-1">
-                                {/* Show display_name (proposal name) if set, otherwise show IBM name */}
+                                {/* Show display_name (proposal name) if set, otherwise show catalog name */}
                                 {product.display_name ? (
                                     <div className="min-w-0">
                                         <p className="font-bold text-foreground text-body-ui leading-tight tracking-tight truncate">{product.display_name}</p>

@@ -102,7 +102,7 @@ export const defaultAutomations: Automation[] = [
                 type: 'send_email',
                 config: {
                     template: 'welcome_lead',
-                    subject: 'Bem-vindo à IBM/Lenovo'
+                    subject: 'Boas-vindas'
                 }
             },
             {

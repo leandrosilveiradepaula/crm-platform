@@ -9,6 +9,7 @@ import {
     getProposalPricingLabels,
     type ProposalDisplayPricingGroup,
 } from './proposalDisplayValues';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProposalInvestmentTableProps {
     group: ProposalDisplayPricingGroup;
@@ -19,6 +20,7 @@ interface ProposalInvestmentTableProps {
 }
 
 export function ProposalInvestmentTable({ group, isSubtotal, simplifiedProductNames = {}, themePrimary, themeAccent }: ProposalInvestmentTableProps) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     return (
@@ -53,7 +55,7 @@ export function ProposalInvestmentTable({ group, isSubtotal, simplifiedProductNa
                 }}>
                     <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase' }}>Categoria</div>
                     <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase' }}>Descrição</div>
-                    <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase' }}>SKU / Part Number</div>
+                    <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase' }}>{vocabulary.productCode}</div>
                     <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase', textAlign: 'center' }}>Qtd</div>
                     <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase', textAlign: 'right' }}>Unitário</div>
                     <div style={{ color: accentColor, fontWeight: 'bold', fontSize: '9px', textTransform: 'uppercase', textAlign: 'right' }}>Investimento</div>
@@ -62,7 +64,7 @@ export function ProposalInvestmentTable({ group, isSubtotal, simplifiedProductNa
                 {group.items.map((item, index) => {
                     const product = item.product;
 
-                    let categoryLabel = product.category || getClassificationLabel(product);
+                    let categoryLabel = product.category || getClassificationLabel(product, vocabulary);
                     if (product.subcategory && !categoryLabel.includes(product.subcategory)) {
                         categoryLabel += ` - ${product.subcategory}`;
                     }
@@ -151,6 +153,7 @@ interface ProposalInvestmentOptionalsProps {
 }
 
 export function ProposalInvestmentOptionals({ optionalProducts, rootProducts, simplifiedProductNames = {}, themePrimary, themeAccent }: ProposalInvestmentOptionalsProps) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     const visibleOptionalProducts = optionalProducts.filter(p => p.is_visible_on_proposal !== false);
@@ -232,7 +235,7 @@ export function ProposalInvestmentOptionals({ optionalProducts, rootProducts, si
                                                         textTransform: 'uppercase',
                                                         border: `1px solid ${proposalDocumentPrimitives.green200}`
                                                     }}>
-                                                        Software
+                                                        {vocabulary.lineSoftware}
                                                     </span>
                                                 )}
                                                 {child.custom_label && (
@@ -251,7 +254,7 @@ export function ProposalInvestmentOptionals({ optionalProducts, rootProducts, si
                                                 )}
                                             </div>
                                             <div style={{ fontSize: '10px', color: proposalDocumentPrimitives.slate500, marginTop: '1px', fontWeight: '500' }}>
-                                                {child.category || getClassificationLabel(child)} - Qtd: {displayItem.quantity} - Unit.: {formatProposalDisplayCurrency(displayItem.unitPrice, displayItem.currency)}
+                                                {child.category || getClassificationLabel(child, vocabulary)} - Qtd: {displayItem.quantity} - Unit.: {formatProposalDisplayCurrency(displayItem.unitPrice, displayItem.currency)}
                                             </div>
                                         </div>
                                         <div style={{ textAlign: 'right', fontWeight: '600', color: proposalDocumentPrimitives.gray700, fontSize: '13px' }}>
@@ -315,7 +318,7 @@ export function ProposalInvestmentOptionals({ optionalProducts, rootProducts, si
                                         )}
                                     </div>
                                     <div style={{ fontSize: '11px', color: proposalDocumentPrimitives.gray500, marginTop: '2px' }}>
-                                        {parent.category || 'Hardware'} - Qtd: {parentDisplayItem.quantity} - Unit.: {formatProposalDisplayCurrency(parentDisplayItem.unitPrice, parentDisplayItem.currency)}
+                                        {parent.category || vocabulary.lineHardware} - Qtd: {parentDisplayItem.quantity} - Unit.: {formatProposalDisplayCurrency(parentDisplayItem.unitPrice, parentDisplayItem.currency)}
                                     </div>
                                 </div>
                                 <div style={{ textAlign: 'right', fontWeight: '700', color: proposalDocumentPrimitives.gray900, fontSize: '13px' }}>

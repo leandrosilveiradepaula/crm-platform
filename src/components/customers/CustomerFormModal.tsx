@@ -20,6 +20,8 @@ import { CustomerBranchesSection } from './CustomerBranchesSection';
 import { createAccount, updateAccount } from '@/app/(dashboard)/customers/actions';
 import { CONFIG } from '@/lib/config';
 import { type Account, type AccountContact, type AccountBranch } from '@/types/account';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { RELATIONSHIP_TYPE_MANUFACTURER, RELATIONSHIP_TYPE_SUPPLIER } from '@/config/vocabulary';
 
 interface CustomerFormModalProps {
     open: boolean;
@@ -28,6 +30,7 @@ interface CustomerFormModalProps {
 }
 
 export function CustomerFormModal({ open, onOpenChange, customer }: CustomerFormModalProps) {
+    const vocabulary = useVocabulary();
     const router = useRouter();
     const formId = useId();
     useDialogBackgroundInert(open);
@@ -341,8 +344,8 @@ export function CustomerFormModal({ open, onOpenChange, customer }: CustomerForm
                                         <SelectItem value="Cliente">Cliente</SelectItem>
                                         <SelectItem value="Parceiro">Parceiro</SelectItem>
                                         <SelectItem value="Fornecedor">Fornecedor</SelectItem>
-                                        <SelectItem value="Distribuidor">Distribuidor</SelectItem>
-                                        <SelectItem value="Fabricante">Fabricante</SelectItem>
+                                        <SelectItem value={RELATIONSHIP_TYPE_SUPPLIER}>{vocabulary.supplier}</SelectItem>
+                                        <SelectItem value={RELATIONSHIP_TYPE_MANUFACTURER}>{vocabulary.manufacturer}</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -364,7 +367,7 @@ export function CustomerFormModal({ open, onOpenChange, customer }: CustomerForm
                         </div>
 
                         {/* Payment Terms - Conditional */}
-                        {formData.relationship_type === 'Distribuidor' && (
+                        {formData.relationship_type === RELATIONSHIP_TYPE_SUPPLIER && (
                             <div className="space-y-1 pt-2 animate-in slide-in-from-top-2">
                                 <ThemeLabel htmlFor={`${formId}-payment`} className="flex items-center gap-2 text-success-readable">
                                     <CreditCard className="h-3 w-3" /> Condições de Pagamento Padrão

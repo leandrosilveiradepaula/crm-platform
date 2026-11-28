@@ -40,6 +40,7 @@ import { updateDealStage, uploadDealDocument, getDealDetails } from '@/app/(dash
 import { getOrgSettings as fetchOrgSettings } from '@/app/(dashboard)/settings/actions';
 import { useAuth } from '@/hooks/useAuth';
 import { type OrgSettings } from '@/services/SettingsService';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface WonDealWizardProps {
     deal: Deal;
@@ -49,6 +50,7 @@ interface WonDealWizardProps {
 }
 
 export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizardProps) {
+    const vocabulary = useVocabulary();
     const [step, setStep] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
@@ -242,7 +244,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                     <p className="text-section-title font-black text-foreground">{formatCurrency(totalValue)}</p>
                                 </div>
                                 <div className="p-4 bg-muted/50 rounded-[var(--radius-panel)] border border-border">
-                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1">Distribuidores</p>
+                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1">{vocabulary.supplierPlural}</p>
                                     <p className="text-section-title font-black text-foreground">{distributors.length || 'Venda Direta'}</p>
                                 </div>
                             </div>
@@ -256,7 +258,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                     {distributors.length > 0 ? (
                                         <p>
                                             O sistema irá gerar <strong>{distributors.length} pedido(s) de venda</strong> automaticamente,
-                                            separados por cada distribuidor identificado nos produtos.
+                                            separados por {vocabulary.supplier.toLowerCase()} identificado nos produtos.
                                         </p>
                                     ) : (
                                         <p>Esta é uma venda <strong>direta</strong>. Um pedido de faturamento direto será gerado.</p>
@@ -413,7 +415,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                     <div className="space-y-4">
                                         <div className="flex items-center gap-2 text-primary">
                                             <Building2 className="w-4 h-4" />
-                                            <h4 className="text-metadata-ui font-black tracking-normal">Dados da Revenda (Sua Empresa)</h4>
+                                            <h4 className="text-metadata-ui font-black tracking-normal">Dados da Sua Empresa</h4>
                                         </div>
                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-1.5">
@@ -528,7 +530,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                                 />
                                             </div>
                                             <div className="space-y-1.5 col-span-2">
-                                                <Label className="text-metadata-ui text-muted-foreground font-bold">E-mail para Licenças/Faturamento</Label>
+                                                <Label className="text-metadata-ui text-muted-foreground font-bold">E-mail para Faturamento e Acessos</Label>
                                                 <Input
                                                     value={formData.userEmail}
                                                     onChange={e => setFormData({ ...formData, userEmail: e.target.value })}
@@ -544,7 +546,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                     <div className="space-y-4">
                                         <div className="flex items-center gap-2 text-warning-readable">
                                             <Package className="w-4 h-4" />
-                                            <h4 className="text-metadata-ui font-black tracking-normal">Informações do Pedido Ingram</h4>
+                                            <h4 className="text-metadata-ui font-black tracking-normal">Informações do Pedido ({vocabulary.supplier})</h4>
                                         </div>
                                         <div className="grid grid-cols-2 gap-4">
                                             <div className="space-y-1.5 col-span-2">
@@ -556,7 +558,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                                         className={formData.billingType === 'reseller' ? 'bg-primary font-bold' : ''}
                                                         onClick={() => setFormData({ ...formData, billingType: 'reseller' })}
                                                     >
-                                                        Revenda
+                                                        Sua empresa
                                                     </Button>
                                                     <Button
                                                         variant={formData.billingType === 'end_user' ? 'default' : 'outline'}
@@ -569,7 +571,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                                 </div>
                                             </div>
                                             <div className="space-y-1.5">
-                                                <Label className="text-metadata-ui text-muted-foreground font-bold">BID / Proposta Ingram</Label>
+                                                <Label className="text-metadata-ui text-muted-foreground font-bold">BID / Proposta ({vocabulary.supplier})</Label>
                                                 <Input
                                                     placeholder="Ex: 3182875/1"
                                                     value={formData.bidNumber}
@@ -604,7 +606,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                             {formData.products.map((product, idx) => (
                                                 <div key={idx} className="grid grid-cols-12 gap-2 items-end p-2 border rounded-[var(--radius-panel)] bg-muted/30">
                                                     <div className="col-span-6 space-y-1">
-                                                        <Label className="text-metadata-ui font-bold">Part Number / Nome</Label>
+                                                        <Label className="text-metadata-ui font-bold">{vocabulary.productCode} / Nome</Label>
                                                         <Input
                                                             value={product.sku}
                                                             onChange={e => {
@@ -678,7 +680,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
 
                             <div className="bg-primary p-3 rounded-[var(--radius-panel)] text-white">
                                 <p className="text-metadata-ui leading-relaxed opacity-90">
-                                    <span className="font-bold">Aviso:</span> Ao clicar em "Confirmar & Efetivar", o sistema usará exatamente os dados acima para preencher o formulário oficial da Ingram. Verifique se os impostos estão embutidos conforme a regra do distribuidor.
+                                    <span className="font-bold">Aviso:</span> Ao clicar em "Confirmar & Efetivar", o sistema usará exatamente os dados acima para preencher o formulário de pedido do modelo configurado ({vocabulary.supplier.toLowerCase()}). Verifique se os impostos estão embutidos conforme a regra do parceiro.
                                 </p>
                             </div>
                         </div>
@@ -690,7 +692,7 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                             <div>
                                 <h3 className="text-section-title font-black text-foreground">Venda Sincronizada!</h3>
                                 <p className="text-body-ui text-muted-foreground mt-2 px-6">
-                                    A oportunidade foi consolidada com sucesso. Os pedidos para os distribuidores já estão disponíveis no módulo de Vendas.
+                                    A oportunidade foi consolidada com sucesso. Os pedidos ({vocabulary.supplierPlural.toLowerCase()}) já estão disponíveis no módulo de Vendas.
                                 </p>
                             </div>
 
@@ -708,10 +710,10 @@ export function WonDealWizard({ deal, isOpen, onClose, onSuccess }: WonDealWizar
                                     ) : (
                                         <FileText className="w-4 h-4 mr-2" />
                                     )}
-                                    Baixar Formulário Ingram (Excel)
+                                    Baixar Formulário de Pedido (Excel)
                                 </Button>
                                 <p className="text-metadata-ui text-muted-foreground italic">
-                                    *Arquivo pré-preenchido com dados da Revenda, Cliente e Produtos.
+                                    *Arquivo pré-preenchido com dados da sua empresa, do cliente e dos produtos.
                                 </p>
                             </div>
                         </div>

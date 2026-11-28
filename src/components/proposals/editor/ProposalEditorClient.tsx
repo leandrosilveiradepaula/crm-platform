@@ -59,6 +59,7 @@ import { ProposalSoftwarePage } from '@/components/proposals/ProposalSoftwarePag
 import { ProposalInvestmentPage } from '@/components/proposals/ProposalInvestmentPage';
 import { ProposalDifferentialsPage } from '@/components/proposals/ProposalDifferentialsPage';
 import { ProposalCustomNotesPage } from '@/components/proposals/ProposalCustomNotesPage';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 // ── Section Icons ────────────────────────────────────────────────────
 const sectionIcons: Record<SectionId, React.ElementType> = {
@@ -94,6 +95,7 @@ interface ProposalEditorClientProps {
 }
 
 export function ProposalEditorClient({ deal, distributors = [], initialData }: ProposalEditorClientProps) {
+    const vocabulary = useVocabulary();
     const router = useRouter();
     const [isMounted, setIsMounted] = useState(false);
     useEffect(() => { setIsMounted(true); }, []);
@@ -126,7 +128,7 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
         selectSection, setAiData, setAiSummary,
         setSoftwareHighlights, setBenefitTiles, setGenerating,
         updateBillingOverride, initBillingOverrides,
-    } = useProposalEditorState(deal, initialData);
+    } = useProposalEditorState(deal, initialData, vocabulary);
 
     // ── Init billing overrides ────────────────────────────────────────
     useEffect(() => {

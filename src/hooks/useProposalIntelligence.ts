@@ -1,4 +1,6 @@
 import { useState, useCallback } from 'react';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { usesItResellerVocabulary } from '@/config/vocabulary';
 
 export type TemplateType = 'executivo' | 'tecnico' | 'detalhado' | 'rapido';
 
@@ -77,6 +79,7 @@ export const getTemplateConfig = (t: TemplateType) => {
 };
 
 export const useProposalIntelligence = () => {
+    const vocabulary = useVocabulary();
     const [currentStep, setCurrentStep] = useState(1);
     const [selectedTemplate, setSelectedTemplate] = useState<TemplateType>('executivo');
     const [config, setConfig] = useState<ProposalConfig>(DEFAULT_CONFIG);
@@ -148,10 +151,13 @@ export const useProposalIntelligence = () => {
 
         // 3. Smart Title
         if (dealTitle) {
-            if (hasIBM && hasHardware) {
+            const itReseller = usesItResellerVocabulary(vocabulary);
+            if (itReseller && hasIBM && hasHardware) {
                 updates.customTitle = `Solução de Infraestrutura IBM: ${dealTitle}`;
             } else if (hasSoftware && !hasHardware) {
-                updates.customTitle = `Licenciamento e Subscrição: ${dealTitle}`;
+                updates.customTitle = itReseller
+                    ? `Licenciamento e Subscrição: ${dealTitle}`
+                    : `${vocabulary.lineSoftwareGroup}: ${dealTitle}`;
             }
         }
 
@@ -161,7 +167,7 @@ export const useProposalIntelligence = () => {
             ...getTemplateConfig(template)
         }));
         setSelectedTemplate(template);
-    }, []);
+    }, [vocabulary]);
 
     const canProceed = () => {
         switch (currentStep) {

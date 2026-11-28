@@ -9,6 +9,7 @@ import { useProducts } from '@/hooks/useProducts';
 import type { Product } from '@/types/product';
 import { DistributorConnect, type StockCheckResult } from '@/services/distributorConnect';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 const iconMap: Record<string, any> = {
     Server, Database, HardDrive, Cpu, Cloud, Network, Wifi, Monitor, Laptop, Smartphone, Tablet,
@@ -20,6 +21,7 @@ interface ProductSearchProps {
 }
 
 export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
+    const vocabulary = useVocabulary();
     const { products, loading, error } = useProducts();
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -233,14 +235,14 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                 </select>
                             </div>
                             <div className="space-y-1.5">
-                                <label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">Fabricante</label>
+                                <label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">{vocabulary.manufacturer}</label>
                                 <select
                                     value={brandFilter}
                                     onChange={(e) => setBrandFilter(e.target.value)}
                                     className="w-full text-metadata-ui bg-muted border border-border rounded-[var(--radius-panel)] px-3 py-2.5 text-foreground focus:border-primary outline-none appearance-none cursor-pointer hover:border-border/80 transition-colors"
                                 >
                                     {brands.map(brand => (
-                                        <option key={brand} value={brand}>{brand === 'all' ? 'Todos os Fabricantes' : brand}</option>
+                                        <option key={brand} value={brand}>{brand === 'all' ? `${vocabulary.manufacturerPlural}: todos` : brand}</option>
                                     ))}
                                 </select>
                             </div>
@@ -275,7 +277,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                 </p>
                                 <div className="flex items-center gap-1.5 text-metadata-ui text-muted-foreground font-bold">
                                     <Database className="h-3 w-3" />
-                                    <span>IBM Catalog</span>
+                                    <span>Catálogo</span>
                                 </div>
                             </div>
 

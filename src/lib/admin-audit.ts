@@ -9,6 +9,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'users.archive': 'settings:manage_users',
   'users.invite': 'settings:manage_users',
   'organization.save': 'settings:manage_organization',
+  'vocabulary.save': 'settings:manage_organization',
   'pipeline.save': 'settings:configure_pipeline',
   'integrations.toggle': 'integrations:manage',
   'integrations.apikey.create': 'integrations:manage',

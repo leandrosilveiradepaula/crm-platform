@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ThemeCurrencyInput } from '@/components/ui/theme/ThemeComponents';
 import { formatCurrency } from '@/utils/format';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProductDetailsTableProps {
     details: any[];
@@ -31,6 +32,7 @@ const SubItemEditor = ({
     onSave: (newItems: SubItem[]) => void,
     onClose: () => void
 }) => {
+    const vocabulary = useVocabulary();
     const [localItems, setLocalItems] = useState<SubItem[]>(items);
 
     const handleAddItem = () => {
@@ -67,13 +69,13 @@ const SubItemEditor = ({
                         <div key={idx} className="bg-card border border-border rounded-[var(--radius-panel)] p-4 flex gap-3 items-start group hover:border-primary/50 transition-colors shadow-control-ui">
                             <div className="grid grid-cols-12 gap-3 flex-1">
                                 <div className="col-span-3">
-                                    <label className="text-metadata-ui font-medium text-muted-foreground tracking-normal block mb-1.5">SKU</label>
+                                    <label className="text-metadata-ui font-medium text-muted-foreground tracking-normal block mb-1.5">{vocabulary.productCodeShort}</label>
                                     <input
                                         type="text"
                                         value={item.sku}
                                         onChange={(e) => handleUpdateItem(idx, 'sku', e.target.value)}
                                         className="w-full bg-background border border-input rounded-[var(--radius-control)] px-3 py-2 text-metadata-ui text-foreground outline-none focus:ring-1 focus:ring-primary font-mono"
-                                        placeholder="SKU"
+                                        placeholder={vocabulary.productCodeShort}
                                     />
                                 </div>
                                 <div className="col-span-12 md:col-span-5">
@@ -205,6 +207,7 @@ const BundleRenderer = ({ jsonString, isEditingEnabled, onUpdate }: { jsonString
 
 // Helper Component for Details Table
 export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMode = false, productMargin = 0, proposalSpecs, onProposalSpecsChange }: ProductDetailsTableProps) => {
+    const vocabulary = useVocabulary();
     // Stores the indices of rows currently being edited
     const [editingRows, setEditingRows] = useState<number[]>([]);
     // Stores the indices of selected rows for bulk delete
@@ -318,7 +321,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                     />
                                 </div>
                             </th>
-                            <th className="px-4 py-3 text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider w-40">SKU/PartNumber</th>
+                            <th className="px-4 py-3 text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider w-40">{vocabulary.productCode}</th>
                             <th className="px-4 py-3 text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">
                                 Descrição
                                 <span className="ml-1 text-primary/60 normal-case font-normal text-metadata-ui">(+ nome na proposta)</span>
@@ -384,7 +387,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                             <input
                                                 type="text"
                                                 className="w-full bg-background border border-input rounded-[var(--radius-control)] px-3 py-1.5 text-body-ui text-foreground focus:ring-1 focus:ring-primary outline-none"
-                                                placeholder="SKU"
+                                                placeholder={vocabulary.productCodeShort}
                                                 value={detail.sku || ''}
                                                 onChange={e => {
                                                     const updated = [...details];
@@ -399,9 +402,9 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                     <td className="px-4 py-3">
                                         {isRowEditing ? (
                                             <div className="space-y-2">
-                                                {/* IBM/Catalog name - read-only reference */}
+                                                {/* Catalog name - read-only reference */}
                                                 <div>
-                                                    <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal block mb-1">Nome Técnico (IBM)</label>
+                                                    <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal block mb-1">Nome Técnico (catálogo)</label>
                                                     <input
                                                         type="text"
                                                         className="w-full bg-muted/30 border border-input rounded-[var(--radius-control)] px-3 py-1.5 text-metadata-ui text-muted-foreground outline-none font-mono cursor-not-allowed"

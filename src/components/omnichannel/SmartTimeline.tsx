@@ -20,39 +20,12 @@ interface Message {
     content: string;
     timestamp: Date;
     senderName?: string;
-    details?: string; // e.g. "Sent to client@ibm.com"
+    details?: string; // e.g. "Sent to client@example.com"
 }
 
 export const SmartTimeline: React.FC<{ dealId: string }> = ({ dealId }) => {
     const [filter, setFilter] = useState<'all' | 'whatsapp' | 'email'>('all');
-    const [messages, setMessages] = useState<Message[]>([
-        // Mock Data for Demo
-        {
-            id: '1',
-            type: 'email',
-            direction: 'outbound',
-            content: 'Enviada proposta comercial v2 para revisão. Aguardamos feedback até a próxima terça-feira.',
-            timestamp: new Date(Date.now() - 86400000 * 2), // 2 days ago
-            senderName: 'Leandro Silveira',
-            details: 'Assunto: Proposta Lenovo ISG - Revisão v2'
-        },
-        {
-            id: '2',
-            type: 'whatsapp',
-            direction: 'inbound',
-            content: 'Oi Leandro, recebi a proposta. O valor do Storage ficou um pouco acima, conseguimos ajustar?',
-            timestamp: new Date(Date.now() - 3600000 * 4), // 4 hours ago
-            senderName: 'Marcos (CTO)',
-        },
-        {
-            id: '3',
-            type: 'whatsapp',
-            direction: 'outbound',
-            content: 'Vou verificar com o time de pricing agora mesmo e te retorno Marcos. Segura as pontas!',
-            timestamp: new Date(Date.now() - 3600000 * 3.5),
-            senderName: 'Leandro Silveira',
-        }
-    ]);
+    const [messages, setMessages] = useState<Message[]>([]);
     const [newMessage, setNewMessage] = useState('');
 
     const getTypeIcon = (type: string) => {
@@ -81,7 +54,7 @@ export const SmartTimeline: React.FC<{ dealId: string }> = ({ dealId }) => {
             direction: 'outbound',
             content: newMessage,
             timestamp: new Date(),
-            senderName: 'Leandro Silveira'
+            senderName: 'Você'
         };
         setMessages([...messages, msg]);
         setNewMessage('');
@@ -115,6 +88,9 @@ export const SmartTimeline: React.FC<{ dealId: string }> = ({ dealId }) => {
 
             {/* Message Stream */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-muted/50">
+                {filteredMessages.length === 0 && (
+                    <p className="text-center ds-type-metadata text-muted-foreground italic">Nenhuma interação registrada nesta oportunidade.</p>
+                )}
                 <AnimatePresence initial={false}>
                     {filteredMessages.map((msg) => (
                         <motion.div

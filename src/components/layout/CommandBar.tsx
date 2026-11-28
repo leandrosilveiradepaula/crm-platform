@@ -140,7 +140,7 @@ export const CommandBar = ({ open, onOpenChange, onAskAI }: CommandBarProps) => 
 
                     {/* --- ASK AI FUNCTION --- */}
                     {onAskAI && search.length > 2 && (
-                        <Command.Group heading="Watson AI" className="command-group">
+                        <Command.Group heading="Assistente IA" className="command-group">
                             <Command.Item
                                 value="ask-ai"
                                 onSelect={() => {
@@ -152,7 +152,7 @@ export const CommandBar = ({ open, onOpenChange, onAskAI }: CommandBarProps) => 
                             >
                                 <Sparkles className="command-icon text-info" />
                                 <div className="flex-1">
-                                    <div className="font-semibold">Perguntar ao Watson...</div>
+                                    <div className="font-semibold">Perguntar ao Assistente IA...</div>
                                     <div className="text-metadata-ui text-muted-foreground">"{search}"</div>
                                     - </div>
                                 <kbd className="command-kbd">↵</kbd>

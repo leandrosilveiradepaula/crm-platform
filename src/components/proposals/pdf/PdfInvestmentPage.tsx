@@ -1,5 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
 import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { DEFAULT_VOCABULARY, type BusinessVocabulary } from '@/config/vocabulary';
 import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
@@ -31,6 +32,7 @@ interface PdfInvestmentPageProps {
     pdfColors: PdfColors;
     pdfStyles: any;
     brand?: OrganizationBrand;
+    vocabulary?: BusinessVocabulary;
 }
 
 export function PdfInvestmentPage({
@@ -42,7 +44,7 @@ export function PdfInvestmentPage({
     distributors = [],
     billingOverrides = {},
     pdfColors,
-    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND
+    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND, vocabulary = DEFAULT_VOCABULARY
 }: PdfInvestmentPageProps) {
     // Separate main and optional products
     const rawMainProducts = products.filter(p => !p.is_optional);
@@ -111,7 +113,7 @@ export function PdfInvestmentPage({
                         </View>
                         {showSkuColumn && (
                             <View style={{ width: 70 }}>
-                                <Text style={pdfStyles.tableHeaderText}>SKU</Text>
+                                <Text style={pdfStyles.tableHeaderText}>{vocabulary.productCodeShort}</Text>
                             </View>
                         )}
                         <View style={{ width: 35, alignItems: 'center' }}>
@@ -128,7 +130,7 @@ export function PdfInvestmentPage({
                     {/* Table Rows */}
                     {mainProducts.map((item, idx) => {
                         const product = item.product;
-                        let categoryLabel = product.category || getClassificationLabel(product);
+                        let categoryLabel = product.category || getClassificationLabel(product, vocabulary);
                         if (product.subcategory && !categoryLabel.includes(product.subcategory)) {
                             categoryLabel += ` - ${product.subcategory}`;
                         }
@@ -322,7 +324,7 @@ export function PdfInvestmentPage({
 
                                 // Try to resolve branch name if a specific CNPJ is chosen
                                 const branch = dist?.account_branches?.find((b: any) => b.cnpj === dCnpj);
-                                const displayName = branch?.name || override?.selectedBranchName || dist?.name || 'Distribuidor';
+                                const displayName = branch?.name || override?.selectedBranchName || dist?.name || vocabulary.supplier;
                                 
                                 billingGroups.push({
                                     title: 'Faturamento Direto',

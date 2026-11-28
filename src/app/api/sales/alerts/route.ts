@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
                     type: 'pagamento_atrasado',
                     severity: 'high',
                     message: isDistributor 
-                        ? 'Parcela vencida com o Distribuidor. Verifique se o cliente já enviou o comprovante para liberação.'
+                        ? 'Parcela vencida com o parceiro de faturamento. Verifique se o cliente já enviou o comprovante para liberação.'
                         : 'Parcela vencida com faturamento próprio. Realize a cobrança direta ou verifique o extrato.',
                     days: 0 // Not applicable here
                 });
