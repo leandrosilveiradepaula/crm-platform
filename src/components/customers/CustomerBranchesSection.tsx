@@ -17,7 +17,7 @@ export function CustomerBranchesSection({ branches, onAddBranch, onUpdateBranch,
         <div className="space-y-4 pt-6 border-t border-border">
             <div className="flex justify-between items-center h-6 mb-2">
                 <ThemeSectionHeader title="Filiais" iconColor="bg-warning" />
-                <Button type="button" size="sm" variant="ghost" onClick={onAddBranch} className="h-6 text-metadata-ui font-bold uppercase tracking-wide text-warning-readable hover:text-warning-readable hover:bg-warning/10 px-2 rounded-[var(--radius-control)]">
+                <Button type="button" size="sm" variant="ghost" onClick={onAddBranch} className="h-6 text-metadata-ui font-bold tracking-normal text-warning-readable hover:text-warning-readable hover:bg-warning/10 px-2 rounded-[var(--radius-control)]">
                     <Plus className="h-3 w-3 mr-1" /> Adicionar Filial
                 </Button>
             </div>

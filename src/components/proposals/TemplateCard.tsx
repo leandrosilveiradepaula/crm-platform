@@ -57,7 +57,7 @@ export const TemplateCard = ({
             {/* Select Button */}
             <div className="mt-8">
                 <span className={`
-                    inline-flex items-center gap-2 text-metadata-ui font-black px-4 py-1.5 rounded-full transition-all duration-300 uppercase tracking-widest
+                    inline-flex items-center gap-2 text-metadata-ui font-black px-4 py-1.5 rounded-full transition-all duration-300 tracking-normal
                     ${isSelected
                         ? 'bg-primary text-primary-foreground'
                         : 'bg-muted text-muted-foreground group-hover:bg-primary group-hover:text-primary-foreground'

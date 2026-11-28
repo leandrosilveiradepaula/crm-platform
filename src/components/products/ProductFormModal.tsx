@@ -128,7 +128,7 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
                         </div>
                         {product ? 'Editar Produto' : 'Novo Produto'}
                     </DialogTitle>
-                    <DialogDescription className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em] mt-2 relative z-10">
+                    <DialogDescription className="text-muted-foreground text-metadata-ui font-black tracking-normal mt-2 relative z-10">
                         Gerencie as especificações técnicas do seu catálogo
                     </DialogDescription>
                 </DialogHeader>
@@ -314,7 +314,7 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
                         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-12 px-6 text-muted-foreground hover:text-foreground hover:bg-muted font-bold rounded-[var(--radius-panel)] transition-all">
                             Cancelar
                         </Button>
-                        <Button type="submit" disabled={loading} className="h-12 px-10 bg-primary hover:bg-primary/90 text-white font-black rounded-[var(--radius-panel)] shadow-card-ui shadow-primary/20 min-w-[180px] transition-all active:scale-95 uppercase text-metadata-ui tracking-widest flex items-center gap-2">
+                        <Button type="submit" disabled={loading} className="h-12 px-10 bg-primary hover:bg-primary/90 text-white font-black rounded-[var(--radius-panel)] shadow-card-ui shadow-primary/20 min-w-[180px] transition-all active:scale-95 text-metadata-ui tracking-normal flex items-center gap-2">
                             {loading ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (

@@ -181,7 +181,7 @@ export const AiAssistant = ({ isOpen, onClose, initialQuery }: AiAssistantProps)
 
                 {/* Insights Section */}
                 <div className="p-4 bg-muted/30 border-b border-border">
-                    <h3 className="text-metadata-ui font-bold text-muted-foreground uppercase mb-3 flex items-center gap-2">
+                    <h3 className="text-metadata-ui font-bold text-muted-foreground mb-3 flex items-center gap-2">
                         <Sparkles className="h-3 w-3 text-primary" />
                         Insights Prioritários
                     </h3>

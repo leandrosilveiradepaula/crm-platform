@@ -94,7 +94,7 @@ function computeMetrics(deals: any[], originalMetrics: any) {
     const ownerMap = new Map<string, { owner: string; count: number; value: number; won: number }>();
     deals.forEach(d => {
         const key = d.owner_id || 'unknown';
-        const ex = ownerMap.get(key) || { owner: d.owner || key, count: 0, value: 0, won: 0 };
+        const ex = ownerMap.get(key) || { owner: d.owner || 'Sem responsável', count: 0, value: 0, won: 0 };
         ownerMap.set(key, {
             owner: ex.owner,
             count: ex.count + 1,

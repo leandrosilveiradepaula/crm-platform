@@ -50,11 +50,11 @@ export const AuditLogTab = () => {
                         onChange={e => setSearchTerm(e.target.value)}
                     />
                 </div>
-                <div className="flex items-center gap-3 px-4 h-[38px] bg-muted/30 border border-border rounded-[var(--radius-panel)] text-metadata-ui font-black text-muted-foreground cursor-pointer hover:bg-muted hover:text-foreground transition-all uppercase tracking-[0.15em]">
+                <div className="flex items-center gap-3 px-4 h-[38px] bg-muted/30 border border-border rounded-[var(--radius-panel)] text-metadata-ui font-black text-muted-foreground cursor-pointer hover:bg-muted hover:text-foreground transition-all tracking-normal">
                     <Calendar className="h-4 w-4 text-primary" />
                     <span>Últimos 30 dias</span>
                 </div>
-                <div className="flex items-center gap-3 px-4 h-[38px] bg-muted/30 border border-border rounded-[var(--radius-panel)] text-metadata-ui font-black text-muted-foreground cursor-pointer hover:bg-muted hover:text-foreground transition-all uppercase tracking-[0.15em]">
+                <div className="flex items-center gap-3 px-4 h-[38px] bg-muted/30 border border-border rounded-[var(--radius-panel)] text-metadata-ui font-black text-muted-foreground cursor-pointer hover:bg-muted hover:text-foreground transition-all tracking-normal">
                     <Filter className="h-4 w-4 text-primary" />
                     <span>Todas Categorias</span>
                 </div>
@@ -68,9 +68,9 @@ export const AuditLogTab = () => {
                             <div className="p-2 bg-primary/10 rounded-[var(--radius-control)]">
                                 <Database className="h-4 w-4 text-primary" />
                             </div>
-                            <h3 className="font-black text-foreground text-body-ui uppercase tracking-[0.2em]">Registro de Atividades</h3>
+                            <h3 className="font-black text-foreground text-body-ui tracking-normal">Registro de Atividades</h3>
                         </div>
-                        <span className="text-metadata-ui font-black text-muted-foreground/50 uppercase tracking-widest">{filteredLogs.length} Entradas Encontradas</span>
+                        <span className="text-metadata-ui font-black text-muted-foreground/50 tracking-normal">{filteredLogs.length} Entradas Encontradas</span>
                     </div>
                 </div>
                 <div className="divide-y divide-border">
@@ -83,7 +83,7 @@ export const AuditLogTab = () => {
                             <div className="flex-1 min-w-0">
                                 <div className="flex justify-between items-start gap-4">
                                     <p className="text-body-ui font-black text-foreground tracking-tight group-hover:text-primary transition-colors leading-tight">{log.action}</p>
-                                    <span className="flex-shrink-0 text-metadata-ui text-muted-foreground font-black uppercase tracking-widest bg-muted/40 px-2.5 py-1 rounded-[var(--radius-control)] border border-border">{new Date(log.timestamp).toLocaleString('pt-BR')}</span>
+                                    <span className="flex-shrink-0 text-metadata-ui text-muted-foreground font-black tracking-normal bg-muted/40 px-2.5 py-1 rounded-[var(--radius-control)] border border-border">{new Date(log.timestamp).toLocaleString('pt-BR')}</span>
                                 </div>
                                 <p className="text-body-ui text-muted-foreground mt-2 font-medium leading-relaxed max-w-3xl">{log.details}</p>
                                 <div className="flex items-center gap-4 mt-3 text-metadata-ui text-muted-foreground">
@@ -93,7 +93,7 @@ export const AuditLogTab = () => {
                                     <div className="w-1.5 h-1.5 bg-border rounded-full" />
                                     <span className="font-mono font-bold opacity-60 tracking-wider">IP: {log.ip}</span>
                                     <div className="w-1.5 h-1.5 bg-border rounded-full" />
-                                    <span className="uppercase tracking-[0.15em] font-black bg-primary/5 text-primary/70 px-2.5 py-1 rounded-[var(--radius-control)] border border-primary/10">{log.category}</span>
+                                    <span className=" tracking-normal font-black bg-primary/5 text-primary/70 px-2.5 py-1 rounded-[var(--radius-control)] border border-primary/10">{log.category}</span>
                                 </div>
                             </div>
                         </div>
@@ -104,7 +104,7 @@ export const AuditLogTab = () => {
                         <div className="h-16 w-16 bg-muted/10 rounded-[var(--radius-panel)] flex items-center justify-center border border-border mx-auto mb-4">
                             <FileText className="h-8 w-8 text-muted-foreground opacity-30" />
                         </div>
-                        <p className="text-muted-foreground font-bold text-body-ui uppercase tracking-widest opacity-50">Nenhum log encontrado</p>
+                        <p className="text-muted-foreground font-bold text-body-ui tracking-normal opacity-50">Nenhum log encontrado</p>
                     </div>
                 )}
             </div>

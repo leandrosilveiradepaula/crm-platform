@@ -30,7 +30,7 @@ export const ProductAnalysis = ({ data }: ProductAnalysisProps) => {
                             <Package className="h-6 w-6 text-white" />
                         </div>
                         <div className="flex-1">
-                            <p className="text-metadata-ui text-muted-foreground font-bold uppercase">Mais Vendido</p>
+                            <p className="text-metadata-ui text-muted-foreground font-bold">Mais Vendido</p>
                             <p className="text-section-title font-bold text-foreground">{topProduct.productName}</p>
                         </div>
                         <div className="text-right">

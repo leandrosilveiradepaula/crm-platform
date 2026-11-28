@@ -25,7 +25,7 @@ export const CommissionWidget = ({ projectedCommission, guaranteedCommission, co
                         <TrendingUp className="h-4 w-4 text-primary" />
                     </div>
                     <div>
-                        <p className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-primary uppercase tracking-widest leading-none mb-1">Minha Meta</p>
+                        <p className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-primary tracking-normal leading-none mb-1">Minha Meta</p>
                         <div className={`transition-all duration-500 ${isVisible ? 'blur-0' : 'blur-md select-none'}`}>
                             <p className="ds-type-body font-[var(--ds-type-metric-weight)] text-foreground">{formatValue(projectedCommission)}</p>
                         </div>
@@ -38,7 +38,7 @@ export const CommissionWidget = ({ projectedCommission, guaranteedCommission, co
                         <ShieldCheck className="h-4 w-4 text-success-readable" />
                     </div>
                     <div>
-                        <p className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-success-readable uppercase tracking-widest leading-none mb-1">Garantido</p>
+                        <p className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-success-readable tracking-normal leading-none mb-1">Garantido</p>
                         <div className={`transition-all duration-500 ${isVisible ? 'blur-0' : 'blur-md select-none'}`}>
                             <p className="ds-type-body font-[var(--ds-type-metric-weight)] text-foreground">{formatValue(guaranteedCommission)}</p>
                         </div>
@@ -47,7 +47,7 @@ export const CommissionWidget = ({ projectedCommission, guaranteedCommission, co
 
                 {/* Rate Badge */}
                 <div className="px-4 py-2 bg-muted rounded-[var(--radius-panel)] border border-border hidden 2xl:block">
-                    <p className="ds-type-metadata text-muted-foreground font-[var(--ds-type-control-weight)] uppercase tracking-widest leading-none mb-1">Margem Média</p>
+                    <p className="ds-type-metadata text-muted-foreground font-[var(--ds-type-control-weight)] tracking-normal leading-none mb-1">Margem Média</p>
                     <p className="ds-type-metadata text-foreground font-[var(--ds-type-metric-weight)]">{commissionRate.toFixed(1)}%</p>
                 </div>
 

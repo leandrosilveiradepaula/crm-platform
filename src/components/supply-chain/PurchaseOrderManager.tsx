@@ -181,7 +181,7 @@ export const PurchaseOrderManager: React.FC = () => {
                             </ResponsiveContainer>
                         </div>
                         <div className="ml-4 min-w-[120px]">
-                            <p className="text-metadata-ui text-muted-foreground font-bold uppercase tracking-wider mb-2">Resumo</p>
+                            <p className="text-metadata-ui text-muted-foreground font-bold tracking-normal mb-2">Resumo</p>
                             {statusDistribution.map(item => (
                                 <div key={item.name} className="flex items-center justify-between text-metadata-ui mb-1">
                                     <span className="text-muted-foreground flex items-center gap-2">

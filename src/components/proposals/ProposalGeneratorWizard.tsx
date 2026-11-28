@@ -162,7 +162,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                         <div>
                             <DialogTitle className="text-section-title font-bold text-foreground">Gerador de Propostas IA</DialogTitle>
                             <div className="flex items-center gap-2">
-                                <p className="text-metadata-ui text-primary font-black uppercase tracking-widest mt-0.5">Configuração Estratégica: {deal.company}</p>
+                                <p className="text-metadata-ui text-primary font-black tracking-normal mt-0.5">Configuração Estratégica: {deal.company}</p>
                                 {status === 'analyzing_ai' && <Badge variant="secondary" className="bg-info-subtle text-muted-foreground border-info/20 animate-pulse"><Sparkles className="h-3 w-3 mr-1" /> Analisando Deal...</Badge>}
                                 {status === 'capturing_pages' && <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 animate-pulse"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Renderizando Páginas...</Badge>}
                             </div>
@@ -203,7 +203,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                                         className="w-full bg-muted border border-border rounded-[var(--radius-panel)] px-4 py-3 text-body-ui focus:outline-none focus:ring-2 focus:ring-primary/50 transition-all"
                                         placeholder="Ex: Proposta de Infraestrutura e Licenciamento"
                                     />
-                                    <p className="text-metadata-ui text-muted-foreground uppercase tracking-wider font-medium">Este título aparecerá em destaque na capa do PDF.</p>
+                                    <p className="text-metadata-ui text-muted-foreground tracking-normal font-medium">Este título aparecerá em destaque na capa do PDF.</p>
                                 </div>
                             </div>
 
@@ -379,7 +379,7 @@ export function ProposalGeneratorWizard({ deal, open, onOpenChange, onSuccess, d
                 {/* Footer Navigation */}
                 {wizardStep < 4 && (
                     <div className="p-8 border-t border-border flex justify-between items-center bg-card/80 backdrop-blur-md">
-                        <Button variant="ghost" onClick={() => wizardStep > 1 ? setWizardStep(s => s - 1) : onOpenChange(false)} className="font-bold text-metadata-ui uppercase tracking-widest px-6">
+                        <Button variant="ghost" onClick={() => wizardStep > 1 ? setWizardStep(s => s - 1) : onOpenChange(false)} className="font-bold text-metadata-ui tracking-normal px-6">
                             {wizardStep === 1 ? 'Cancelar' : <><ArrowLeft className="h-3.5 w-3.5 mr-2" /> Voltar</>}
                         </Button>
 

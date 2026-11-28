@@ -18,7 +18,7 @@ export function CustomerContactsSection({ contacts, onAddContact, onUpdateContac
         <div className="space-y-4 pt-6 border-t border-border">
             <div className="flex justify-between items-center h-6 mb-2">
                 <ThemeSectionHeader title="Contatos" iconColor="bg-success" />
-                <Button type="button" size="sm" variant="ghost" onClick={onAddContact} className="h-6 text-metadata-ui font-bold uppercase tracking-wide text-success-readable hover:text-success-readable hover:bg-success/10 px-2 rounded-[var(--radius-control)]">
+                <Button type="button" size="sm" variant="ghost" onClick={onAddContact} className="h-6 text-metadata-ui font-bold tracking-normal text-success-readable hover:text-success-readable hover:bg-success/10 px-2 rounded-[var(--radius-control)]">
                     <Plus className="h-3 w-3 mr-1" /> Adicionar
                 </Button>
             </div>
@@ -53,7 +53,7 @@ export function CustomerContactsSection({ contacts, onAddContact, onUpdateContac
                         <div className="col-span-2 flex items-center gap-2 justify-center">
                             <Badge
                                 variant={contact.is_primary ? "default" : "outline"}
-                                className={`cursor-pointer text-metadata-ui h-[24px] px-2 uppercase tracking-wide border ${contact.is_primary ? 'bg-success/20 text-success-readable border-success/30 hover:bg-success/30' : 'bg-transparent text-muted-foreground border-border hover:border-muted-foreground/30'}`}
+                                className={`cursor-pointer text-metadata-ui h-[24px] px-2 tracking-normal border ${contact.is_primary ? 'bg-success/20 text-success-readable border-success/30 hover:bg-success/30' : 'bg-transparent text-muted-foreground border-border hover:border-muted-foreground/30'}`}
                                 onClick={() => onSetPrimary(contact.id)}
                             >
                                 {contact.is_primary ? 'Principal' : 'Secundário'}

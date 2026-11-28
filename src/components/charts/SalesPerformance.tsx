@@ -32,7 +32,7 @@ export const SalesPerformance = ({ data }: SalesPerformanceProps) => {
                             <Award className="h-6 w-6 text-white" />
                         </div>
                         <div className="flex-1">
-                            <p className="text-metadata-ui text-muted-foreground font-bold uppercase">Top Performer</p>
+                            <p className="text-metadata-ui text-muted-foreground font-bold">Top Performer</p>
                             <p className="text-section-title font-bold text-foreground">{topPerformer.seller}</p>
                         </div>
                         <div className="text-right">

@@ -262,7 +262,7 @@ export function ContactFormModal({ isOpen, onClose, contact, onSuccess }: Contac
                         />
                         <label
                             htmlFor="is_primary"
-                            className="text-metadata-ui font-bold uppercase tracking-widest leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 text-muted-foreground"
+                            className="text-metadata-ui font-bold tracking-normal leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 text-muted-foreground"
                         >
                             Contato Principal
                         </label>

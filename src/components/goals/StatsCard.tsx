@@ -36,7 +36,7 @@ export function StatsCard({ title, value, icon: Icon, trend, subtitle, color = '
         <div className={`relative overflow-hidden rounded-[var(--radius-panel)] border ${colorClasses[color]} p-4 transition-all duration-300 hover:shadow-card-ui hover:scale-[1.02]`}>
             <div className="flex items-start justify-between">
                 <div className="flex-1">
-                    <p className="ds-type-metadata font-[var(--ds-type-control-weight)] uppercase tracking-wider text-muted-foreground mb-1">
+                    <p className="ds-type-metadata font-[var(--ds-type-control-weight)] tracking-normal text-muted-foreground mb-1">
                         {title}
                     </p>
                     <p className="ds-type-metric font-[var(--ds-type-metric-weight)] text-foreground">

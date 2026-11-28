@@ -87,7 +87,7 @@ export const CalendarView = ({ activities, onActivityClick }: CalendarViewProps)
                     >
                         <ChevronLeft className="h-5 w-5" />
                     </button>
-                    <button className="px-6 py-2 bg-muted hover:bg-muted/80 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase tracking-widest transition-colors text-foreground border border-border min-h-[44px]">
+                    <button className="px-6 py-2 bg-muted hover:bg-muted/80 rounded-[var(--radius-panel)] text-metadata-ui font-black tracking-normal transition-colors text-foreground border border-border min-h-[44px]">
                         Hoje
                     </button>
                     <button 
@@ -102,7 +102,7 @@ export const CalendarView = ({ activities, onActivityClick }: CalendarViewProps)
             {/* Dias da semana */}
             <div className="grid grid-cols-7 gap-2 mb-4 border-b border-border pb-4">
                 {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(day => (
-                    <div key={day} className="text-center text-metadata-ui font-black text-muted-foreground uppercase tracking-widest">
+                    <div key={day} className="text-center text-metadata-ui font-black text-muted-foreground tracking-normal">
                         {day}
                     </div>
                 ))}

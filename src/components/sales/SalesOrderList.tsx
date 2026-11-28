@@ -89,7 +89,7 @@ export const SalesOrderList: React.FC = () => {
                     <h1 className="text-page-title font-bold text-foreground">
                         Pedidos de Venda
                     </h1>
-                    <p className="text-metadata-ui text-muted-foreground mt-0.5 font-medium uppercase tracking-wider">Gestão de entregas e faturamento</p>
+                    <p className="text-metadata-ui text-muted-foreground mt-0.5 font-medium tracking-normal">Gestão de entregas e faturamento</p>
                 </div>
                 <div className="flex gap-2">
                     <div className="bg-card border border-border rounded-[var(--radius-panel)] p-2.5 flex items-center gap-2.5">
@@ -97,7 +97,7 @@ export const SalesOrderList: React.FC = () => {
                             <Clock className="h-4 w-4 text-primary" />
                         </div>
                         <div>
-                            <p className="text-metadata-ui text-muted-foreground uppercase font-bold tracking-tight">Pendentes</p>
+                            <p className="text-metadata-ui text-muted-foreground font-bold tracking-tight">Pendentes</p>
                             <p className="text-body-ui font-black leading-tight">
                                 {orders.filter(o => o.status === 'pedido_gerado').length}
                             </p>
@@ -108,7 +108,7 @@ export const SalesOrderList: React.FC = () => {
                             <DollarSign className="h-4 w-4 text-success-readable" />
                         </div>
                         <div>
-                            <p className="text-metadata-ui text-muted-foreground uppercase font-bold tracking-tight">Faturados</p>
+                            <p className="text-metadata-ui text-muted-foreground font-bold tracking-tight">Faturados</p>
                             <p className="text-body-ui font-black leading-tight">
                                 {orders.filter(o => o.status === 'nf_emitida').length}
                             </p>
@@ -119,7 +119,7 @@ export const SalesOrderList: React.FC = () => {
                             <Truck className="h-4 w-4 text-info" />
                         </div>
                         <div>
-                            <p className="text-metadata-ui text-muted-foreground uppercase font-bold tracking-tight">Entregues</p>
+                            <p className="text-metadata-ui text-muted-foreground font-bold tracking-tight">Entregues</p>
                             <p className="text-body-ui font-black leading-tight">
                                 {orders.filter(o => o.status === 'entregue').length}
                             </p>
@@ -212,7 +212,7 @@ export const SalesOrderList: React.FC = () => {
                                         </div>
                                     </td>
                                     <td className="px-4 py-3 whitespace-nowrap">
-                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-[var(--radius-control)] text-metadata-ui font-black uppercase tracking-widest border ${getStatusColor(order.status)}`}>
+                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-[var(--radius-control)] text-metadata-ui font-black tracking-normal border ${getStatusColor(order.status)}`}>
                                             {getStatusLabel(order.status)}
                                         </span>
                                     </td>
@@ -231,7 +231,7 @@ export const SalesOrderList: React.FC = () => {
                                                         toast.error(err.message || 'Erro ao abrir arquivo');
                                                     }
                                                 }}
-                                                className="text-primary hover:text-primary/80 flex items-center gap-1 text-metadata-ui font-bold uppercase tracking-wider transition-colors focus:outline-none"
+                                                className="text-primary hover:text-primary/80 flex items-center gap-1 text-metadata-ui font-bold tracking-normal transition-colors focus:outline-none"
                                             >
                                                 <FileText className="h-3.5 w-3.5" />
                                                 Visualizar

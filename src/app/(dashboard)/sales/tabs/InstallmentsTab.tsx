@@ -170,21 +170,21 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                 <div className="rounded-[var(--radius-panel)] border border-border bg-card/50 p-5 group hover:border-warning/30 transition-all">
                     <div className="flex items-center gap-2 mb-3">
                         <div className="p-2 rounded-[var(--radius-panel)] bg-warning-subtle group-hover:scale-110 transition-transform"><Clock className="w-4 h-4 text-warning-readable" /></div>
-                        <span className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">A Receber</span>
+                        <span className="text-metadata-ui font-black tracking-normal text-muted-foreground">A Receber</span>
                     </div>
                     <div className="text-metric-ui font-black text-foreground">{formatCurrency(totalPending)}</div>
                 </div>
                 <div className="rounded-[var(--radius-panel)] border border-border bg-card/50 p-5 group hover:border-destructive/30 transition-all">
                     <div className="flex items-center gap-2 mb-3">
                         <div className="p-2 rounded-[var(--radius-panel)] bg-destructive-subtle group-hover:scale-110 transition-transform"><AlertTriangle className="w-4 h-4 text-destructive-readable" /></div>
-                        <span className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Vencidas</span>
+                        <span className="text-metadata-ui font-black tracking-normal text-muted-foreground">Vencidas</span>
                     </div>
                     <div className={`text-metric-ui font-black ${totalOverdue > 0 ? 'text-destructive-readable' : 'text-foreground'}`}>{formatCurrency(totalOverdue)}</div>
                 </div>
                 <div className="rounded-[var(--radius-panel)] border border-border bg-card/50 p-5 group hover:border-success/30 transition-all">
                     <div className="flex items-center gap-2 mb-3">
                         <div className="p-2 rounded-[var(--radius-panel)] bg-success-subtle group-hover:scale-110 transition-transform"><CheckCircle2 className="w-4 h-4 text-success-readable" /></div>
-                        <span className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Recebido</span>
+                        <span className="text-metadata-ui font-black tracking-normal text-muted-foreground">Recebido</span>
                     </div>
                     <div className="text-metric-ui font-black text-success-readable">{formatCurrency(totalPaid)}</div>
                 </div>
@@ -207,7 +207,7 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                         <button
                             key={f}
                             onClick={() => setFilter(f)}
-                            className={`px-4 py-1.5 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase tracking-widest transition-all ${filter === f
+                            className={`px-4 py-1.5 rounded-[var(--radius-panel)] text-metadata-ui font-black tracking-normal transition-all ${filter === f
                                 ? 'bg-background text-primary shadow-control-ui border border-border'
                                 : 'text-muted-foreground hover:text-foreground hover:bg-white/5'
                                 }`}
@@ -221,7 +221,7 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                     <DialogTrigger asChild>
                         <Button variant="outline" className="h-10 gap-2 border-primary/20 hover:bg-primary/5 text-primary group rounded-[var(--radius-panel)]">
                             <Sparkles className="w-3.5 h-3.5 transition-transform group-hover:scale-110" />
-                            <span className="text-metadata-ui font-black uppercase tracking-widest">Reconciliação IA</span>
+                            <span className="text-metadata-ui font-black tracking-normal">Reconciliação IA</span>
                         </Button>
                     </DialogTrigger>
                     <DialogContent className="max-w-2xl bg-card border-border shadow-overlay-ui rounded-[2rem]">
@@ -243,7 +243,7 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                             {aiMatches.length > 0 && (
                                 <div className="border border-border rounded-[var(--radius-panel)] overflow-hidden animate-in fade-in slide-in-from-top-2">
                                     <div className="bg-muted/50 p-3 border-b border-border">
-                                        <h4 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Sugestões Encontradas</h4>
+                                        <h4 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Sugestões Encontradas</h4>
                                     </div>
                                     <div className="max-h-[200px] overflow-y-auto p-3 space-y-2 custom-scrollbar">
                                         {aiMatches.map((match, idx) => (
@@ -262,16 +262,16 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                             )}
 
                             <div className="flex justify-end gap-3 pt-6 border-t border-border mt-4">
-                                <Button variant="ghost" onClick={() => setIsAIOpen(false)} className="text-metadata-ui font-black uppercase tracking-widest">Cancelar</Button>
+                                <Button variant="ghost" onClick={() => setIsAIOpen(false)} className="text-metadata-ui font-black tracking-normal">Cancelar</Button>
                                 {aiMatches.length > 0 ? (
-                                    <Button onClick={applyAIMatches} className="text-metadata-ui font-black uppercase tracking-widest bg-success hover:bg-success h-11 px-8 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-emerald-500/20">
+                                    <Button onClick={applyAIMatches} className="text-metadata-ui font-black tracking-normal bg-success hover:bg-success h-11 px-8 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-emerald-500/20">
                                         Confirmar e Baixar {aiMatches.filter(m => m.confidence > 0.8).length} Parcelas
                                     </Button>
                                 ) : (
                                     <Button
                                         onClick={handleAIReconcile}
                                         disabled={isAnalyzing || !statementText.trim()}
-                                        className="text-metadata-ui font-black uppercase tracking-widest gap-2 bg-primary hover:bg-primary/90 h-11 px-8 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-primary/20"
+                                        className="text-metadata-ui font-black tracking-normal gap-2 bg-primary hover:bg-primary/90 h-11 px-8 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-primary/20"
                                     >
                                         {isAnalyzing ? <div className="animate-spin rounded-full h-3 w-3 border-2 border-white/30 border-t-white" /> : <Sparkles className="w-4 h-4" />}
                                         {isAnalyzing ? 'Analisando...' : 'Analisar com Watson IA'}
@@ -338,7 +338,7 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                                         <TableCell className="py-5">
                                             <Badge
                                                 variant="outline"
-                                                className={`text-metadata-ui font-black px-3 py-1 rounded-full uppercase tracking-tighter ${
+                                                className={`text-metadata-ui font-black px-3 py-1 rounded-full tracking-tighter ${
                                                     i.status === 'paid' ? 'bg-success-subtle text-success-readable border-success/20' :
                                                     isOverdue ? 'bg-destructive-subtle text-destructive-readable border-destructive/20' :
                                                     'bg-warning-subtle text-warning-readable border-warning/20'
@@ -350,14 +350,14 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                                         <TableCell className="py-5">
                                             <div className="flex flex-col">
                                                 <span className="text-body-ui font-black text-foreground tracking-tight group-hover:text-primary transition-colors">{i.customerName}</span>
-                                                <span className="text-metadata-ui text-muted-foreground font-black uppercase mt-0.5">{i.dealTitle}</span>
+                                                <span className="text-metadata-ui text-muted-foreground font-black mt-0.5">{i.dealTitle}</span>
                                             </div>
                                         </TableCell>
                                         <TableCell className="py-5 text-right">
                                             <span className="text-body-ui font-black text-foreground tracking-tighter">{formatCurrency(i.amount)}</span>
                                         </TableCell>
                                         <TableCell className="py-5">
-                                            <div className={`flex items-center gap-2 text-metadata-ui font-black tracking-tighter uppercase ${isOverdue ? 'text-destructive-readable' : 'text-muted-foreground'}`}>
+                                            <div className={`flex items-center gap-2 text-metadata-ui font-black tracking-tighter ${isOverdue ? 'text-destructive-readable' : 'text-muted-foreground'}`}>
                                                 <Calendar className="w-4 h-4 opacity-50" />
                                                 {new Date(i.due_date).toLocaleDateString()}
                                             </div>
@@ -398,17 +398,17 @@ export function InstallmentsTab({ orders, onUpdateStatus }: InstallmentsTabProps
                 <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-8 duration-500">
                     <div className="bg-foreground text-background px-8 py-5 rounded-[2.5rem] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.5)] flex items-center gap-10 border border-white/10 ring-8 ring-background/10 backdrop-blur-3xl">
                         <div className="flex flex-col">
-                            <span className="text-metadata-ui font-black uppercase tracking-[0.2em] opacity-40">Selecionados</span>
+                            <span className="text-metadata-ui font-black tracking-normal opacity-40">Selecionados</span>
                             <span className="text-body-ui font-black">{selectedIds.length} parcelas</span>
                         </div>
                         <div className="h-10 w-px bg-white/10" />
                         <div className="flex flex-col">
-                            <span className="text-metadata-ui font-black uppercase tracking-[0.2em] opacity-40">Valor Total</span>
+                            <span className="text-metadata-ui font-black tracking-normal opacity-40">Valor Total</span>
                             <span className="text-section-title font-black tracking-tighter text-success-readable">{formatCurrency(totalSelectedValue)}</span>
                         </div>
                         <Button
                             onClick={handleBatchPay}
-                            className="bg-success hover:bg-success text-white font-black uppercase tracking-widest text-metadata-ui px-10 h-14 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-emerald-500/30 hover:scale-105 active:scale-95 transition-all"
+                            className="bg-success hover:bg-success text-white font-black tracking-normal text-metadata-ui px-10 h-14 rounded-[var(--radius-panel)] shadow-overlay-ui shadow-emerald-500/30 hover:scale-105 active:scale-95 transition-all"
                         >
                             Confirmar Pagamento
                         </Button>

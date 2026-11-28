@@ -176,11 +176,11 @@ export function ImportCustomersModal({ isOpen, onClose }: ImportCustomersModalPr
                                 <div className="flex items-center gap-2">
                                     <CheckCircle2 className="h-5 w-5 text-success-readable" />
                                     <h3 className="text-body-ui font-bold">Mapeamento Concluído</h3>
-                                    <span className="px-2 py-0.5 bg-success-subtle dark:bg-success/30 text-success-readable text-metadata-ui font-black rounded-full uppercase">
+                                    <span className="px-2 py-0.5 bg-success-subtle dark:bg-success/30 text-success-readable text-metadata-ui font-black rounded-full">
                                         {parsedData.length} Registros Detectados
                                     </span>
                                 </div>
-                                <Button variant="ghost" size="sm" onClick={() => setParsedData([])} className="h-8 text-metadata-ui font-black uppercase">
+                                <Button variant="ghost" size="sm" onClick={() => setParsedData([])} className="h-8 text-metadata-ui font-black">
                                     <X className="h-3 w-3 mr-1" /> Trocar Arquivo
                                 </Button>
                             </div>

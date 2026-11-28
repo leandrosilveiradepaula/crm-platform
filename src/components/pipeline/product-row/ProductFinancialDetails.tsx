@@ -113,7 +113,7 @@ export function ProductFinancialDetails({
 
                 <div className="space-y-8">
                     <div className="flex items-center justify-between mb-2">
-                        <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide">Detalhes Financeiros</p>
+                        <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal">Detalhes Financeiros</p>
                         {isEditing && (
                             <Button
                                 variant="outline"
@@ -122,7 +122,7 @@ export function ProductFinancialDetails({
                                     setTargetImportProductId(product.id);
                                     setShowImportModal(true);
                                 }}
-                                className="gap-1.5 h-8 text-metadata-ui uppercase font-bold text-primary border-primary/20 hover:bg-primary hover:text-primary-foreground"
+                                className="gap-1.5 h-8 text-metadata-ui font-bold text-primary border-primary/20 hover:bg-primary hover:text-primary-foreground"
                             >
                                 <FileSpreadsheet className="h-3 w-3" />
                                 Importar Planilha
@@ -133,13 +133,13 @@ export function ProductFinancialDetails({
                     {/* Financial Summary Row */}
                     <div className="flex items-center gap-4 bg-muted/60 border border-border rounded-[var(--radius-panel)] p-4 mb-6">
                         <div className="flex-1">
-                            <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1">Custo Total</p>
+                            <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1">Custo Total</p>
                             <p className="text-body-ui font-bold text-foreground">
                                 {formatCurrency(totalCost)}
                             </p>
                         </div>
                         <div className="flex-1 border-l border-border pl-4">
-                            <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1">Margem Bruta</p>
+                            <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1">Margem Bruta</p>
                             <div className="flex items-center gap-2">
                                 <p className="text-body-ui font-bold text-success-readable dark:text-success-readable">
                                     {formatCurrency(grossMargin)}
@@ -150,7 +150,7 @@ export function ProductFinancialDetails({
                             </div>
                         </div>
                         <div className="flex-1 border-l border-border pl-4">
-                            <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1">Total Venda</p>
+                            <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1">Total Venda</p>
                             <p className="text-section-title font-bold text-primary">
                                 {formatCurrency(totalSales)}
                             </p>
@@ -164,7 +164,7 @@ export function ProductFinancialDetails({
                         <div className="flex items-center gap-6 relative z-10">
                             {/* Deduction Input */}
                             <div className="w-32">
-                                <label className="text-metadata-ui font-bold text-success-readable uppercase tracking-wide mb-1 block">Dedução (%)</label>
+                                <label className="text-metadata-ui font-bold text-success-readable tracking-normal mb-1 block">Dedução (%)</label>
                                 {isEditing ? (
                                     <div className="relative">
                                         <Input
@@ -194,7 +194,7 @@ export function ProductFinancialDetails({
 
                             {/* Commission Display */}
                             <div className="flex-1 border-l border-success/20 pl-6">
-                                <label className="text-metadata-ui font-bold text-success-readable uppercase tracking-wide mb-1 flex items-center gap-2">
+                                <label className="text-metadata-ui font-bold text-success-readable tracking-normal mb-1 flex items-center gap-2">
                                     Comissão Estimada ({ownerName})
                                     {commissionData.appliedRate !== undefined && (
                                         <Badge variant="outline" className="text-metadata-ui font-black text-success-readable bg-success-subtle border-success/20 h-4 px-1.5">
@@ -222,7 +222,7 @@ export function ProductFinancialDetails({
                         {/* Column 1: Sourcing & Classification */}
                         <div className="space-y-4">
                             <div className="flex items-center justify-between h-6 mb-2">
-                                <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
+                                <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal flex items-center gap-2">
                                     <span className="w-1 h-1 bg-primary rounded-full"></span>
                                     Origem e Classificação
                                 </p>
@@ -231,7 +231,7 @@ export function ProductFinancialDetails({
                             <div className="space-y-4 bg-muted/30 p-4 rounded-[var(--radius-panel)] border border-border">
                                 {/* Category Badge */}
                                 <div>
-                                    <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1.5">Categoria</p>
+                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">Categoria</p>
                                     {isEditing ? (
                                         <select
                                             className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-2 py-1.5 text-metadata-ui font-bold text-foreground focus:ring-1 focus:ring-primary outline-none h-8"
@@ -257,7 +257,7 @@ export function ProductFinancialDetails({
                                 </div>
                                 {/* Custom Label Input */}
                                 <div>
-                                    <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1.5">Etiqueta Personalizada</p>
+                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">Etiqueta Personalizada</p>
                                     {isEditing ? (
                                         <Input
                                             type="text"
@@ -276,7 +276,7 @@ export function ProductFinancialDetails({
 
                                 {/* Distributor Selector */}
                                 <div>
-                                    <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1.5">Distribuidor</p>
+                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">Distribuidor</p>
                                     {isEditing ? (
                                         <select
                                             className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-2 py-1.5 text-metadata-ui font-bold text-foreground focus:ring-1 focus:ring-primary outline-none truncate h-8"
@@ -298,7 +298,7 @@ export function ProductFinancialDetails({
                                 {/* Distributor CNPJ Selector */}
                                 {product.distributor_id && (
                                     <div className="animate-in fade-in slide-in-from-top-1 duration-200">
-                                        <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1.5">CNPJ de Faturamento</p>
+                                        <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">CNPJ de Faturamento</p>
                                         {isEditing ? (
                                             <select
                                                 className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-2 py-1.5 text-metadata-ui font-bold text-foreground focus:ring-1 focus:ring-primary outline-none truncate h-8"
@@ -332,7 +332,7 @@ export function ProductFinancialDetails({
 
                                 {/* Billing Type Selector */}
                                 <div>
-                                    <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-1.5">Tipo de Faturamento</p>
+                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">Tipo de Faturamento</p>
                                     {isEditing ? (
                                         <select
                                             className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-3 py-2 text-metadata-ui font-bold text-foreground focus:ring-1 focus:ring-primary outline-none h-[34px]"
@@ -354,7 +354,7 @@ export function ProductFinancialDetails({
                         {/* Column 2: Pricing & Costs */}
                         <div className="space-y-4">
                             <div className="flex items-center justify-between h-6 mb-2">
-                                <p className="text-metadata-ui font-bold text-success-readable uppercase tracking-wide flex items-center gap-2">
+                                <p className="text-metadata-ui font-bold text-success-readable tracking-normal flex items-center gap-2">
                                     <span className="w-1 h-1 bg-success rounded-full"></span>
                                     Precificação e Custos
                                 </p>
@@ -363,7 +363,7 @@ export function ProductFinancialDetails({
                                         variant="ghost"
                                         size="sm"
                                         onClick={onEnableEdit}
-                                        className="h-6 px-2 text-metadata-ui font-bold uppercase tracking-wide text-primary hover:text-primary-foreground hover:bg-primary"
+                                        className="h-6 px-2 text-metadata-ui font-bold tracking-normal text-primary hover:text-primary-foreground hover:bg-primary"
                                     >
                                         <Edit2 className="h-3 w-3 mr-1" />
                                         Editar
@@ -382,7 +382,7 @@ export function ProductFinancialDetails({
                                         onChange={e => handleUpdateProduct(product.id, 'is_usd', e.target.checked)}
                                         className="h-3.5 w-3.5 rounded text-success-readable border-success/30 bg-transparent focus:ring-offset-0 focus:ring-0"
                                     />
-                                    <label htmlFor={`usd-mode-${product.id}`} className="text-metadata-ui font-bold text-success-readable uppercase tracking-wide cursor-pointer flex items-center gap-2 select-none">
+                                    <label htmlFor={`usd-mode-${product.id}`} className="text-metadata-ui font-bold text-success-readable tracking-normal cursor-pointer flex items-center gap-2 select-none">
                                         Custo em Dólar (USD)
                                         <DollarSign className="h-3 w-3" />
                                     </label>
@@ -393,7 +393,7 @@ export function ProductFinancialDetails({
                                     <div className="space-y-3 animate-in fade-in slide-in-from-top-1 duration-200">
                                         <div className="grid grid-cols-2 gap-3">
                                             <div>
-                                                <label className="text-metadata-ui font-bold text-success-readable uppercase block mb-1">Custo USD</label>
+                                                <label className="text-metadata-ui font-bold text-success-readable block mb-1">Custo USD</label>
                                                 {isEditing ? (
                                                     <Input
                                                         type="number"
@@ -409,7 +409,7 @@ export function ProductFinancialDetails({
                                                 )}
                                             </div>
                                             <div>
-                                                <label className="text-metadata-ui font-bold text-success-readable uppercase block mb-1">PTAX</label>
+                                                <label className="text-metadata-ui font-bold text-success-readable block mb-1">PTAX</label>
                                                 {isEditing ? (
                                                     <Input
                                                         type="number"
@@ -437,7 +437,7 @@ export function ProductFinancialDetails({
                                                     onChange={e => handleUpdateProduct(product.id, 'present_in_usd', e.target.checked)}
                                                     className="h-3.5 w-3.5 rounded text-success-readable border-success/30 bg-transparent focus:ring-offset-0 focus:ring-0 disabled:opacity-50"
                                                 />
-                                                <label htmlFor={`present-usd-${product.id}`} className="text-metadata-ui font-bold text-success-readable uppercase tracking-wide cursor-pointer select-none">
+                                                <label htmlFor={`present-usd-${product.id}`} className="text-metadata-ui font-bold text-success-readable tracking-normal cursor-pointer select-none">
                                                     Apresentar em USD
                                                 </label>
                                             </div>
@@ -458,7 +458,7 @@ export function ProductFinancialDetails({
                                 {/* Cost & Margin Grid */}
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label className="text-metadata-ui font-bold text-success-readable uppercase block mb-1">
+                                        <label className="text-metadata-ui font-bold text-success-readable block mb-1">
                                             {product.is_usd ? 'Custo (R$)' : (product.is_bid ? 'Preço Venda (R$)' : 'Custo (R$)')}
                                         </label>
                                         {isEditing ? (
@@ -479,7 +479,7 @@ export function ProductFinancialDetails({
                                         )}
                                     </div>
                                     <div>
-                                        <label className="text-metadata-ui font-bold text-success-readable uppercase block mb-1">Margem (%)</label>
+                                        <label className="text-metadata-ui font-bold text-success-readable block mb-1">Margem (%)</label>
                                         {isEditing ? (
                                             <Input
                                                 type="number"
@@ -503,11 +503,11 @@ export function ProductFinancialDetails({
                                 <div className="bg-warning-subtle border border-warning/10 rounded-[var(--radius-panel)] p-3 space-y-3">
                                     <div className="flex items-center gap-2 mb-1">
                                         <div className="w-1.5 h-1.5 bg-warning rounded-full animate-pulse"></div>
-                                        <p className="text-metadata-ui font-bold text-warning-readable uppercase tracking-wide">Duração do Contrato</p>
+                                        <p className="text-metadata-ui font-bold text-warning-readable tracking-normal">Duração do Contrato</p>
                                     </div>
                                     <div className="grid grid-cols-2 gap-3">
                                         <div>
-                                            <label className="text-metadata-ui font-bold text-warning-readable uppercase block mb-1">Duração (Qtd)</label>
+                                            <label className="text-metadata-ui font-bold text-warning-readable block mb-1">Duração (Qtd)</label>
                                             {isEditing ? (
                                                 <Input
                                                     type="number"
@@ -524,7 +524,7 @@ export function ProductFinancialDetails({
                                             )}
                                         </div>
                                         <div>
-                                            <label className="text-metadata-ui font-bold text-warning-readable uppercase block mb-1">Período</label>
+                                            <label className="text-metadata-ui font-bold text-warning-readable block mb-1">Período</label>
                                             {isEditing ? (
                                                 <select
                                                     className="w-full bg-background border-warning/20 rounded-[var(--radius-panel)] px-2 py-0 text-metadata-ui font-bold text-foreground focus:ring-1 focus:ring-warning outline-none h-8"
@@ -553,7 +553,7 @@ export function ProductFinancialDetails({
                         {/* Column 3: Registration & BID */}
                         <div className="space-y-4">
                             <div className="flex items-center justify-between h-6 mb-2">
-                                <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide flex items-center gap-2">
+                                <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal flex items-center gap-2">
                                     <span className="w-1 h-1 bg-info rounded-full"></span>
                                     Registros e Controle
                                 </p>
@@ -563,7 +563,7 @@ export function ProductFinancialDetails({
                                 {/* Manufacturer Reg */}
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label className="text-metadata-ui font-bold text-muted-foreground uppercase block mb-1">ID Oportunidade</label>
+                                        <label className="text-metadata-ui font-bold text-muted-foreground block mb-1">ID Oportunidade</label>
                                         {isEditing ? (
                                             <Input
                                                 type="text"
@@ -580,7 +580,7 @@ export function ProductFinancialDetails({
                                         )}
                                     </div>
                                     <div>
-                                        <label className="text-metadata-ui font-bold text-muted-foreground uppercase block mb-1">Validade Reg.</label>
+                                        <label className="text-metadata-ui font-bold text-muted-foreground block mb-1">Validade Reg.</label>
                                         {isEditing ? (
                                             <Input
                                                 type="date"
@@ -611,7 +611,7 @@ export function ProductFinancialDetails({
                                             onChange={e => handleUpdateProduct(product.id, 'is_optional', e.target.checked)}
                                             className="h-3.5 w-3.5 rounded text-warning-readable border-input bg-transparent focus:ring-offset-0 focus:ring-0"
                                         />
-                                        <label htmlFor={`optional-mode-${product.id}`} className="text-metadata-ui font-bold text-warning-readable uppercase tracking-wide cursor-pointer flex items-center gap-2 select-none">
+                                        <label htmlFor={`optional-mode-${product.id}`} className="text-metadata-ui font-bold text-warning-readable tracking-normal cursor-pointer flex items-center gap-2 select-none">
                                             Item Opcional (Alternativa)
                                         </label>
                                     </div>
@@ -627,7 +627,7 @@ export function ProductFinancialDetails({
                                             onChange={e => handleUpdateProduct(product.id, 'is_bid', e.target.checked)}
                                             className="h-3.5 w-3.5 rounded text-primary border-input bg-transparent focus:ring-offset-0 focus:ring-0"
                                         />
-                                        <label htmlFor={`bid-mode-${product.id}`} className="text-metadata-ui font-bold text-primary uppercase tracking-wide cursor-pointer flex items-center gap-2 select-none">
+                                        <label htmlFor={`bid-mode-${product.id}`} className="text-metadata-ui font-bold text-primary tracking-normal cursor-pointer flex items-center gap-2 select-none">
                                             Modo BID (Preço Fixo)
                                         </label>
                                     </div>
@@ -635,7 +635,7 @@ export function ProductFinancialDetails({
                                     {product.is_bid && (
                                         <div className="grid grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-1 duration-200">
                                             <div>
-                                                <label className="text-metadata-ui font-bold text-primary uppercase block mb-1">Número BID</label>
+                                                <label className="text-metadata-ui font-bold text-primary block mb-1">Número BID</label>
                                                 {isEditing ? (
                                                     <Input
                                                         type="text"
@@ -652,7 +652,7 @@ export function ProductFinancialDetails({
                                                 )}
                                             </div>
                                             <div>
-                                                <label className="text-metadata-ui font-bold text-primary uppercase block mb-1">Validade</label>
+                                                <label className="text-metadata-ui font-bold text-primary block mb-1">Validade</label>
                                                 {isEditing ? (
                                                     <Input
                                                         type="date"
@@ -690,7 +690,7 @@ export function ProductFinancialDetails({
                         />
                     ) : (
                         <div>
-                            <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wide mb-2">Composição Técnica Definida</p>
+                            <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-2">Composição Técnica Definida</p>
                             <div className="bg-card border border-border rounded-[var(--radius-panel)] p-4">
                                 {details.length === 0 ? (
                                     <p className="text-body-ui text-muted-foreground">Nenhum detalhe técnico.</p>
@@ -700,7 +700,7 @@ export function ProductFinancialDetails({
                                             <li key={i} className="text-body-ui text-foreground flex items-center justify-between">
                                                 <span><span className="text-muted-foreground mr-2">{d.quantity}x</span> {d.description}</span>
                                                 {d.is_highlighted_on_grid && (
-                                                    <Badge variant="outline" className="text-metadata-ui bg-primary/10 text-primary border-primary/20 uppercase">
+                                                    <Badge variant="outline" className="text-metadata-ui bg-primary/10 text-primary border-primary/20">
                                                         Destacado: {d.grid_label || 'Sim'}
                                                     </Badge>
                                                 )}

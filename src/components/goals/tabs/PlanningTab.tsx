@@ -253,23 +253,23 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                 <FilterBar>
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center w-full gap-4">
                     <div>
-                        <h2 className="text-body-ui font-black text-foreground uppercase tracking-tight">
+                        <h2 className="text-body-ui font-black text-foreground tracking-tight">
                             Planejamento de Cenários Financeiros
                         </h2>
-                        <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-widest leading-none mt-1">
+                        <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal leading-none mt-1">
                             Simule equipe, custos e rentabilidade do negócio
                         </p>
                     </div>
                     <div className="flex gap-2">
                         <button
                             onClick={() => setIsScenarioModalOpen(true)}
-                            className="bg-muted/40 hover:bg-muted/60 text-foreground px-5 h-11 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase tracking-widest transition-all border border-border flex items-center gap-2 shadow-control-ui"
+                            className="bg-muted/40 hover:bg-muted/60 text-foreground px-5 h-11 rounded-[var(--radius-panel)] text-metadata-ui font-black tracking-normal transition-all border border-border flex items-center gap-2 shadow-control-ui"
                         >
                             <FolderOpen className="h-3.5 w-3.5 text-primary" /> Meus Cenários ({scenarios.length})
                         </button>
                         <button
                             onClick={() => setIsScenarioModalOpen(true)}
-                            className="bg-primary hover:bg-primary/90 text-primary-foreground px-5 h-11 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase tracking-widest transition-all shadow-overlay-ui shadow-primary/20 flex items-center gap-2"
+                            className="bg-primary hover:bg-primary/90 text-primary-foreground px-5 h-11 rounded-[var(--radius-panel)] text-metadata-ui font-black tracking-normal transition-all shadow-overlay-ui shadow-primary/20 flex items-center gap-2"
                         >
                             <Save className="h-3.5 w-3.5" /> Salvar Cenário
                         </button>
@@ -289,7 +289,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                         onClick={() => setExpandedSection(expandedSection === 'goals' ? 'goals' : 'goals')}
                         className={`w-full flex justify-between items-center px-6 py-4 focus:outline-none transition-colors ${expandedSection === 'goals' ? 'bg-muted/10' : 'hover:bg-muted/30'}`}
                     >
-                        <h3 className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2.5">
+                        <h3 className="text-metadata-ui font-black text-muted-foreground tracking-normal flex items-center gap-2.5">
                             <Target className="h-4 w-4 text-primary opacity-80" />
                             1. Metas e Sazonalidade
                         </h3>
@@ -301,7 +301,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                             {/* Metas & Conversão */}
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="col-span-2 min-w-0">
-                                    <label className="text-metadata-ui font-black uppercase text-muted-foreground tracking-widest block mb-2 px-1">
+                                    <label className="text-metadata-ui font-black text-muted-foreground tracking-normal block mb-2 px-1">
                                         Definir Meta Por:
                                     </label>
                                     <div className="flex min-w-0 flex-wrap gap-1 rounded-[var(--radius-panel)] border border-border bg-muted/30 p-1 sm:flex-nowrap">
@@ -309,7 +309,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                             type="button"
                                             aria-pressed={goalMode === 'revenue'}
                                             onClick={() => setGoalMode('revenue')}
-                                            className={`flex-1 text-metadata-ui font-black uppercase tracking-widest py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${goalMode === 'revenue' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
+                                            className={`flex-1 text-metadata-ui font-black tracking-normal py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${goalMode === 'revenue' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
                                         >
                                             Faturamento
                                         </button>
@@ -317,7 +317,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                             type="button"
                                             aria-pressed={goalMode === 'profit_absolute'}
                                             onClick={() => setGoalMode('profit_absolute')}
-                                            className={`flex-1 text-metadata-ui font-black uppercase tracking-widest py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${goalMode === 'profit_absolute' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
+                                            className={`flex-1 text-metadata-ui font-black tracking-normal py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${goalMode === 'profit_absolute' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
                                             title="Lucro Absoluto (R$)"
                                         >
                                             Lucro (R$)
@@ -326,7 +326,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                             type="button"
                                             aria-pressed={goalMode === 'profit_percent'}
                                             onClick={() => setGoalMode('profit_percent')}
-                                            className={`flex-1 text-metadata-ui font-black uppercase tracking-widest py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${goalMode === 'profit_percent' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
+                                            className={`flex-1 text-metadata-ui font-black tracking-normal py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${goalMode === 'profit_percent' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
                                             title="Margem de Lucro (%)"
                                         >
                                             Margem (%)
@@ -334,7 +334,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                     </div>
                                 </div>
                                 <div className="col-span-2 min-w-0">
-                                    <label className="text-metadata-ui font-black uppercase text-muted-foreground tracking-widest block mb-2 px-1">
+                                    <label className="text-metadata-ui font-black text-muted-foreground tracking-normal block mb-2 px-1">
                                         {goalMode === 'revenue' ? 'Meta Faturamento (Mensal)' : goalMode === 'profit_absolute' ? 'Lucro Desejado (Mensal)' : 'Margem Alvo'}
                                     </label>
                                     <div className="relative group">
@@ -354,13 +354,13 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                                     value={goalValue}
                                                     onChange={(e) => setGoalValue(e.target.value)}
                                                 />
-                                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-metadata-ui font-black text-muted-foreground uppercase opacity-50">%</span>
+                                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-metadata-ui font-black text-muted-foreground opacity-50">%</span>
                                             </>
                                         )}
                                     </div>
                                 </div>
                                 <div className="col-span-1">
-                                    <label className="text-metadata-ui font-black uppercase text-muted-foreground tracking-widest block mb-2 px-1">Ticket Médio</label>
+                                    <label className="text-metadata-ui font-black text-muted-foreground tracking-normal block mb-2 px-1">Ticket Médio</label>
                                     <ThemeCurrencyInput
                                         aria-label="Ticket médio da venda"
                                         className="w-full bg-muted/30 border border-border rounded-[var(--radius-panel)] pl-9 pr-4 h-11 text-body-ui font-black text-foreground focus:ring-1 focus:ring-primary outline-none text-left transition-all"
@@ -369,7 +369,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                     />
                                 </div>
                                 <div className="col-span-1">
-                                    <label className="text-metadata-ui font-black uppercase text-muted-foreground tracking-widest block mb-2 px-1">Conversão (Conv.)</label>
+                                    <label className="text-metadata-ui font-black text-muted-foreground tracking-normal block mb-2 px-1">Conversão (Conv.)</label>
                                     <div className="relative group">
                                         <input
                                             type="number"
@@ -378,14 +378,14 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                             value={conversionRate}
                                             onChange={(e) => setConversionRate(e.target.value)}
                                         />
-                                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-metadata-ui font-black text-muted-foreground uppercase opacity-50">%</span>
+                                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-metadata-ui font-black text-muted-foreground opacity-50">%</span>
                                     </div>
                                 </div>
                             </div>
 
                             {/* Sazonalidade (Curva do Ano) */}
                             <div className="pt-4 border-t border-border/50">
-                                <h4 className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest mb-3 flex items-center gap-2">
+                                <h4 className="text-metadata-ui font-black text-muted-foreground tracking-normal mb-3 flex items-center gap-2">
                                     Sazonalidade Trimestral (Distribuição de Metas)
                                 </h4>
                                 <div className="grid grid-cols-4 gap-2">
@@ -393,7 +393,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                         const key = `q${q}` as keyof typeof qPct;
                                         return (
                                             <div key={q} className="space-y-1">
-                                                <label className="text-metadata-ui uppercase font-bold text-muted-foreground block text-center">
+                                                <label className="text-metadata-ui font-bold text-muted-foreground block text-center">
                                                     Q{q} <span className="hidden sm:inline">- {q === '1' ? 'Jan-Mar' : q === '2' ? 'Abr-Jun' : q === '3' ? 'Jul-Set' : 'Out-Dez'}</span>
                                                 </label>
                                                 <div className="relative">
@@ -429,7 +429,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                         onClick={() => setExpandedSection(expandedSection === 'staff' ? 'staff' : 'staff')}
                         className={`w-full flex justify-between items-center px-6 py-4 focus:outline-none transition-colors ${expandedSection === 'staff' ? 'bg-muted/10' : 'hover:bg-muted/30'}`}
                     >
-                        <h3 className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2.5">
+                        <h3 className="text-metadata-ui font-black text-muted-foreground tracking-normal flex items-center gap-2.5">
                             <Users className="h-4 w-4 text-success-readable opacity-80" />
                             2. Equipe & Folha de Pagamento
                         </h3>
@@ -479,7 +479,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                             />
                                         </div>
                                         <div className="col-span-2 flex items-center gap-2">
-                                            <span className="text-metadata-ui font-black text-muted-foreground uppercase">x</span>
+                                            <span className="text-metadata-ui font-black text-muted-foreground">x</span>
                                             <input
                                                 type="number"
                                                 aria-label={`Quantidade de profissionais no cargo ${item.role}`}
@@ -497,7 +497,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                                 onChange={(e) => handleUpdateStaff(item.id, 'rampUp', Number(e.target.value))}
                                                 title="Meses de Ramp-up"
                                             />
-                                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-metadata-ui font-black text-warning-readable uppercase">M</span>
+                                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-metadata-ui font-black text-warning-readable">M</span>
                                         </div>
                                         <div className="col-span-1 flex justify-end">
                                             <button onClick={() => handleRemoveStaff(item.id)} className="p-2 text-muted-foreground hover:text-destructive-readable hover:bg-destructive-subtle rounded-[var(--radius-panel)] transition-all opacity-0 group-hover:opacity-100">
@@ -525,7 +525,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                         onClick={() => setExpandedSection(expandedSection === 'costs' ? 'costs' : 'costs')}
                         className={`w-full flex justify-between items-center px-6 py-4 focus:outline-none transition-colors ${expandedSection === 'costs' ? 'bg-muted/10' : 'hover:bg-muted/30'}`}
                     >
-                        <h3 className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest flex items-center gap-2.5">
+                        <h3 className="text-metadata-ui font-black text-muted-foreground tracking-normal flex items-center gap-2.5">
                             <Target className="h-4 w-4 text-warning-readable opacity-80" />
                             3. Custos Operacionais (Fixos/Var)
                         </h3>
@@ -668,25 +668,25 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
 
                 {/* 2. Reverse Funnel Calculator */}
                 <div className="rounded-[var(--radius-panel)] border border-border bg-surface-subtle p-5 sm:p-6">
-                    <h3 className="text-body-ui font-black text-primary uppercase tracking-widest mb-4">
+                    <h3 className="text-body-ui font-black text-primary tracking-normal mb-4">
                         Calculadora Reversa de Funil
                     </h3>
                     <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
                         <div className="text-center">
                             <p className="text-metric-ui font-black text-foreground">{requiredOpportunities}</p>
-                            <p className="text-metadata-ui font-bold text-muted-foreground uppercase mt-1">Oportunidades</p>
+                            <p className="text-metadata-ui font-bold text-muted-foreground mt-1">Oportunidades</p>
                         </div>
                         <ArrowRight className="hidden h-6 w-6 text-muted-foreground sm:block" />
                         <div className="text-center">
                             <p className="text-metric-ui font-black text-foreground">{Math.round(requiredDeals)}</p>
-                            <p className="text-metadata-ui font-bold text-muted-foreground uppercase mt-1">Fechamentos</p>
+                            <p className="text-metadata-ui font-bold text-muted-foreground mt-1">Fechamentos</p>
                         </div>
                         <ArrowRight className="hidden h-6 w-6 text-muted-foreground sm:block" />
                         <div className="text-center">
                             <p className="text-metric-ui font-black text-success-readable">
                                 {monthlyRevenueGoal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact' })}
                             </p>
-                            <p className="text-metadata-ui font-bold text-success-readable uppercase mt-1">Meta Alcançada</p>
+                            <p className="text-metadata-ui font-bold text-success-readable mt-1">Meta Alcançada</p>
                         </div>
                     </div>
                     <p className="text-metadata-ui text-center text-muted-foreground mt-4">
@@ -701,7 +701,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                             type="button"
                             aria-pressed={activeChartTab === 'profitability'}
                             onClick={() => setActiveChartTab('profitability')}
-                            className={`flex-1 text-metadata-ui font-black uppercase tracking-widest py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${activeChartTab === 'profitability' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
+                            className={`flex-1 text-metadata-ui font-black tracking-normal py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${activeChartTab === 'profitability' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
                         >
                             Ponto de Equilíbrio (P&L)
                         </button>
@@ -709,7 +709,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                             type="button"
                             aria-pressed={activeChartTab === 'seasonality'}
                             onClick={() => setActiveChartTab('seasonality')}
-                            className={`flex-1 text-metadata-ui font-black uppercase tracking-widest py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${activeChartTab === 'seasonality' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
+                            className={`flex-1 text-metadata-ui font-black tracking-normal py-2 rounded-[var(--radius-panel)] transition-all h-full flex items-center justify-center ${activeChartTab === 'seasonality' ? 'bg-primary text-primary-foreground shadow-overlay-ui shadow-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
                         >
                             Curva de Sazonalidade
                         </button>
@@ -781,7 +781,7 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                 </div>
 
                                 {/* List */}
-                                <h4 className="font-black text-metadata-ui text-muted-foreground uppercase tracking-widest mb-4">
+                                <h4 className="font-black text-metadata-ui text-muted-foreground tracking-normal mb-4">
                                     Seus Cenários Arquivados
                                 </h4>
                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -819,11 +819,11 @@ export function PlanningTab({ scenarios, currentUserId, users }: PlanningTabProp
                                                 <h4 className="font-bold text-foreground text-body-ui mb-3 pr-16 truncate">{scenario.name}</h4>
                                                 <div className="grid grid-cols-2 gap-2 text-metadata-ui text-muted-foreground bg-muted/30 p-2.5 rounded-[var(--radius-panel)] mb-4">
                                                     <div>
-                                                        <span className="block text-metadata-ui uppercase font-bold text-muted-foreground/70">Equipe</span>
+                                                        <span className="block text-metadata-ui font-bold text-muted-foreground/70">Equipe</span>
                                                         <span className="font-medium text-foreground">{scenario.headcount} staffs</span>
                                                     </div>
                                                     <div>
-                                                        <span className="block text-metadata-ui uppercase font-bold text-muted-foreground/70">Margem alvo</span>
+                                                        <span className="block text-metadata-ui font-bold text-muted-foreground/70">Margem alvo</span>
                                                         <span className="font-medium text-foreground">{scenario.desired_margin}%</span>
                                                     </div>
                                                 </div>

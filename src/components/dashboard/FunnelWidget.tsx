@@ -27,9 +27,9 @@ export const FunnelWidget = ({ data }: FunnelWidgetProps) => {
                                 if (active && payload && payload.length) {
                                     return (
                                         <div className="glass-card p-4 shadow-card-ui rounded-[var(--radius-panel)] animate-in fade-in zoom-in-95 duration-200">
-                                            <p className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground mb-2">{payload[0].name}</p>
+                                            <p className="text-metadata-ui font-black tracking-normal text-muted-foreground mb-2">{payload[0].name}</p>
                                             <div className="flex justify-between gap-8 items-center">
-                                                <span className="text-metadata-ui font-bold text-muted-foreground uppercase">Valor Total:</span>
+                                                <span className="text-metadata-ui font-bold text-muted-foreground">Valor Total:</span>
                                                 <span className="text-body-ui font-black text-foreground">{formatCurrency(payload[0].value as number)}</span>
                                             </div>
                                         </div>

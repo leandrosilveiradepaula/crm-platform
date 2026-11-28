@@ -31,10 +31,10 @@ export function ContactCard({ contact, onEdit, onDelete }: ContactCardProps) {
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="bg-popover border-border text-popover-foreground">
-                            <DropdownMenuItem onClick={() => onEdit(contact)} className="hover:bg-accent hover:text-accent-foreground cursor-pointer text-metadata-ui font-bold uppercase tracking-wide py-1.5">
+                            <DropdownMenuItem onClick={() => onEdit(contact)} className="hover:bg-accent hover:text-accent-foreground cursor-pointer text-metadata-ui font-bold tracking-normal py-1.5">
                                 <Edit className="h-3 w-3 mr-2" /> Editar
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => onDelete(contact.id)} className="text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer text-metadata-ui font-bold uppercase tracking-wide py-1.5">
+                            <DropdownMenuItem onClick={() => onDelete(contact.id)} className="text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer text-metadata-ui font-bold tracking-normal py-1.5">
                                 <Trash2 className="h-3 w-3 mr-2" /> Remover
                             </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -49,7 +49,7 @@ export function ContactCard({ contact, onEdit, onDelete }: ContactCardProps) {
                     </Avatar>
                     <div className="pr-6">
                         <h3 className="text-foreground font-bold text-body-ui leading-tight line-clamp-1 group-hover:text-primary transition-colors">{contact.name}</h3>
-                        <p className="text-foreground text-metadata-ui font-bold uppercase tracking-widest line-clamp-1 mt-0.5">{contact.role || 'Sem cargo'}</p>
+                        <p className="text-foreground text-metadata-ui font-bold tracking-normal line-clamp-1 mt-0.5">{contact.role || 'Sem cargo'}</p>
                     </div>
                 </div>
 
@@ -83,7 +83,7 @@ export function ContactCard({ contact, onEdit, onDelete }: ContactCardProps) {
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="w-full h-7 bg-info-subtle hover:bg-muted border-border text-foreground text-metadata-ui font-bold uppercase tracking-wider"
+                                className="w-full h-7 bg-info-subtle hover:bg-muted border-border text-foreground text-metadata-ui font-bold tracking-normal"
                                 onClick={() => window.open(contact.linkedin, '_blank')}
                             >
                                 <Linkedin className="h-3 w-3 mr-1.5" />

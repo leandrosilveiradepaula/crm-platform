@@ -93,7 +93,7 @@ export const IntegrationKeys = () => {
                                         {key.token_prefix}••••••••
                                     </td>
                                     <td className="py-5 px-6">
-                                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-metadata-ui font-bold uppercase border ${key.status === 'active' ? 'bg-success-subtle text-success-readable border-success' : 'bg-destructive-subtle text-destructive-readable border-destructive'}`}>
+                                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-metadata-ui font-bold border ${key.status === 'active' ? 'bg-success-subtle text-success-readable border-success' : 'bg-destructive-subtle text-destructive-readable border-destructive'}`}>
                                             <span className={`w-1.5 h-1.5 rounded-full ${key.status === 'active' ? 'bg-success animate-pulse' : 'bg-destructive'}`}></span>
                                             {key.status === 'active' ? 'Ativo' : 'Revogado'}
                                         </span>

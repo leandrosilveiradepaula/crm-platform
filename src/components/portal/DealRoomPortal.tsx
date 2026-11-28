@@ -59,14 +59,14 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                             <ShieldCheck className="w-6 h-6 text-primary" />
                         </div>
                         <div>
-                            <h1 className="text-section-title font-black tracking-tight uppercase">Portal <span className="text-primary">{brand.displayName}</span></h1>
-                            <p className="text-metadata-ui text-muted-foreground font-bold uppercase tracking-widest leading-tight">Espaço do Cliente</p>
+                            <h1 className="text-section-title font-black tracking-tight">Portal <span className="text-primary">{brand.displayName}</span></h1>
+                            <p className="text-metadata-ui text-muted-foreground font-bold tracking-normal leading-tight">Espaço do Cliente</p>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-4">
                         <div className="hidden md:flex flex-col items-end mr-4">
-                            <span className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-widest">Responsável</span>
+                            <span className="text-metadata-ui font-bold text-muted-foreground tracking-normal">Responsável</span>
                             <span className="text-body-ui font-black text-foreground">{owner.name}</span>
                         </div>
                         <div className="h-11 w-11 rounded-full bg-primary/20 border-2 border-primary/30 flex items-center justify-center text-primary font-black shadow-card-ui shadow-primary/10">
@@ -88,7 +88,7 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                             <div className="bg-card border border-border p-4 sm:p-6 xl:p-10 rounded-[var(--radius-panel)] shadow-control-ui">
                                 <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-6">
                                     <div className="space-y-4">
-                                        <div className="inline-flex items-center gap-2 px-3 py-1 bg-success/10 text-success-readable dark:text-success-readable rounded-full border border-success/20 text-metadata-ui font-black uppercase tracking-widest">
+                                        <div className="inline-flex items-center gap-2 px-3 py-1 bg-success/10 text-success-readable dark:text-success-readable rounded-full border border-success/20 text-metadata-ui font-black tracking-normal">
                                             <CheckCircle2 className="w-3 h-3" />
                                             Portal ativo
                                         </div>
@@ -109,7 +109,7 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                                     </div>
 
                                     <div className="bg-primary text-primary-foreground p-4 sm:p-6 rounded-[var(--radius-panel)] shadow-card-ui flex flex-col items-start xl:items-end min-w-0">
-                                        <span className="text-metadata-ui font-black uppercase tracking-[0.2em] mb-2">Investimento Estimado</span>
+                                        <span className="text-metadata-ui font-black tracking-normal mb-2">Investimento Estimado</span>
                                         <span className="text-metric-ui font-black tabular-nums tracking-tighter">
                                             {formatCurrency(deal.value)}
                                         </span>
@@ -125,7 +125,7 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                                     <Package className="w-6 h-6 text-primary" />
                                     Soluções Propostas
                                 </h3>
-                                <span className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-widest bg-muted px-3 py-1 rounded-full">
+                                <span className="text-metadata-ui font-bold text-muted-foreground tracking-normal bg-muted px-3 py-1 rounded-full">
                                     {products.length} Itens
                                 </span>
                             </div>
@@ -135,9 +135,9 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                                     <table className="w-full text-left border-collapse">
                                         <thead>
                                             <tr className="bg-muted/30">
-                                                <th className="px-8 py-5 text-metadata-ui font-black text-muted-foreground uppercase tracking-[0.15em]">Produto / Serviço</th>
-                                                <th className="px-6 py-5 text-metadata-ui font-black text-muted-foreground uppercase tracking-[0.15em] text-center w-24">Qtd</th>
-                                                <th className="px-8 py-5 text-metadata-ui font-black text-muted-foreground uppercase tracking-[0.15em] text-right w-40">Investimento</th>
+                                                <th className="px-8 py-5 text-metadata-ui font-black text-muted-foreground uppercase tracking-widest">Produto / Serviço</th>
+                                                <th className="px-6 py-5 text-metadata-ui font-black text-muted-foreground uppercase tracking-widest text-center w-24">Qtd</th>
+                                                <th className="px-8 py-5 text-metadata-ui font-black text-muted-foreground uppercase tracking-widest text-right w-40">Investimento</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border/40">
@@ -154,7 +154,7 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                                                                     <span className="text-metadata-ui font-medium text-muted-foreground">{product.sku}</span>
                                                                 )}
                                                                 {product.duration && product.duration_unit && (
-                                                                    <span className="text-metadata-ui font-bold text-success-readable bg-success/10 px-1.5 py-0.5 rounded italic border border-success/20 uppercase">
+                                                                    <span className="text-metadata-ui font-bold text-success-readable bg-success/10 px-1.5 py-0.5 rounded italic border border-success/20">
                                                                         {product.duration} {product.duration_unit}
                                                                     </span>
                                                                 )}
@@ -192,7 +192,7 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
 
                         {/* Status Card */}
                         <div className="bg-card border border-border/60 p-8 rounded-[var(--radius-panel)] space-y-6 shadow-control-ui">
-                            <h4 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground border-b border-border pb-4">Acompanhamento</h4>
+                            <h4 className="text-metadata-ui font-black tracking-normal text-muted-foreground border-b border-border pb-4">Acompanhamento</h4>
                             <div className="space-y-4">
                                 <div className="flex gap-4">
                                     <div className="h-6 w-6 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0 mt-1">
@@ -219,7 +219,7 @@ export function DealRoomPortal({ data, brand = DEFAULT_ORGANIZATION_BRAND }: { d
                                 <TrendingUp className="w-20 h-20 -mr-6 -mt-6" />
                             </div>
 
-                            <h4 className="text-metadata-ui font-black uppercase tracking-widest text-primary">Seu Consultor</h4>
+                            <h4 className="text-metadata-ui font-black tracking-normal text-primary">Seu Consultor</h4>
 
                             <div className="flex items-center gap-4 py-2">
                                 <Avatar className="h-16 w-16 rounded-[var(--radius-panel)] border border-border bg-card shadow-card-ui">

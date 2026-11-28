@@ -24,7 +24,7 @@ export const HealthWidget = ({ metrics }: HealthWidgetProps) => {
                         <span className={`text-metric-ui font-black tracking-tighter ${metrics.healthScore > 7 ? 'text-success' : metrics.healthScore > 4 ? 'text-warning' : 'text-destructive'}`}>
                             {metrics.healthScore}
                         </span>
-                        <div className="mb-1.5 text-metadata-ui text-muted-foreground font-black uppercase tracking-[0.2em]">Score / 10</div>
+                        <div className="mb-1.5 text-metadata-ui text-muted-foreground font-black tracking-normal">Score / 10</div>
                     </div>
                     <div className="w-full bg-surface-subtle h-3 rounded-full overflow-hidden">
                         <div
@@ -53,7 +53,7 @@ export const HealthWidget = ({ metrics }: HealthWidgetProps) => {
             <div className="mt-4 shrink-0">
                 <button
                     onClick={() => router.push('/reports')}
-                    className="w-full py-3 bg-primary text-primary-foreground rounded-[var(--radius-panel)] font-black text-metadata-ui uppercase tracking-widest hover:bg-primary/90 transition-all shadow-card-ui shadow-primary/20 hover:scale-[1.02] active:scale-[0.98]"
+                    className="w-full py-3 bg-primary text-primary-foreground rounded-[var(--radius-panel)] font-black text-metadata-ui tracking-normal hover:bg-primary/90 transition-all shadow-card-ui shadow-primary/20 hover:scale-[1.02] active:scale-[0.98]"
                 >
                     Ver Relatório Detalhado
                 </button>

@@ -33,7 +33,7 @@ export const SeasonalityChart = ({ yearlyRevenueGoal, qPct }: SeasonalityChartPr
 
     return (
         <div className="w-full min-w-0 bg-card rounded-[var(--radius-panel)] border border-border p-5 shadow-control-ui">
-            <h3 className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest mb-4 ml-2 flex items-center gap-2">
+            <h3 className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal mb-4 ml-2 flex items-center gap-2">
                 <Target className="h-4 w-4" /> Distribuição Sazonal (Ano)
             </h3>
             <div className="h-[250px]">

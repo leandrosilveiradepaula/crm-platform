@@ -149,7 +149,7 @@ export const ActivityModal = ({ isOpen, onClose, onSave, onDelete, activity }: A
 
                     {/* Linking Section */}
                     <div className="bg-accent/30 p-6 rounded-[var(--radius-panel)] space-y-4 border border-border/50">
-                        <h4 className="text-metadata-ui font-bold text-primary uppercase tracking-[0.2em] flex items-center gap-2">
+                        <h4 className="text-metadata-ui font-bold text-primary tracking-normal flex items-center gap-2">
                             <Users className="h-4 w-4" /> Vincular Registro
                         </h4>
 

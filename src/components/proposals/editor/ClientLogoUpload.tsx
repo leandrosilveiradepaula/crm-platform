@@ -116,7 +116,7 @@ export function ClientLogoUpload({ currentLogo, onLogoChange }: ClientLogoUpload
 
     return (
         <div className="space-y-2">
-            <label className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">
+            <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5 block">
                 Logo do Cliente
             </label>
 

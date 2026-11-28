@@ -154,7 +154,7 @@ export function StatementTab({ deals, users }: StatementTabProps) {
                                     <tr key={deal.id} className="hover:bg-muted/30 transition-colors group">
                                         <td className="px-5 py-3">
                                             <p className="font-[var(--ds-type-metric-weight)] text-foreground ds-type-body tracking-tight">{deal.title}</p>
-                                            <p className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground uppercase opacity-70 mt-0.5">{(deal as any).customer?.name || deal.company || 'Empresa não informada'}</p>
+                                            <p className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground opacity-70 mt-0.5">{(deal as any).customer?.name || deal.company || 'Empresa não informada'}</p>
                                         </td>
                                         <td className="px-5 py-3">
                                             <div className="flex items-center gap-2">
@@ -176,7 +176,7 @@ export function StatementTab({ deals, users }: StatementTabProps) {
                                             </span>
                                         </td>
                                         <td className="px-5 py-3 text-center">
-                                            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ds-type-metadata font-[var(--ds-type-metric-weight)] uppercase tracking-widest border shadow-control-ui ${commissionStatus === 'paid'
+                                            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ds-type-metadata font-[var(--ds-type-metric-weight)] tracking-normal border shadow-control-ui ${commissionStatus === 'paid'
                                                 ? 'bg-info-subtle text-primary border-info/20'
                                                 : 'bg-warning-subtle text-warning-readable border-warning/20'
                                                 }`}>

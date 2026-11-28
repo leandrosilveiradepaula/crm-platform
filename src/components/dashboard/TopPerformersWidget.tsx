@@ -23,14 +23,14 @@ export const TopPerformersWidget = ({ data }: TopPerformersWidgetProps) => {
                             </div>
                             <div>
                                 <p className="text-body-ui font-black text-foreground tracking-tight leading-none group-hover:text-primary transition-colors">{performer.owner}</p>
-                                <p className="text-metadata-ui text-muted-foreground font-black uppercase tracking-widest mt-1 leading-none">{performer.count} deals</p>
+                                <p className="text-metadata-ui text-muted-foreground font-black tracking-normal mt-1 leading-none">{performer.count} deals</p>
                             </div>
                         </div>
                         <div className="text-right">
                             <p className="text-body-ui font-black text-foreground tracking-tighter leading-none mb-1">
                                 {formatCompact(performer.value)}
                             </p>
-                            <p className="text-metadata-ui text-success-readable font-black uppercase tracking-widest leading-none">{performer.won} ganhos</p>
+                            <p className="text-metadata-ui text-success-readable font-black tracking-normal leading-none">{performer.won} ganhos</p>
                         </div>
                     </div>
                 ))}

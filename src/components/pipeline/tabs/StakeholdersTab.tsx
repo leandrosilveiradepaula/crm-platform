@@ -198,13 +198,13 @@ export const StakeholdersTab = ({ deal, setDeal, isEditing, allContacts }: Stake
                     <div className="flex flex-col gap-3 ds-type-metadata text-warning-readable mt-4 bg-warning-subtle p-4 rounded-[var(--radius-panel)] border border-warning/20">
                         <div className="flex items-center gap-2">
                             <AlertCircle className="w-4 h-4 shrink-0" />
-                            <p className="font-[var(--ds-type-control-weight)] uppercase tracking-wider">Nenhum contato encontrado para esta empresa</p>
+                            <p className="font-[var(--ds-type-control-weight)] tracking-normal">Nenhum contato encontrado para esta empresa</p>
                         </div>
                         <p>Você pode buscar contatos de outras empresas ou contatos sem empresa vinculada clicando no botão abaixo.</p>
                         <Button
                             variant="outline"
                             size="sm"
-                            className="w-fit h-8 ds-type-metadata uppercase font-[var(--ds-type-control-weight)] border-warning/30 hover:bg-warning-subtle text-warning-readable"
+                            className="w-fit h-8 ds-type-metadata font-[var(--ds-type-control-weight)] border-warning/30 hover:bg-warning-subtle text-warning-readable"
                             onClick={() => setShowAllContacts(true)}
                         >
                             <Search className="w-3 h-3 mr-1.5" /> Buscar em todos os contatos
@@ -215,13 +215,13 @@ export const StakeholdersTab = ({ deal, setDeal, isEditing, allContacts }: Stake
                     <div className="flex flex-col gap-3 ds-type-metadata text-warning-readable mt-4 bg-warning-subtle p-4 rounded-[var(--radius-panel)] border border-warning/20">
                         <div className="flex items-center gap-2">
                             <AlertCircle className="w-4 h-4 shrink-0" />
-                            <p className="font-[var(--ds-type-control-weight)] uppercase tracking-wider">Oportunidade sem empresa vinculada</p>
+                            <p className="font-[var(--ds-type-control-weight)] tracking-normal">Oportunidade sem empresa vinculada</p>
                         </div>
                         <p>Sem uma empresa vinculada no cabeçalho, não podemos sugerir contatos específicos. Você pode vincular uma empresa ou buscar por qualquer contato existente no sistema.</p>
                         <Button
                             variant="outline"
                             size="sm"
-                            className="w-fit h-8 ds-type-metadata uppercase font-[var(--ds-type-control-weight)] border-warning/30 hover:bg-warning-subtle text-warning-readable"
+                            className="w-fit h-8 ds-type-metadata font-[var(--ds-type-control-weight)] border-warning/30 hover:bg-warning-subtle text-warning-readable"
                             onClick={() => setShowAllContacts(true)}
                         >
                             <Search className="w-3 h-3 mr-1.5" /> Buscar em todos os contatos
@@ -238,11 +238,11 @@ export const StakeholdersTab = ({ deal, setDeal, isEditing, allContacts }: Stake
                     <div className="bg-card border border-primary/30 bg-primary/5 shadow-control-ui rounded-[var(--radius-panel)] p-5 flex flex-col md:flex-row gap-4 mb-6 relative">
                         <div className="flex-1 space-y-2.5">
                             <div className="flex justify-between items-center">
-                                <Label className="ds-type-metadata uppercase tracking-wider font-[var(--ds-type-control-weight)] text-primary">Selecionar Contato</Label>
+                                <Label className="ds-type-metadata tracking-normal font-[var(--ds-type-control-weight)] text-primary">Selecionar Contato</Label>
                                 {deal?.account_id && (
                                     <button
                                         onClick={() => setShowAllContacts(!showAllContacts)}
-                                        className="ds-type-metadata uppercase font-[var(--ds-type-metric-weight)] text-primary/60 hover:text-primary transition-colors underline decoration-dotted"
+                                        className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-primary/60 hover:text-primary transition-colors underline decoration-dotted"
                                     >
                                         {showAllContacts ? 'Filtrar por empresa' : 'Ver todos'}
                                     </button>
@@ -270,7 +270,7 @@ export const StakeholdersTab = ({ deal, setDeal, isEditing, allContacts }: Stake
                         </div>
 
                         <div className="flex-1 space-y-2.5">
-                            <Label className="ds-type-metadata uppercase tracking-wider font-[var(--ds-type-control-weight)] text-primary">Papel no Negócio</Label>
+                            <Label className="ds-type-metadata tracking-normal font-[var(--ds-type-control-weight)] text-primary">Papel no Negócio</Label>
                             <Input
                                 type="text"
                                 aria-label="Papel do contato no negócio" className="w-full h-11 bg-background border-border/60 rounded-[var(--radius-panel)] placeholder:text-muted-foreground/40"

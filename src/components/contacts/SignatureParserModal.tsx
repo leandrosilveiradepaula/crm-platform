@@ -211,39 +211,39 @@ export function SignatureParserModal({ isOpen, onClose, onDataParsed }: Signatur
 
                                 <div className="grid grid-cols-2 gap-4 text-body-ui">
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Nome</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Nome</p>
                                         <p className="font-medium">{parsedData.name || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Empresa</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Empresa</p>
                                         <p className="font-medium">{parsedData.company || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Email</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Email</p>
                                         <p className="font-medium">{parsedData.email || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Cargo</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Cargo</p>
                                         <p className="font-medium">{parsedData.role || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Celular</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Celular</p>
                                         <p className="font-medium">{parsedData.mobile_phone || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">LinkedIn</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">LinkedIn</p>
                                         <p className="font-medium truncate">{parsedData.linkedin || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">WhatsApp</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">WhatsApp</p>
                                         <p className="font-medium">{parsedData.whatsapp || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Telefone Fixo</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Telefone Fixo</p>
                                         <p className="font-medium">{parsedData.landline_phone || '-'}</p>
                                     </div>
                                     <div className="col-span-2 space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Endereço</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Endereço</p>
                                         <p className="font-medium">{parsedData.address || '-'}</p>
                                     </div>
                                 </div>

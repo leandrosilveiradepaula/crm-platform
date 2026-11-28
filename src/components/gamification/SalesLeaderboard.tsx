@@ -71,7 +71,7 @@ export const SalesLeaderboard: React.FC = () => {
                         <h1 className={`${isTvMode ? 'text-metric-ui' : 'text-metric-ui'} font-black italic tracking-tighter text-foreground`}>
                             SALES LEADERBOARD
                         </h1>
-                        <p className="text-muted-foreground font-medium tracking-widest text-body-ui uppercase">Performance em Tempo Real</p>
+                        <p className="text-muted-foreground font-medium tracking-normal text-body-ui">Performance em Tempo Real</p>
                     </div>
                 </div>
                 <button
@@ -95,7 +95,7 @@ export const SalesLeaderboard: React.FC = () => {
                     <div className="bg-card/80 backdrop-blur-md border border-border/50 w-full p-6 rounded-t-2xl text-center h-[200px] flex flex-col justify-end shadow-card-ui">
                         <h3 className="text-section-title font-bold mb-1 text-foreground">{scores[1]?.user?.name || '---'}</h3>
                         <p className="text-metric-ui font-black text-muted-foreground">{scores[1]?.total_score || 0} pts</p>
-                        <p className="text-metadata-ui text-muted-foreground mt-2 uppercase tracking-wide font-bold">
+                        <p className="text-metadata-ui text-muted-foreground mt-2 tracking-normal font-bold">
                             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact' }).format(scores[1]?.revenue_generated || 0)}
                         </p>
                     </div>
@@ -118,7 +118,7 @@ export const SalesLeaderboard: React.FC = () => {
                         <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-5 mix-blend-overlay"></div>
                         <h3 className="text-page-title font-black mb-1 text-foreground">{scores[0]?.user?.name || '---'}</h3>
                         <p className="text-metric-ui font-black text-warning-readable mb-2">{scores[0]?.total_score || 0} pts</p>
-                        <p className="text-body-ui text-warning-readable dark:text-warning-readable uppercase tracking-wide font-bold bg-warning/10 py-1 rounded-[var(--radius-control)]">
+                        <p className="text-body-ui text-warning-readable dark:text-warning-readable tracking-normal font-bold bg-warning/10 py-1 rounded-[var(--radius-control)]">
                             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact' }).format(scores[0]?.revenue_generated || 0)}
                         </p>
                     </div>
@@ -135,7 +135,7 @@ export const SalesLeaderboard: React.FC = () => {
                     <div className="bg-card/80 backdrop-blur-md border border-warning/30 w-full p-6 rounded-t-2xl text-center h-[180px] flex flex-col justify-end shadow-card-ui">
                         <h3 className="text-section-title font-bold mb-1 text-foreground">{scores[2]?.user?.name || '---'}</h3>
                         <p className="text-metric-ui font-black text-warning-readable dark:text-warning-readable">{scores[2]?.total_score || 0} pts</p>
-                        <p className="text-metadata-ui text-muted-foreground mt-2 uppercase tracking-wide font-bold">
+                        <p className="text-metadata-ui text-muted-foreground mt-2 tracking-normal font-bold">
                             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact' }).format(scores[2]?.revenue_generated || 0)}
                         </p>
                     </div>

@@ -41,18 +41,18 @@ export const ConversionFunnel = ({ data }: ConversionFunnelProps) => {
                                 const data = payload[0].payload;
                                 return (
                                     <div className="glass-card p-4 shadow-card-ui rounded-[var(--radius-panel)] animate-in fade-in zoom-in-95 duration-200">
-                                        <p className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground mb-2">{data.stage}</p>
+                                        <p className="text-metadata-ui font-black tracking-normal text-muted-foreground mb-2">{data.stage}</p>
                                         <div className="space-y-1">
                                             <div className="flex justify-between gap-8 items-center">
-                                                <span className="text-metadata-ui font-bold text-muted-foreground uppercase">Quantidade:</span>
+                                                <span className="text-metadata-ui font-bold text-muted-foreground">Quantidade:</span>
                                                 <span className="text-body-ui font-black text-foreground">{data.count}</span>
                                             </div>
                                             <div className="flex justify-between gap-8 items-center">
-                                                <span className="text-metadata-ui font-bold text-muted-foreground uppercase">Valor:</span>
+                                                <span className="text-metadata-ui font-bold text-muted-foreground">Valor:</span>
                                                 <span className="text-body-ui font-black text-foreground">{formatCurrency(data.value, { compact: true })}</span>
                                             </div>
                                             <div className="flex justify-between gap-8 items-center py-1 border-t border-border mt-1">
-                                                <span className="text-metadata-ui font-bold text-primary uppercase">Conversão:</span>
+                                                <span className="text-metadata-ui font-bold text-primary">Conversão:</span>
                                                 <span className="text-metadata-ui font-black text-primary">{data.conversionRate.toFixed(1)}%</span>
                                             </div>
                                         </div>
@@ -74,7 +74,7 @@ export const ConversionFunnel = ({ data }: ConversionFunnelProps) => {
             <div className="mt-8 grid grid-cols-4 gap-2">
                 {data.map((stage, index) => (
                     <div key={stage.stage} className="relative text-center">
-                        <div className="text-metadata-ui text-muted-foreground font-bold uppercase mb-1 truncate px-1">
+                        <div className="text-metadata-ui text-muted-foreground font-bold mb-1 truncate px-1">
                             {stage.stage}
                         </div>
                         <div

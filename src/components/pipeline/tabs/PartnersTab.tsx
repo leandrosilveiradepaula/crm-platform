@@ -172,12 +172,12 @@ export const PartnersTab = ({
                 <div className="space-y-6">
                     <div className="flex items-center gap-2 pb-4 border-b border-border">
                         <Building2 className="h-5 w-5 text-success-readable" />
-                        <h4 className="font-[var(--ds-type-control-weight)] text-success-readable uppercase tracking-widest ds-type-metadata">Distribuição</h4>
+                        <h4 className="font-[var(--ds-type-control-weight)] text-success-readable tracking-normal ds-type-metadata">Distribuição</h4>
                     </div>
 
                     <div className="bg-card border border-border rounded-[var(--radius-panel)] p-6 space-y-5">
                         <div className="space-y-2">
-                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground uppercase tracking-wide">Distribuidor Selecionado</label>
+                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Distribuidor Selecionado</label>
                             <div className="relative">
                                 <select
                                     aria-label="Selecionar distribuidor" className="w-full bg-muted/50 border border-border rounded-[var(--radius-panel)] px-4 py-3 ds-type-body text-foreground outline-none appearance-none cursor-pointer hover:bg-muted disabled:opacity-60 disabled:cursor-default pr-8 focus:ring-2 focus:ring-success/20"
@@ -196,7 +196,7 @@ export const PartnersTab = ({
 
                         {selectedDistributor && (
                             <div className="space-y-2 animate-in fade-in slide-in-from-top-2">
-                                <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground uppercase tracking-wide">Contato Comercial</label>
+                                <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Contato Comercial</label>
                                 <ContactSelect
                                     value={selectedDistributorContact}
                                     onChange={handleDistributorContactChange}
@@ -233,7 +233,7 @@ export const PartnersTab = ({
                 <div className="space-y-6">
                     <div className="flex items-center gap-2 pb-4 border-b border-border">
                         <Building2 className="h-5 w-5 text-primary" />
-                        <h4 className="font-[var(--ds-type-control-weight)] text-primary uppercase tracking-widest ds-type-metadata">Fabricantes Identificados</h4>
+                        <h4 className="font-[var(--ds-type-control-weight)] text-primary tracking-normal ds-type-metadata">Fabricantes Identificados</h4>
                     </div>
 
                     <div className="space-y-4">
@@ -254,7 +254,7 @@ export const PartnersTab = ({
                                             <div>
                                                 <h5 className="font-[var(--ds-type-control-weight)] text-foreground ds-type-body">{m.name}</h5>
                                                 <div className="flex items-center gap-2 mt-1">
-                                                    <span className="ds-type-metadata bg-primary/10 text-primary px-2 py-0.5 rounded font-[var(--ds-type-control-weight)] uppercase">Vendor</span>
+                                                    <span className="ds-type-metadata bg-primary/10 text-primary px-2 py-0.5 rounded font-[var(--ds-type-control-weight)]">Vendor</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -263,7 +263,7 @@ export const PartnersTab = ({
 
                                     {!isVirtual && isFirst && (
                                         <div className="space-y-2 border-t border-border/50 pt-4">
-                                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground uppercase tracking-wide">Contato no Fabricante</label>
+                                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Contato no Fabricante</label>
                                             <ContactSelect
                                                 value={selectedManufacturerContact}
                                                 onChange={handleManufacturerContactChange}

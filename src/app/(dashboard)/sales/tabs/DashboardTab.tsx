@@ -288,12 +288,12 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                                     <TrendingUp className="w-4 h-4 text-primary" />
                                 </div>
                                 <div>
-                                    <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Projeção de Fluxo de Caixa</h3>
+                                    <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Projeção de Fluxo de Caixa</h3>
                                     <p className="text-metadata-ui text-muted-foreground mt-0.5">Expectativa de recebimento acumulado para os próximos 90 dias</p>
                                 </div>
                             </div>
                             <div className="text-right">
-                                <span className="text-metadata-ui font-black uppercase text-muted-foreground">Total Projetado</span>
+                                <span className="text-metadata-ui font-black text-muted-foreground">Total Projetado</span>
                                 <div className="text-section-title font-black text-primary">{formatCurrency(currentCumulative)}</div>
                             </div>
                         </div>
@@ -326,7 +326,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                                             if (active && payload && payload.length) {
                                                 return (
                                                     <div className="glass-card p-4 border border-border/50 shadow-overlay-ui animate-in fade-in zoom-in-95 duration-200">
-                                                        <p className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground mb-2">Semana de {payload[0].payload.date}</p>
+                                                        <p className="text-metadata-ui font-black tracking-normal text-muted-foreground mb-2">Semana de {payload[0].payload.date}</p>
                                                         <div className="space-y-1">
                                                             <div className="flex justify-between gap-8 items-center">
                                                                 <span className="text-metadata-ui font-bold text-muted-foreground">RECEBIMENTO:</span>
@@ -366,7 +366,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                             <div className="p-2 rounded-[var(--radius-panel)] bg-destructive-subtle">
                                 <AlertTriangle className="w-4 h-4 text-destructive-readable" />
                             </div>
-                            <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Alertas de Risco AI</h3>
+                            <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Alertas de Risco AI</h3>
                         </div>
                         <span className="px-2 py-0.5 rounded-full bg-destructive-subtle text-metadata-ui font-black text-foreground border border-border">
                             {alerts.length} ATIVOS
@@ -377,7 +377,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         {isLoadingAlerts ? (
                             <div className="flex flex-col items-center justify-center h-full space-y-2 py-12">
                                 <Loader2 className="w-6 h-6 animate-spin" />
-                                <span className="text-metadata-ui font-bold uppercase tracking-widest">Analisando Pipeline...</span>
+                                <span className="text-metadata-ui font-bold tracking-normal">Analisando Pipeline...</span>
                             </div>
                         ) : alerts.length === 0 ? (
                             <PremiumEmptyState 
@@ -399,14 +399,14 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                                             alert.severity === 'medium' ? 'bg-warning' : 'bg-primary'
                                         }`} />
                                         <div className="flex-1 min-w-0">
-                                            <p className="text-metadata-ui font-black text-foreground truncate uppercase">{alert.customer || 'Cliente Desconhecido'}</p>
+                                            <p className="text-metadata-ui font-black text-foreground truncate">{alert.customer || 'Cliente Desconhecido'}</p>
                                             <p className="text-metadata-ui font-bold text-muted-foreground truncate">{alert.title}</p>
                                             <p className="text-metadata-ui font-medium text-foreground mt-1 line-clamp-2 leading-tight">{alert.message}</p>
                                         </div>
                                         <ChevronRight className="w-3 h-3 text-muted-foreground group-hover:text-primary transition-transform group-hover:translate-x-0.5" />
                                     </div>
                                     <div className="mt-2 flex items-center justify-between">
-                                        <span className="text-metadata-ui font-black px-1.5 py-0.5 bg-muted rounded text-muted-foreground uppercase">{alert.type.replace('_', ' ')}</span>
+                                        <span className="text-metadata-ui font-black px-1.5 py-0.5 bg-muted rounded text-muted-foreground">{alert.type.replace('_', ' ')}</span>
                                         {alert.days > 0 && <span className="text-metadata-ui font-bold text-destructive-readable">{alert.days}d parados</span>}
                                     </div>
                                 </button>
@@ -424,7 +424,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-2 rounded-[var(--radius-panel)] bg-warning-subtle">
                             <Target className="w-4 h-4 text-warning-readable" />
                         </div>
-                        <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Distribuição por Status</h3>
+                        <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Distribuição por Status</h3>
                     </div>
                     <div className="h-[240px] w-full">
                         <AccessibleChart label="Pedidos por situação" entries={statusData.map((point) => `${point.name}: ${point.value} pedidos`)}>
@@ -471,7 +471,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-2 rounded-[var(--radius-panel)] bg-success-subtle">
                             <BarChart3 className="w-4 h-4 text-success-readable" />
                         </div>
-                        <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Volume por Faturamento</h3>
+                        <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Volume por Faturamento</h3>
                     </div>
                     <div className="h-[240px] w-full">
                         <AccessibleChart label="Volume de vendas por faturamento" entries={entityData.map((point) => `${point.name}: ${formatCurrency(point.value)}`)}>
@@ -528,7 +528,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-2 rounded-[var(--radius-panel)] bg-warning-subtle">
                             <Calendar className="w-4 h-4 text-warning-readable" />
                         </div>
-                        <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Heatmap de Recebíveis (8 Semanas)</h3>
+                        <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Heatmap de Recebíveis (8 Semanas)</h3>
                     </div>
                     <div className="grid grid-cols-4 gap-2 h-full">
                         {heatmapWeeks.map((week, idx) => (
@@ -540,7 +540,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                                     borderColor: week.intensity > 0.5 ? 'rgba(245, 158, 11, 0.4)' : 'rgba(255,255,255,0.05)'
                                 }}
                             >
-                                <div className="text-metadata-ui font-black uppercase tracking-tighter text-foreground">{week.label}</div>
+                                <div className="text-metadata-ui font-black tracking-tighter text-foreground">{week.label}</div>
                                 <div className="text-metadata-ui font-black text-foreground bg-card inline-block rounded px-1 mt-1">{formatCurrency(week.amount)}</div>
                                 
                                 <div className="absolute inset-0 opacity-0 group-hover:opacity-100 bg-background flex items-center justify-center p-2 rounded-[var(--radius-panel)] transition-opacity pointer-events-none border border-warning/30">
@@ -559,7 +559,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-2 rounded-[var(--radius-panel)] bg-success-subtle">
                             <Target className="w-4 h-4 text-success-readable" />
                         </div>
-                        <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Saúde do Pipeline</h3>
+                        <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Saúde do Pipeline</h3>
                     </div>
                     <div className="space-y-3">
                         <div className="flex justify-between items-center">
@@ -585,7 +585,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-2 rounded-[var(--radius-panel)] bg-warning-subtle">
                             <Zap className="w-4 h-4 text-warning-readable" />
                         </div>
-                        <h3 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Ações Rápidas</h3>
+                        <h3 className="text-metadata-ui font-black tracking-normal text-muted-foreground">Ações Rápidas</h3>
                     </div>
                     <div className="space-y-2">
                         {pendingInvoicesCount > 0 && (
@@ -620,7 +620,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                                     <Brain className="w-5 h-5 text-primary" />
                                 </div>
                                 <div>
-                                    <h3 className="text-body-ui font-black uppercase tracking-widest leading-none">Análise de Risco IA</h3>
+                                    <h3 className="text-body-ui font-black tracking-normal leading-none">Análise de Risco IA</h3>
                                     <p className="text-metadata-ui font-bold text-muted-foreground mt-1">Investigação inteligente de gargalo</p>
                                 </div>
                             </div>
@@ -635,7 +635,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-8 space-y-6">
                             <div className="p-4 rounded-[var(--radius-panel)] border border-border bg-muted/20">
                                 <div className="flex justify-between items-start mb-2">
-                                    <p className="text-metadata-ui font-black uppercase tracking-tight text-primary">{selectedAlert.customer}</p>
+                                    <p className="text-metadata-ui font-black tracking-tight text-primary">{selectedAlert.customer}</p>
                                     <span className={`text-metadata-ui font-black px-2 py-0.5 rounded-full border ${
                                         selectedAlert.severity === 'high' ? 'bg-destructive-subtle text-destructive-readable border-destructive/20' :
                                         'bg-warning-subtle text-warning-readable border-warning/20'
@@ -648,23 +648,23 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                             </div>
 
                             <div className="space-y-4">
-                                <h4 className="text-metadata-ui font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+                                <h4 className="text-metadata-ui font-black tracking-normal text-muted-foreground flex items-center gap-2">
                                     <Zap className="w-3 h-3" /> Resultado da IA
                                 </h4>
                                 
                                 {isAnalyzing ? (
                                     <div className="flex flex-col items-center justify-center py-8 space-y-3 opacity-50">
                                         <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                                        <p className="text-metadata-ui font-bold uppercase tracking-tighter">Gemini processando dados do pedido...</p>
+                                        <p className="text-metadata-ui font-bold tracking-tighter">Gemini processando dados do pedido...</p>
                                     </div>
                                 ) : aiAnalysis ? (
                                     <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-500">
                                         <div className="space-y-1.5 border-l-2 border-primary pl-4 py-1">
-                                            <p className="text-metadata-ui font-black text-primary uppercase">Diagnóstico</p>
+                                            <p className="text-metadata-ui font-black text-primary">Diagnóstico</p>
                                             <p className="text-metadata-ui font-medium leading-relaxed">{aiAnalysis.analysis}</p>
                                         </div>
                                         <div className="space-y-1.5 border-l-2 border-success pl-4 py-1">
-                                            <p className="text-metadata-ui font-black text-success-readable uppercase">Sugestão de Ação</p>
+                                            <p className="text-metadata-ui font-black text-success-readable">Sugestão de Ação</p>
                                             <p className="text-metadata-ui font-bold bg-success-subtle p-2 rounded-[var(--radius-panel)] border border-success/10">{aiAnalysis.suggestion}</p>
                                         </div>
                                     </div>
@@ -677,13 +677,13 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
                         <div className="p-6 bg-muted/30 border-t border-border flex justify-end gap-3">
                             <button
                                 onClick={() => setSelectedAlert(null)}
-                                className="px-5 py-2.5 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase tracking-widest hover:bg-muted transition-colors"
+                                className="px-5 py-2.5 rounded-[var(--radius-panel)] text-metadata-ui font-black tracking-normal hover:bg-muted transition-colors"
                             >
                                 Fechar
                             </button>
                             <button
                                 onClick={() => toast.info('Ação registrada no CRM')}
-                                className="px-5 py-2.5 rounded-[var(--radius-panel)] bg-primary text-primary-foreground text-metadata-ui font-black uppercase tracking-widest shadow-overlay-ui shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
+                                className="px-5 py-2.5 rounded-[var(--radius-panel)] bg-primary text-primary-foreground text-metadata-ui font-black tracking-normal shadow-overlay-ui shadow-primary/20 hover:scale-105 active:scale-95 transition-all"
                             >
                                 Executar Sugestão
                             </button>

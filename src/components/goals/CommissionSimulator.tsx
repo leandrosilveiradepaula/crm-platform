@@ -99,7 +99,7 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
                                 type="button"
                                 aria-pressed={selectedProductType === type.key}
                                 onClick={() => setSelectedProductType(type.key)}
-                                className={`py-2 px-1 rounded-[var(--radius-panel)] ds-type-metadata font-[var(--ds-type-metric-weight)] uppercase tracking-wider border-2 transition-all ${selectedProductType === type.key
+                                className={`py-2 px-1 rounded-[var(--radius-panel)] ds-type-metadata font-[var(--ds-type-metric-weight)] tracking-normal border-2 transition-all ${selectedProductType === type.key
                                     ? productToneClasses[type.tone]
                                     : 'bg-muted/30 border-transparent text-muted-foreground hover:bg-muted/50'
                                     }`}
@@ -131,7 +131,7 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
 
                     <div className="grid grid-cols-2 gap-4">
                         <div className="col-span-2 space-y-2">
-                            <label className="block ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest">
+                            <label className="block ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal">
                                 Se eu vender...
                             </label>
                             <ThemeCurrencyInput
@@ -144,7 +144,7 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
                         </div>
 
                         <div className="col-span-2 space-y-2">
-                            <label className="block ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest">
+                            <label className="block ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal">
                                 Com Margem de...
                             </label>
                             <div className="relative">
@@ -162,7 +162,7 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
 
                     <div className="space-y-4 pt-4 border-t border-border">
                         <div className="flex justify-between items-end">
-                            <label className="block ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest">
+                            <label className="block ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal">
                                 Vou ganhar de comissão:
                             </label>
                             <div className="flex items-center gap-2">
@@ -181,7 +181,7 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
                             <div className="relative z-10 text-[var(--ds-type-legacy-hero-size)] font-[var(--ds-type-metric-weight)] text-success-readable drop-shadow-control-ui">
                                 {simulatedCommission.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </div>
-                            <p className="relative z-10 ds-type-metadata text-success-readable mt-2 font-[var(--ds-type-control-weight)] uppercase tracking-wider">
+                            <p className="relative z-10 ds-type-metadata text-success-readable mt-2 font-[var(--ds-type-control-weight)] tracking-normal">
                                 {Number(marginPercent)}% de {Number(projectedSales).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} = Lucro {((Number(projectedSales) * Number(marginPercent)) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                             </p>
                         </div>

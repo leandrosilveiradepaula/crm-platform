@@ -78,7 +78,7 @@ function LoginForm() {
         return (
             <div className="flex flex-col items-center justify-center p-8 space-y-4">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                <p className="text-muted-foreground text-body-ui font-medium animate-pulse uppercase tracking-widest">Validando acesso...</p>
+                <p className="text-muted-foreground text-body-ui font-medium animate-pulse tracking-normal">Validando acesso...</p>
             </div>
         );
     }
@@ -93,7 +93,7 @@ function LoginForm() {
                     <CardTitle className="text-page-title font-black tracking-tight">
                         {isLogin ? 'Bem-vindo de volta' : 'Criar nova conta'}
                     </CardTitle>
-                    <CardDescription className="text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">
+                    <CardDescription className="text-metadata-ui font-semibold text-muted-foreground tracking-normal">
                         {isLogin ? 'Acesse o CRM Premium para continuar' : 'Preencha seus dados para começar'}
                     </CardDescription>
                 </div>
@@ -101,13 +101,13 @@ function LoginForm() {
             <CardContent>
                 <form action={handleSubmit} className="space-y-4">
                     {error && (
-                        <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-[var(--radius-panel)] flex items-center gap-3 text-destructive-readable text-metadata-ui font-black uppercase">
+                        <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-[var(--radius-panel)] flex items-center gap-3 text-destructive-readable text-metadata-ui font-black">
                             <AlertCircle className="h-4 w-4 flex-shrink-0" />
                             {error}
                         </div>
                     )}
                     {success && (
-                        <div className="p-3 bg-success/10 border border-success/30 rounded-[var(--radius-panel)] flex items-center gap-3 text-success-readable text-metadata-ui font-black uppercase">
+                        <div className="p-3 bg-success/10 border border-success/30 rounded-[var(--radius-panel)] flex items-center gap-3 text-success-readable text-metadata-ui font-black">
                             <AlertCircle className="h-4 w-4 flex-shrink-0" />
                             {success}
                         </div>
@@ -116,7 +116,7 @@ function LoginForm() {
                     {!isLogin && (
                         <>
                             <div className="space-y-2">
-                                <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-widest">Nome Completo</Label>
+                                <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Nome Completo</Label>
                                 <div className="relative group">
                                     <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                                     <Input
@@ -133,7 +133,7 @@ function LoginForm() {
 
                     {isLogin && (
                         <div className="space-y-2">
-                            <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-widest">Email Corporativo</Label>
+                            <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Email Corporativo</Label>
                             <div className="relative group">
                                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                                 <Input
@@ -148,7 +148,7 @@ function LoginForm() {
                     )}
 
                     <div className="space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-widest">Senha</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Senha</Label>
                         <div className="relative group">
                             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                             <Input
@@ -181,7 +181,7 @@ function LoginForm() {
                     <button
                         type="button"
                         onClick={() => router.push('/login')}
-                        className="text-metadata-ui text-muted-foreground hover:text-primary font-black uppercase tracking-widest transition-colors"
+                        className="text-metadata-ui text-muted-foreground hover:text-primary font-black tracking-normal transition-colors"
                     >
                         Já tem uma conta? Voltar para o Login
                     </button>
@@ -204,10 +204,10 @@ export default function LoginPage() {
                     <div className="w-10 h-10 bg-primary rounded-[var(--radius-panel)]" />
                     {PLATFORM_PRODUCT.wordmark.lead}<span className="text-primary">{PLATFORM_PRODUCT.wordmark.accent}</span>
                 </div>
-                <div className="text-metadata-ui font-black text-muted-foreground uppercase tracking-[0.4em] mt-2">Next Gen Business Intelligence</div>
+                <div className="text-metadata-ui font-black text-muted-foreground tracking-normal mt-2">Next Gen Business Intelligence</div>
             </div>
 
-            <Suspense fallback={<div className="text-muted-foreground animate-pulse font-black uppercase text-metadata-ui tracking-widest">Carregando ambiente...</div>}>
+            <Suspense fallback={<div className="text-muted-foreground animate-pulse font-black text-metadata-ui tracking-normal">Carregando ambiente...</div>}>
                 <LoginForm />
             </Suspense>
 

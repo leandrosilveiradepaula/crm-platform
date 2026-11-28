@@ -142,7 +142,7 @@ export class DashboardService {
 
         const { data: deals, error } = await supabase
             .from('deals')
-            .select('id, title, value, stage, created_at, owner_id, account_id')
+            .select('id, title, company, value, stage, created_at, owner_id, account_id')
             .eq('organization_id', organizationId)
             .order('created_at', { ascending: false })
             .limit(5);
@@ -180,6 +180,9 @@ export class DashboardService {
         return deals.map((d: any) => ({
             id: d.id,
             name: d.title,
+            // Fields read by RecentDealsWidget: opportunity title and company.
+            title: d.title,
+            company: accountsMap.get(d.account_id) || d.company || 'Sem empresa',
             value: d.value,
             stage: d.stage,
             owner_name: profilesMap.get(d.owner_id) || 'N/A',

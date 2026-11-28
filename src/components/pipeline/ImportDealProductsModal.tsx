@@ -402,7 +402,7 @@ export const ImportDealProductsModal: React.FC<ImportDealProductsModalProps> = (
             {/* Bundle Configuration */}
             {targetProduct ? (
                 <div className="bg-primary/10 border border-primary/20 rounded-[var(--radius-panel)] p-4">
-                    <p className="text-metadata-ui text-primary font-bold uppercase tracking-widest mb-2">Importando dados para:</p>
+                    <p className="text-metadata-ui text-primary font-bold tracking-normal mb-2">Importando dados para:</p>
                     <div className="flex items-center gap-3">
                         <div className="h-10 w-10 bg-primary/20 rounded-[var(--radius-control)] flex items-center justify-center text-primary font-black">
                             {targetProduct.name.charAt(0)}
@@ -482,8 +482,8 @@ export const ImportDealProductsModal: React.FC<ImportDealProductsModalProps> = (
 
             {/* Actions */}
             <div className="flex gap-3">
-                <button onClick={() => setStep('upload')} className="flex-1 bg-muted text-foreground border border-border hover:bg-muted/80 px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui uppercase tracking-widest transition-colors">Voltar</button>
-                <button onClick={handlePreview} disabled={!mapping.name || !mapping.cost || (isBundle && !selectedBundleProduct)} className="flex-1 bg-primary text-white px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui uppercase tracking-widest shadow-card-ui shadow-blue-500/30 hover:bg-primary disabled:opacity-50 transition-colors">Continuar</button>
+                <button onClick={() => setStep('upload')} className="flex-1 bg-muted text-foreground border border-border hover:bg-muted/80 px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui tracking-normal transition-colors">Voltar</button>
+                <button onClick={handlePreview} disabled={!mapping.name || !mapping.cost || (isBundle && !selectedBundleProduct)} className="flex-1 bg-primary text-white px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui tracking-normal shadow-card-ui shadow-blue-500/30 hover:bg-primary disabled:opacity-50 transition-colors">Continuar</button>
             </div>
         </div>
     );
@@ -514,8 +514,8 @@ export const ImportDealProductsModal: React.FC<ImportDealProductsModalProps> = (
             </div>
 
             <div className="flex gap-3">
-                <button onClick={() => setStep('mapping')} className="flex-1 bg-muted text-foreground border border-border hover:bg-muted/80 px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui uppercase tracking-widest transition-colors">Voltar</button>
-                <button onClick={handleConfirmImport} className="flex-1 bg-primary text-white px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui uppercase tracking-widest shadow-card-ui hover:bg-primary transition-colors">Importar</button>
+                <button onClick={() => setStep('mapping')} className="flex-1 bg-muted text-foreground border border-border hover:bg-muted/80 px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui tracking-normal transition-colors">Voltar</button>
+                <button onClick={handleConfirmImport} className="flex-1 bg-primary text-white px-6 py-4 rounded-[var(--radius-panel)] font-black text-body-ui tracking-normal shadow-card-ui hover:bg-primary transition-colors">Importar</button>
             </div>
         </div>
     );
@@ -533,7 +533,7 @@ export const ImportDealProductsModal: React.FC<ImportDealProductsModalProps> = (
                 <div className="p-8 border-b border-border flex justify-between items-center">
                     <div>
                         <h2 className="text-page-title font-black text-foreground">Importar Itens</h2>
-                        <p className="text-metadata-ui text-muted-foreground font-bold uppercase tracking-widest">Processamento multimodal (XLS, XML, Print, PDF)</p>
+                        <p className="text-metadata-ui text-muted-foreground font-bold tracking-normal">Processamento multimodal (XLS, XML, Print, PDF)</p>
                     </div>
                     <button onClick={onClose} className="p-2 hover:bg-muted rounded-[var(--radius-panel)] transition-colors"><X className="text-muted-foreground" /></button>
                 </div>

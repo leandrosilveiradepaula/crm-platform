@@ -81,7 +81,7 @@ export const UsersTab = () => {
                 </div>
                 <button
                     onClick={() => setShowInviteModal(true)}
-                    className="w-full sm:w-auto bg-primary text-primary-foreground px-6 py-2.5 rounded-[var(--radius-panel)] font-black text-metadata-ui uppercase tracking-widest hover:bg-primary transition-all shadow-card-ui shadow-primary/20 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
+                    className="w-full sm:w-auto bg-primary text-primary-foreground px-6 py-2.5 rounded-[var(--radius-panel)] font-black text-metadata-ui tracking-normal hover:bg-primary transition-all shadow-card-ui shadow-primary/20 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
                 >
                     <Plus className="h-4 w-4" /> Novo Usuário
                 </button>
@@ -112,7 +112,7 @@ export const UsersTab = () => {
                                             </div>
                                             <div>
                                                 <p className="text-body-ui font-bold text-foreground leading-tight">{user.name}</p>
-                                                <div className="flex items-center gap-1.5 text-metadata-ui text-muted-foreground font-bold uppercase tracking-tight opacity-70">
+                                                <div className="flex items-center gap-1.5 text-metadata-ui text-muted-foreground font-bold tracking-tight opacity-70">
                                                     <Mail className="h-2.5 w-2.5" /> {user.email}
                                                 </div>
                                             </div>

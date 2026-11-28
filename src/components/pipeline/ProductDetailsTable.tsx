@@ -67,7 +67,7 @@ const SubItemEditor = ({
                         <div key={idx} className="bg-card border border-border rounded-[var(--radius-panel)] p-4 flex gap-3 items-start group hover:border-primary/50 transition-colors shadow-control-ui">
                             <div className="grid grid-cols-12 gap-3 flex-1">
                                 <div className="col-span-3">
-                                    <label className="text-metadata-ui font-medium text-muted-foreground uppercase tracking-wider block mb-1.5">SKU</label>
+                                    <label className="text-metadata-ui font-medium text-muted-foreground tracking-normal block mb-1.5">SKU</label>
                                     <input
                                         type="text"
                                         value={item.sku}
@@ -77,7 +77,7 @@ const SubItemEditor = ({
                                     />
                                 </div>
                                 <div className="col-span-12 md:col-span-5">
-                                    <label className="text-metadata-ui font-medium text-muted-foreground uppercase tracking-wider block mb-1.5">Descrição</label>
+                                    <label className="text-metadata-ui font-medium text-muted-foreground tracking-normal block mb-1.5">Descrição</label>
                                     <input
                                         type="text"
                                         value={item.description}
@@ -87,7 +87,7 @@ const SubItemEditor = ({
                                     />
                                 </div>
                                 <div className="col-span-6 md:col-span-2">
-                                    <label className="text-metadata-ui font-medium text-muted-foreground uppercase tracking-wider block mb-1.5">Qtd</label>
+                                    <label className="text-metadata-ui font-medium text-muted-foreground tracking-normal block mb-1.5">Qtd</label>
                                     <input
                                         type="number"
                                         value={item.quantity}
@@ -96,7 +96,7 @@ const SubItemEditor = ({
                                     />
                                 </div>
                                 <div className="col-span-6 md:col-span-2">
-                                    <label className="text-metadata-ui font-medium text-muted-foreground uppercase tracking-wider block mb-1.5">Custo Unit</label>
+                                    <label className="text-metadata-ui font-medium text-muted-foreground tracking-normal block mb-1.5">Custo Unit</label>
                                     <ThemeCurrencyInput
                                         value={item.unit_price}
                                         onChange={(e) => handleUpdateItem(idx, 'unit_price', Number(e.target.value))}
@@ -121,13 +121,13 @@ const SubItemEditor = ({
                         className="w-full py-6 border-dashed border-2 flex items-center justify-center gap-2 text-muted-foreground hover:text-primary hover:border-primary/50 hover:bg-primary/5 transition-all group h-auto"
                     >
                         <Plus className="h-4 w-4 group-hover:scale-110 transition-transform" />
-                        <span className="text-metadata-ui font-bold uppercase tracking-wide">Adicionar Item ao Bundle</span>
+                        <span className="text-metadata-ui font-bold tracking-normal">Adicionar Item ao Bundle</span>
                     </Button>
                 </div>
 
                 <div className="p-5 border-t border-border bg-muted/10 flex items-center justify-between">
                     <div>
-                        <p className="text-metadata-ui text-muted-foreground font-bold uppercase tracking-wide">Custo Total Consolidado</p>
+                        <p className="text-metadata-ui text-muted-foreground font-bold tracking-normal">Custo Total Consolidado</p>
                         <p className="text-section-title font-bold text-primary">
                             {formatCurrency(totalCost)}
                         </p>
@@ -401,7 +401,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                             <div className="space-y-2">
                                                 {/* IBM/Catalog name - read-only reference */}
                                                 <div>
-                                                    <label className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider block mb-1">Nome Técnico (IBM)</label>
+                                                    <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal block mb-1">Nome Técnico (IBM)</label>
                                                     <input
                                                         type="text"
                                                         className="w-full bg-muted/30 border border-input rounded-[var(--radius-control)] px-3 py-1.5 text-metadata-ui text-muted-foreground outline-none font-mono cursor-not-allowed"
@@ -412,7 +412,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                                 </div>
                                                 {/* Friendly display name for proposal */}
                                                 <div>
-                                                    <label className="text-metadata-ui font-bold text-primary uppercase tracking-wider block mb-1">📄 Nome na Proposta</label>
+                                                    <label className="text-metadata-ui font-bold text-primary tracking-normal block mb-1">📄 Nome na Proposta</label>
                                                     <input
                                                         type="text"
                                                         className="w-full bg-background border border-primary/30 rounded-[var(--radius-control)] px-3 py-1.5 text-body-ui text-foreground focus:ring-1 focus:ring-primary outline-none placeholder:text-muted-foreground/50"
@@ -427,7 +427,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                                 </div>
                                                 {/* Original description field */}
                                                 <div>
-                                                    <label className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider block mb-1">Descrição Interna</label>
+                                                    <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal block mb-1">Descrição Interna</label>
                                                     <input
                                                         type="text"
                                                         className="w-full bg-background border border-input rounded-[var(--radius-control)] px-3 py-1.5 text-body-ui text-foreground focus:ring-1 focus:ring-primary outline-none"
@@ -537,7 +537,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                                             <p className={`text-body-ui font-bold ${isBidMode ? 'text-primary' : 'text-success-readable dark:text-success-readable'}`}>
                                                 {formatCurrency(lineTotal)}
                                             </p>
-                                            <span className="text-metadata-ui text-muted-foreground uppercase">Total Venda</span>
+                                            <span className="text-metadata-ui text-muted-foreground">Total Venda</span>
                                         </div>
                                     </td>
 
@@ -606,7 +606,7 @@ export const ProductDetailsTable = ({ details, isDealEditing, onUpdate, isBidMod
                     {/* Table Footer with Totals */}
                     <tfoot className="bg-muted/50 border-t border-border font-medium text-body-ui text-foreground">
                         <tr>
-                            <td colSpan={3} className="px-4 py-4 text-right uppercase text-metadata-ui tracking-wider text-muted-foreground">Totais:</td>
+                            <td colSpan={3} className="px-4 py-4 text-right text-metadata-ui tracking-normal text-muted-foreground">Totais:</td>
                             <td className="px-4 py-4 text-center font-bold">
                                 {details.reduce((acc, d) => acc + (Number(d.quantity) || 0), 0)}
                             </td>

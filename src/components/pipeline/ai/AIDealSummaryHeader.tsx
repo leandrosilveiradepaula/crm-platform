@@ -128,19 +128,19 @@ export const AIDealSummaryHeader = ({ deal }: AIDealSummaryHeaderProps) => {
                             {deal.stage === 'won' && (
                                 <div className="flex items-center gap-1.5 px-2.5 py-1 bg-success/20 border border-success/30 rounded-[var(--radius-control)]">
                                     <CheckCircle2 className="h-3 w-3 text-success-readable" />
-                                    <span className="text-metadata-ui font-black text-success-readable uppercase tracking-wider">Ganho</span>
+                                    <span className="text-metadata-ui font-black text-success-readable tracking-normal">Ganho</span>
                                 </div>
                             )}
                             {deal.probability && deal.probability >= 80 && deal.stage !== 'won' && (
                                 <div className="flex items-center gap-1.5 px-2.5 py-1 bg-primary/20 border border-primary/30 rounded-[var(--radius-control)]">
                                     <TrendingUp className="h-3 w-3 text-primary" />
-                                    <span className="text-metadata-ui font-black text-primary uppercase tracking-wider">Alta Chance</span>
+                                    <span className="text-metadata-ui font-black text-primary tracking-normal">Alta Chance</span>
                                 </div>
                             )}
                             {deal.days_in_stage && deal.days_in_stage > 7 && (
                                 <div className="flex items-center gap-1.5 px-2.5 py-1 bg-destructive/20 border border-destructive/30 rounded-[var(--radius-control)] animate-pulse">
                                     <AlertTriangle className="h-3 w-3 text-destructive-readable" />
-                                    <span className="text-metadata-ui font-black text-destructive-readable uppercase tracking-wider">Atenção Necessária</span>
+                                    <span className="text-metadata-ui font-black text-destructive-readable tracking-normal">Atenção Necessária</span>
                                 </div>
                             )}
                         </div>

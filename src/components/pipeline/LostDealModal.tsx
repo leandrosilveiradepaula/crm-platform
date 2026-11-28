@@ -43,20 +43,20 @@ export const LostDealModal: React.FC<LostDealModalProps> = ({ deal, isOpen, onCl
                 </div>
 
                 <div className="p-6">
-                    <p className="ds-type-body text-muted-foreground mb-6 font-[var(--ds-type-control-weight)] uppercase tracking-widest ds-type-metadata">
+                    <p className="ds-type-body text-muted-foreground mb-6 font-[var(--ds-type-control-weight)] tracking-normal ds-type-metadata">
                         Por que perdemos a oportunidade <span className="text-foreground">{deal.title}</span>?
                         <br />Isso nos ajuda a melhorar nossas vendas.
                     </p>
 
                     <div className="space-y-4">
-                        <label className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest block mb-2 ml-1">Motivo Principal</label>
+                        <label className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal block mb-2 ml-1">Motivo Principal</label>
                         <div className="grid grid-cols-2 gap-2">
                             {LOSS_REASONS.map(reason => (
                                 <button
                                     key={reason.id}
                                     aria-pressed={selectedReason === reason.id} onClick={() => setSelectedReason(reason.id)}
                                     className={`
-                                        flex items-center gap-2 p-3 rounded-[var(--radius-panel)] border ds-type-metadata font-[var(--ds-type-control-weight)] uppercase tracking-widest transition-all
+                                        flex items-center gap-2 p-3 rounded-[var(--radius-panel)] border ds-type-metadata font-[var(--ds-type-control-weight)] tracking-normal transition-all
                                         ${selectedReason === reason.id
                                             ? 'border-destructive bg-destructive-subtle text-destructive-readable ring-1 ring-destructive shadow-card-ui'
                                             : 'border-border bg-muted/30 hover:border-destructive/30 hover:bg-muted text-muted-foreground'
@@ -71,7 +71,7 @@ export const LostDealModal: React.FC<LostDealModalProps> = ({ deal, isOpen, onCl
                     </div>
 
                     <div className="mt-8 space-y-2">
-                        <label className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest block ml-1">Observações Adicionais</label>
+                        <label className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal block ml-1">Observações Adicionais</label>
                         <textarea
                             aria-label="Observações adicionais da perda"
                             className="w-full p-4 bg-muted/30 border border-border rounded-[var(--radius-panel)] focus:border-destructive outline-none ds-type-body font-[var(--ds-type-control-weight)] text-foreground placeholder:text-muted-foreground min-h-[100px] transition-all"
@@ -84,7 +84,7 @@ export const LostDealModal: React.FC<LostDealModalProps> = ({ deal, isOpen, onCl
                     <div className="mt-6 flex gap-3">
                         <button
                             onClick={onClose}
-                            className="flex-1 py-3.5 bg-muted/30 border border-border text-muted-foreground font-[var(--ds-type-metric-weight)] rounded-[var(--radius-panel)] hover:bg-muted/50 transition-all uppercase ds-type-metadata tracking-widest"
+                            className="flex-1 py-3.5 bg-muted/30 border border-border text-muted-foreground font-[var(--ds-type-metric-weight)] rounded-[var(--radius-panel)] hover:bg-muted/50 transition-all ds-type-metadata tracking-normal"
                         >
                             Cancelar
                         </button>
@@ -92,7 +92,7 @@ export const LostDealModal: React.FC<LostDealModalProps> = ({ deal, isOpen, onCl
                             onClick={() => onConfirm(selectedReason, notes)}
                             disabled={!selectedReason}
                             className={`
-                                flex-1 py-3.5 font-[var(--ds-type-metric-weight)] rounded-[var(--radius-panel)] shadow-overlay-ui transition-all flex items-center justify-center gap-2 uppercase ds-type-metadata tracking-widest
+                                flex-1 py-3.5 font-[var(--ds-type-metric-weight)] rounded-[var(--radius-panel)] shadow-overlay-ui transition-all flex items-center justify-center gap-2 ds-type-metadata tracking-normal
                                 ${selectedReason
                                     ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
                                     : 'bg-muted/50 text-muted-foreground cursor-not-allowed border border-border'

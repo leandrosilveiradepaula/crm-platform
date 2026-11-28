@@ -436,11 +436,11 @@ export default function AutomationsClientPage({ initialAutomations }: Automation
                                 <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-border">
                                     <div className="flex items-center gap-6">
                                         <div className="flex flex-col">
-                                            <span className="text-metadata-ui font-bold text-foreground uppercase tracking-tighter">Execuções</span>
+                                            <span className="text-metadata-ui font-bold text-foreground tracking-tighter">Execuções</span>
                                             <span className="text-body-ui font-black text-foreground">{automation.executionCount || 0}</span>
                                         </div>
                                         <div className="flex flex-col">
-                                            <span className="text-metadata-ui font-bold text-foreground uppercase tracking-tighter">Taxa de sucesso</span>
+                                            <span className="text-metadata-ui font-bold text-foreground tracking-tighter">Taxa de sucesso</span>
                                             <span className={`text-body-ui font-black ${automation.executionCount > 0 ? 'text-success-readable' : 'text-muted-foreground'}`}>
                                                 {automation.executionCount > 0
                                                     ? `${((automation.successCount / automation.executionCount) * 100).toFixed(0)}%`

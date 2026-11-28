@@ -120,7 +120,7 @@ export const TechnicalHandoverModal: React.FC<TechnicalHandoverModalProps> = ({ 
                     ) : (
                         <div className="space-y-8">
                             <div>
-                                <h3 className="text-body-ui font-bold text-muted-foreground uppercase tracking-wider mb-4">Checklist de Entrega</h3>
+                                <h3 className="text-body-ui font-bold text-muted-foreground tracking-normal mb-4">Checklist de Entrega</h3>
                                 <div className="space-y-3">
                                     {checklistItems.map(item => (
                                         <div
@@ -152,7 +152,7 @@ export const TechnicalHandoverModal: React.FC<TechnicalHandoverModalProps> = ({ 
                             </div>
 
                             <div className="bg-muted/30 rounded-[var(--radius-panel)] p-6 border border-border">
-                                <h3 className="text-body-ui font-bold text-muted-foreground uppercase tracking-wider mb-4">Documentação</h3>
+                                <h3 className="text-body-ui font-bold text-muted-foreground tracking-normal mb-4">Documentação</h3>
                                 <div className="flex items-center justify-between">
                                     <div>
                                         <p className="text-foreground font-medium">Termo de Aceite</p>

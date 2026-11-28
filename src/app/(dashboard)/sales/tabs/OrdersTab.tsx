@@ -239,7 +239,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                             <div className={`text-section-title font-black tracking-tighter transition-colors ${isSelected ? 'text-primary' : 'text-foreground'}`}>
                                 {count}
                             </div>
-                            <div className={`text-metadata-ui uppercase font-black tracking-[0.15em] leading-none ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}>
+                            <div className={`text-metadata-ui font-black tracking-normal leading-none ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}>
                                 {config.label}
                             </div>
                         </div>
@@ -306,7 +306,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                                     )}
                                                     {order.deal?.title || 'Pedido S/ N'}
                                                 </span>
-                                                <span className="text-metadata-ui text-muted-foreground flex items-center gap-1 mt-0.5 ml-5 font-bold uppercase tracking-wider">
+                                                <span className="text-metadata-ui text-muted-foreground flex items-center gap-1 mt-0.5 ml-5 font-bold tracking-normal">
                                                     <User className="w-3 h-3" />
                                                     {order.deal?.customer?.name || 'Cliente final'}
                                                 </span>
@@ -316,7 +316,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                             <Badge 
                                                 variant="outline" 
                                                 onClick={(e) => e.stopPropagation()}
-                                                className={`text-metadata-ui uppercase font-black ${order.billing_entity === OWN_BILLING_ENTITY_VALUE ? 'border-primary/50 text-primary bg-primary/5' : 'border-muted-foreground/30'}`}
+                                                className={`text-metadata-ui font-black ${order.billing_entity === OWN_BILLING_ENTITY_VALUE ? 'border-primary/50 text-primary bg-primary/5' : 'border-muted-foreground/30'}`}
                                             >
                                                 {order.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : 'Distribuidor'}
                                             </Badge>
@@ -325,7 +325,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                             {formatCurrency(order.total_value)}
                                         </td>
                                         <td className="px-5 py-3">
-                                            <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase border border-white/5 shadow-control-ui ${config.color}`}>
+                                            <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[var(--radius-panel)] text-metadata-ui font-black border border-white/5 shadow-control-ui ${config.color}`}>
                                                 <config.icon className="w-3 h-3" />
                                                 {config.label}
                                             </div>
@@ -344,13 +344,13 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                                             onStatusUpdate(order.id, nextStatus);
                                                         }
                                                     }}
-                                                    className="text-metadata-ui h-8 bg-primary/5 hover:bg-primary/10 text-primary uppercase font-black tracking-widest gap-1.5 rounded-[var(--radius-panel)] border border-primary/10"
+                                                    className="text-metadata-ui h-8 bg-primary/5 hover:bg-primary/10 text-primary font-black tracking-normal gap-1.5 rounded-[var(--radius-panel)] border border-primary/10"
                                                 >
                                                     Mudar para {STATUS_CONFIG[nextStatus].label}
                                                     <ChevronRight className="w-3 h-3" />
                                                 </Button>
                                             ) : (
-                                                <span className="text-metadata-ui text-muted-foreground uppercase font-black tracking-widest">Finalizado</span>
+                                                <span className="text-metadata-ui text-muted-foreground font-black tracking-normal">Finalizado</span>
                                             )}
                                         </td>
                                         <td className="px-5 py-3 text-right">
@@ -368,14 +368,14 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                                         </Button>
                                                     </DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end" className="w-56 bg-popover text-popover-foreground p-2 rounded-[var(--radius-panel)] border-border shadow-overlay-ui">
-                                                        <div className="px-3 py-2 text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Ações do Pedido</div>
+                                                        <div className="px-3 py-2 text-metadata-ui font-black tracking-normal text-muted-foreground">Ações do Pedido</div>
                                                         <DropdownMenuItem className="gap-2 cursor-pointer text-metadata-ui font-bold p-3 rounded-[var(--radius-panel)]" onClick={() => setExpandedOrderId(prev => prev === order.id ? null : order.id)}>
                                                             <FileText className="w-4 h-4" /> Ver Parcelas/Detalhes
                                                         </DropdownMenuItem>
                                                         <DropdownMenuSeparator className="bg-border my-1" />
-                                                        <div className="px-3 py-2 text-metadata-ui font-black uppercase tracking-widest text-muted-foreground">Forçar Status</div>
+                                                        <div className="px-3 py-2 text-metadata-ui font-black tracking-normal text-muted-foreground">Forçar Status</div>
                                                         {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-                                                            <DropdownMenuItem key={key} onClick={() => onStatusUpdate(order.id, key as SalesOrder['status'])} className="gap-2 cursor-pointer text-metadata-ui uppercase font-bold hover:bg-primary/5 hover:text-primary p-3 rounded-[var(--radius-panel)]">
+                                                            <DropdownMenuItem key={key} onClick={() => onStatusUpdate(order.id, key as SalesOrder['status'])} className="gap-2 cursor-pointer text-metadata-ui font-bold hover:bg-primary/5 hover:text-primary p-3 rounded-[var(--radius-panel)]">
                                                                 <cfg.icon className="w-3 h-3" />
                                                                 {cfg.label}
                                                             </DropdownMenuItem>
@@ -392,7 +392,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                             <td colSpan={6} className="bg-muted/10 p-0 overflow-hidden">
                                                 <div className="p-6 border-y border-border space-y-4 shadow-inner">
                                                     <div className="flex items-center justify-between">
-                                                        <h4 className="text-metadata-ui font-bold uppercase tracking-widest text-primary flex items-center gap-2">
+                                                        <h4 className="text-metadata-ui font-bold tracking-normal text-primary flex items-center gap-2">
                                                             <DollarSign className="w-4 h-4" /> Parcelas / Boletos do Pedido
                                                         </h4>
                                                     </div>
@@ -415,7 +415,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                                                     <Button
                                                                         variant={inst.status === 'paid' ? "outline" : "default"}
                                                                         size="sm"
-                                                                        className={`w-full text-metadata-ui h-8 uppercase font-bold tracking-widest ${inst.status === 'paid' ? 'text-muted-foreground border-dashed hover:text-warning-readable' : 'bg-primary hover:bg-primary/90 shadow'} transition-all`}
+                                                                        className={`w-full text-metadata-ui h-8 font-bold tracking-normal ${inst.status === 'paid' ? 'text-muted-foreground border-dashed hover:text-warning-readable' : 'bg-primary hover:bg-primary/90 shadow'} transition-all`}
                                                                         onClick={async () => {
                                                                             const newStatus = inst.status === 'paid' ? 'pending' : 'paid';
                                                                             const success = await onInstallmentUpdate(inst.id, newStatus);
@@ -444,7 +444,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                                     {/* Documents Section */}
                                                     {order.deal_id && (
                                                         <div className="mt-4 border-t border-border pt-4">
-                                                            <h4 className="text-metadata-ui font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2 mb-3">
+                                                            <h4 className="text-metadata-ui font-bold tracking-normal text-muted-foreground flex items-center gap-2 mb-3">
                                                                 <FolderOpen className="w-4 h-4" /> Documentos / Notas Fiscais
                                                             </h4>
                                                             <DocumentsTab
@@ -501,7 +501,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                     <Check className="w-5 h-5" />
                                 </div>
                                 <p className="text-body-ui font-bold text-success-readable">{invoiceFile.name}</p>
-                                <button onClick={() => { setInvoiceFile(null); setCapturedData(null); }} className="text-metadata-ui uppercase font-bold text-muted-foreground hover:text-destructive-readable mt-2">
+                                <button onClick={() => { setInvoiceFile(null); setCapturedData(null); }} className="text-metadata-ui font-bold text-muted-foreground hover:text-destructive-readable mt-2">
                                     Trocar Arquivo
                                 </button>
                             </div>
@@ -509,7 +509,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                             <>
                                 <Upload className="w-10 h-10 text-muted-foreground mb-2" />
                                 <p className="text-body-ui font-medium">Selecione ou arraste o arquivo da NF</p>
-                                <p className="text-metadata-ui text-muted-foreground mt-1 uppercase font-bold tracking-widest">Suporta XML e PDF</p>
+                                <p className="text-metadata-ui text-muted-foreground mt-1 font-bold tracking-normal">Suporta XML e PDF</p>
                             </>
                         )}
                         <input type="file" className="absolute inset-0 opacity-0 cursor-pointer" accept=".xml,.pdf" onChange={handleFileChange} />
@@ -519,7 +519,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                         <div className="mt-6 border-t pt-6">
                             <div className="rounded-[var(--radius-panel)] border border-primary/20 bg-card p-5 space-y-4 shadow-control-ui ring-1 ring-primary/5">
                                 <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2 text-primary font-bold text-metadata-ui uppercase tracking-widest">
+                                    <div className="flex items-center gap-2 text-primary font-bold text-metadata-ui tracking-normal">
                                         <Sparkles className="w-3 h-3" />
                                         Review de Dados Capturados
                                     </div>
@@ -527,25 +527,25 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                 </div>
                                 <div className="grid grid-cols-2 gap-y-4 gap-x-6">
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold tracking-tight">Número da NF</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold tracking-tight">Número da NF</p>
                                         <p className="text-body-ui font-semibold text-foreground">{capturedData.number}</p>
                                     </div>
                                     <div className="space-y-1 text-right">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold tracking-tight">Data Emissão</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold tracking-tight">Data Emissão</p>
                                         <p className="text-body-ui font-semibold text-foreground">{capturedData.date}</p>
                                     </div>
                                     <div className="col-span-2 py-2 border-y border-border/50">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold tracking-tight mb-1 font-mono">Emitente / Fornecedor</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold tracking-tight mb-1 font-mono">Emitente / Fornecedor</p>
                                         <p className="text-body-ui font-medium text-foreground truncate">{capturedData.issuer}</p>
                                     </div>
                                     <div className="col-span-2 bg-muted/30 p-3 rounded-[var(--radius-panel)] flex justify-between items-center">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Valor Total da NF</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Valor Total da NF</p>
                                         <p className="text-section-title font-black text-primary">{formatCurrency(capturedData.total)}</p>
                                     </div>
 
                                     {capturedData.boletos && capturedData.boletos.length > 0 && (
                                         <div className="col-span-2 mt-2 border-t pt-4">
-                                            <p className="text-metadata-ui text-primary uppercase font-bold tracking-widest mb-3 flex items-center gap-2">
+                                            <p className="text-metadata-ui text-primary font-bold tracking-normal mb-3 flex items-center gap-2">
                                                 <FileText className="w-3 h-3" />
                                                 Boletos / Parcelas ({capturedData.boletos.length})
                                             </p>

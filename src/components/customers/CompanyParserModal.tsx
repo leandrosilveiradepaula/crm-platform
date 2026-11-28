@@ -198,19 +198,19 @@ export function CompanyParserModal({ isOpen, onClose, onDataParsed }: CompanyPar
 
                                 <div className="grid grid-cols-2 gap-4 text-body-ui">
                                     <div className="col-span-2 space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Razão Social / Nome</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Razão Social / Nome</p>
                                         <p className="font-medium">{parsedData.name || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">CNPJ</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">CNPJ</p>
                                         <p className="font-medium">{parsedData.cnpj || '-'}</p>
                                     </div>
                                     <div className="space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Inscrição Estadual</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Inscrição Estadual</p>
                                         <p className="font-medium">{parsedData.ie || '-'}</p>
                                     </div>
                                     <div className="col-span-2 space-y-1">
-                                        <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Endereço</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-bold">Endereço</p>
                                         <p className="font-medium">
                                             {[parsedData.street, parsedData.number, parsedData.neighborhood, parsedData.city, parsedData.state]
                                                 .filter(Boolean).join(', ') || '-'}

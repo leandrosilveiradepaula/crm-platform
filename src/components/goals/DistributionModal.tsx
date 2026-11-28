@@ -93,9 +93,9 @@ export function DistributionModal({
                             <div className="h-9 w-9 rounded-[var(--radius-panel)] bg-primary/10 flex items-center justify-center border border-primary/20 shadow-control-ui">
                                 <Target className="h-4.5 w-4.5 text-primary" />
                             </div>
-                            <h2 className="text-[var(--ds-type-legacy-base-size)] font-[var(--ds-type-metric-weight)] text-foreground uppercase tracking-tight">Distribuir Metas</h2>
+                            <h2 className="text-[var(--ds-type-legacy-base-size)] font-[var(--ds-type-metric-weight)] text-foreground tracking-tight">Distribuir Metas</h2>
                         </div>
-                        <p className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground uppercase opacity-70 tracking-widest leading-none">
+                        <p className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground opacity-70 tracking-normal leading-none">
                             Cenário: <span className="text-primary">{scenarioName}</span> &mdash; Meta: {formatCurrency(revenueGoal)}
                         </p>
                     </div>
@@ -141,7 +141,7 @@ export function DistributionModal({
                                 <p className="ds-type-metadata text-muted-foreground mt-1">Receberá 100% da meta</p>
                             </div>
                             <div className="bg-success-subtle border border-success/30 rounded-[var(--radius-panel)] px-6 py-3 w-full">
-                                <p className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground uppercase tracking-wider">Meta Mensal</p>
+                                <p className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Meta Mensal</p>
                                 <p className="ds-type-metric font-[var(--ds-type-metric-weight)] text-success-readable mt-0.5">{formatCurrency(revenueGoal)}</p>
                                 <p className="ds-type-metadata text-muted-foreground">Anual: <span className="font-[var(--ds-type-control-weight)] text-foreground">{formatCurrency(revenueGoal * 12)}</span></p>
                             </div>
@@ -152,12 +152,12 @@ export function DistributionModal({
                     {users.length > 1 && (
                         <>
                             <div className="flex items-center justify-between mb-4 px-1">
-                                <p className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+                                <p className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal flex items-center gap-2">
                                     <Users className="h-3.5 w-3.5 text-primary opacity-70" /> Vendedores do Time
                                 </p>
                                 <button
                                     onClick={handleEqualDistribution}
-                                    className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-primary uppercase tracking-widest hover:underline flex items-center gap-1.5 bg-primary/10 px-3 py-1.5 rounded-[var(--radius-panel)] border border-primary/20 transition-all active:scale-95"
+                                    className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-primary tracking-normal hover:underline flex items-center gap-1.5 bg-primary/10 px-3 py-1.5 rounded-[var(--radius-panel)] border border-primary/20 transition-all active:scale-95"
                                 >
                                     <Zap className="h-3 w-3" /> Distribuição Igual
                                 </button>
@@ -205,7 +205,7 @@ export function DistributionModal({
                             </div>
 
                             {/* Total indicator */}
-                            <div className={`flex items-center justify-between rounded-[var(--radius-panel)] p-4 ds-type-metadata font-[var(--ds-type-metric-weight)] uppercase tracking-widest border-2 transition-all shadow-control-ui ${isValid
+                            <div className={`flex items-center justify-between rounded-[var(--radius-panel)] p-4 ds-type-metadata font-[var(--ds-type-metric-weight)] tracking-normal border-2 transition-all shadow-control-ui ${isValid
                                 ? 'bg-success-subtle border-success/20 text-success-readable'
                                 : 'bg-destructive-subtle border-destructive/20 text-destructive-readable'
                                 }`}>
@@ -224,14 +224,14 @@ export function DistributionModal({
                     <div className="flex gap-4 p-8 pt-0">
                         <button
                             onClick={onClose}
-                            className="flex-1 h-12 rounded-[var(--radius-panel)] border border-border ds-type-metadata font-[var(--ds-type-metric-weight)] uppercase tracking-widest text-muted-foreground hover:bg-muted hover:text-foreground transition-all active:scale-95 shadow-control-ui"
+                            className="flex-1 h-12 rounded-[var(--radius-panel)] border border-border ds-type-metadata font-[var(--ds-type-metric-weight)] tracking-normal text-muted-foreground hover:bg-muted hover:text-foreground transition-all active:scale-95 shadow-control-ui"
                         >
                             Cancelar
                         </button>
                         <button
                             onClick={handleConfirm}
                             disabled={users.length > 1 && !isValid}
-                            className="flex-1 h-12 rounded-[var(--radius-panel)] bg-primary hover:bg-primary/90 disabled:opacity-40 disabled:scale-100 text-primary-foreground ds-type-metadata font-[var(--ds-type-metric-weight)] uppercase tracking-widest transition-all active:scale-95 shadow-card-ui flex items-center justify-center gap-2"
+                            className="flex-1 h-12 rounded-[var(--radius-panel)] bg-primary hover:bg-primary/90 disabled:opacity-40 disabled:scale-100 text-primary-foreground ds-type-metadata font-[var(--ds-type-metric-weight)] tracking-normal transition-all active:scale-95 shadow-card-ui flex items-center justify-center gap-2"
                         >
                             {users.length === 1 ? 'Aplicar Meta' : <><Zap className="h-3.5 w-3.5" /> Confirmar Distribuição</>}
                         </button>

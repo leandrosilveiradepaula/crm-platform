@@ -145,11 +145,11 @@ export function ProductRowHeader({
                                 {/* Show display_name (proposal name) if set, otherwise show IBM name */}
                                 {product.display_name ? (
                                     <div className="min-w-0">
-                                        <p className="font-bold text-foreground text-body-ui leading-tight uppercase tracking-tight truncate">{product.display_name}</p>
+                                        <p className="font-bold text-foreground text-body-ui leading-tight tracking-tight truncate">{product.display_name}</p>
                                         <p className="text-metadata-ui text-muted-foreground/50 font-mono truncate leading-tight mt-0.5" title={product.name}>{product.name}</p>
                                     </div>
                                 ) : (
-                                    <p className="font-bold text-foreground text-body-ui leading-tight uppercase tracking-tight truncate shrink-0">{product.name}</p>
+                                    <p className="font-bold text-foreground text-body-ui leading-tight tracking-tight truncate shrink-0">{product.name}</p>
                                 )}
                             </div>
                             {isEditing ? (
@@ -161,16 +161,16 @@ export function ProductRowHeader({
                                     className="h-7 py-0 px-2 text-metadata-ui w-48 bg-primary/5 border-primary/20 focus:border-primary/50 transition-all font-semibold"
                                 />
                             ) : product.custom_label && (
-                                <Badge variant="outline" className="h-5 px-2 text-metadata-ui font-bold bg-primary/5 text-primary border-primary/20 uppercase tracking-wider">
+                                <Badge variant="outline" className="h-5 px-2 text-metadata-ui font-bold bg-primary/5 text-primary border-primary/20 tracking-normal">
                                     {product.custom_label}
                                 </Badge>
                             )}
                             {product.duration && product.duration_unit ? (
-                                <Badge variant="outline" className="h-5 px-2 text-metadata-ui font-bold bg-success/10 text-success-readable border-success/20 uppercase tracking-wider">
+                                <Badge variant="outline" className="h-5 px-2 text-metadata-ui font-bold bg-success/10 text-success-readable border-success/20 tracking-normal">
                                     Válido por {product.duration} {product.duration_unit}
                                 </Badge>
                             ) : isEditing && (product.category === 'Software' || product.category === 'Licenciamento') && (
-                                <Badge variant="outline" className="h-5 px-2 text-metadata-ui font-bold bg-warning/10 text-warning-readable border-warning/20 uppercase tracking-wider animate-pulse">
+                                <Badge variant="outline" className="h-5 px-2 text-metadata-ui font-bold bg-warning/10 text-warning-readable border-warning/20 tracking-normal animate-pulse">
                                     Definir Duração
                                 </Badge>
                             )}
@@ -198,7 +198,7 @@ export function ProductRowHeader({
                                 ) : (
                                     <Badge
                                         variant="outline"
-                                        className="h-5 px-2 text-metadata-ui font-bold bg-primary/5 text-primary border-primary/20 uppercase tracking-wider"
+                                        className="h-5 px-2 text-metadata-ui font-bold bg-primary/5 text-primary border-primary/20 tracking-normal"
                                         title={getPricingModelLabel(pricingModel)}
                                     >
                                         {getPricingModelShortLabel(pricingModel)}
@@ -234,7 +234,7 @@ export function ProductRowHeader({
                         {/* Display Name (Proposal Name) input — shown in edit mode */}
                         {isEditing && (
                             <div className="mt-1.5 flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                <span className="text-metadata-ui font-bold text-primary/70 uppercase tracking-wider whitespace-nowrap">📄</span>
+                                <span className="text-metadata-ui font-bold text-primary/70 tracking-normal whitespace-nowrap">📄</span>
                                 <Input
                                     placeholder={product.name}
                                     value={product.display_name || ''}
@@ -246,7 +246,7 @@ export function ProductRowHeader({
                             </div>
                         )}
                         <div className="flex items-center gap-2 mt-1">
-                            <p className={`text-metadata-ui font-bold uppercase tracking-wide transition-all ${product.show_sku_on_proposal === false ? 'text-muted-foreground/40 line-through' : 'text-muted-foreground'}`}>
+                            <p className={`text-metadata-ui font-bold tracking-normal transition-all ${product.show_sku_on_proposal === false ? 'text-muted-foreground/40 line-through' : 'text-muted-foreground'}`}>
                                 {product.sku}
                             </p>
                             {isEditing && product.sku && (
@@ -264,17 +264,17 @@ export function ProductRowHeader({
                         </div>
                     </div>
                     {product.is_bid && (
-                        <Badge variant="secondary" className="bg-primary/10 text-primary hover:bg-primary/20 text-metadata-ui font-bold uppercase border-primary/20">
+                        <Badge variant="secondary" className="bg-primary/10 text-primary hover:bg-primary/20 text-metadata-ui font-bold border-primary/20">
                             BID
                         </Badge>
                     )}
                     {product.is_usd && (
-                        <Badge variant="secondary" className="bg-success/10 text-success-readable hover:bg-success/20 text-metadata-ui font-bold uppercase border-success/20 flex items-center gap-1">
+                        <Badge variant="secondary" className="bg-success/10 text-success-readable hover:bg-success/20 text-metadata-ui font-bold border-success/20 flex items-center gap-1">
                             <DollarSign className="h-2 w-2" /> USD
                         </Badge>
                     )}
                     {product.is_optional && (
-                        <Badge variant="secondary" className="bg-warning/10 text-warning-readable hover:bg-warning/20 text-metadata-ui font-bold uppercase border-warning/20">
+                        <Badge variant="secondary" className="bg-warning/10 text-warning-readable hover:bg-warning/20 text-metadata-ui font-bold border-warning/20">
                             Opcional
                         </Badge>
                     )}

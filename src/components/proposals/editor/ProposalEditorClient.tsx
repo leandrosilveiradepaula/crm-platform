@@ -415,7 +415,7 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
                 {/* ── LEFT: Section List (240px) ──────────────────────── */}
                 <aside aria-label="Seções e configurações da proposta" className="w-full xl:w-60 border-b xl:border-b-0 xl:border-r border-border bg-card shrink-0 flex flex-col">
                     <div className="p-3 border-b border-border">
-                        <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider">Seções da Proposta</p>
+                        <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal">Seções da Proposta</p>
                     </div>
                     <div className="flex-1 overflow-y-auto p-2">
                         {isMounted ? (
@@ -449,7 +449,7 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
 
                     {/* Config toggles */}
                     <div className="border-t border-border p-3 space-y-2">
-                        <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider mb-2">Configurações</p>
+                        <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-2">Configurações</p>
                         {[
                             { key: 'showBillingInfo', label: 'Faturamento' },
                             { key: 'isPriceStudy', label: 'Estudo de Preços' },
@@ -548,7 +548,7 @@ export function ProposalEditorClient({ deal, distributors = [], initialData }: P
                 {/* ── RIGHT: Inspector ─────────────────────────────────── */}
                 <aside aria-label="Propriedades da proposta" className="w-full xl:w-80 border-t xl:border-t-0 xl:border-l border-border bg-card shrink-0 overflow-y-auto flex flex-col">
                     <div className="p-3 border-b border-border">
-                        <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider">
+                        <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal">
                             {currentSection ? `Editar: ${currentSection.label}` : 'Propriedades'}
                         </p>
                     </div>
@@ -767,7 +767,7 @@ function InspectorPanel({
         case 'differentials':
             return (
                 <div className="space-y-3">
-                    <p className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider">Diferenciais</p>
+                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal">Diferenciais</p>
                     {state.editableTexts.differentials.map((diff: any, i: number) => (
                         <div key={i} className="p-3 bg-muted/20 rounded-[var(--radius-control)] border border-border space-y-2">
                             <Input
@@ -903,7 +903,7 @@ function InspectorPanel({
 function FieldGroup({ label, children }: { label: string; children: React.ReactNode }) {
     return (
         <div>
-            <label className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">
+            <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5 block">
                 {label}
             </label>
             {children}

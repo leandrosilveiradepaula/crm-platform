@@ -186,14 +186,14 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                         </div>
                         <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-3 flex-wrap">
-                                <DialogTitle className="text-metric-ui font-black text-foreground uppercase tracking-tight leading-none truncate">
+                                <DialogTitle className="text-metric-ui font-black text-foreground tracking-tight leading-none truncate">
                                     {proposal.title}
                                 </DialogTitle>
-                                <span className={`flex items-center gap-2 px-2.5 py-0.5 rounded-full text-metadata-ui font-black uppercase border tracking-widest ${statusInfo.color}`}>
+                                <span className={`flex items-center gap-2 px-2.5 py-0.5 rounded-full text-metadata-ui font-black border tracking-normal ${statusInfo.color}`}>
                                     <StatusIcon className="h-2.5 w-2.5" /> {statusInfo.label}
                                 </span>
                             </div>
-                            <div className="flex items-center gap-4 mt-2 text-metadata-ui font-bold uppercase tracking-wide text-muted-foreground">
+                            <div className="flex items-center gap-4 mt-2 text-metadata-ui font-bold tracking-normal text-muted-foreground">
                                 <span className="flex items-center gap-1.5 bg-background/50 px-2 py-1 rounded-[var(--radius-control)] border border-border/50">
                                     <User className="h-3 w-3 text-primary" />
                                     <span className="truncate max-w-[200px]">{pseudoDeal.company}</span>
@@ -235,7 +235,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                                     <div className="h-8 w-8 rounded-[var(--radius-panel)] bg-stage-proposal text-white flex items-center justify-center shadow-overlay-ui shadow-stage-proposal/20">
                                                         <TrendingUp className="h-4 w-4" />
                                                     </div>
-                                                    <h4 className="text-body-ui font-black uppercase tracking-widest text-stage-proposal">Resumo Executivo IA</h4>
+                                                    <h4 className="text-body-ui font-black tracking-normal text-stage-proposal">Resumo Executivo IA</h4>
                                                 </div>
                                                 <p className="text-body-ui text-foreground leading-relaxed whitespace-pre-line relative z-10">{aiSummary}</p>
                                             </div>
@@ -257,7 +257,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                                 <div className="absolute inset-0 bg-primary/5 opacity-0 group-hover:opacity-100 transition-opacity" />
                                                 <FileText className="h-8 w-8 text-muted-foreground/30 group-hover:text-primary/50 transition-colors" />
                                                 <div className="absolute bottom-3 left-0 w-full text-center">
-                                                    <span className="text-metadata-ui font-bold uppercase tracking-widest text-muted-foreground group-hover:text-primary transition-colors">{label}</span>
+                                                    <span className="text-metadata-ui font-bold tracking-normal text-muted-foreground group-hover:text-primary transition-colors">{label}</span>
                                                 </div>
                                             </div>
                                         ))}
@@ -279,21 +279,21 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                         <div className="absolute -top-24 -right-24 w-48 h-48 bg-white/10 rounded-full blur-2xl" />
                                         <div className="absolute -bottom-24 -left-24 w-48 h-48 bg-black/10 rounded-full blur-2xl" />
 
-                                        <p className="text-metadata-ui font-black uppercase tracking-widest opacity-80 mb-6 flex items-center gap-2">
+                                        <p className="text-metadata-ui font-black tracking-normal opacity-80 mb-6 flex items-center gap-2">
                                             <ShieldCheck className="w-3.5 h-3.5" />
                                             Resumo Financeiro
                                         </p>
 
                                         <div className="space-y-4 relative z-10">
                                             <div className="flex justify-between items-center pb-4 border-b border-white/20">
-                                                <span className="text-body-ui font-bold uppercase tracking-wide opacity-90">Subtotal Produtos</span>
+                                                <span className="text-body-ui font-bold tracking-normal opacity-90">Subtotal Produtos</span>
                                                 <span className="text-section-title font-bold">{formatCurrency(proposal.subtotal)}</span>
                                             </div>
                                             <div className="pt-2">
-                                                <p className="text-metadata-ui font-black uppercase tracking-widest opacity-80 mb-2">Total Oportunidade</p>
+                                                <p className="text-metadata-ui font-black tracking-normal opacity-80 mb-2">Total Oportunidade</p>
                                                 <div className="flex justify-between items-baseline">
                                                     <span className="text-page-title font-black tracking-tight">{formatCurrency(proposal.total)}</span>
-                                                    <span className="text-body-ui font-bold opacity-80 uppercase tracking-widest">BRL</span>
+                                                    <span className="text-body-ui font-bold opacity-80 tracking-normal">BRL</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -301,7 +301,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
 
                                     {/* Breakdown por Distribuidor (Placeholder para futura expansão) */}
                                     <div className="bg-white p-6 rounded-[var(--radius-panel)] border border-border shadow-control-ui">
-                                        <h3 className="text-body-ui font-bold text-foreground uppercase tracking-widest mb-4">Quebra por Faturamento</h3>
+                                        <h3 className="text-body-ui font-bold text-foreground tracking-normal mb-4">Quebra por Faturamento</h3>
                                         <div className="space-y-4">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-3">
@@ -325,7 +325,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                                 <ExternalLink className="h-5 w-5" />
                                             </div>
                                             <div>
-                                                <h3 className="text-body-ui font-bold text-foreground uppercase tracking-widest">Apresentação Pública</h3>
+                                                <h3 className="text-body-ui font-bold text-foreground tracking-normal">Apresentação Pública</h3>
                                                 <p className="text-body-ui text-muted-foreground mt-1">Gerencie o acesso do cliente à proposta digital.</p>
                                             </div>
                                         </div>
@@ -339,7 +339,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                                     size="sm"
                                                     variant="ghost"
                                                     onClick={handleCopyLink}
-                                                    className="shrink-0 h-7 text-metadata-ui font-bold uppercase tracking-wider text-primary hover:bg-primary/10 hover:text-primary"
+                                                    className="shrink-0 h-7 text-metadata-ui font-bold tracking-normal text-primary hover:bg-primary/10 hover:text-primary"
                                                 >
                                                     Copiar Link
                                                 </Button>
@@ -367,8 +367,8 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                                 <Download className="h-5 w-5" />
                                             </div>
                                             <div>
-                                                <h3 className="text-body-ui font-bold text-foreground font-black uppercase tracking-widest">Documentos Estáticos</h3>
-                                                <p className="text-metadata-ui text-muted-foreground uppercase font-bold">Exportar versão para apresentação ou impressão.</p>
+                                                <h3 className="text-body-ui font-bold text-foreground font-black tracking-normal">Documentos Estáticos</h3>
+                                                <p className="text-metadata-ui text-muted-foreground font-bold">Exportar versão para apresentação ou impressão.</p>
                                             </div>
                                         </div>
                                         
@@ -417,7 +417,7 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                     {/* Status Control */}
                                     <div className="bg-white p-6 rounded-[var(--radius-panel)] border border-border shadow-control-ui">
                                         <div className="space-y-3">
-                                            <label className="text-metadata-ui uppercase font-bold text-muted-foreground tracking-wider px-1 flex items-center gap-2">
+                                            <label className="text-metadata-ui font-bold text-muted-foreground tracking-normal px-1 flex items-center gap-2">
                                                 <div className="h-1 w-1 bg-muted rounded-full" />
                                                 Controle de Status
                                             </label>
@@ -455,11 +455,11 @@ export const ViewProposalModal: React.FC<ViewProposalModalProps> = ({
                                                     </div>
                                                 </SelectTrigger>
                                                 <SelectContent className="font-bold">
-                                                    <SelectItem value={PROPOSAL_STATUS.DRAFT} className="text-muted-foreground uppercase text-metadata-ui">Draft (Rascunho)</SelectItem>
-                                                    <SelectItem value={PROPOSAL_STATUS.SENT} className="text-primary uppercase text-metadata-ui">Enviada</SelectItem>
-                                                    <SelectItem value={PROPOSAL_STATUS.VIEWED} className="text-stage-proposal uppercase text-metadata-ui">Visualizada</SelectItem>
-                                                    <SelectItem value={PROPOSAL_STATUS.SIGNED} className="text-success uppercase text-metadata-ui">Assinada (Aceite Manual)</SelectItem>
-                                                    <SelectItem value={PROPOSAL_STATUS.REJECTED} className="text-destructive uppercase text-metadata-ui">Rejeitada</SelectItem>
+                                                    <SelectItem value={PROPOSAL_STATUS.DRAFT} className="text-muted-foreground text-metadata-ui">Draft (Rascunho)</SelectItem>
+                                                    <SelectItem value={PROPOSAL_STATUS.SENT} className="text-primary text-metadata-ui">Enviada</SelectItem>
+                                                    <SelectItem value={PROPOSAL_STATUS.VIEWED} className="text-stage-proposal text-metadata-ui">Visualizada</SelectItem>
+                                                    <SelectItem value={PROPOSAL_STATUS.SIGNED} className="text-success text-metadata-ui">Assinada (Aceite Manual)</SelectItem>
+                                                    <SelectItem value={PROPOSAL_STATUS.REJECTED} className="text-destructive text-metadata-ui">Rejeitada</SelectItem>
                                                 </SelectContent>
                                             </Select>
                                         </div>

@@ -225,7 +225,7 @@ export function ContractsClientPage({ initialContracts }: ContractsClientPagePro
                                             </div>
                                             <div>
                                                 <p className="text-body-ui font-black text-foreground group-hover:text-primary transition-colors cursor-pointer tracking-tight" onClick={() => handleViewContract(contract)}>{contract.title}</p>
-                                                <p className="text-metadata-ui text-muted-foreground uppercase tracking-wider mt-0.5">{contract.type}</p>
+                                                <p className="text-metadata-ui text-muted-foreground tracking-normal mt-0.5">{contract.type}</p>
                                             </div>
                                         </div>
                                     </td>
@@ -240,7 +240,7 @@ export function ContractsClientPage({ initialContracts }: ContractsClientPagePro
                                         </span>
                                     </td>
                                     <td className="py-3 px-4">
-                                        <span className={`px-2 py-0.5 rounded text-metadata-ui font-black border ${getStatusColor(contract.status)} uppercase tracking-widest flex items-center w-fit gap-1.5`}>
+                                        <span className={`px-2 py-0.5 rounded text-metadata-ui font-black border ${getStatusColor(contract.status)} tracking-normal flex items-center w-fit gap-1.5`}>
                                             {contract.status === 'signed' && <CheckCircle2 className="h-3 w-3" />}
                                             {contract.status === 'sent' && <Clock className="h-3 w-3" />}
                                             {getStatusLabel(contract.status)}
@@ -249,7 +249,7 @@ export function ContractsClientPage({ initialContracts }: ContractsClientPagePro
                                     <td className="py-3 px-4">
                                         <div className="flex flex-col">
                                             <span className="text-body-ui font-bold text-foreground">{new Date(contract.createdAt).toLocaleDateString('pt-BR')}</span>
-                                            <span className="text-metadata-ui text-muted-foreground uppercase tracking-wider">Criado em</span>
+                                            <span className="text-metadata-ui text-muted-foreground tracking-normal">Criado em</span>
                                         </div>
                                     </td>
                                     <td className="py-3 px-4 text-right">

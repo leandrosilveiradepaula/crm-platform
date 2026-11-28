@@ -55,7 +55,7 @@ function BrandingSettings({ initial }: { initial: OrgSettings }) {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 {/* Logo Upload */}
                 <div className="space-y-3">
-                    <Label className="uppercase tracking-[0.2em] text-metadata-ui font-black text-muted-foreground">Logo da Empresa</Label>
+                    <Label className=" tracking-normal text-metadata-ui font-black text-muted-foreground">Logo da Empresa</Label>
                     <div className="flex items-center gap-6 p-5 bg-muted/20 border-2 border-dashed border-border rounded-[var(--radius-panel)] group hover:border-primary/50 transition-all">
                         <div className="h-20 w-20 bg-card rounded-[var(--radius-panel)] border border-border flex items-center justify-center overflow-hidden shadow-inner group-hover:scale-105 transition-transform">
                             {form.logo_url ? (
@@ -65,20 +65,20 @@ function BrandingSettings({ initial }: { initial: OrgSettings }) {
                             )}
                         </div>
                         <div className="space-y-2">
-                            <Button variant="outline" size="sm" className="font-bold uppercase text-metadata-ui tracking-widest border-border hover:bg-muted">
+                            <Button variant="outline" size="sm" className="font-bold text-metadata-ui tracking-normal border-border hover:bg-muted">
                                 Alterar Logo
                             </Button>
-                            <p className="text-metadata-ui text-muted-foreground font-medium uppercase tracking-wide">PNG ou SVG. Máx 2MB.</p>
+                            <p className="text-metadata-ui text-muted-foreground font-medium tracking-normal">PNG ou SVG. Máx 2MB.</p>
                         </div>
                     </div>
                 </div>
 
                 {/* Brand Colors */}
                 <div className="space-y-3">
-                    <Label className="uppercase tracking-[0.2em] text-metadata-ui font-black text-muted-foreground">Cores da Marca</Label>
+                    <Label className=" tracking-normal text-metadata-ui font-black text-muted-foreground">Cores da Marca</Label>
                     <div className="grid grid-cols-2 gap-4">
                         <div className="p-4 bg-muted/20 rounded-[var(--radius-panel)] border border-border">
-                            <Label className="text-metadata-ui font-bold text-muted-foreground uppercase mb-2 block">Cor Primária</Label>
+                            <Label className="text-metadata-ui font-bold text-muted-foreground mb-2 block">Cor Primária</Label>
                             <div className="flex items-center gap-3">
                                 <input 
                                     type="color"
@@ -91,7 +91,7 @@ function BrandingSettings({ initial }: { initial: OrgSettings }) {
                             </div>
                         </div>
                         <div className="p-4 bg-muted/20 rounded-[var(--radius-panel)] border border-border">
-                            <Label className="text-metadata-ui font-bold text-muted-foreground uppercase mb-2 block">Cor Secundária</Label>
+                            <Label className="text-metadata-ui font-bold text-muted-foreground mb-2 block">Cor Secundária</Label>
                             <div className="flex items-center gap-3">
                                 <input 
                                     type="color"
@@ -151,7 +151,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Razão Social / Nome Fantasia</Label>
+                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Razão Social / Nome Fantasia</Label>
                     <div className="relative group">
                         <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                         <Input
@@ -164,7 +164,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                     </div>
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Email Institucional</Label>
+                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Email Institucional</Label>
                     <div className="relative group">
                         <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                         <Input
@@ -180,7 +180,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">CNPJ</Label>
+                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">CNPJ</Label>
                     <Input
                         aria-label="CNPJ da empresa"
                             value={form.cnpj || ''}
@@ -190,7 +190,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Inscrição Estadual (IE)</Label>
+                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Inscrição Estadual (IE)</Label>
                     <Input
                         aria-label="Inscrição estadual"
                             value={form.ie || ''}
@@ -204,7 +204,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
             <Separator className="bg-border/50" />
 
             <div className="space-y-4">
-                <h4 className="text-metadata-ui font-black text-muted-foreground uppercase tracking-[0.2em] flex items-center gap-2">
+                <h4 className="text-metadata-ui font-black text-muted-foreground tracking-normal flex items-center gap-2">
                     <span className="w-6 h-[1px] bg-border" />
                     Endereço Sede
                     <span className="flex-1 h-[1px] bg-border" />
@@ -212,7 +212,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
 
                 <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
                     <div className="md:col-span-2 space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">CEP</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">CEP</Label>
                         <Input
                             aria-label="CEP"
                             value={form.zip || ''}
@@ -222,7 +222,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                         />
                     </div>
                     <div className="md:col-span-3 space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Logradouro</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Logradouro</Label>
                         <Input
                             aria-label="Logradouro"
                             value={form.street || ''}
@@ -231,7 +231,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                         />
                     </div>
                     <div className="md:col-span-1 space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Nº</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Nº</Label>
                         <Input
                             aria-label="Número do endereço"
                             value={form.number || ''}
@@ -243,7 +243,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Bairro</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Bairro</Label>
                         <Input
                             aria-label="Bairro"
                             value={form.neighborhood || ''}
@@ -252,7 +252,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                         />
                     </div>
                     <div className="space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">Cidade</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Cidade</Label>
                         <Input
                             aria-label="Cidade"
                             value={form.city || ''}
@@ -261,12 +261,12 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                         />
                     </div>
                     <div className="space-y-2">
-                        <Label className="text-muted-foreground text-metadata-ui font-black uppercase tracking-[0.2em]">UF</Label>
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">UF</Label>
                         <Input
                             aria-label="Estado (UF)"
                             value={form.state || ''}
                             onChange={e => setForm({ ...form, state: e.target.value })}
-                            className="h-[34px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui uppercase"
+                            className="h-[34px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui"
                             maxLength={2}
                         />
                     </div>
@@ -293,7 +293,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                 <div className="flex items-center justify-between p-4 bg-muted/10 rounded-[var(--radius-panel)] border border-border">
                     <div className="space-y-0.5">
                         <Label className="text-body-ui text-foreground font-bold">Modo Escuro / Claro</Label>
-                        <p className="text-metadata-ui text-muted-foreground font-medium uppercase tracking-wide">Alternar tema da interface pessoal</p>
+                        <p className="text-metadata-ui text-muted-foreground font-medium tracking-normal">Alternar tema da interface pessoal</p>
                     </div>
                     <Switch
                         aria-label="Alternar modo escuro"

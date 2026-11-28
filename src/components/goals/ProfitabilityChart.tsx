@@ -52,7 +52,7 @@ export const ProfitabilityChart = ({ fixedCosts, variableCostPercent, targetReve
 
     return (
         <div className="w-full min-w-0 bg-card rounded-[var(--radius-panel)] border border-border p-4 shadow-control-ui">
-            <h3 className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground uppercase tracking-widest mb-4 ml-2">
+            <h3 className="ds-type-metadata font-[var(--ds-type-metric-weight)] text-muted-foreground tracking-normal mb-4 ml-2">
                 Análise de Ponto de Equilíbrio
             </h3>
             <div className="h-[260px]">

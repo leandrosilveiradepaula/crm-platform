@@ -144,7 +144,7 @@ export const DealDoctorFinal = ({ deal, onClose, onAnalysisComplete }: DealDocto
                                     }`}>
                                     {analysis.healthScore}/100
                                 </span>
-                                <span className={`ml-2 px-2 py-0.5 rounded-full ds-type-metadata font-bold border uppercase tracking-wide whitespace-nowrap ${statusConfig.bg} ${statusConfig.color} ${statusConfig.border}`}>
+                                <span className={`ml-2 px-2 py-0.5 rounded-full ds-type-metadata font-bold border tracking-normal whitespace-nowrap ${statusConfig.bg} ${statusConfig.color} ${statusConfig.border}`}>
                                     {statusConfig.label}
                                 </span>
                             </div>
@@ -176,7 +176,7 @@ export const DealDoctorFinal = ({ deal, onClose, onAnalysisComplete }: DealDocto
             <div className="p-6 space-y-8">
                 {/* Insights */}
                 <div>
-                    <h4 className="text-metadata-ui font-bold text-foreground uppercase tracking-wide mb-4 flex items-center gap-2">
+                    <h4 className="text-metadata-ui font-bold text-foreground tracking-normal mb-4 flex items-center gap-2">
                         <Sparkles className="h-3.5 w-3.5 text-foreground" />
                         Insights
                     </h4>
@@ -193,7 +193,7 @@ export const DealDoctorFinal = ({ deal, onClose, onAnalysisComplete }: DealDocto
                 <div className="grid md:grid-cols-2 gap-6">
                     {/* Mitigation */}
                     <div>
-                        <h4 className="text-metadata-ui font-bold text-foreground uppercase tracking-wide mb-4 flex items-center gap-2">
+                        <h4 className="text-metadata-ui font-bold text-foreground tracking-normal mb-4 flex items-center gap-2">
                             <ShieldCheck className="h-3.5 w-3.5 text-success-readable" />
                             Mitigação
                         </h4>
@@ -209,7 +209,7 @@ export const DealDoctorFinal = ({ deal, onClose, onAnalysisComplete }: DealDocto
 
                     {/* Next Steps */}
                     <div>
-                        <h4 className="text-metadata-ui font-bold text-foreground uppercase tracking-wide mb-4 flex items-center gap-2">
+                        <h4 className="text-metadata-ui font-bold text-foreground tracking-normal mb-4 flex items-center gap-2">
                             <Target className="h-3.5 w-3.5 text-primary" />
                             Próximos Passos
                         </h4>

@@ -155,12 +155,12 @@ export function UsersSettings() {
                                                 <p className="text-body-ui font-black text-foreground tracking-tight">{user.name}</p>
                                                 <div className="flex flex-wrap gap-1.5 mt-0.5">
                                                     {(user.roles && user.roles.length > 0 ? user.roles : [user.role]).map((role, idx) => (
-                                                        <Badge key={idx} className={`text-metadata-ui border font-black uppercase tracking-widest px-2 py-0.5 rounded-[var(--radius-control)] ${ROLE_COLORS[role] || ROLE_COLORS.sales}`}>
+                                                        <Badge key={idx} className={`text-metadata-ui border font-black tracking-normal px-2 py-0.5 rounded-[var(--radius-control)] ${ROLE_COLORS[role] || ROLE_COLORS.sales}`}>
                                                             {ROLE_LABELS[role] || role}
                                                         </Badge>
                                                     ))}
                                                     {user.status === 'inactive' && (
-                                                        <Badge className="text-metadata-ui border font-black uppercase tracking-widest px-2 py-0.5 rounded-[var(--radius-control)] bg-destructive/10 text-destructive-readable border-destructive/20">
+                                                        <Badge className="text-metadata-ui border font-black tracking-normal px-2 py-0.5 rounded-[var(--radius-control)] bg-destructive/10 text-destructive-readable border-destructive/20">
                                                             Arquivado
                                                         </Badge>
                                                     )}
@@ -172,7 +172,7 @@ export function UsersSettings() {
 
                                     <div className="flex items-center gap-6">
                                         <div className="hidden lg:flex flex-col items-end gap-1">
-                                            <p className="text-metadata-ui uppercase font-bold text-muted-foreground tracking-widest">Último Acesso</p>
+                                            <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal">Último Acesso</p>
                                             <div className="flex items-center gap-1.5 text-metadata-ui text-foreground">
                                                 <Clock className="h-3 w-3 text-muted-foreground" />
                                                 <span>{user.lastLogin}</span>

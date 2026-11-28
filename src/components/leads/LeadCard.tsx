@@ -44,10 +44,10 @@ export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich }: LeadCa
                             <DropdownMenuItem onClick={() => onEnrich(lead)} className="hover:bg-muted hover:text-foreground cursor-pointer text-metadata-ui font-medium py-1.5 text-foreground">
                                 <Sparkles className="h-3 w-3 mr-2" /> Pesquisa comercial
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => onEdit(lead)} className="hover:bg-muted hover:text-foreground cursor-pointer text-metadata-ui font-bold uppercase tracking-wide py-1.5">
+                            <DropdownMenuItem onClick={() => onEdit(lead)} className="hover:bg-muted hover:text-foreground cursor-pointer text-metadata-ui font-bold tracking-normal py-1.5">
                                 <Edit className="h-3 w-3 mr-2" /> Editar
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => onDelete(lead)} className="text-destructive-readable hover:bg-destructive/10 hover:text-destructive-readable cursor-pointer text-metadata-ui font-bold uppercase tracking-wide py-1.5">
+                            <DropdownMenuItem onClick={() => onDelete(lead)} className="text-destructive-readable hover:bg-destructive/10 hover:text-destructive-readable cursor-pointer text-metadata-ui font-bold tracking-normal py-1.5">
                                 <Trash2 className="h-3 w-3 mr-2" /> Remover
                             </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -62,7 +62,7 @@ export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich }: LeadCa
                     </Avatar>
                     <div className="pr-6 overflow-hidden">
                         <h3 className="text-foreground font-bold text-metadata-ui leading-tight line-clamp-1 group-hover:text-primary transition-colors">{lead.contact_name}</h3>
-                        <p className="text-foreground text-metadata-ui font-black uppercase tracking-widest flex items-center gap-1 mt-0.5">
+                        <p className="text-foreground text-metadata-ui font-black tracking-normal flex items-center gap-1 mt-0.5">
                             <Building className="h-2.5 w-2.5" />
                             {lead.company}
                         </p>
@@ -87,7 +87,7 @@ export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich }: LeadCa
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-border">
-                    <Badge variant="outline" className={`${statusColors[lead.status as keyof typeof statusColors] || 'bg-muted text-foreground'} border uppercase text-metadata-ui font-black tracking-widest px-1.5 py-0.5 rounded-[var(--radius-control)]`}>
+                    <Badge variant="outline" className={`${statusColors[lead.status as keyof typeof statusColors] || 'bg-muted text-foreground'} border text-metadata-ui font-black tracking-normal px-1.5 py-0.5 rounded-[var(--radius-control)]`}>
                         {lead.status}
                     </Badge>
 
@@ -95,14 +95,14 @@ export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich }: LeadCa
                         <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 rounded-[var(--radius-control)] text-primary border-primary/20 hover:bg-primary hover:text-white text-metadata-ui font-black uppercase tracking-[0.1em] transition-all shadow-none px-2"
+                            className="h-6 rounded-[var(--radius-control)] text-primary border-primary/20 hover:bg-primary hover:text-white text-metadata-ui font-black tracking-normal transition-all shadow-none px-2"
                             onClick={() => onConvert(lead)}
                         >
                             <CheckCircle className="h-3 w-3 mr-1" />
                             Converter
                         </Button>
                     ) : (
-                        <div className="text-foreground text-metadata-ui font-black uppercase tracking-widest flex items-center bg-success-subtle px-1.5 py-0.5 rounded-[var(--radius-control)] border border-success/20">
+                        <div className="text-foreground text-metadata-ui font-black tracking-normal flex items-center bg-success-subtle px-1.5 py-0.5 rounded-[var(--radius-control)] border border-success/20">
                             <CheckCircle className="h-3 w-3 mr-1" />
                             Convertido
                         </div>

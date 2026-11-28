@@ -57,7 +57,7 @@ export function ProposalVersionHistory({ dealId, currentProposalId }: ProposalVe
 
     return (
         <div className="bg-white rounded-[var(--radius-panel)] border border-border shadow-control-ui p-4 overflow-hidden relative">
-            <h3 className="text-metadata-ui font-black text-foreground uppercase tracking-widest mb-4 flex items-center gap-2">
+            <h3 className="text-metadata-ui font-black text-foreground tracking-normal mb-4 flex items-center gap-2">
                 <History className="h-3.5 w-3.5 text-info" />
                 Histórico de Versões
             </h3>
@@ -101,12 +101,12 @@ export function ProposalVersionHistory({ dealId, currentProposalId }: ProposalVe
                                                     Versão {prop.version || 1}
                                                 </h4>
                                                 {isCurrent && (
-                                                    <span className="bg-info-subtle text-info text-metadata-ui font-black px-1.5 py-0 rounded-full uppercase tracking-widest">
+                                                    <span className="bg-info-subtle text-info text-metadata-ui font-black px-1.5 py-0 rounded-full tracking-normal">
                                                         Atual
                                                     </span>
                                                 )}
                                             </div>
-                                            <p className="text-metadata-ui text-muted-foreground uppercase tracking-widest font-black opacity-60">
+                                            <p className="text-metadata-ui text-muted-foreground tracking-normal font-black opacity-60">
                                                 {new Date(prop.createdAt).toLocaleString('pt-BR')} • #{prop.number || 'Draft'}
                                             </p>
                                         </div>
@@ -133,7 +133,7 @@ export function ProposalVersionHistory({ dealId, currentProposalId }: ProposalVe
                                                 // Currently editor only takes dealId. We can pass proposalId as query param
                                                 router.push(`/pipeline/proposals/editor/${dealId}?sourceProposalId=${prop.id}`);
                                             }}
-                                            className="h-7 px-2 text-metadata-ui uppercase font-black tracking-widest text-info hover:text-info hover:bg-info-subtle border-info"
+                                            className="h-7 px-2 text-metadata-ui font-black tracking-normal text-info hover:text-info hover:bg-info-subtle border-info"
                                         >
                                             <Copy className="h-3 w-3 mr-1.5" />
                                             Restaurar Versão

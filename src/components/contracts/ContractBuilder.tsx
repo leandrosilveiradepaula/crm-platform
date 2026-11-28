@@ -78,8 +78,8 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
                         <FileText className="h-7 w-7 text-primary" />
                     </div>
                     <div>
-                        <h2 className="text-page-title font-black text-foreground uppercase tracking-tighter">Editor de Contratos</h2>
-                        <p className="text-metadata-ui font-black text-primary uppercase tracking-widest mt-1 opacity-80">{deal.company}</p>
+                        <h2 className="text-page-title font-black text-foreground tracking-tighter">Editor de Contratos</h2>
+                        <p className="text-metadata-ui font-black text-primary tracking-normal mt-1 opacity-80">{deal.company}</p>
                     </div>
                 </div>
                 <button
@@ -98,11 +98,11 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
                         <div className="flex justify-center mb-6">
                             <div className="w-12 h-1 bg-primary rounded-full"></div>
                         </div>
-                        <h1 className="text-metric-ui font-black text-foreground uppercase tracking-[0.3em] mb-4">Contrato Social</h1>
+                        <h1 className="text-metric-ui font-black text-foreground tracking-normal mb-4">Contrato Social</h1>
                         <input
                             value={title}
                             onChange={e => setTitle(e.target.value)}
-                            className="text-center text-metadata-ui font-black uppercase tracking-widest text-muted-foreground w-full bg-muted/10 border border-border hover:border-primary/30 hover:bg-muted/20 rounded-[var(--radius-panel)] p-3 transition-all focus:ring-1 focus:ring-primary/30 focus:text-foreground outline-none"
+                            className="text-center text-metadata-ui font-black tracking-normal text-muted-foreground w-full bg-muted/10 border border-border hover:border-primary/30 hover:bg-muted/20 rounded-[var(--radius-panel)] p-3 transition-all focus:ring-1 focus:ring-primary/30 focus:text-foreground outline-none"
                             placeholder="Título do Contrato"
                         />
                     </div>
@@ -121,8 +121,8 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
                                 <span className="text-muted-foreground font-serif italic text-metric-ui opacity-20">Assinatura</span>
                             </div>
                             <div className="w-full border-b border-border mb-4 shadow-[0_1px_0_rgba(255,255,255,0.05)]"></div>
-                            <p className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest">Contratada</p>
-                            <p className="text-metadata-ui text-primary font-bold mt-1 uppercase">[Razão social da contratada]</p>
+                            <p className="text-metadata-ui font-black text-muted-foreground tracking-normal">Contratada</p>
+                            <p className="text-metadata-ui text-primary font-bold mt-1">[Razão social da contratada]</p>
                         </div>
 
                         <div className="text-center flex-1">
@@ -132,10 +132,10 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
                                         <img src={signature} alt="Assinatura" className="h-20 invert grayscale brightness-200 contrast-200 dark:invert-0" />
                                     </div>
                                     <div className="w-full border-b border-border mb-4 shadow-[0_1px_0_rgba(255,255,255,0.05)]"></div>
-                                    <p className="text-metadata-ui font-black text-foreground uppercase tracking-widest">{deal.company}</p>
+                                    <p className="text-metadata-ui font-black text-foreground tracking-normal">{deal.company}</p>
                                     <div className="mt-2 flex items-center gap-2 justify-center px-3 py-1 bg-success/10 border border-success/20 rounded-full">
                                         <Check className="h-3 w-3 text-success-readable" />
-                                        <p className="text-metadata-ui text-success-readable font-black uppercase tracking-widest">
+                                        <p className="text-metadata-ui text-success-readable font-black tracking-normal">
                                             Assinatura Digital Validada
                                         </p>
                                     </div>
@@ -148,7 +148,7 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
                                     <div className="w-12 h-12 rounded-full bg-muted/20 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                                         <FileText className="h-6 w-6" />
                                     </div>
-                                    <span className="text-metadata-ui font-black uppercase tracking-widest">Capturar Assinatura</span>
+                                    <span className="text-metadata-ui font-black tracking-normal">Capturar Assinatura</span>
                                 </button>
                             )}
                         </div>
@@ -160,25 +160,25 @@ E, por estarem assim justos e contratados, firmam o presente instrumento.`
             <div className="p-8 bg-background border-t border-border flex justify-between items-center gap-6">
                 <div className="flex items-center gap-4">
                     <div className="w-2 h-2 rounded-full bg-warning animate-pulse"></div>
-                    <span className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest">Status: Em Edição</span>
+                    <span className="text-metadata-ui font-black text-muted-foreground tracking-normal">Status: Em Edição</span>
                 </div>
                 <div className="flex gap-4">
                     <button
                         onClick={onClose}
-                        className="px-8 py-4 rounded-[var(--radius-panel)] font-black text-metadata-ui uppercase tracking-widest text-muted-foreground hover:text-foreground hover:bg-muted transition-all border border-border"
+                        className="px-8 py-4 rounded-[var(--radius-panel)] font-black text-metadata-ui tracking-normal text-muted-foreground hover:text-foreground hover:bg-muted transition-all border border-border"
                     >
                         Descartar
                     </button>
                     <button
                         onClick={() => onSave({ title, content_json: { text: content } as any, status: 'draft' })}
-                        className="px-8 py-4 rounded-[var(--radius-panel)] font-black text-metadata-ui uppercase tracking-widest bg-muted text-foreground border border-border hover:bg-muted/80 transition-all shadow-card-ui"
+                        className="px-8 py-4 rounded-[var(--radius-panel)] font-black text-metadata-ui tracking-normal bg-muted text-foreground border border-border hover:bg-muted/80 transition-all shadow-card-ui"
                     >
                         Salvar Rascunho
                     </button>
                     {!signature && (
                         <button
                             onClick={() => setStep('sign')}
-                            className="px-10 py-4 rounded-[var(--radius-panel)] font-black text-metadata-ui uppercase tracking-widest bg-primary text-white hover:bg-primary/90 transition-all shadow-card-ui shadow-primary/30 hover:-translate-y-1"
+                            className="px-10 py-4 rounded-[var(--radius-panel)] font-black text-metadata-ui tracking-normal bg-primary text-white hover:bg-primary/90 transition-all shadow-card-ui shadow-primary/30 hover:-translate-y-1"
                         >
                             Prosseguir para Assinatura
                         </button>

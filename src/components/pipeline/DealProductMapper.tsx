@@ -62,7 +62,7 @@ export const DealProductMapper: React.FC<DealProductMapperProps> = ({
                             <div>
                                 <p className="text-body-ui font-bold text-foreground">{label}</p>
                                 {isRequired(field) && (
-                                    <p className="text-metadata-ui text-warning-readable font-bold uppercase tracking-wider">Obrigatório</p>
+                                    <p className="text-metadata-ui text-warning-readable font-bold tracking-normal">Obrigatório</p>
                                 )}
                             </div>
                         </div>
@@ -90,7 +90,7 @@ export const DealProductMapper: React.FC<DealProductMapperProps> = ({
             {/* Preview */}
             {previewRows.length > 0 && mapping.name && (
                 <div className="bg-muted/10 border border-border rounded-[var(--radius-panel)] p-6">
-                    <p className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest mb-3">Preview (primeiras 3 linhas)</p>
+                    <p className="text-metadata-ui font-black text-muted-foreground tracking-normal mb-3">Preview (primeiras 3 linhas)</p>
                     <div className="overflow-x-auto">
                         <table className="min-w-full text-metadata-ui">
                             <thead>

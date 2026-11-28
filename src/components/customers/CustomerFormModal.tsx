@@ -399,7 +399,7 @@ export function CustomerFormModal({ open, onOpenChange, customer }: CustomerForm
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {formData.tags?.map(tag => (
-                                    <Badge key={tag} variant="secondary" className="bg-primary/10 text-primary border border-primary/20 rounded-[var(--radius-control)] px-2 py-1 text-metadata-ui font-bold uppercase tracking-wider">
+                                    <Badge key={tag} variant="secondary" className="bg-primary/10 text-primary border border-primary/20 rounded-[var(--radius-control)] px-2 py-1 text-metadata-ui font-bold tracking-normal">
                                         {tag}
                                         <button type="button" aria-label={`Remover tag ${tag}`} onClick={() => removeTag(tag)} className="ml-1.5 hover:text-foreground transition-colors">
                                             <X className="h-3 w-3" />

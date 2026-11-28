@@ -472,7 +472,7 @@ export function ViewDealModal({ deal: initialDeal, isOpen, onClose, distributors
                                 <span aria-hidden="true" className="hidden sm:inline text-muted-foreground/30 px-1">|</span>
                                 {/* Keep the stable ID available to assistive technology, but
                                     prevent it colliding with the company label on mobile. */}
-                                <span className="sr-only sm:not-sr-only ds-type-metadata uppercase font-bold tracking-tighter text-muted-foreground">ID: #{deal.id.slice(0, 8)}</span>
+                                <span className="sr-only sm:not-sr-only ds-type-metadata font-bold tracking-tighter text-muted-foreground">ID: #{deal.id.slice(0, 8)}</span>
                             </div>
                         </div>
                     </div>
@@ -746,10 +746,10 @@ export function ViewDealModal({ deal: initialDeal, isOpen, onClose, distributors
                                 <section className="space-y-4">
                                     <div className="flex items-center gap-2 mb-2">
                                         <AlertCircle className="h-4 w-4 text-destructive-readable fill-destructive-subtle" />
-                                        <h4 className="ds-type-metadata font-black text-destructive-readable uppercase tracking-widest">Feedback de Perda</h4>
+                                        <h4 className="ds-type-metadata font-black text-destructive-readable tracking-normal">Feedback de Perda</h4>
                                     </div>
                                     <div className="bg-surface-subtle p-4 rounded-[var(--radius-panel)] border border-border/40 transition-all hover:bg-surface-raised hover:border-primary/20 group">
-                                        <p className="ds-type-metadata font-bold text-muted-foreground uppercase tracking-widest mb-1 group-hover:text-primary transition-colors">Motivo Principal</p>
+                                        <p className="ds-type-metadata font-bold text-muted-foreground tracking-normal mb-1 group-hover:text-primary transition-colors">Motivo Principal</p>
                                         <p className="text-body-ui font-bold text-destructive-readable">{deal.loss_reason || 'Não informado'}</p>
                                         {deal.lost_at && (
                                             <p className="ds-type-metadata text-destructive-readable/50 font-medium mt-1">
@@ -832,10 +832,10 @@ export function ViewDealModal({ deal: initialDeal, isOpen, onClose, distributors
 
                             {/* Tags */}
                             <section>
-                                <h4 className="ds-type-metadata font-black text-muted-foreground uppercase tracking-widest mb-4">Segmentação & Tags</h4>
+                                <h4 className="ds-type-metadata font-black text-muted-foreground tracking-normal mb-4">Segmentação & Tags</h4>
                                 <div className="flex flex-wrap gap-2">
                                     {(deal.tags || []).map(tag => (
-                                        <span key={tag} className="px-2.5 py-1 rounded-full bg-info-subtle ds-type-metadata font-black text-info border border-info/30 uppercase tracking-tighter">
+                                        <span key={tag} className="px-2.5 py-1 rounded-full bg-info-subtle ds-type-metadata font-black text-info border border-info/30 tracking-tighter">
                                             {tag}
                                         </span>
                                     ))}

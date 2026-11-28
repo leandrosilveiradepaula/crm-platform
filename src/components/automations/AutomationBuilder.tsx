@@ -137,7 +137,7 @@ export const AutomationBuilder = ({ onClose, onSave }: AutomationBuilderProps) =
 
             {/* Add Action Buttons */}
             <div>
-                <p className="text-body-ui font-bold text-muted-foreground uppercase mb-3">Adicionar Ação</p>
+                <p className="text-body-ui font-bold text-muted-foreground mb-3">Adicionar Ação</p>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                     {actionOptions.map(option => (
                         <button

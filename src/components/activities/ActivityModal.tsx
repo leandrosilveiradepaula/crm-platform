@@ -96,7 +96,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
                 <form onSubmit={handleSubmit} className="p-8 space-y-6 max-h-[70vh] overflow-y-auto custom-scrollbar">
                     {/* Title */}
                     <div className="space-y-2">
-                        <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1">Título da Atividade</Label>
+                        <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">Título da Atividade</Label>
                         <Input
                             required
                             className="bg-muted/30 border border-border h-12 text-section-title font-bold text-foreground"
@@ -109,7 +109,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         {/* Type */}
                         <div className="space-y-2">
-                            <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1">Tipo</Label>
+                            <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">Tipo</Label>
                             <Select
                                 value={formData.type}
                                 onValueChange={(val: ActivityType) => setFormData(prev => ({ ...prev, type: val }))}
@@ -129,7 +129,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
 
                         {/* Priority */}
                         <div className="space-y-2">
-                            <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1">Prioridade</Label>
+                            <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">Prioridade</Label>
                             <Select
                                 value={formData.priority}
                                 onValueChange={(val: ActivityPriority) => setFormData(prev => ({ ...prev, priority: val }))}
@@ -150,7 +150,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         {/* Due Date */}
                         <div className="space-y-2">
-                            <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1 flex items-center gap-2">
+                            <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1 flex items-center gap-2">
                                 <Calendar className="h-4 w-4 text-primary" /> Data
                             </Label>
                             <Input
@@ -163,7 +163,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
 
                         {/* Due Time */}
                         <div className="space-y-2">
-                            <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1 flex items-center gap-2">
+                            <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1 flex items-center gap-2">
                                 <Clock className="h-4 w-4 text-primary" /> Horário
                             </Label>
                             <Input
@@ -177,14 +177,14 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
 
                     {/* Linking Section */}
                     <div className="bg-muted/30 p-6 rounded-[var(--radius-panel)] space-y-4 border border-border">
-                        <h4 className="text-metadata-ui font-bold text-primary uppercase tracking-[0.2em] flex items-center gap-2">
+                        <h4 className="text-metadata-ui font-bold text-primary tracking-normal flex items-center gap-2">
                             <Users className="h-4 w-4" /> Vincular Registro
                         </h4>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {/* Account Link */}
                             <div className="space-y-2">
-                                <Label className="text-metadata-ui font-bold text-muted-foreground uppercase px-1">Cliente</Label>
+                                <Label className="text-metadata-ui font-bold text-muted-foreground px-1">Cliente</Label>
                                 <div className="relative">
                                     <select
                                         className="w-full px-4 py-3 bg-card border border-border rounded-[var(--radius-panel)] focus:ring-2 focus:ring-primary transition-all text-body-ui text-foreground hover:bg-muted/50 appearance-none"
@@ -202,7 +202,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
 
                             {/* Deal Link */}
                             <div className="space-y-2">
-                                <Label className="text-metadata-ui font-bold text-muted-foreground uppercase px-1">Oportunidade (Deal)</Label>
+                                <Label className="text-metadata-ui font-bold text-muted-foreground px-1">Oportunidade (Deal)</Label>
                                 <div className="relative">
                                     <select
                                         className="w-full px-4 py-3 bg-card border border-border rounded-[var(--radius-panel)] focus:ring-2 focus:ring-primary transition-all text-body-ui text-foreground hover:bg-muted/50 appearance-none"
@@ -224,7 +224,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
 
                     {/* Description */}
                     <div className="space-y-2">
-                        <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1 flex items-center gap-2">
+                        <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1 flex items-center gap-2">
                             <FileText className="h-4 w-4 text-primary" /> Descrição / Notas
                         </Label>
                         <Textarea
@@ -239,7 +239,7 @@ export function ActivityModal({ isOpen, onClose, onSave, onDelete, activity }: A
                     {/* Location (optional) */}
                     {formData.type === 'meeting' && (
                         <div className="space-y-2 animate-in fade-in slide-in-from-top-2">
-                            <Label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1 flex items-center gap-2">
+                            <Label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1 flex items-center gap-2">
                                 <MapPin className="h-4 w-4 text-primary" /> Local / Link da Reunião
                             </Label>
                             <Input

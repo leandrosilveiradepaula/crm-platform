@@ -17,7 +17,7 @@ export const RecentDealsWidget = ({ deals }: RecentDealsWidgetProps) => {
                 <h2 className="text-body-ui font-bold text-foreground">Oportunidades Recentes</h2>
                 <button
                     onClick={() => router.push('/pipeline')}
-                    className="text-metadata-ui font-black uppercase tracking-widest text-primary hover:text-primary/80"
+                    className="text-metadata-ui font-black tracking-normal text-primary hover:text-primary/80"
                 >
                     Ver Todas
                 </button>
@@ -43,12 +43,12 @@ export const RecentDealsWidget = ({ deals }: RecentDealsWidgetProps) => {
                                     </div>
                                     <div className="ml-2.5">
                                         <p className="font-bold text-foreground text-body-ui tracking-tight leading-none mb-1 group-hover:text-primary transition-colors">{deal.company}</p>
-                                        <p className="text-metadata-ui text-muted-foreground font-black uppercase tracking-widest leading-none">{deal.title}</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-black tracking-normal leading-none">{deal.title}</p>
                                     </div>
                                 </div>
                                 <div className="text-right">
                                     <p className="font-black text-foreground text-body-ui tracking-tighter leading-none mb-1">{formatCompact(deal.value)}</p>
-                                    <span className={`inline-block px-1.5 py-0 rounded text-metadata-ui font-black uppercase tracking-widest ${statusColor}`}>
+                                    <span className={`inline-block px-1.5 py-0 rounded text-metadata-ui font-black tracking-normal ${statusColor}`}>
                                         {deal.stage}
                                     </span>
                                 </div>
@@ -60,7 +60,7 @@ export const RecentDealsWidget = ({ deals }: RecentDealsWidgetProps) => {
 
             <button
                 onClick={() => router.push('/pipeline')}
-                className="w-full mt-4 py-2 rounded-[var(--radius-panel)] border border-dashed border-border text-muted-foreground font-black text-metadata-ui uppercase tracking-widest hover:bg-muted/50 hover:text-foreground transition-all flex items-center justify-center gap-2 group shrink-0"
+                className="w-full mt-4 py-2 rounded-[var(--radius-panel)] border border-dashed border-border text-muted-foreground font-black text-metadata-ui tracking-normal hover:bg-muted/50 hover:text-foreground transition-all flex items-center justify-center gap-2 group shrink-0"
             >
                 <ArrowUpRight className="h-3 w-3 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
                 Ver Pipeline Completo

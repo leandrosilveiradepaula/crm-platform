@@ -79,10 +79,10 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                         <div>
                             <div className="flex items-center gap-3">
                                 <h2 className="text-section-title font-bold text-foreground tracking-tight">{account.name}</h2>
-                                <Badge variant="outline" className={`text-metadata-ui font-black uppercase tracking-wider px-2 py-0.5 ${statusColors[account.status] || statusColors.Ativo}`}>
+                                <Badge variant="outline" className={`text-metadata-ui font-black tracking-normal px-2 py-0.5 ${statusColors[account.status] || statusColors.Ativo}`}>
                                     {account.status || 'Ativo'}
                                 </Badge>
-                                <Badge variant="outline" className={`text-metadata-ui font-black uppercase tracking-wider px-2 py-0.5 border-0 ${relationshipColors[account.relationship_type || 'Cliente'] || relationshipColors.Outro}`}>
+                                <Badge variant="outline" className={`text-metadata-ui font-black tracking-normal px-2 py-0.5 border-0 ${relationshipColors[account.relationship_type || 'Cliente'] || relationshipColors.Outro}`}>
                                     {account.relationship_type || 'Cliente'}
                                 </Badge>
                             </div>
@@ -147,7 +147,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                             {/* Company Info */}
                             <div className="space-y-6">
-                                <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest">Dados Cadastrais</h3>
+                                <h3 className="text-body-ui font-black text-foreground tracking-normal">Dados Cadastrais</h3>
                                 <div className="bg-card border border-border rounded-[var(--radius-panel)] p-6 space-y-4">
                                     <InfoRow label="Razão Social" value={account.name} />
                                     <InfoRow label="CNPJ" value={account.cnpj} mono />
@@ -160,7 +160,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
 
                             {/* Address */}
                             <div className="space-y-6">
-                                <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest">Endereço</h3>
+                                <h3 className="text-body-ui font-black text-foreground tracking-normal">Endereço</h3>
                                 <div className="bg-card border border-border rounded-[var(--radius-panel)] p-6 space-y-4">
                                     <InfoRow label="CEP" value={account.zip} mono />
                                     <InfoRow label="Logradouro" value={`${account.street || ''}${account.number ? `, ${account.number}` : ''}`} />
@@ -173,7 +173,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                                 {/* Tags */}
                                 {account.tags && account.tags.length > 0 && (
                                     <div>
-                                        <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest mb-3">Tags</h3>
+                                        <h3 className="text-body-ui font-black text-foreground tracking-normal mb-3">Tags</h3>
                                         <div className="flex flex-wrap gap-2">
                                             {account.tags.map((tag: string) => (
                                                 <Badge key={tag} variant="outline" className="bg-muted/50 text-metadata-ui font-bold">
@@ -187,7 +187,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                                 {/* Description */}
                                 {account.description && (
                                     <div>
-                                        <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest mb-3">Observações</h3>
+                                        <h3 className="text-body-ui font-black text-foreground tracking-normal mb-3">Observações</h3>
                                         <div className="bg-card border border-border rounded-[var(--radius-panel)] p-4">
                                             <p className="text-body-ui text-muted-foreground whitespace-pre-wrap">{account.description}</p>
                                         </div>
@@ -200,7 +200,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                     {/* Contacts Tab */}
                     <TabsContent value="contacts" className="m-0 flex-1 overflow-y-auto custom-scrollbar p-8">
                         <div className="space-y-6">
-                            <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest">
+                            <h3 className="text-body-ui font-black text-foreground tracking-normal">
                                 Contatos ({account.contacts?.length || 0})
                             </h3>
                             {(!account.contacts || account.contacts.length === 0) ? (
@@ -218,7 +218,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                     {/* Branches Tab */}
                     <TabsContent value="branches" className="m-0 flex-1 overflow-y-auto custom-scrollbar p-8">
                         <div className="space-y-6">
-                            <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest">
+                            <h3 className="text-body-ui font-black text-foreground tracking-normal">
                                 Filiais ({account.branches?.length || 0})
                             </h3>
                             {(!account.branches || account.branches.length === 0) ? (
@@ -264,7 +264,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
 function InfoRow({ label, value, mono }: { label: string; value?: string | null; mono?: boolean }) {
     return (
         <div className="flex items-center justify-between py-1">
-            <span className="text-metadata-ui font-bold text-muted-foreground uppercase tracking-wider">{label}</span>
+            <span className="text-metadata-ui font-bold text-muted-foreground tracking-normal">{label}</span>
             <span className={`text-body-ui font-bold text-foreground ${mono ? 'font-mono' : ''}`}>
                 {value || '—'}
             </span>
@@ -282,11 +282,11 @@ function ContactCard({ contact }: { contact: AccountContact }) {
                     </div>
                     <div>
                         <p className="text-body-ui font-bold text-foreground group-hover:text-primary transition-colors">{contact.name}</p>
-                        <p className="text-metadata-ui text-muted-foreground font-bold uppercase tracking-wider">{contact.role || 'Contato'}</p>
+                        <p className="text-metadata-ui text-muted-foreground font-bold tracking-normal">{contact.role || 'Contato'}</p>
                     </div>
                 </div>
                 {contact.is_primary && (
-                    <Badge variant="outline" className="bg-warning/10 text-warning-readable border-warning/20 text-metadata-ui font-black uppercase">
+                    <Badge variant="outline" className="bg-warning/10 text-warning-readable border-warning/20 text-metadata-ui font-black">
                         Principal
                     </Badge>
                 )}

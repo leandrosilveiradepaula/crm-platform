@@ -39,7 +39,7 @@ export const ContractViewer = ({ isOpen, onClose, onSignClick, contract }: Contr
                     <div className="bg-card shadow-card-ui w-full max-w-3xl min-h-[1000px] p-12 text-foreground leading-relaxed font-serif relative">
                         {/* Mock Content */}
                         <div className="text-center mb-12">
-                            <h1 className="text-metric-ui font-bold uppercase tracking-widest mb-2">Contrato de Prestação de Serviços</h1>
+                            <h1 className="text-metric-ui font-bold tracking-normal mb-2">Contrato de Prestação de Serviços</h1>
                             <p className="text-muted-foreground italic">No. {contract.id?.toUpperCase() || 'DRAFT'}</p>
                         </div>
 
@@ -51,17 +51,17 @@ export const ContractViewer = ({ isOpen, onClose, onSignClick, contract }: Contr
                                 <strong>CONTRATADA:</strong> NEXUS TECNOLOGIA LTDA, inscrita no CNPJ sob o nº...
                             </p>
 
-                            <h4 className="font-bold uppercase mt-8 border-b border-border pb-2">Cláusula Primeira - Do Objeto</h4>
+                            <h4 className="font-bold mt-8 border-b border-border pb-2">Cláusula Primeira - Do Objeto</h4>
                             <p>
                                 O presente instrumento tem como objeto a prestação de serviços de Consultoria e Tecnologia, conforme proposta comercial anexa...
                             </p>
 
-                            <h4 className="font-bold uppercase mt-8 border-b border-border pb-2">Cláusula Segunda - Dos Valores</h4>
+                            <h4 className="font-bold mt-8 border-b border-border pb-2">Cláusula Segunda - Dos Valores</h4>
                             <p>
                                 Pelos serviços prestados, a CONTRATANTE pagará à CONTRATADA o valor total de <strong>{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(contract.value)}</strong>.
                             </p>
 
-                            <h4 className="font-bold uppercase mt-8 border-b border-border pb-2">Cláusula Terceira - Da Vigência</h4>
+                            <h4 className="font-bold mt-8 border-b border-border pb-2">Cláusula Terceira - Da Vigência</h4>
                             <p>
                                 Este contrato entra em vigor na data de sua assinatura e terá vigência de 12 (doze) meses.
                             </p>
@@ -69,7 +69,7 @@ export const ContractViewer = ({ isOpen, onClose, onSignClick, contract }: Contr
                             {/* Watermark/Status if signed */}
                             {contract.status === 'signed' && (
                                 <div className="absolute bottom-40 right-20 border-4 border-success text-success-readable rounded-[var(--radius-panel)] px-4 py-2 opacity-80 -rotate-12 transform">
-                                    <p className="font-black text-metric-ui uppercase">Assinado</p>
+                                    <p className="font-black text-metric-ui">Assinado</p>
                                     <p className="font-bold text-body-ui text-center">Digitalmente em {new Date().toLocaleDateString()}</p>
                                 </div>
                             )}
@@ -91,7 +91,7 @@ export const ContractViewer = ({ isOpen, onClose, onSignClick, contract }: Contr
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-body-ui font-bold uppercase">{contract.company}</p>
+                                    <p className="text-body-ui font-bold">{contract.company}</p>
                                 </div>
                             </div>
                         </div>

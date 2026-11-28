@@ -18,8 +18,19 @@ export async function getDashboardDeals() {
         .select('id, title, company, stage, value, probability, expected_close_date, won_at, created_at, owner_id')
         .eq('organization_id', organizationId)
         .order('created_at', { ascending: false });
-    if (error) return [];
-    return data || [];
+    if (error || !data) return [];
+    // Owner display names for the performers widget (same organization only).
+    const ownerIds = Array.from(new Set(data.map((d) => d.owner_id).filter(Boolean)));
+    const names = new Map<string, string>();
+    if (ownerIds.length > 0) {
+        const { data: profiles } = await supabase
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', ownerIds)
+            .eq('organization_id', organizationId);
+        profiles?.forEach((p) => { if (p.full_name) names.set(p.id, p.full_name); });
+    }
+    return data.map((d) => ({ ...d, owner: (d.owner_id && names.get(d.owner_id)) || null }));
 }
 
 export async function getRecentDeals() {

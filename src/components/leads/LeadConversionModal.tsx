@@ -62,7 +62,7 @@ export function LeadConversionModal({ isOpen, onClose, lead }: LeadConversionMod
                     <form id="conversion-form" onSubmit={handleSubmit} className="space-y-6">
                         {/* Company Data */}
                         <div className="space-y-4">
-                            <h4 className="text-metadata-ui font-black text-success-readable dark:text-success-readable uppercase tracking-widest border-b border-border pb-2">
+                            <h4 className="text-metadata-ui font-black text-success-readable dark:text-success-readable tracking-normal border-b border-border pb-2">
                                 Dados Corporativos
                             </h4>
                             <div className="grid grid-cols-2 gap-4">
@@ -93,7 +93,7 @@ export function LeadConversionModal({ isOpen, onClose, lead }: LeadConversionMod
 
                         {/* Address Data */}
                         <div className="space-y-4">
-                            <h4 className="text-metadata-ui font-black text-success-readable dark:text-success-readable uppercase tracking-widest border-b border-border pb-2">
+                            <h4 className="text-metadata-ui font-black text-success-readable dark:text-success-readable tracking-normal border-b border-border pb-2">
                                 Endereço
                             </h4>
                             <div className="grid grid-cols-6 gap-4">
@@ -144,7 +144,7 @@ export function LeadConversionModal({ isOpen, onClose, lead }: LeadConversionMod
                                         maxLength={2}
                                         value={formData.state}
                                         onChange={e => setFormData({ ...formData, state: e.target.value.toUpperCase() })}
-                                        className="uppercase"
+                                        className=""
                                     />
                                 </div>
                             </div>

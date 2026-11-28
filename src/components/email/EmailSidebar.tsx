@@ -86,7 +86,7 @@ export function EmailSidebar({ selectedFolder, onSelectFolder, onCompose }: Emai
                     <Separator />
                 </div>
 
-                <div className="px-3 pb-2 text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">
+                <div className="px-3 pb-2 text-metadata-ui font-semibold text-muted-foreground tracking-normal">
                     Marcadores
                 </div>
 

@@ -198,7 +198,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                     <button
                         onClick={() => setShowFilters(!showFilters)}
                         className={`
-                            flex items-center gap-2 h-8 px-2.5 rounded-[var(--radius-panel)] transition-all border text-metadata-ui font-black uppercase tracking-wider
+                            flex items-center gap-2 h-8 px-2.5 rounded-[var(--radius-panel)] transition-all border text-metadata-ui font-black tracking-normal
                             ${showFilters
                                 ? 'bg-primary border-primary/50 text-white shadow-card-ui shadow-blue-500/20'
                                 : 'bg-muted/50 border-border text-muted-foreground hover:text-foreground hover:bg-muted'
@@ -221,7 +221,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                     >
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-1.5">
-                                <label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1">Categoria</label>
+                                <label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">Categoria</label>
                                 <select
                                     value={categoryFilter}
                                     onChange={(e) => setCategoryFilter(e.target.value)}
@@ -233,7 +233,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                 </select>
                             </div>
                             <div className="space-y-1.5">
-                                <label className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest px-1">Fabricante</label>
+                                <label className="text-metadata-ui font-black text-muted-foreground tracking-normal px-1">Fabricante</label>
                                 <select
                                     value={brandFilter}
                                     onChange={(e) => setBrandFilter(e.target.value)}
@@ -258,7 +258,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                             </div>
                             <h4 className="text-section-title font-black text-foreground mb-1">Erro ao carregar catálogo</h4>
                             <p className="text-metadata-ui text-destructive-readable font-bold mb-2">{error}</p>
-                            <p className="text-metadata-ui text-muted-foreground uppercase tracking-widest">Contate o suporte técnico.</p>
+                            <p className="text-metadata-ui text-muted-foreground tracking-normal">Contate o suporte técnico.</p>
                         </div>
                     ) : loading ? (
                         // Show loading skeleton while products are being fetched from Supabase
@@ -270,7 +270,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                     ) : filteredProducts.length > 0 ? (
                         <div className="flex flex-col max-h-[450px]">
                             <div className="px-5 py-3 border-b border-border bg-muted/30 flex items-center justify-between">
-                                <p className="text-metadata-ui font-black text-muted-foreground uppercase tracking-widest">
+                                <p className="text-metadata-ui font-black text-muted-foreground tracking-normal">
                                     {filteredProducts.length} {filteredProducts.length === 1 ? 'Produto' : 'Produtos'} encontrados
                                 </p>
                                 <div className="flex items-center gap-1.5 text-metadata-ui text-muted-foreground font-bold">
@@ -306,7 +306,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                                             <div className="flex items-center gap-2">
                                                                 <span className="text-metadata-ui text-muted-foreground font-mono tracking-tight">{product.sku}</span>
                                                                 <span className="w-1 h-1 rounded-full bg-border" />
-                                                                <span className="text-metadata-ui text-primary font-black uppercase tracking-widest">{product.brand}</span>
+                                                                <span className="text-metadata-ui text-primary font-black tracking-normal">{product.brand}</span>
                                                             </div>
                                                         </div>
 
@@ -318,7 +318,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                                             {checkingStock[product.sku] ? (
                                                                 <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/50 border border-border rounded-[var(--radius-control)]">
                                                                     <Loader2 className="h-3 w-3 text-primary animate-spin" />
-                                                                    <span className="text-metadata-ui font-black text-muted-foreground uppercase tracking-tighter">Consultando...</span>
+                                                                    <span className="text-metadata-ui font-black text-muted-foreground tracking-tighter">Consultando...</span>
                                                                 </div>
                                                             ) : stock ? (
                                                                 <div className={`
@@ -334,7 +334,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                                                 </div>
                                                             ) : (
                                                                 <div className="px-3 py-1.5 bg-muted/50 hover:bg-primary/20 hover:text-primary border border-border rounded-[var(--radius-control)] transition-all">
-                                                                    <span className="text-metadata-ui font-black text-muted-foreground group-hover/stock:text-primary uppercase tracking-tighter">Ver Estoque</span>
+                                                                    <span className="text-metadata-ui font-black text-muted-foreground group-hover/stock:text-primary tracking-tighter">Ver Estoque</span>
                                                                 </div>
                                                             )}
                                                         </div>
@@ -356,7 +356,7 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                             {hasActiveFilters && (
                                 <button
                                     onClick={handleClearSearch}
-                                    className="px-6 py-3 bg-primary/10 text-primary hover:bg-primary/20 rounded-[var(--radius-panel)] text-metadata-ui font-black uppercase tracking-widest transition-all"
+                                    className="px-6 py-3 bg-primary/10 text-primary hover:bg-primary/20 rounded-[var(--radius-panel)] text-metadata-ui font-black tracking-normal transition-all"
                                 >
                                     Limpar todos os filtros
                                 </button>

@@ -101,7 +101,7 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
             {/* Contratos de Suporte */}
             <section className="space-y-4">
                 <div className="flex items-center justify-between">
-                    <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest flex items-center gap-2">
+                    <h3 className="text-body-ui font-black text-foreground tracking-normal flex items-center gap-2">
                         <Shield className="h-4 w-4 text-primary" />
                         Contratos de Suporte ({contracts.length})
                     </h3>
@@ -118,7 +118,7 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
                             <div key={contract.id} className="bg-card border border-border rounded-[var(--radius-panel)] p-4">
                                 <div className="flex justify-between items-start mb-2">
                                     <p className="font-bold text-body-ui truncate">{contract.title}</p>
-                                    <span className={`text-metadata-ui font-black uppercase px-2 py-0.5 rounded-full ${
+                                    <span className={`text-metadata-ui font-black px-2 py-0.5 rounded-full ${
                                         contract.status === 'active' ? 'bg-success/10 text-success-readable' : 'bg-muted text-muted-foreground'
                                     }`}>
                                         {contract.status}
@@ -145,7 +145,7 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
             {/* Equipamentos & Licenças */}
             <section className="space-y-4">
                 <div className="flex items-center justify-between">
-                    <h3 className="text-body-ui font-black text-foreground uppercase tracking-widest flex items-center gap-2">
+                    <h3 className="text-body-ui font-black text-foreground tracking-normal flex items-center gap-2">
                         <Laptop className="h-4 w-4 text-primary" />
                         Equipamentos e Licenças ({assets.length})
                     </h3>
@@ -163,9 +163,9 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
                                 <div className="flex justify-between items-start mb-2">
                                     <div>
                                         <p className="font-bold text-body-ui truncate">{asset.name_model}</p>
-                                        <p className="text-metadata-ui text-muted-foreground font-black uppercase tracking-wider">{asset.manufacturer} • {asset.type}</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-black tracking-normal">{asset.manufacturer} • {asset.type}</p>
                                     </div>
-                                    <span className={`text-metadata-ui font-black uppercase px-2 py-0.5 rounded-full ${
+                                    <span className={`text-metadata-ui font-black px-2 py-0.5 rounded-full ${
                                         asset.status === 'active' ? 'bg-success/10 text-success-readable' : 'bg-warning/10 text-warning-readable'
                                     }`}>
                                         {asset.status}
@@ -175,7 +175,7 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
                                     {asset.serial_number_or_key && <p className="font-mono truncate">SN/Key: {asset.serial_number_or_key}</p>}
                                     <p>Garantia Expira: {asset.warranty_expires_at ? new Date(asset.warranty_expires_at).toLocaleDateString() : '—'}</p>
                                     {(asset as any).service_contract && (
-                                        <p className="text-primary truncate text-metadata-ui uppercase font-bold mt-1">
+                                        <p className="text-primary truncate text-metadata-ui font-bold mt-1">
                                             Coberto por: {(asset as any).service_contract.title}
                                         </p>
                                     )}
@@ -219,7 +219,7 @@ function EmptyState({ text }: { text: string }) {
     return (
         <div className="flex flex-col items-center justify-center py-8 text-center bg-muted/20 border border-dashed border-border rounded-[var(--radius-panel)]">
             <p className="text-body-ui font-bold text-muted-foreground">{text}</p>
-            <p className="text-metadata-ui text-muted-foreground/60 uppercase mt-1">Use os botões acima para cadastrar</p>
+            <p className="text-metadata-ui text-muted-foreground/60 mt-1">Use os botões acima para cadastrar</p>
         </div>
     );
 }
