@@ -32,6 +32,10 @@ Limites: schema reconstruído não confirmado contra dump da origem; lane hosped
 
 Telas renderizadas localmente com Supabase real (CLI via Docker Hub, `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`) e dados sintéticos. Causa: herança da origem com peso 900, espaçamento negativo e caixa alta com espaçamento largo em ~620 pontos. Correção: tokens do DS (`--ds-type-strong/heavy-weight` 700; tracking mais contido), `tracking-[0.xem]` arbitrários trocados por `tracking-widest`, caixa alta removida fora de cabeçalhos de tabela e dos modelos de documento de proposta. Dashboard: líderes mostravam UUID (sem nome do responsável) e oportunidades recentes sem empresa (contrato de dados divergente do widget); corrigidos.
 
+## 28/11/2026 — conferência das tabelas reconstruídas (Claude Code)
+
+Ferramenta `scripts/schema-compare/`: `catalog_snapshot.sql` (somente leitura, catálogo, hash de corpos), `snapshot.sh` (só banco local), `load-dump.sh` (dump só de estrutura num Supabase local vazio), `compare.mjs` (relatório). Validada por ida e volta no destino (0 diferenças fora das políticas de storage, ausentes de `supabase db dump`). Destino migrado: 63 tabelas em `public`, `crm_internal` e `service_desk`, 740 colunas, 92 políticas. Pedida ao proprietário a exportação de estrutura do Supabase da origem (opção A: SQL Editor). Comparação real e correções pendentes dessa exportação; arquivos da origem ficam em `.schema-compare/`, fora do Git.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

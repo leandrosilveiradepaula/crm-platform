@@ -32,3 +32,6 @@ next-env.d.ts
 /build
 .pnp.*
 npm-debug.log*
+
+# Schema comparison inputs from the origin database (never commit)
+/.schema-compare/
