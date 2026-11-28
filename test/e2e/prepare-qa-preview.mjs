@@ -10,16 +10,25 @@ const qaTeamId = process.env.CRM_QA_APPROVED_VERCEL_TEAM_ID || '';
 const qaBranch = process.env.CRM_QA_APPROVED_BRANCH || '';
 const qaRepository = process.env.CRM_QA_APPROVED_REPOSITORY || '';
 const qaPrNumber = process.env.CRM_QA_APPROVED_PR_NUMBER || '';
+// Which non-production Vercel environment holds the QA deployment:
+// 'staging' (custom environment, Vercel Pro) or 'preview' (every plan).
+// Production is never selectable.
+const qaTarget = process.env.CRM_QA_VERCEL_TARGET || 'staging';
+const ALLOWED_TARGETS = Object.freeze(['staging', 'preview']);
+// Pull-request lane (crm-b4-authenticated.yml) or the human-dispatched
+// staging lane (crm-staging-qa.yml). Any other event fails closed.
+const ALLOWED_EVENTS = Object.freeze(['pull_request', 'workflow_dispatch']);
 const apiOrigin = 'https://api.vercel.com';
 
 export function assertProtectedQa(env, needSha = true) {
     if (!qaProjectId || !qaTeamId || !qaBranch || !qaRepository || !qaPrNumber) throw Error('QA_HOSTED_LANE_NOT_CONFIGURED');
+    if (!ALLOWED_TARGETS.includes(qaTarget)) throw Error('QA_VERCEL_TARGET_NOT_ALLOWED');
     if (env.CRM_B4_BACKEND_ISOLATED !== 'true') throw Error('QA_BACKEND_ISOLATION_NOT_APPROVED');
     if (env.CRM_B4_VERCEL_PROJECT_ID !== qaProjectId || env.CRM_B4_VERCEL_TEAM_ID !== qaTeamId) {
         throw Error('QA_VERCEL_PROJECT_OR_TEAM_MISMATCH');
     }
     if (!env.CRM_B4_VERCEL_TOKEN || env.CRM_B4_VERCEL_TOKEN.length < 10) throw Error('QA_VERCEL_TOKEN_MISSING');
-    if (env.GITHUB_EVENT_NAME !== 'pull_request' || env.GITHUB_REPOSITORY !== qaRepository ||
+    if (!ALLOWED_EVENTS.includes(env.GITHUB_EVENT_NAME) || env.GITHUB_REPOSITORY !== qaRepository ||
         env.CRM_B4_EXPECTED_BRANCH !== qaBranch || env.CRM_B4_PR_NUMBER !== qaPrNumber) {
         throw Error('QA_GITHUB_EVENT_NOT_APPROVED');
     }
@@ -41,6 +50,13 @@ function apiHeaders(token) {
     return { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
 }
 
+function isApprovedTarget(target) {
+    if (target === 'production') return false;
+    // Vercel reports Preview deployments with a null (or absent) target.
+    if (qaTarget === 'preview') return target === null || target === undefined || target === 'preview';
+    return target === qaTarget;
+}
+
 export function chooseApprovedDeployment(payload, sha) {
     const items = payload.deployments;
     if (!Array.isArray(items)) throw Error('QA_DEPLOYMENT_INDEX_INVALID');
@@ -50,7 +66,7 @@ export function chooseApprovedDeployment(payload, sha) {
         // Some Vercel index responses omit projectId; the follow-up v13
         // deployment lookup MUST establish project identity before any bypass.
         (!(d.projectId || d.project?.id) || (d.projectId || d.project?.id) === qaProjectId) &&
-        d.target === 'staging' &&
+        isApprovedTarget(d.target) &&
         (d.readyState || d.state) === 'READY' &&
         /^dpl_[A-Za-z0-9]+$/.test(d.id || d.uid || '') &&
         typeof d.url === 'string' &&
@@ -69,17 +85,35 @@ async function changeBypass(fetchFn, env, body) {
     }, 'QA_VERCEL_BYPASS');
 }
 
-export async function prepareQaPreview(env, fetchFn = globalThis.fetch) {
-    assertProtectedQa(env);
+const defaultSleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// Optional bounded wait (CRM_QA_DEPLOYMENT_WAIT_SECONDS, at most 30 minutes)
+// for the Git-integration build of the reviewed SHA. Only "not found yet" is
+// retried; every other refusal stops at once. No bypass exists while waiting.
+async function findApprovedDeployment(env, fetchFn, sleepFn) {
     const search = new URL('/v6/deployments', apiOrigin);
     search.searchParams.set('projectId', qaProjectId);
     search.searchParams.set('teamId', qaTeamId);
     search.searchParams.set('sha', env.CRM_B4_EXPECTED_SHA);
     search.searchParams.set('limit', '100');
-    const response = await apiFetch(fetchFn, search.pathname + search.search, {
-        headers: apiHeaders(env.CRM_B4_VERCEL_TOKEN),
-    }, 'QA_DEPLOYMENT_INDEX');
-    const deployment = chooseApprovedDeployment(response, env.CRM_B4_EXPECTED_SHA);
+    const waitSeconds = Math.min(Math.max(Number.parseInt(env.CRM_QA_DEPLOYMENT_WAIT_SECONDS || '0', 10) || 0, 0), 1800);
+    const deadline = Date.now() + waitSeconds * 1000;
+    for (;;) {
+        const response = await apiFetch(fetchFn, search.pathname + search.search, {
+            headers: apiHeaders(env.CRM_B4_VERCEL_TOKEN),
+        }, 'QA_DEPLOYMENT_INDEX');
+        try {
+            return chooseApprovedDeployment(response, env.CRM_B4_EXPECTED_SHA);
+        } catch (error) {
+            if (error?.message !== 'QA_STAGING_READY_FOR_REVIEWED_SHA_NOT_FOUND' || Date.now() >= deadline) throw error;
+        }
+        await sleepFn(20_000);
+    }
+}
+
+export async function prepareQaPreview(env, fetchFn = globalThis.fetch, sleepFn = defaultSleep) {
+    assertProtectedQa(env);
+    const deployment = await findApprovedDeployment(env, fetchFn, sleepFn);
     const baseUrl = 'https://' + deployment.url;
     await verifyVercelPreview({
         baseUrl,
@@ -114,7 +148,7 @@ export async function prepareQaPreview(env, fetchFn = globalThis.fetch) {
         await changeBypass(fetchFn, env, { revoke: { secret: bypass, regenerate: false } });
         throw Error('QA_RUNNER_ENVIRONMENT_WRITE_FAILED');
     }
-    return { deploymentId: deployment.id || deployment.uid, reviewedSha: env.CRM_B4_EXPECTED_SHA, target: 'staging' };
+    return { deploymentId: deployment.id || deployment.uid, reviewedSha: env.CRM_B4_EXPECTED_SHA, target: qaTarget };
 }
 
 export async function revokeQaPreviewBypass(env, fetchFn = globalThis.fetch) {
@@ -133,7 +167,7 @@ if (process.argv[1]?.endsWith('/prepare-qa-preview.mjs')) {
     (async () => {
         if (mode === 'prepare') {
             const result = await prepareQaPreview(process.env);
-            process.stdout.write('CRM_B4_PREVIEW_ATTESTED=READY; target=staging; deployment=' +
+            process.stdout.write('CRM_B4_PREVIEW_ATTESTED=READY; target=' + result.target + '; deployment=' +
                 result.deploymentId + '; sha=' + result.reviewedSha.slice(0, 7) + '; bypass=redacted\n');
         } else if (mode === 'cleanup') {
             const result = await revokeQaPreviewBypass(process.env);

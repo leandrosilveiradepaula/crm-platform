@@ -30,6 +30,10 @@ Para que a execução autenticada seja um **gate obrigatório**, o job protegido
 O runner exige zero violações WCAG A/AA do axe, incluindo severidades moderada/menor. Todas as rotas informadas pelos perfis precisam pertencer ao inventário; contas com acesso restrito não tentarão executar a navegação móvel entre Dashboard e Pipeline caso não tenham permissão para ambas as páginas.
 
 
+## QA online no staging da plataforma
+
+A forma atual de rodar este smoke contra um ambiente hospedado é a workflow manual `.github/workflows/crm-staging-qa.yml`, sobre um Supabase e um Vercel criados só para a CRM Platform. Configuração e limites em `docs/handoff/STAGING_ENVIRONMENT.md`. As seções abaixo descrevem a lane por PR herdada (`crm-b4-authenticated.yml`), que continua desligada.
+
 ## Gate autenticado no GitHub Actions
 
 A workflow `.github/workflows/crm-b4-authenticated.yml` roda em PRs da branch B4 contra `main`. Enquanto `CRM_B4_QA_ENABLED` (variável de repositório) não for explicitamente ativada, o job de preparação **falha com BLOCKED**; isso é intencional e nunca representa E2E aprovado.

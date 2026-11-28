@@ -1,0 +1,248 @@
+name: CRM staging hosted QA
+
+# Online QA lane on the platform's OWN staging environment: a Supabase project
+# and a Vercel project created by the owner for CRM Platform only (never the
+# CRM Infodive ones). Started by hand (Actions → Run workflow) for one open PR;
+# the person who dispatches it is the human approval. Disabled until the owner
+# sets the repository variable CRM_STAGING_LANE=enabled. Setup guide:
+# docs/handoff/STAGING_ENVIRONMENT.md. No production deploy, no merge.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Número da PR (aberta, deste repositório) a testar online'
+        required: true
+        type: string
+      apply_migrations:
+        description: 'Aplicar migrations pendentes ao Supabase de staging antes do QA'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+# One staging database and one bypass grant: never two runs at once.
+concurrency:
+  group: crm-platform-staging-qa
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve PR and require green local QA on its exact SHA
+    if: vars.CRM_STAGING_LANE == 'enabled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
+      branch: ${{ steps.pr.outputs.branch }}
+      number: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Resolve the open same-repository PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]{0,6}$ ]]; then
+            echo "::error::pr_number must be a PR number."; exit 2
+          fi
+          pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.state == "open" and .head.repo.full_name == $repo and .base.ref == "main"' <<<"$pr" >/dev/null || {
+            echo "::error::Only an open PR from this repository into main can be tested on staging."; exit 2; }
+          sha="$(jq -r '.head.sha' <<<"$pr")"
+          branch="$(jq -r '.head.ref' <<<"$pr")"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Invalid head SHA."; exit 2; }
+          [[ "$branch" =~ ^[A-Za-z0-9._/-]{1,200}$ ]] || { echo "::error::Unsupported branch name."; exit 2; }
+          { echo "sha=$sha"; echo "branch=$branch"; echo "number=$PR_NUMBER"; } >> "$GITHUB_OUTPUT"
+          echo "CRM_STAGING_PR=$PR_NUMBER; sha=${sha:0:7}"
+      - name: Require completed SUCCESS of real local E2E on the same SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_SHA: ${{ steps.pr.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REVIEWED_SHA&per_page=100")"
+          if ! jq -e --arg sha "$REVIEWED_SHA" '
+            [.workflow_runs[] | select(
+              .head_sha == $sha and
+              .name == "CRM B4 real local authenticated QA" and
+              .status == "completed" and
+              .conclusion == "success"
+            )] | length > 0
+          ' <<<"$runs" >/dev/null; then
+            echo "::error::Real local authenticated QA has not passed for this exact SHA. Staging is not touched."
+            exit 2
+          fi
+          echo "CRM_STAGING_LOCAL_PARITY_PREFLIGHT=PASS; sha=${REVIEWED_SHA:0:7}"
+
+  database:
+    name: Migrate and seed the staging Supabase (synthetic data only)
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Refuse any database that is not the approved staging project
+        env:
+          CRM_STAGING_SUPABASE_PROJECT_REF: ${{ vars.CRM_STAGING_SUPABASE_PROJECT_REF }}
+          CRM_FORBIDDEN_SUPABASE_PROJECT_REFS: ${{ vars.CRM_FORBIDDEN_SUPABASE_PROJECT_REFS }}
+          CRM_STAGING_DB_URL: ${{ secrets.CRM_STAGING_DB_URL }}
+          CRM_STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CRM_STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node test/e2e/hosted-qa/check-staging-target.mjs
+      - name: Install pinned Supabase CLI v2
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3 release, CLI pinned to v2 channel
+        with:
+          version: v2.stable
+      - name: Install PostgreSQL client
+        run: command -v psql >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client)
+      - name: Apply pending repository migrations (supabase db push)
+        if: inputs.apply_migrations
+        env:
+          CRM_STAGING_DB_URL: ${{ secrets.CRM_STAGING_DB_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Output can echo the connection target: keep it in a private file and
+          # print only migration names and redacted error lines.
+          if ! supabase --yes db push --include-all --db-url "$CRM_STAGING_DB_URL" >"$RUNNER_TEMP/crm-staging-push.log" 2>&1; then
+            grep -Ei 'error|failed|SQLSTATE|At statement' "$RUNNER_TEMP/crm-staging-push.log" \
+              | sed -E 's#postgres(ql)?://[^ ]+#[redacted-db-url]#g; s/(eyJ[A-Za-z0-9._-]{20,}|sb_secret_[A-Za-z0-9_-]+)/[redacted]/g' | head -25 || true
+            echo "CRM_STAGING_MIGRATIONS=BLOCKED"
+            exit 1
+          fi
+          grep -Eo 'Applying migration [0-9A-Za-z_.-]+' "$RUNNER_TEMP/crm-staging-push.log" || echo "CRM_STAGING_MIGRATIONS=UP_TO_DATE"
+      - name: Verify migration count, bootstrap posture and seed synthetic tenants once
+        env:
+          CRM_STAGING_DB_URL: ${{ secrets.CRM_STAGING_DB_URL }}
+          PGSSLMODE: require
+        shell: bash
+        run: |
+          set -euo pipefail
+          q() { psql "$CRM_STAGING_DB_URL" -X -v ON_ERROR_STOP=1 -tA -c "$1"; }
+          migrations="$(ls supabase/migrations/*.sql | wc -l)"
+          applied="$(q 'select count(*) from supabase_migrations.schema_migrations')"
+          echo "CRM_STAGING_MIGRATIONS=files:${migrations};applied:${applied}"
+          test "$migrations" = "$applied"
+          seeded="$(q "select to_regclass('crm_qa_internal.tenant_fixture') is not null")"
+          if [[ "$seeded" == "t" ]]; then
+            echo "CRM_STAGING_FIXTURES=ALREADY_SEEDED (bootstrap verified on the first run)"
+            exit 0
+          fi
+          # First run: the database must hold only migrations (no rows, no
+          # users). The verifier fails closed on any pre-existing data.
+          psql "$CRM_STAGING_DB_URL" -X -v ON_ERROR_STOP=1 -f scripts/verify_platform_bootstrap.sql 2>&1 | grep -E 'PLATFORM_BOOTSTRAP|ERROR'
+          for sql in test/e2e/local-qa/sql/qa_tenant_fixture.sql docs/ui/QA_SYNTHETIC_FIXTURES.sql; do
+            echo "CRM_STAGING_FIXTURE_APPLY=${sql}"
+            psql "$CRM_STAGING_DB_URL" -X -v ON_ERROR_STOP=1 -f "$sql" >"$RUNNER_TEMP/crm-staging-fixture.log" 2>&1 || {
+              grep -Ei 'ERROR|DETAIL|HINT' "$RUNNER_TEMP/crm-staging-fixture.log" | sed -E 's#postgres(ql)?://[^ ]+#[redacted-db-url]#g' | head -20 || true
+              exit 1
+            }
+          done
+          q "NOTIFY pgrst, 'reload schema';" >/dev/null
+          echo "CRM_STAGING_FIXTURES=SEEDED; schema_reload=requested"
+
+  hosted-qa:
+    name: Authenticated E2E on the staging Vercel deployment
+    needs: [resolve, database]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Read by test/e2e/prepare-qa-preview.mjs and provision-qa-auth.mjs at import.
+      CRM_QA_APPROVED_VERCEL_PROJECT_ID: ${{ vars.CRM_STAGING_VERCEL_PROJECT_ID }}
+      CRM_QA_APPROVED_VERCEL_TEAM_ID: ${{ vars.CRM_STAGING_VERCEL_TEAM_ID }}
+      CRM_QA_APPROVED_BRANCH: ${{ needs.resolve.outputs.branch }}
+      CRM_QA_APPROVED_REPOSITORY: ${{ github.repository }}
+      CRM_QA_APPROVED_PR_NUMBER: ${{ needs.resolve.outputs.number }}
+      CRM_QA_VERCEL_TARGET: ${{ vars.CRM_STAGING_VERCEL_TARGET || 'preview' }}
+      # The lane is enabled by the owner only after creating dedicated staging
+      # projects; the target check below re-proves the Supabase identity.
+      CRM_B4_BACKEND_ISOLATED: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install reviewed CRM dependencies
+        run: npm ci
+      - name: Re-check the approved staging Supabase project
+        env:
+          CRM_STAGING_SUPABASE_PROJECT_REF: ${{ vars.CRM_STAGING_SUPABASE_PROJECT_REF }}
+          CRM_FORBIDDEN_SUPABASE_PROJECT_REFS: ${{ vars.CRM_FORBIDDEN_SUPABASE_PROJECT_REFS }}
+          CRM_STAGING_DB_URL: ${{ secrets.CRM_STAGING_DB_URL }}
+          CRM_STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CRM_STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node test/e2e/hosted-qa/check-staging-target.mjs
+      - name: Wait for the READY non-production deployment of this SHA and create ephemeral SSO bypass
+        env:
+          CRM_B4_VERCEL_TEAM_ID: ${{ vars.CRM_STAGING_VERCEL_TEAM_ID }}
+          CRM_B4_VERCEL_PROJECT_ID: ${{ vars.CRM_STAGING_VERCEL_PROJECT_ID }}
+          CRM_B4_VERCEL_TOKEN: ${{ secrets.CRM_STAGING_VERCEL_TOKEN }}
+          CRM_B4_EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
+          CRM_B4_EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
+          CRM_B4_PR_NUMBER: ${{ needs.resolve.outputs.number }}
+          CRM_QA_DEPLOYMENT_WAIT_SECONDS: '900'
+        run: node test/e2e/prepare-qa-preview.mjs prepare
+      - name: Create and confirm fictitious QA users through Supabase Auth Admin
+        env:
+          CRM_QA_APPROVED_SUPABASE_URL: ${{ env.CRM_STAGING_SUPABASE_URL }}
+          CRM_B4_SUPABASE_URL: ${{ env.CRM_STAGING_SUPABASE_URL }}
+          CRM_B4_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CRM_STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node test/e2e/provision-qa-auth.mjs
+      - name: Install pinned browser QA tools with runtime integrity verification
+        run: node scripts/install-isolated-browser-qa.mjs
+      - name: Identify Chrome executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$chrome" ]; then
+            echo "::error::Chrome is unavailable on the runner."
+            exit 1
+          fi
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Real authenticated CRM smoke on staging (read-only, fail-closed)
+        env:
+          CRM_E2E_TEST_TARGET: isolated
+          CRM_E2E_PREVIEW_SHA: ${{ needs.resolve.outputs.sha }}
+          CRM_E2E_EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
+          CRM_E2E_EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
+          CRM_E2E_VERCEL_TEAM_ID: ${{ vars.CRM_STAGING_VERCEL_TEAM_ID }}
+          CRM_E2E_VERCEL_PROJECT_ID: ${{ vars.CRM_STAGING_VERCEL_PROJECT_ID }}
+          CRM_E2E_BACKEND_ISOLATED: 'true'
+          VERCEL_TOKEN: ${{ secrets.CRM_STAGING_VERCEL_TOKEN }}
+          CRM_E2E_ENFORCE_PASS: 'true'
+          CRM_E2E_CAPTURE_SANITIZED: 'false'
+          CRM_E2E_ARTIFACT_DIR: ${{ runner.temp }}/crm-staging-e2e
+        run: npm run test:e2e
+      - name: Revoke temporary Vercel SSO bypass, even after failure
+        if: always()
+        env:
+          CRM_B4_VERCEL_TEAM_ID: ${{ vars.CRM_STAGING_VERCEL_TEAM_ID }}
+          CRM_B4_VERCEL_PROJECT_ID: ${{ vars.CRM_STAGING_VERCEL_PROJECT_ID }}
+          CRM_B4_VERCEL_TOKEN: ${{ secrets.CRM_STAGING_VERCEL_TOKEN }}
+          CRM_B4_EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
+          CRM_B4_PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        run: node test/e2e/prepare-qa-preview.mjs cleanup
+      - name: Publish sanitized route audit only (no screenshots)
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crm-staging-e2e-${{ needs.resolve.outputs.sha }}
+          path: ${{ runner.temp }}/crm-staging-e2e/results.json
+          if-no-files-found: error
+          retention-days: 7

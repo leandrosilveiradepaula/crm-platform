@@ -32,6 +32,10 @@ Limites: schema reconstruído não confirmado contra dump da origem; lane hosped
 
 Telas renderizadas localmente com Supabase real (CLI via Docker Hub, `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`) e dados sintéticos. Causa: herança da origem com peso 900, espaçamento negativo e caixa alta com espaçamento largo em ~620 pontos. Correção: tokens do DS (`--ds-type-strong/heavy-weight` 700; tracking mais contido), `tracking-[0.xem]` arbitrários trocados por `tracking-widest`, caixa alta removida fora de cabeçalhos de tabela e dos modelos de documento de proposta. Dashboard: líderes mostravam UUID (sem nome do responsável) e oportunidades recentes sem empresa (contrato de dados divergente do widget); corrigidos.
 
+## 28/11/2026 — ambiente hospedado de staging preparado no repositório (Claude Code)
+
+Pedido do proprietário: preparar QA online em ambiente próprio. Entregue só a parte de código; os recursos hospedados ainda **não existem** (criação, custos e segredos ficam com o proprietário). Workflow manual `crm-staging-qa.yml` (`workflow_dispatch` com número da PR, desligada até `CRM_STAGING_LANE=enabled`): exige QA local verde no SHA exato, valida identidade do projeto Supabase (`check-staging-target.mjs`, ref aprovado, lista opcional de refs proibidos, só session pooler 5432 ou conexão direta), `supabase db push`, verificador de bootstrap e fixtures sintéticas só na primeira execução, espera o Preview READY do SHA (Vercel Git, alvo `preview` ou `staging`, nunca produção), bypass temporário, provisionamento das 4 contas, smoke autenticado, revogação. `vercel.json` passou a desligar deploy automático da `main`. Segredos de repositório (funciona em GitHub Free); a lane do PR com ambiente `crm-ui-qa` continua desligada. Guia em `docs/handoff/STAGING_ENVIRONMENT.md`. Limites: banco de staging compartilhado entre execuções; jornadas com escrita e capturas só no local; sem conta pessoal de navegação no staging (decisão pendente).
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

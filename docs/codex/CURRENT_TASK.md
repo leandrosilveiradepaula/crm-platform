@@ -20,3 +20,9 @@ Goal: transfer and adapt the existing application as one cohesive initial block,
 No writes to CRM Infodive, no new hosted project or production deployment, no credential access/copy, no real customer data, no feature expansion or clinical workflows, no automatic merge. Do not enable external integrations or paid resources. Do not certify the platform from source QA alone.
 
 If external access is genuinely blocked, preserve completed work and request the minimum necessary action with a direct link. Do not create alternative projects or repeat routine approval requests.
+
+## Follow-up — ambiente hospedado de staging (28/11/2026)
+
+- [x] Código no repositório: workflow manual `crm-staging-qa.yml`, verificação de alvo, espera de Preview por SHA, `vercel.json` sem deploy de produção pela `main`, testes de contrato.
+- [ ] Proprietário: criar Supabase e Vercel de staging, cadastrar variáveis e segredos e ligar `CRM_STAGING_LANE` (passo a passo em `docs/handoff/STAGING_ENVIRONMENT.md`).
+- [ ] Primeira execução real da workflow e registro do resultado com o SHA.
