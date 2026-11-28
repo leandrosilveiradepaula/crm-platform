@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+
+const dir = 'supabase/migrations';
+const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+// Historical migrations adapted in the destination: source hash (certified
+// bytes, as in the manifest) and the adapted hash committed here.
+const ADAPTED_HISTORICAL: Record<string, { source: string; adapted: string }> = {
+    '20260310144500_secure_invoice_storage.sql': {
+        source: 'd6030c52ba6b1eea374be8a4726751f010af92db2c7863771f8a55c5f3c1a520',
+        adapted: 'b1a2cb45a8503430bd9409ad09c61233af973e3288e3e110336486b3009c696c',
+    },
+};
+const reconstruction = [
+    '20260303235900_platform_untracked_baseline_tables.sql',
+    '20261026204000_platform_untracked_email_templates.sql',
+    '20261026204100_platform_schema_reconciliation.sql',
+    '20261026204200_platform_untracked_module_tables.sql',
+];
+
+describe('platform database baseline', () => {
+    it('has unique, deterministic migration versions', () => {
+        const versions = files.map((f) => f.split('_')[0]);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect(files).toContain('20240129000060_add_show_sku_on_proposal.sql');
+        expect(files).toContain('20240129000061_fix_deal_products_schema.sql');
+        expect(files).not.toContain('20240129000060_fix_deal_products_schema.sql');
+    });
+
+    it('adapts the invoice storage migration only by guarding the storage.objects ALTER', () => {
+        const sql = readFileSync(`${dir}/20260310144500_secure_invoice_storage.sql`, 'utf8');
+        expect(sql).not.toMatch(/^ALTER TABLE storage\.objects/m);
+        expect(sql).toContain("EXECUTE 'ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY'");
+        expect(sql.match(/CREATE POLICY/g)).toHaveLength(3);
+        expect(sql).toContain("VALUES ('invoices', 'invoices', false)");
+    });
+
+    it('keeps the 75 historical migrations byte-identical to the certified source', () => {
+        const manifest = readFileSync('supabase/HISTORICAL_MIGRATIONS.sha256', 'utf8')
+            .split('\n').filter((l) => l && !l.startsWith('#'))
+            .map((l) => l.split(/\s+/));
+        expect(manifest).toHaveLength(75);
+        for (const [hash, name] of manifest) {
+            const actual = createHash('sha256').update(readFileSync(`${dir}/${name}`)).digest('hex');
+            expect(actual, name).toBe(ADAPTED_HISTORICAL[name]?.adapted ?? hash);
+            if (ADAPTED_HISTORICAL[name]) expect(hash, name).toBe(ADAPTED_HISTORICAL[name].source);
+        }
+        expect(files).toHaveLength(75 + reconstruction.length + 1); // + legacy seed cleanup
+    });
+
+    it('orders reconstruction migrations before the authoritative tenant RLS', () => {
+        const rls = files.indexOf('20261026204500_crm_authoritative_tenant_rls.sql');
+        for (const f of reconstruction) {
+            expect(files).toContain(f);
+            expect(files.indexOf(f)).toBeLessThan(rls);
+            const sql = readFileSync(`${dir}/${f}`, 'utf8');
+            expect(sql).not.toMatch(/\bGRANT\s+[^;]*\bTO\s+anon\b/i);
+            expect(sql).not.toMatch(/\bDISABLE ROW LEVEL SECURITY\b/i);
+            expect(sql).not.toMatch(/\bCREATE POLICY\b/i);
+        }
+    });
+
+    it('ships a local-only Supabase config and a fail-closed bootstrap verifier', () => {
+        const config = readFileSync('supabase/config.toml', 'utf8');
+        expect(config).toContain('project_id = "crm-platform"');
+        expect(config).not.toMatch(/supabase\.co|project_ref/i);
+        const verify = readFileSync('scripts/verify_platform_bootstrap.sql', 'utf8');
+        for (const gate of ['PLATFORM_BOOTSTRAP_MISSING_TABLES', 'PLATFORM_BOOTSTRAP_RLS_DISABLED',
+            'PLATFORM_BOOTSTRAP_ANON_TABLE_GRANTS', 'PLATFORM_BOOTSTRAP_DEFINER_WITHOUT_SEARCH_PATH',
+            'PLATFORM_BOOTSTRAP_ANON_DEFINER_EXECUTE', 'PLATFORM_BOOTSTRAP_NOT_EMPTY']) expect(verify).toContain(gate);
+    });
+
+    it('removes the source legacy-tenant seed rows only on a database where that tenant is unused', () => {
+        const name = '20261028000000_platform_remove_legacy_seed_rows.sql';
+        expect(files[files.length - 1]).toBe(name);
+        const sql = readFileSync(`${dir}/${name}`, 'utf8');
+        expect(sql).toContain('FROM public.profiles WHERE organization_id = legacy');
+        expect(sql).not.toMatch(/\b(INSERT|UPDATE|ALTER|GRANT|CREATE POLICY|DROP)\b/);
+        expect(sql.match(/DELETE FROM/g)).toHaveLength(2);
+    });
+});

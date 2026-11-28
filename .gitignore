@@ -26,3 +26,9 @@ artifacts/
 schema_dump*.sql
 # Editor/OS local files
 .DS_Store
+# Next.js / TypeScript (from source)
+*.tsbuildinfo
+next-env.d.ts
+/build
+.pnp.*
+npm-debug.log*

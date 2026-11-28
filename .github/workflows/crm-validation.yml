@@ -1,0 +1,78 @@
+name: CRM validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+      - 'preview/**'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Render real proposals with default and organization brand colors
+        shell: bash
+        env:
+          CRM_PROPOSAL_EVIDENCE_DIR: ${{ runner.temp }}/crm-proposal-pdf-evidence
+        run: |
+          set -euo pipefail
+          if ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null || ! command -v pdfinfo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq poppler-utils
+          fi
+          node test/e2e/run-proposal-document-render.mjs
+      - name: Upload synthetic proposal render evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: crm-proposal-pdf-evidence
+          path: ${{ runner.temp }}/crm-proposal-pdf-evidence
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Install pinned browser QA tools with runtime integrity verification
+        run: node scripts/install-isolated-browser-qa.mjs
+      - name: Synthetic browser WCAG A/AA preflight (desktop/mobile, light/dark)
+        run: node test/e2e/run-component-a11y.mjs
+      - name: Diff check
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_ref="${GITHUB_BASE_REF:-main}"
+          git fetch origin "$base_ref"
+          merge_base="$(git merge-base "origin/$base_ref" HEAD)"
+          check_base="$merge_base"
+          # The one-time source import is byte-identical to the certified
+          # origin (pre-existing whitespace included). Prove that, then
+          # whitespace-check only what this repository changed after it.
+          import_commit="$(git log --format=%H --grep='^import: clean source-only export of CRM Infodive at certified SHA' "$merge_base"..HEAD | tail -1)"
+          if [[ -n "$import_commit" ]]; then
+            node scripts/verify-import-provenance.mjs "$import_commit"
+            check_base="$import_commit"
+          fi
+          git diff --check "$check_base"..HEAD
+          node --test test/design-token-guard.check.mjs
+          node scripts/check-design-token-policy.mjs "$merge_base"
+          node scripts/report-design-system-debt.mjs --summary

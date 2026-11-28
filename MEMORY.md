@@ -10,6 +10,28 @@ The owner chose Claude with Claude Code to implement the new CRM Platform as an 
 
 Portability findings at source: 1,007 tracked files, 10 exclude/review paths, seven environment-linked sources, 25 identity-linked application files, 37 environment variable names, 75 migration files with 74 distinct versions. No tracked .env.example or supabase/config.toml identified. Repeat discovery independently and resolve in the destination only. No secrets or customer data are included in this handoff.
 
+## 27/11/2026 — bloco P0 em andamento (Claude Code)
+
+Branch `platform/initial-import`, PR rascunho. Importação limpa: 619 de 1.007 arquivos, 388 excluídos com motivo (`docs/handoff/IMPORT_INVENTORY.md`). Achados reais: chave `service_role` literal em 3 scripts da origem pública (excluídos; rotação recomendada ao proprietário, ele adiou); modelo XLSX de distribuidor com dados de terceiros (excluído); imagens da origem embutidas em base64 nos PDFs (substituídas).
+
+Identidade centralizada em `src/config/brand.ts`, por organização via `app_settings.organization`. Valor de dados `billing_entity='infodive'` mantido como constante de compatibilidade.
+
+Banco: histórico da origem não reconstrói o schema (tabelas e colunas criadas manualmente no banco hospedado, inclusive `profiles.organization_id`). 75 migrations mantidas byte a byte (manifesto SHA-256), colisão resolvida em `20240129000061`, 4 migrations de reconstrução antes da RLS definitiva. Replay local 79/79 e verificador PASS em PostgreSQL 16 com stub; prova oficial é o CI com Supabase local (`docs/handoff/DATABASE_BASELINE.md`). QA autenticado local passa a rodar sobre o banco migrado, não sobre o schema sintético.
+
+Lane de QA hospedado desligada (sem ambiente próprio autorizado); valores aprovados por variáveis do repositório.
+
+## 27/11/2026 — gates do destino verdes (Claude Code)
+
+Correções que o Supabase real (CLI v2, PostgreSQL 17) exigiu além do replay local: `20260310144500_secure_invoice_storage.sql` adaptada (o `ALTER TABLE storage.objects` virou condicional, pois a tabela pertence a `supabase_storage_admin`; manifesto guarda o hash original, teste fixa o adaptado); nova `20261028000000_platform_remove_legacy_seed_rows.sql` remove a configuração "Minha Empresa" e as 5 etapas semeadas no tenant de fallback da origem (`b4366e33-…`), só se nenhum perfil pertencer a ele; verificador passou a exigir banco vazio antes das fixtures. O smoke herdado esperava Service Desk indisponível (schema sintético sem o módulo); agora exige o módulo real.
+
+Resultado no CI em `5005be0`: 80/80 migrations aplicadas, verificador PASS (48 tabelas, 88 políticas), matriz autenticada 458 verificações em 4 perfis, jornadas de produto 33/33, validação (tsc, 520 testes, build, render PDF, WCAG, diff), RLS e Service Desk em Postgres 16: todos verdes. Artefato de evidência visual gerado no CI; o ambiente do agente não consegue baixá-lo, então a revisão das capturas fica com uma pessoa.
+
+Limites: schema reconstruído não confirmado contra dump da origem; lane hospedada desligada; vocabulário de revenda de TI preservado; organizações novas não recebem linhas de etapas, e a aplicação usa as etapas padrão do código (`SettingsService` `DEFAULT_STAGES`); rotação das chaves da origem adiada pelo proprietário.
+
+## 28/11/2026 — tipografia (pedido do proprietário: "fontes estranhas", principalmente no Dashboard)
+
+Telas renderizadas localmente com Supabase real (CLI via Docker Hub, `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`) e dados sintéticos. Causa: herança da origem com peso 900, espaçamento negativo e caixa alta com espaçamento largo em ~620 pontos. Correção: tokens do DS (`--ds-type-strong/heavy-weight` 700; tracking mais contido), `tracking-[0.xem]` arbitrários trocados por `tracking-widest`, caixa alta removida fora de cabeçalhos de tabela e dos modelos de documento de proposta. Dashboard: líderes mostravam UUID (sem nome do responsável) e oportunidades recentes sem empresa (contrato de dados divergente do widget); corrigidos.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

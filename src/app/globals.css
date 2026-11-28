@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "../design-system/tokens.css";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+
+
+
+
+
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--ds-font-family-body);
+  }
+
+  button, input, select, textarea {
+    font: inherit;
+  }
+  html { font-size: var(--ds-root-font-size); }
+
+}
+
+/* Shared form contract: focus must remain visible independently of utility compilation. */
+[data-slot="input"]:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@layer utilities {
+  .app-content {
+    width: 100%;
+    max-width: var(--content-max-width);
+    margin-inline: auto;
+  }
+
+  .surface-panel {
+    @apply border border-border bg-card;
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .focus-ring {
+    @apply outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+
+  /* Opaque surface: contrast requires a deterministic backdrop in both themes. */
+  .glass-card {
+    @apply bg-card border border-border;
+  }
+}
