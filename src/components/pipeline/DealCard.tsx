@@ -149,7 +149,7 @@ export const DealCard: React.FC<DealCardProps> = ({ deal, index, hasProposal, on
                                     {/* Owner Bubble - Overlapping or singular */}
                                     <div className={`
                                         h-6 w-6 rounded-full flex items-center justify-center ds-type-metadata font-black text-white shadow-card-ui ring-2 ring-card
-                                        bg-primary
+                                        bg-info
                                     `} title={`Responsável: ${deal.owner || 'N/A'}`}>
                                         {(deal.owner || '--').substring(0, 2).toUpperCase()}
                                     </div>

@@ -166,7 +166,7 @@ export const PartnersTab = ({
                 <div className="p-2 bg-info-subtle rounded-[var(--radius-panel)]"><Globe className="h-6 w-6 text-primary" /></div>
                 <div>
                     <h3 className="ds-type-section-title font-[var(--ds-type-control-weight)] text-foreground">Ecosistema de Parceiros</h3>
-                    <p className="ds-type-body text-muted-foreground">Gerencie {vocabulary.manufacturerPlural.toLowerCase()} e {vocabulary.supplierPlural.toLowerCase()} envolvidos.</p>
+                    <p className="ds-type-body text-muted-foreground">{`Gerencie ${vocabulary.manufacturerPlural.toLowerCase()} e ${vocabulary.supplierPlural.toLowerCase()} envolvidos.`}</p>
                 </div>
             </div>
 
@@ -180,7 +180,7 @@ export const PartnersTab = ({
 
                     <div className="bg-card border border-border rounded-[var(--radius-panel)] p-6 space-y-5">
                         <div className="space-y-2">
-                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">{vocabulary.supplier} selecionado</label>
+                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">{`${vocabulary.supplier} selecionado`}</label>
                             <div className="relative">
                                 <select
                                     aria-label={`Selecionar ${vocabulary.supplier.toLowerCase()}`} className="w-full bg-muted/50 border border-border rounded-[var(--radius-panel)] px-4 py-3 ds-type-body text-foreground outline-none appearance-none cursor-pointer hover:bg-muted disabled:opacity-60 disabled:cursor-default pr-8 focus:ring-2 focus:ring-success/20"
@@ -188,7 +188,7 @@ export const PartnersTab = ({
                                     onChange={e => handleDistributorChange(e.target.value)}
                                     disabled={!isEditing}
                                 >
-                                    <option value="">Selecionar {vocabulary.supplier.toLowerCase()}...</option>
+                                    <option value="">{`Selecionar ${vocabulary.supplier.toLowerCase()}...`}</option>
                                     {distributors.map((d: any) => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}
@@ -227,7 +227,7 @@ export const PartnersTab = ({
                         )}
 
                         {!selectedDistributorObj && !isEditing && (
-                            <p className="text-center py-4 ds-type-metadata text-muted-foreground italic">Nenhum vínculo com {vocabulary.supplier.toLowerCase()}.</p>
+                            <p className="text-center py-4 ds-type-metadata text-muted-foreground italic">{`Nenhum vínculo com ${vocabulary.supplier.toLowerCase()}.`}</p>
                         )}
                     </div>
                 </div>
@@ -236,7 +236,7 @@ export const PartnersTab = ({
                 <div className="space-y-6">
                     <div className="flex items-center gap-2 pb-4 border-b border-border">
                         <Building2 className="h-5 w-5 text-primary" />
-                        <h4 className="font-[var(--ds-type-control-weight)] text-primary tracking-normal ds-type-metadata">{vocabulary.manufacturerPlural} identificados</h4>
+                        <h4 className="font-[var(--ds-type-control-weight)] text-primary tracking-normal ds-type-metadata">{`${vocabulary.manufacturerPlural} identificados`}</h4>
                     </div>
 
                     <div className="space-y-4">
@@ -266,7 +266,7 @@ export const PartnersTab = ({
 
                                     {!isVirtual && isFirst && (
                                         <div className="space-y-2 border-t border-border/50 pt-4">
-                                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">Contato ({vocabulary.manufacturer.toLowerCase()})</label>
+                                            <label className="ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground tracking-normal">{`Contato (${vocabulary.manufacturer.toLowerCase()})`}</label>
                                             <ContactSelect
                                                 value={selectedManufacturerContact}
                                                 onChange={handleManufacturerContactChange}
@@ -291,14 +291,14 @@ export const PartnersTab = ({
                             );
                         }) : (
                             <div className="text-center p-8 bg-muted/30 rounded-[var(--radius-panel)] border-2 border-dashed border-border">
-                                <p className="ds-type-body text-muted-foreground font-[var(--ds-type-label-weight)]">Nenhum item com {vocabulary.manufacturer.toLowerCase()} identificado.</p>
-                                <p className="ds-type-metadata text-muted-foreground mt-2">Adicione produtos com {vocabulary.manufacturer.toLowerCase()} cadastrado no catálogo.</p>
+                                <p className="ds-type-body text-muted-foreground font-[var(--ds-type-label-weight)]">{`Nenhum item com ${vocabulary.manufacturer.toLowerCase()} identificado.`}</p>
+                                <p className="ds-type-metadata text-muted-foreground mt-2">{`Adicione produtos com ${vocabulary.manufacturer.toLowerCase()} cadastrado no catálogo.`}</p>
                             </div>
                         )}
 
                         {isEditing && (
                             <button className="w-full py-3 border border-dashed border-border rounded-[var(--radius-panel)] ds-type-metadata font-[var(--ds-type-control-weight)] text-muted-foreground hover:text-foreground transition-all">
-                                + Adicionar {vocabulary.manufacturer.toLowerCase()} manualmente
+                                {`+ Adicionar ${vocabulary.manufacturer.toLowerCase()} manualmente`}
                             </button>
                         )}
                     </div>
