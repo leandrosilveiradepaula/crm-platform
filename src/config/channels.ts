@@ -14,4 +14,3 @@ export interface ChannelView {
     lastEventAt: string | null;
     lastTest: { at: string; ok: boolean; message: string } | null;
 }
-

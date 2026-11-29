@@ -109,4 +109,3 @@ export async function cancelConversationAppointment(conversationId: string, appo
     const result = await SchedulingService.cancel(ready.organizationId, appointmentId);
     return result.ok ? { success: true, data: undefined } : { success: false, error: result.message };
 }
-
