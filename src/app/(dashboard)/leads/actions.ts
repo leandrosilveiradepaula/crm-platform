@@ -2,6 +2,7 @@
 
 import { Lead, LeadTask } from '@/types/lead';
 import type { LeadEvent, LeadMember } from '../../../config/lead-journey';
+import { computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type LeadJourneyReport, type LeadReportPeriod } from '../../../config/lead-journey-report';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
@@ -125,4 +126,21 @@ export async function setLeadOwner(leadId: string, ownerId: string | null) {
     }
     revalidatePath('/leads');
     return { success: true };
+}
+
+// ── Journey indicators ──────────────────────────────────────────────────────
+
+/** Indicators of the leads that arrived in the period (same visibility as the board). */
+export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Promise<LeadJourneyReport> {
+    const { organizationId } = await requireSessionContext();
+    const safePeriod: LeadReportPeriod = isLeadReportPeriod(period) ? period : '90';
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    const { leads, events, members } = await LeadService.getJourneyReportData(organizationId, leadReportCutoff(safePeriod));
+    const ids = new Set(leads.map((lead) => lead.id));
+    return computeLeadJourneyReport(
+        funnel, safePeriod,
+        leads.map((lead) => ({ ...lead, source: lead.source || lead.origin })),
+        events.filter((event) => ids.has(event.lead_id)),
+        new Map(members.map((member) => [member.id, member.name])),
+    );
 }

@@ -88,7 +88,7 @@ describe('lead journey boundaries', () => {
 
     it('scopes every history and owner query by organization', () => {
         const statements = service.match(/\.from\('lead_events'\)/g) || [];
-        expect(statements.length).toBe(2);
+        expect(statements.length).toBe(3);
         expect(service).toMatch(/from\('lead_events'\)\.insert\(\[\{\s*organization_id: organizationId/);
         expect(service).toMatch(/from\('lead_events'\)[\s\S]*?\.eq\('organization_id', organizationId\)\.eq\('lead_id', leadId\)/);
         expect(service).toMatch(/assertMember[\s\S]*?\.eq\('organization_id', organizationId\)\.eq\('status', 'active'\)/);

@@ -16,7 +16,8 @@ import {
 } from '@/config/lead-journey';
 import { toast } from 'sonner';
 import { deleteLead } from '@/app/(dashboard)/leads/actions';
-import { Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
+import { BarChart3, Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { ViewToggle, type BoardViewMode } from '@/components/ui/ViewToggle';
@@ -208,6 +209,9 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 title="Gestão de Leads"
                 description="Capture, qualifique e converta interessados em clientes."
             >
+                <Button asChild variant="outline" size="lg">
+                    <Link href="/leads/indicadores"><BarChart3 /> Indicadores</Link>
+                </Button>
                 <Button onClick={() => setIsFormOpen(true)} size="lg">
                     <Plus />
                     Novo Lead

@@ -21,7 +21,7 @@ export const QA_ACCOUNTS = Object.freeze([
         roles: ['admin'],
         tenant: 'primary',
         routes: [
-            '/dashboard', '/pipeline', '/leads', '/contacts', '/customers', '/activities',
+            '/dashboard', '/pipeline', '/leads', '/leads/indicadores', '/contacts', '/customers', '/activities',
             '/contracts', '/proposals', '/products', '/sales', '/sales-orders',
             '/reports', '/goals', '/goals-commissions', '/automations', '/inbox', '/atendimento',
             '/service-desk', '/service-desk/knowledge', '/integrations', '/settings',

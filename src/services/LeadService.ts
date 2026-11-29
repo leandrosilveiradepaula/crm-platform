@@ -156,6 +156,38 @@ export class LeadService {
             .map((row) => ({ id: row.id, name: row.full_name?.trim() || row.email?.split('@')[0] || 'Usuário' }));
     }
 
+    /**
+     * Rows for the journey indicators: leads that arrived since the cutoff,
+     * their history and member names. Paged, because the API returns at most
+     * 1,000 rows per request.
+     */
+    static async getJourneyReportData(organizationId: string, cutoff: string | null) {
+        const supabase = createAdminClient();
+        const page = 1000, cap = 20_000;
+        const leads: Array<{ id: string; status: string; source: string | null; origin: string | null; owner_id: string | null; lost_reason: string | null; created_at: string }> = [];
+        for (let from = 0; from < cap; from += page) {
+            let query = supabase.from('leads').select('id,status,source,origin,owner_id,lost_reason,created_at')
+                .eq('organization_id', organizationId);
+            if (cutoff) query = query.gte('created_at', cutoff);
+            const { data, error } = await query.order('created_at', { ascending: true }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar os indicadores.');
+            leads.push(...((data || []) as typeof leads));
+            if (!data || data.length < page) break;
+        }
+        const events: Array<{ lead_id: string; kind: string; from_status: string | null; to_status: string | null; created_at: string }> = [];
+        for (let from = 0; from < cap * 5; from += page) {
+            let query = supabase.from('lead_events').select('lead_id,kind,from_status,to_status,created_at')
+                .eq('organization_id', organizationId).in('kind', ['created', 'stage']);
+            if (cutoff) query = query.gte('created_at', cutoff);
+            const { data, error } = await query.order('created_at', { ascending: true }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar os indicadores.');
+            events.push(...((data || []) as typeof events));
+            if (!data || data.length < page) break;
+        }
+        const members = await LeadService.getMembers(organizationId);
+        return { leads, events, members };
+    }
+
     static async deleteLead(userId: string, id: string, organizationId: string) {
         const supabase = createAdminClient();
         const { error } = await supabase

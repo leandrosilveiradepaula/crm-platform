@@ -1,0 +1,177 @@
+import { leadStageKeyFor, leadStageKind, type LeadFunnel } from './lead-funnel';
+
+/**
+ * Lead journey indicators, computed from the leads that arrived in a period
+ * and their recorded history (`lead_events`). Pure: the server loads the rows
+ * of one organization and calls this; the browser only renders the result.
+ */
+
+export const LEAD_REPORT_PERIODS = [
+    { key: '30', label: 'Últimos 30 dias', days: 30 },
+    { key: '90', label: 'Últimos 90 dias', days: 90 },
+    { key: '365', label: 'Últimos 12 meses', days: 365 },
+    { key: 'all', label: 'Desde o início', days: null },
+] as const;
+export type LeadReportPeriod = typeof LEAD_REPORT_PERIODS[number]['key'];
+export const isLeadReportPeriod = (value: unknown): value is LeadReportPeriod =>
+    LEAD_REPORT_PERIODS.some((period) => period.key === value);
+
+export interface LeadReportLead {
+    id: string;
+    status: string;
+    source: string | null;
+    owner_id: string | null;
+    lost_reason: string | null;
+    created_at: string;
+}
+
+export interface LeadReportEvent {
+    lead_id: string;
+    kind: string;
+    from_status: string | null;
+    to_status: string | null;
+    created_at: string;
+}
+
+export interface LeadReportRow { key: string; label: string; leads: number; won: number; rate: number | null }
+export interface LeadReportStage { key: string; label: string; kind: string; reached: number; share: number | null; current: number; medianDays: number | null; measured: number }
+export interface LeadReportReason { reason: string; count: number }
+
+export interface LeadJourneyReport {
+    period: LeadReportPeriod;
+    total: number;
+    open: number;
+    won: number;
+    lost: number;
+    wonRate: number | null;
+    lostRate: number | null;
+    /** True when no lead of the period has recorded history (legacy data). */
+    historyMissing: boolean;
+    stages: LeadReportStage[];
+    sources: LeadReportRow[];
+    owners: LeadReportRow[];
+    reasons: LeadReportReason[];
+}
+
+const DAY = 86_400_000;
+const rate = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 1000) / 10 : null);
+
+function median(values: number[]): number | null {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    const value = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    return Math.round(value * 10) / 10;
+}
+
+export function leadReportCutoff(period: LeadReportPeriod, now = Date.now()): string | null {
+    const days = LEAD_REPORT_PERIODS.find((item) => item.key === period)?.days;
+    return days ? new Date(now - days * DAY).toISOString() : null;
+}
+
+export function computeLeadJourneyReport(
+    funnel: LeadFunnel,
+    period: LeadReportPeriod,
+    leads: readonly LeadReportLead[],
+    events: readonly LeadReportEvent[],
+    memberNames: ReadonlyMap<string, string>,
+): LeadJourneyReport {
+    const key = (status: string | null | undefined) => leadStageKeyFor(funnel, status);
+    const kindOf = (status: string) => leadStageKind(funnel, key(status));
+    const byLead = new Map<string, LeadReportEvent[]>();
+    for (const event of events) {
+        const list = byLead.get(event.lead_id);
+        if (list) list.push(event); else byLead.set(event.lead_id, [event]);
+    }
+
+    const reached = new Map<string, number>();
+    const durations = new Map<string, number[]>();
+    let won = 0, lost = 0, withHistory = 0;
+
+    for (const lead of leads) {
+        const history = (byLead.get(lead.id) || []).slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+        if (history.length) withHistory++;
+        const visited = new Set<string>([key(lead.status)]);
+        const created = history.find((event) => event.kind === 'created');
+        let stage = created?.to_status ? key(created.to_status) : null;
+        let enteredAt = Date.parse(created?.created_at || lead.created_at);
+        if (stage) visited.add(stage);
+        for (const event of history) {
+            if (event.kind !== 'stage' || !event.to_status) continue;
+            const from = event.from_status ? key(event.from_status) : stage;
+            const at = Date.parse(event.created_at);
+            if (from) {
+                visited.add(from);
+                if (Number.isFinite(at) && Number.isFinite(enteredAt) && at >= enteredAt) {
+                    const list = durations.get(from) || [];
+                    list.push((at - enteredAt) / DAY);
+                    durations.set(from, list);
+                }
+            }
+            stage = key(event.to_status);
+            visited.add(stage);
+            enteredAt = at;
+        }
+        for (const visitedKey of visited) reached.set(visitedKey, (reached.get(visitedKey) || 0) + 1);
+        const currentKind = kindOf(lead.status);
+        if (currentKind === 'won' || visited.has(funnel.stages.find((item) => item.kind === 'won')?.key || '')) won++;
+        else if (currentKind === 'lost') lost++;
+    }
+
+    const total = leads.length;
+    const currentCounts = new Map<string, number>();
+    for (const lead of leads) currentCounts.set(key(lead.status), (currentCounts.get(key(lead.status)) || 0) + 1);
+
+    const stages: LeadReportStage[] = funnel.stages.map((stage) => ({
+        key: stage.key, label: stage.label, kind: stage.kind,
+        reached: reached.get(stage.key) || 0,
+        share: rate(reached.get(stage.key) || 0, total),
+        current: currentCounts.get(stage.key) || 0,
+        medianDays: median(durations.get(stage.key) || []),
+        measured: (durations.get(stage.key) || []).length,
+    }));
+
+    const wonKey = funnel.stages.find((item) => item.kind === 'won')?.key;
+    const reachedWon = (lead: LeadReportLead) => {
+        if (kindOf(lead.status) === 'won') return true;
+        return (byLead.get(lead.id) || []).some((event) => event.kind === 'stage' && key(event.to_status) === wonKey);
+    };
+    const group = (pick: (lead: LeadReportLead) => { key: string; label: string }): LeadReportRow[] => {
+        const rows = new Map<string, LeadReportRow>();
+        for (const lead of leads) {
+            const { key: groupKey, label } = pick(lead);
+            const row = rows.get(groupKey) || { key: groupKey, label, leads: 0, won: 0, rate: null };
+            row.leads++;
+            if (reachedWon(lead)) row.won++;
+            rows.set(groupKey, row);
+        }
+        return [...rows.values()]
+            .map((row) => ({ ...row, rate: rate(row.won, row.leads) }))
+            .sort((a, b) => b.leads - a.leads || a.label.localeCompare(b.label, 'pt-BR'));
+    };
+
+    const reasons = new Map<string, number>();
+    for (const lead of leads) {
+        if (kindOf(lead.status) !== 'lost') continue;
+        const reason = lead.lost_reason?.trim() || 'Sem motivo registrado';
+        reasons.set(reason, (reasons.get(reason) || 0) + 1);
+    }
+
+    return {
+        period, total,
+        open: leads.filter((lead) => kindOf(lead.status) === 'open').length,
+        won, lost,
+        wonRate: rate(won, total), lostRate: rate(lost, total),
+        historyMissing: total > 0 && withHistory === 0,
+        stages,
+        sources: group((lead) => {
+            const source = lead.source?.trim();
+            return source ? { key: source, label: source } : { key: '', label: 'Sem origem' };
+        }),
+        owners: group((lead) => (lead.owner_id
+            ? { key: lead.owner_id, label: memberNames.get(lead.owner_id) || 'Usuário removido' }
+            : { key: '', label: 'Sem responsável' })),
+        reasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count }))
+            .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'pt-BR')),
+    };
+}

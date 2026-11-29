@@ -83,7 +83,7 @@ describe('authenticated E2E smoke contract', () => {
         const section = source.match(/const defaultRoutes = \[([\s\S]*?)\];/)?.[1];
         expect(section).toBeDefined();
         const routes = [...(section || '').matchAll(/'([^']+)'/g)].map((match) => match[1]);
-        expect(routes.length).toBe(23);
+        expect(routes.length).toBe(24);
         expect(routes).not.toContain('/purchases');
         for (const route of routes) {
             expect(route.startsWith('/')).toBe(true);
