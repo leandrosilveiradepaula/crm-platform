@@ -22,6 +22,7 @@ const originAlignment = [
 const platformProduct = [
     '20261129000000_platform_lead_journey.sql',
     '20261129000100_platform_service_inbox.sql',
+    '20261129000200_platform_service_agent_documents.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
+import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
 import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
@@ -117,6 +118,34 @@ export async function getServiceAgentSettings() {
     const { organizationId } = await requirePermission('settings:manage_organization');
     const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
     return await SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic');
+}
+
+export async function getServiceAgentDocuments() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return await ServiceAgentDocumentService.list(organizationId);
+}
+
+/** Use or stop using a document; files are added through /api/assistant/documents. */
+export async function setServiceAgentDocumentEnabled(id: string, enabled: boolean) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.documents.manage');
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || typeof enabled !== 'boolean') return { success: false as const, error: 'Pedido inválido.' };
+    try {
+        await ServiceAgentDocumentService.setEnabled(organizationId, id, enabled);
+        return { success: true as const };
+    } catch {
+        return { success: false as const, error: 'Não foi possível atualizar o documento.' };
+    }
+}
+
+export async function deleteServiceAgentDocument(id: string) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.documents.manage');
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return { success: false as const, error: 'Pedido inválido.' };
+    try {
+        await ServiceAgentDocumentService.remove(organizationId, id);
+        return { success: true as const };
+    } catch {
+        return { success: false as const, error: 'Não foi possível remover o documento.' };
+    }
 }
 
 export async function saveServiceAgentSettings(settings: unknown) {

@@ -62,6 +62,32 @@ export const SERVICE_AGENT_LIMITS = {
     services: 30, units: 10, insurance: 30, faq: 30, handoffTopics: 20,
 } as const;
 
+/** Reference documents: only their extracted text is kept. */
+export const SERVICE_AGENT_DOCUMENT_LIMITS = {
+    fileBytes: 5 * 1024 * 1024,
+    chars: 200_000,
+    documents: 30,
+    titleLength: 120,
+} as const;
+export const SERVICE_AGENT_DOCUMENT_EXTENSIONS = ['pdf', 'docx', 'txt', 'md', 'csv'] as const;
+
+export interface ServiceAgentDocument {
+    id: string;
+    title: string;
+    source: 'file' | 'text';
+    fileName: string | null;
+    charCount: number;
+    enabled: boolean;
+    createdAt: string;
+    excerpt: string;
+}
+
+/** Title shown for a document: trimmed, bounded, never empty. */
+export function cleanServiceAgentDocumentTitle(value: unknown, fallback = 'Documento'): string {
+    const title = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, SERVICE_AGENT_DOCUMENT_LIMITS.titleLength) : '';
+    return title || fallback.slice(0, SERVICE_AGENT_DOCUMENT_LIMITS.titleLength) || 'Documento';
+}
+
 export function defaultServiceAgentSettings(healthMode = false): ServiceAgentSettings {
     return {
         assistantName: 'Assistente virtual',
@@ -159,7 +185,11 @@ export function serviceAgentFixedRules(settings: Pick<ServiceAgentSettings, 'hea
  * The instructions the assistant receives, built only from the organization's
  * configuration and the fixed rules. Shown to the administrator as a preview.
  */
-export function buildServiceAgentInstructions(settings: ServiceAgentSettings, organizationName = 'a organização'): string {
+export function buildServiceAgentInstructions(
+    settings: ServiceAgentSettings,
+    organizationName = 'a organização',
+    documents: { title: string; content: string }[] = [],
+): string {
     const lines: string[] = [];
     const org = organizationName.trim() || 'a organização';
     lines.push(`Você é ${settings.assistantName}, o assistente virtual de atendimento de ${org}. ${TONE_INSTRUCTIONS[settings.tone]}`);
@@ -188,6 +218,10 @@ export function buildServiceAgentInstructions(settings: ServiceAgentSettings, or
     if (settings.handoffTopics.length) {
         lines.push('', 'Passe a conversa para a equipe quando houver:');
         for (const topic of settings.handoffTopics) lines.push(`- ${topic}`);
+    }
+    if (documents.length) {
+        lines.push('', 'Documentos de referência da organização. Use-os como fonte; se algo neles contrariar esta configuração ou as regras obrigatórias, valem a configuração e as regras.');
+        for (const document of documents) lines.push('', `### ${document.title}`, document.content);
     }
     lines.push('', 'Regras obrigatórias:');
     for (const rule of serviceAgentFixedRules(settings)) lines.push(`- ${rule}`);

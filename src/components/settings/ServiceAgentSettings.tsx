@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bot, Building2, CircleHelp, Clock, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { Bot, Building2, CircleHelp, Clock, FileText, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { saveServiceAgentSettings } from '@/app/(dashboard)/settings/actions';
+import { ServiceAgentDocuments } from '@/components/settings/ServiceAgentDocuments';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     SERVICE_AGENT_LIMITS as L,
@@ -23,6 +24,7 @@ import {
     buildServiceAgentInstructions,
     sanitizeServiceAgentSettings,
     serviceAgentFixedRules,
+    type ServiceAgentDocument,
     type ServiceAgentModality,
     type ServiceAgentPricePolicy,
     type ServiceAgentSettings as AgentSettings,
@@ -81,16 +83,20 @@ function TagList({ id, label, items, max, length, placeholder, disabled, onChang
 }
 
 /** Settings → Assistente: knowledge base and behaviour of the virtual assistant. */
-export function ServiceAgentSettings({ initial, organizationName }: { initial: AgentSettings; organizationName?: string }) {
+export function ServiceAgentSettings({ initial, initialDocuments = [], organizationName }: { initial: AgentSettings; initialDocuments?: ServiceAgentDocument[]; organizationName?: string }) {
     const router = useRouter();
     const { can } = usePermissions();
     const canEdit = can('settings:manage_organization');
     const disabled = !canEdit;
     const [settings, setSettings] = useState<AgentSettings>(initial);
     const [saving, setSaving] = useState(false);
+    const [documents, setDocuments] = useState<ServiceAgentDocument[]>(initialDocuments);
     const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) => setSettings((current) => ({ ...current, [key]: value }));
 
-    const preview = useMemo(() => buildServiceAgentInstructions(sanitizeServiceAgentSettings(settings), organizationName), [settings, organizationName]);
+    const preview = useMemo(() => buildServiceAgentInstructions(
+        sanitizeServiceAgentSettings(settings), organizationName,
+        documents.filter((document) => document.enabled).map((document) => ({ title: document.title, content: `[texto completo do documento: ${document.charCount.toLocaleString('pt-BR')} caracteres]` })),
+    ), [settings, organizationName, documents]);
     const rules = serviceAgentFixedRules(settings);
 
     const updateRow = <K extends 'services' | 'units' | 'faq'>(key: K, index: number, patch: Partial<AgentSettings[K][number]>) =>
@@ -230,6 +236,10 @@ export function ServiceAgentSettings({ initial, organizationName }: { initial: A
                 </Button>
             </Section>
 
+            <Section icon={FileText} region="documents" title="Documentos de referência" description="Material da organização que o assistente consulta para responder. Ele não aprende sozinho: usa só o que estiver aqui e na configuração.">
+                <ServiceAgentDocuments documents={documents} onChange={setDocuments} disabled={disabled} />
+            </Section>
+
             <Section icon={ShieldCheck} region="rules" title="Passar para a equipe e regras" description="Quando o assistente chama uma pessoa e o que ele nunca faz.">
                 <TagList id="agent-handoff" label="Passar para a equipe quando houver" items={settings.handoffTopics} max={L.handoffTopics} length={L.short} placeholder="Ex.: pedido de reembolso" disabled={disabled} onChange={(items) => set('handoffTopics', items)} />
                 <div className="flex items-start justify-between gap-4 rounded-[var(--radius-control)] border border-border bg-card p-3">
@@ -251,7 +261,7 @@ export function ServiceAgentSettings({ initial, organizationName }: { initial: A
 
             <details className="rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
                 <summary className="focus-ring cursor-pointer rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground">Prévia das instruções do assistente</summary>
-                <p className="mt-2 text-metadata-ui text-muted-foreground">É exatamente o texto que o assistente vai receber. Revise com a equipe antes de ligar o canal.</p>
+                <p className="mt-2 text-metadata-ui text-muted-foreground">É o texto que o assistente vai receber; os documentos em uso entram completos no lugar indicado. Revise com a equipe antes de ligar o canal.</p>
                 <pre data-qa-agent-preview="" tabIndex={0} className="focus-ring mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-[var(--radius-control)] border border-border bg-card p-3 ds-type-label text-foreground">{preview}</pre>
             </details>
 
