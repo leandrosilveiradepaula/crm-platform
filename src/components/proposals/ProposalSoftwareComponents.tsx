@@ -2,6 +2,7 @@ import { proposalDocumentPrimitives } from '@/design-system/proposal-document-co
 import React from 'react';
 import type { DealProduct } from '@/types/deal';
 import { formatProductDescription } from '@/utils/formatProductDescription';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProposalSoftwareMainHighlightProps {
     softwareName: string;
@@ -131,6 +132,7 @@ interface ProposalSoftwareAdditionalProps {
 }
 
 export function ProposalSoftwareAdditional({ softwareProducts, simplifiedProductNames = {}, themePrimary, themeAccent }: ProposalSoftwareAdditionalProps) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     if (softwareProducts.length <= 1) return null;
@@ -148,7 +150,7 @@ export function ProposalSoftwareAdditional({ softwareProducts, simplifiedProduct
                 color: primaryColor,
                 marginBottom: '15px'
             }}>
-                Software Adicional Incluído:
+                Itens adicionais incluídos ({vocabulary.lineSoftware}):
             </h3>
             <ul style={{
                 listStyle: 'none',

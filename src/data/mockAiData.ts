@@ -17,7 +17,7 @@ export const mockAiHistory: AiMessage[] = [
     {
         id: '1',
         role: 'assistant',
-        content: 'Olá! Sou seu assistente de vendas da IBM/Lenovo. Como posso ajudar você a fechar mais negócios hoje?',
+        content: 'Olá! Sou seu assistente de vendas. Como posso ajudar você a fechar mais negócios hoje?',
         timestamp: new Date(Date.now() - 3600000).toISOString()
     }
 ];
@@ -27,7 +27,7 @@ export const mockInsights: AiInsight[] = [
         id: '1',
         type: 'opportunity',
         title: 'Alta probabilidade de fechamento',
-        description: 'O deal "Expansão Data Center" tem 85% de chance de fechar esta semana baseado em interações recentes.',
+        description: 'O deal "Expansão Regional" tem 85% de chance de fechar esta semana baseado em interações recentes.',
         score: 85
     },
     {

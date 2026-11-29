@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
 import { FilterBar } from '@/components/layout/FilterBar';
 import { ThemeInput } from '@/components/ui/theme/ThemeComponents';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface CommissionItem {
     id: string;
@@ -47,6 +48,7 @@ interface CommissionsTabProps {
 }
 
 export function CommissionsTab({ orders, onUpdateStatus }: CommissionsTabProps) {
+    const vocabulary = useVocabulary();
     const [filter, setFilter] = useState<'all' | 'pending' | 'paid'>('all');
     const [searchTerm, setSearchTerm] = useState('');
 
@@ -110,7 +112,7 @@ export function CommissionsTab({ orders, onUpdateStatus }: CommissionsTabProps) 
                 <div className="rounded-[var(--radius-panel)] border border-border bg-card/50 p-5 group hover:border-warning/30 transition-all">
                     <div className="flex items-center gap-2 mb-3">
                         <div className="p-2 rounded-[var(--radius-panel)] bg-warning/10 group-hover:scale-110 transition-transform"><Clock className="w-4 h-4 text-warning-readable" /></div>
-                        <span className="text-metadata-ui font-black tracking-normal text-muted-foreground">Aguardando (Distribuidor)</span>
+                        <span className="text-metadata-ui font-black tracking-normal text-muted-foreground">Aguardando ({vocabulary.supplier})</span>
                     </div>
                     <div className="text-page-title font-black text-foreground">{formatCurrency(totalPending)}</div>
                 </div>

@@ -1,6 +1,8 @@
 # P0 — Importação limpa e certificação da base independente
 
-Status: gates green on `platform/initial-import` (PR #1), awaiting human review and merge. Items marked [x] are implemented and verified by the destination CI on the PR head. Screenshot review by a person is still open: the agent environment cannot download CI artifacts. Start from current private destination main. Read CLAUDE.md and AGENTS.md.
+Status: PR #1 merged into main. Next block in progress: configurable business vocabulary per organization (see "P1" below and `docs/handoff/VOCABULARY.md`).
+
+Previous status: gates green on `platform/initial-import` (PR #1), awaiting human review and merge. Items marked [x] are implemented and verified by the destination CI on the PR head. Screenshot review by a person is still open: the agent environment cannot download CI artifacts. Start from current private destination main. Read CLAUDE.md and AGENTS.md.
 
 Goal: transfer and adapt the existing application as one cohesive initial block, preserving the original.
 
@@ -20,3 +22,15 @@ Goal: transfer and adapt the existing application as one cohesive initial block,
 No writes to CRM Infodive, no new hosted project or production deployment, no credential access/copy, no real customer data, no feature expansion or clinical workflows, no automatic merge. Do not enable external integrations or paid resources. Do not certify the platform from source QA alone.
 
 If external access is genuinely blocked, preserve completed work and request the minimum necessary action with a direct link. Do not create alternative projects or repeat routine approval requests.
+
+# P1 — Vocabulário do negócio configurável por organização
+
+Status: implemented on `claude/project-thread-40sws4`, separate PR, human merge only.
+
+- [x] Inventory IT-reseller-specific visible vocabulary (hardware/software/licenses/distributor/manufacturer/part number/IBM/Lenovo/Ingram/Watson).
+- [x] Central vocabulary with neutral default preset and opt-in IT reseller preset; per-organization overrides stored in `app_settings` (`vocabulary`), audited admin save, sanitized input.
+- [x] Apply to catalog, deals, partners, companies, post-sales, handover, sales, commissions, leads, settings, web/PDF/DOCX/public proposals. Stored values and business rules unchanged.
+- [x] Unit/source tests (`test/platform-vocabulary.test.ts`), typecheck, full test suite, build, proposal render.
+- [ ] Human review of the PR and rendered screens in both presets.
+
+Not in scope: clinical/segment specializations, new integrations, fixing inherited simulated stock check (recorded as pending).

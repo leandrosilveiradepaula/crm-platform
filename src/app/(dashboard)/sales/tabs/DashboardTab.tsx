@@ -42,6 +42,8 @@ import { ptBR } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { supplierPaidLabel } from '@/config/vocabulary';
 
 const STATUS_COLORS: Record<string, string> = {
     pedido_gerado: 'var(--primary)',
@@ -52,12 +54,12 @@ const STATUS_COLORS: Record<string, string> = {
     comissao_paga: 'var(--stage-won)',
 };
 
-const STATUS_LABELS: Record<string, string> = {
+const BASE_STATUS_LABELS: Record<string, string> = {
     pedido_gerado: 'Pedido Gerado',
     nf_emitida: 'NF Emitida',
     entregue: 'Entregue',
     cliente_pagou: 'Cliente Pagou',
-    distribuidor_pagou: 'Distr. Pagou',
+    distribuidor_pagou: 'Distribuidor pagou',
     comissao_paga: 'Comissão Paga',
 };
 
@@ -91,6 +93,8 @@ interface CashFlowPoint {
 }
 
 export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) {
+    const vocabulary = useVocabulary();
+    const STATUS_LABELS: Record<string, string> = { ...BASE_STATUS_LABELS, distribuidor_pagou: supplierPaidLabel(vocabulary) };
     const [alerts, setAlerts] = React.useState<Alert[]>([]);
     const [isLoadingAlerts, setIsLoadingAlerts] = React.useState(true);
     const [selectedAlert, setSelectedAlert] = React.useState<Alert | null>(null);
@@ -178,7 +182,7 @@ export function DashboardTab({ orders, onNavigateToOrders }: DashboardTabProps) 
 
     // --- Chart Data Processing: Entity ---
     const entityVolumes = orders.reduce((acc, o) => {
-        const entity = o.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : 'Distribuidor';
+        const entity = o.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : vocabulary.supplier;
         acc[entity] = (acc[entity] || 0) + (o.total_value || 0);
         return acc;
     }, {} as Record<string, number>);

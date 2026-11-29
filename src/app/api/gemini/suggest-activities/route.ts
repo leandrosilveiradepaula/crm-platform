@@ -125,7 +125,7 @@ export async function POST(request: Request) {
         }).join('\n');
 
         const prompt = `
-Você é um Diretor Comercial Sênior com 20 anos de experiência em vendas B2B consultivas de alta tecnologia (IBM, Lenovo, Dell).
+Você é um Diretor Comercial Sênior com 20 anos de experiência em vendas B2B consultivas.
 Sua missão: analisar TODOS os deals abaixo e sugerir as ações mais impactantes para cada um.
 
 DATA DE HOJE: ${today}

@@ -12,6 +12,7 @@ import {
 import type { Deal } from '@/types/deal';
 import { generateAcceptanceTermPDF } from '@/utils/pdfGenerator';
 import { AuthContext } from '@/components/providers/AuthProvider';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface TechnicalHandoverModalProps {
     deal: Deal;
@@ -19,6 +20,7 @@ interface TechnicalHandoverModalProps {
 }
 
 export const TechnicalHandoverModal: React.FC<TechnicalHandoverModalProps> = ({ deal, onClose }) => {
+    const vocabulary = useVocabulary();
     const { fetchHandover, createHandover, updateHandover, loading } = useHandover();
     const { profile, user } = useContext(AuthContext);
     const userEmail = profile?.email || user?.email || undefined;
@@ -74,8 +76,8 @@ export const TechnicalHandoverModal: React.FC<TechnicalHandoverModalProps> = ({ 
     };
 
     const checklistItems = [
-        { key: 'licenses_generated', label: 'Licenças Geradas' },
-        { key: 'hardware_shipped', label: 'Hardware Enviado / Entregue' },
+        { key: 'licenses_generated', label: vocabulary.handoverLicenses },
+        { key: 'hardware_shipped', label: vocabulary.handoverShipped },
         { key: 'access_credentials_created', label: 'Credenciais de Acesso Criadas' },
         { key: 'onboarding_scheduled', label: 'Onboarding Agendado' },
         { key: 'documentation_sent', label: 'Documentação Técnica Enviada' }
@@ -169,6 +171,7 @@ export const TechnicalHandoverModal: React.FC<TechnicalHandoverModalProps> = ({ 
                                             })),
                                             date: new Date().toLocaleDateString(),
                                             checklist: checklist,
+                                            checklistLabels: Object.fromEntries(checklistItems.map(item => [item.key, item.label])),
                                             technicalLeadName: userEmail || 'Técnico Responsável'
                                         })}
                                         className="flex items-center gap-2 px-4 py-2 bg-background hover:bg-muted border border-border rounded-[var(--radius-control)] text-body-ui text-foreground transition-colors"

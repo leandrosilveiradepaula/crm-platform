@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { CustomerAssetModal } from './CustomerAssetModal';
 import { ServiceContractModal } from './ServiceContractModal';
 import { createAccountAsset, updateAccountAsset, deleteAccountAsset, createAccountContract, updateAccountContract, deleteAccountContract } from '@/app/(dashboard)/customers/postSalesActions';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { assetTypeLabel } from '@/config/vocabulary';
 
 interface PostSalesTabProps {
     accountId: string;
@@ -17,6 +19,7 @@ interface PostSalesTabProps {
 }
 
 export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTabProps) {
+    const vocabulary = useVocabulary();
     const [assets, setAssets] = useState<CustomerAsset[]>([]);
     const [contracts, setContracts] = useState<ServiceContract[]>([]);
     const [loading, setLoading] = useState(true);
@@ -142,12 +145,12 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
                 )}
             </section>
 
-            {/* Equipamentos & Licenças */}
+            {/* Customer assets */}
             <section className="space-y-4">
                 <div className="flex items-center justify-between">
                     <h3 className="text-body-ui font-black text-foreground tracking-normal flex items-center gap-2">
                         <Laptop className="h-4 w-4 text-primary" />
-                        Equipamentos e Licenças ({assets.length})
+                        {vocabulary.assetPlural} ({assets.length})
                     </h3>
                     <Button variant="outline" size="sm" className="h-8 text-metadata-ui font-bold" onClick={() => { setEditingAsset(null); setIsAssetModalOpen(true); }}>
                         <Plus className="h-3.5 w-3.5 mr-1" /> Cadastrar Ativo
@@ -155,7 +158,7 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
                 </div>
 
                 {assets.length === 0 ? (
-                    <EmptyState text="Nenhum equipamento/licença" />
+                    <EmptyState text={`Nenhum registro: ${vocabulary.assetPlural.toLowerCase()}`} />
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {assets.map(asset => (
@@ -163,7 +166,7 @@ export function PostSalesTab({ accountId, getAssets, getContracts }: PostSalesTa
                                 <div className="flex justify-between items-start mb-2">
                                     <div>
                                         <p className="font-bold text-body-ui truncate">{asset.name_model}</p>
-                                        <p className="text-metadata-ui text-muted-foreground font-black tracking-normal">{asset.manufacturer} • {asset.type}</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-black tracking-normal">{asset.manufacturer} • {assetTypeLabel(vocabulary, asset.type)}</p>
                                     </div>
                                     <span className={`text-metadata-ui font-black px-2 py-0.5 rounded-full ${
                                         asset.status === 'active' ? 'bg-success/10 text-success-readable' : 'bg-warning/10 text-warning-readable'

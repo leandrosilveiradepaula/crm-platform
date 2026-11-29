@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Pencil, Trash2, Package, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/utils/format';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProductsTableProps {
     products: Product[];
@@ -16,14 +17,15 @@ interface ProductsTableProps {
 const formatBRL = (value: number | undefined) => formatCurrency(value ?? 0);
 
 export function ProductsTable({ products, onEdit, onDelete, onDuplicate }: ProductsTableProps) {
+    const vocabulary = useVocabulary();
     return (
         <div role="region" aria-label="Tabela de produtos" tabIndex={0} data-qa-region="directory-table" className="min-w-0 max-w-full overflow-x-auto focus-ring bg-card border border-border rounded-[var(--radius-panel)]">
             <table aria-label="Produtos" className="w-full min-w-[var(--ds-directory-table-min-width)] text-body-ui">
                 <thead>
                     <tr className="border-b border-border bg-muted/30">
                         <th scope="col" className="text-left px-4 py-3 text-label-ui font-semibold text-foreground">Produto</th>
-                        <th scope="col" className="text-left px-4 py-3 text-label-ui font-semibold text-foreground">SKU</th>
-                        <th scope="col" className="text-left px-4 py-3 text-label-ui font-semibold text-foreground">Fabricante</th>
+                        <th scope="col" className="text-left px-4 py-3 text-label-ui font-semibold text-foreground">{vocabulary.productCodeShort}</th>
+                        <th scope="col" className="text-left px-4 py-3 text-label-ui font-semibold text-foreground">{vocabulary.manufacturer}</th>
                         <th scope="col" className="text-left px-4 py-3 text-label-ui font-semibold text-foreground">Categoria</th>
                         <th scope="col" className="px-4 py-3 text-right text-label-ui font-semibold text-foreground">Ações</th>
                     </tr>

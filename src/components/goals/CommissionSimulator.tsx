@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { TrendingUp, Info } from 'lucide-react';
 import { ThemeCurrencyInput } from '@/components/ui/theme/ThemeComponents';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { productLineLabel } from '@/config/vocabulary';
 
 interface SimulatorUser {
     id: string;
@@ -17,6 +19,7 @@ interface CommissionSimulatorProps {
 }
 
 export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: CommissionSimulatorProps) => {
+    const vocabulary = useVocabulary();
     const [projectedSales, setProjectedSales] = useState<string>('');
     const [marginPercent, setMarginPercent] = useState<string>(defaultMargin.toString());
     const [selectedProductType, setSelectedProductType] = useState<'hardware' | 'software' | 'services'>('hardware');
@@ -56,9 +59,9 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
     }, [projectedSales, marginPercent, effectiveRate]);
 
     const productTypes = [
-        { key: 'hardware', label: 'Hardware', tone: 'primary' },
-        { key: 'software', label: 'Software', tone: 'info' },
-        { key: 'services', label: 'Serviços', tone: 'warning' },
+        { key: 'hardware', label: vocabulary.lineHardware, tone: 'primary' },
+        { key: 'software', label: vocabulary.lineSoftware, tone: 'info' },
+        { key: 'services', label: vocabulary.lineService, tone: 'warning' },
     ] as const;
     const productToneClasses = {
         primary: 'bg-primary/10 border-primary/20 text-primary',
@@ -190,7 +193,7 @@ export const CommissionSimulator = ({ user, defaultMargin = 50, onClose }: Commi
                     <div className="flex items-start gap-3 p-4 bg-primary/5 rounded-[var(--radius-panel)] border border-primary/10 min-h-[96px] items-center">
                         <Info className="h-5 w-5 text-primary shrink-0 mt-0.5" />
                         <p className="ds-type-metadata text-primary/80 leading-relaxed">
-                            O cálculo aplica a taxa específica ({effectiveRate.toFixed(1)}%) para <strong>{selectedProductType === 'hardware' ? 'Hardware' : selectedProductType === 'software' ? 'Software' : 'Serviços'}</strong> {isNewClient && '+ Bônus de Cliente Novo'} sobre a margem de lucro.
+                            O cálculo aplica a taxa específica ({effectiveRate.toFixed(1)}%) para <strong>{productLineLabel(vocabulary, selectedProductType === 'hardware' || selectedProductType === 'software' ? selectedProductType : 'services')}</strong> {isNewClient && '+ Bônus de Cliente Novo'} sobre a margem de lucro.
                         </p>
                     </div>
                 </div>

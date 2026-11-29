@@ -34,7 +34,7 @@ export async function POST(request: Request) {
         const today = new Date().toLocaleDateString('pt-BR');
 
         const prompt = `
-Você é um Diretor Comercial Sênior da IBM/Lenovo com 20 anos de experiência em vendas consultivas B2B de alta tecnologia.
+Você é um Diretor Comercial Sênior com 20 anos de experiência em vendas consultivas B2B.
 Sua missão é atuar como um "Deal Doctor" (Médico de Oportunidades), analisando friamente a saúde deste negócio e fornecendo recomendações cirúrgicas para acelerar o fechamento.
 
 DADOS DA OPORTUNIDADE:

@@ -9,6 +9,8 @@ import { formatCurrency } from '@/utils/analytics';
 import { toast } from 'sonner';
 import type { Proposal } from '@/types/proposal';
 import { ProposalCoverPage } from '@/components/proposals/ProposalCoverPage';
+import { VocabularyProvider } from '@/components/providers/VocabularyProvider';
+import { resolveVocabulary } from '@/config/vocabulary';
 import { ProposalOverviewPage } from '@/components/proposals/ProposalOverviewPage';
 import { ProposalHardwarePage } from '@/components/proposals/ProposalHardwarePage';
 import { ProposalSoftwarePage } from '@/components/proposals/ProposalSoftwarePage';
@@ -113,7 +115,7 @@ export default function PublicProposalPage() {
     const isSigned = proposal.status === 'signed';
 
     return (
-        <>
+        <VocabularyProvider vocabulary={resolveVocabulary((proposal as { vocabulary?: unknown }).vocabulary)}>
             <main data-slot="public-proposal" className="min-h-screen bg-background py-6 sm:py-12 px-3 sm:px-4">
                 <div className="max-w-4xl mx-auto">
                     {/* Header Card */}
@@ -275,6 +277,6 @@ export default function PublicProposalPage() {
                 proposalTitle={proposal.title}
                 companyName={(proposal as any).company || (proposal as any).customer_name}
             />
-        </>
+        </VocabularyProvider>
     );
 }

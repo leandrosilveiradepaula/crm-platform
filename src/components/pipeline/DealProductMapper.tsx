@@ -11,7 +11,7 @@ interface DealProductMapperProps {
 
 const FIELD_LABELS = {
     name: 'Nome do Produto (Obrigatório)',
-    sku: 'SKU / Part Number',
+    sku: 'Código / SKU',
     cost: 'Preço/Custo Unitário',
     quantity: 'Quantidade',
 };

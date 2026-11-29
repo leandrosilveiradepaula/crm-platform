@@ -16,8 +16,11 @@ import {
     Filter
 } from 'lucide-react';
 import { SalesOrderDetails } from './SalesOrderDetails';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { supplierPaidLabel } from '@/config/vocabulary';
 
 export const SalesOrderList: React.FC = () => {
+    const vocabulary = useVocabulary();
     const [orders, setOrders] = useState<SalesOrder[]>([]);
     const [loading, setLoading] = useState(true);
     const [selectedOrder, setSelectedOrder] = useState<SalesOrder | null>(null);
@@ -58,7 +61,7 @@ export const SalesOrderList: React.FC = () => {
             case 'nf_emitida': return 'NF Emitida';
             case 'entregue': return 'Entregue';
             case 'cliente_pagou': return 'Cliente Pagou';
-            case 'distribuidor_pagou': return 'Distr. Pagou';
+            case 'distribuidor_pagou': return supplierPaidLabel(vocabulary);
             case 'comissao_paga': return 'Comissão Paga';
             default: return 'Pedido Gerado';
         }
@@ -151,7 +154,7 @@ export const SalesOrderList: React.FC = () => {
                         <option value="nf_emitida">NF Emitida</option>
                         <option value="entregue">Entregue</option>
                         <option value="cliente_pagou">Cliente Pagou</option>
-                        <option value="distribuidor_pagou">Distr. Pagou</option>
+                        <option value="distribuidor_pagou">{supplierPaidLabel(vocabulary)}</option>
                         <option value="comissao_paga">Comissão Paga</option>
                     </select>
                     <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">

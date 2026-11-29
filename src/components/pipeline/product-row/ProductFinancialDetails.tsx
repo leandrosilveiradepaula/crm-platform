@@ -14,6 +14,7 @@ import { calculateDealCommission } from '@/utils/commissionCalculator';
 import { updateDeal } from '@/app/(dashboard)/pipeline/actions';
 import type { ProductItem } from '../SortableProductRow';
 import { hasValidPresentInUsdExchangeRate } from './presentInUsd';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProductFinancialDetailsProps {
     product: ProductItem;
@@ -44,6 +45,7 @@ export function ProductFinancialDetails({
     onEnableEdit,
     details
 }: ProductFinancialDetailsProps) {
+    const vocabulary = useVocabulary();
     // Law of Demeter: Avoid chaining deep object props in render
     const getOwnerFirstName = (owner: any) => {
         if (!owner) return 'Vendedor';
@@ -239,8 +241,8 @@ export function ProductFinancialDetails({
                                             onChange={e => handleUpdateProduct(product.id, 'category', e.target.value)}
                                         >
                                             <option value="">Selecione...</option>
-                                            {['Hardware', 'Software', 'Licenciamento', 'Serviço', 'Produto']
-                                                .concat(product.category && !['Hardware', 'Software', 'Licenciamento', 'Serviço', 'Produto'].includes(product.category) ? [product.category] : [])
+                                            {[...vocabulary.dealLineCategories]
+                                                .concat(product.category && !vocabulary.dealLineCategories.includes(product.category) ? [product.category] : [])
                                                 .map(cat => (
                                                     <option key={cat} value={cat}>{cat}</option>
                                                 ))
@@ -276,7 +278,7 @@ export function ProductFinancialDetails({
 
                                 {/* Distributor Selector */}
                                 <div>
-                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">Distribuidor</p>
+                                    <p className="text-metadata-ui font-bold text-muted-foreground tracking-normal mb-1.5">{vocabulary.supplier}</p>
                                     {isEditing ? (
                                         <select
                                             className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-2 py-1.5 text-metadata-ui font-bold text-foreground focus:ring-1 focus:ring-primary outline-none truncate h-8"
@@ -339,12 +341,12 @@ export function ProductFinancialDetails({
                                             value={product.billing_type || 'indirect'}
                                             onChange={e => handleUpdateProduct(product.id, 'billing_type', e.target.value)}
                                         >
-                                            <option value="direct">Revenda (faturamento próprio)</option>
-                                            <option value="indirect">Direto (Distribuidor)</option>
+                                            <option value="direct">{vocabulary.billingOwn}</option>
+                                            <option value="indirect">{vocabulary.billingSupplier}</option>
                                         </select>
                                     ) : (
                                         <div className="w-full bg-background border border-input rounded-[var(--radius-panel)] px-3 py-2 text-metadata-ui font-bold text-muted-foreground h-[34px] flex items-center">
-                                            {product.billing_type === 'indirect' ? 'Direto (Distribuidor)' : 'Revenda (faturamento próprio)'}
+                                            {product.billing_type === 'indirect' ? vocabulary.billingSupplier : vocabulary.billingOwn}
                                         </div>
                                     )}
                                 </div>

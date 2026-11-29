@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
 
 export interface PipelineStage {
     id: string;
@@ -59,6 +60,35 @@ export class SettingsService {
 
         if (error) return { success: false, error: 'Não foi possível salvar as configurações da organização.' };
         return { success: true };
+    }
+
+    /** Business vocabulary (preset + overrides), sanitized; never throws. */
+    static async getVocabularySettings(organizationId: string): Promise<ReturnType<typeof sanitizeVocabularySettings>> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', 'vocabulary')
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+
+        return sanitizeVocabularySettings(error || !data ? null : data.value);
+    }
+
+    static async saveVocabularySettings(organizationId: string, settings: VocabularySettings) {
+        const supabase = createAdminClient();
+        const value = sanitizeVocabularySettings(settings);
+        const { error } = await supabase
+            .from('app_settings')
+            .upsert({
+                key: 'vocabulary',
+                value,
+                organization_id: organizationId,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'organization_id,key' });
+
+        if (error) return { success: false, error: 'Não foi possível salvar o vocabulário da organização.' };
+        return { success: true, value };
     }
 
     static async getPipelineStages(organizationId: string): Promise<PipelineStage[]> {

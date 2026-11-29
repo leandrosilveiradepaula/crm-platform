@@ -32,6 +32,14 @@ Limites: schema reconstruído não confirmado contra dump da origem; lane hosped
 
 Telas renderizadas localmente com Supabase real (CLI via Docker Hub, `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`) e dados sintéticos. Causa: herança da origem com peso 900, espaçamento negativo e caixa alta com espaçamento largo em ~620 pontos. Correção: tokens do DS (`--ds-type-strong/heavy-weight` 700; tracking mais contido), `tracking-[0.xem]` arbitrários trocados por `tracking-widest`, caixa alta removida fora de cabeçalhos de tabela e dos modelos de documento de proposta. Dashboard: líderes mostravam UUID (sem nome do responsável) e oportunidades recentes sem empresa (contrato de dados divergente do widget); corrigidos.
 
+## 28/11/2026 — vocabulário configurável por organização (Claude Code)
+
+Bloco pós-importação, branch `claude/project-thread-40sws4` a partir da main com PR #1 mesclada. Termos de revenda de TI (hardware/software/licenças/distribuidor/fabricante/part number/IBM/Lenovo) passam por `src/config/vocabulary.ts`: modelos `generic` (padrão) e `it_reseller` (termos da origem), sobrescritas por organização em `app_settings` chave `vocabulary`, editadas em Configurações → Vocabulário (ação auditada `vocabulary.save`, permissão `settings:manage_organization`). Só rótulos mudam; valores armazenados (`Distribuidor`, `Fabricante`, `distribuidor_pagou`, chaves hardware/software, tipos de ativo) e regras de classificação/comissão ficam iguais. Detalhes, telas e pendências: `docs/handoff/VOCABULARY.md`.
+
+Achados herdados não corrigidos: estoque simulado aleatório na busca de produtos (`distributorConnect.ts`), validade fixa "25 de março de 2025" no estudo de preços web, exemplos de TI em prompts de IA de proposta/especificação, proposta pública sem marca da organização.
+
+Testes de server actions carregam módulos sem alias `@/`: módulos importados por `settings/actions.ts`, `SettingsService` e `productClassification` usam import relativo para `config/vocabulary`.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

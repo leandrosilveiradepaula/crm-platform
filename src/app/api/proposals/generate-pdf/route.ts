@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { resolveOrganizationBrand } from '@/config/brand';
+import { resolveVocabulary } from '@/config/vocabulary';
+import { SettingsService } from '@/services/SettingsService';
 import { requireSessionContext } from '@/lib/auth-server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { renderToBuffer } from '@react-pdf/renderer';
@@ -75,6 +77,9 @@ export async function POST(request: Request) {
             console.warn('[ProposalGeneratePdfRoute] organization theme fetch failed');
         }
 
+        // Organization vocabulary (labels only); falls back to neutral terms
+        const orgVocabulary = resolveVocabulary(await SettingsService.getVocabularySettings(organizationId).catch(() => null));
+
         // Generate proposal number
         const { data: proposalNumber } = await supabase
             .rpc('get_next_proposal_number', { p_organization_id: organizationId });
@@ -114,6 +119,7 @@ export async function POST(request: Request) {
             themePrimary: orgTheme.theme_primary || undefined,
             themeAccent: orgTheme.theme_accent || undefined,
             brand: orgBrand,
+            vocabulary: orgVocabulary,
         });
         const pdfBuffer = await renderToBuffer(element as any);
 

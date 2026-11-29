@@ -217,12 +217,12 @@ Estamos à disposição para esclarecer qualquer dúvida e ajustar a proposta co
 Aguardo seu retorno.
 
 Atenciosamente,
-Equipe IBM/Lenovo`;
+Equipe Comercial`;
 };
 
 export const runCRMConsultantChat = async (history: { role: string, content: string }[], context: string): Promise<string> => {
     // Mock chat response - TODO: migrate to backend for full AI chat capabilities
-    return "Olá! Sou o Watson AI. Para habilitar respostas inteligentes, configure a integração com o backend. Por enquanto, você pode usar o Command Bar (Ctrl+K) para buscar informações do CRM.";
+    return "Olá! Sou o Assistente IA. Para habilitar respostas inteligentes, configure a integração com o backend. Por enquanto, você pode usar o Command Bar (Ctrl+K) para buscar informações do CRM.";
 };
 
 /**

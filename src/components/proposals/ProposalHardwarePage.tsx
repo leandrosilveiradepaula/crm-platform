@@ -4,6 +4,7 @@ import React from 'react';
 import type { Deal, DealProduct } from '@/types/deal';
 import { ProposalHardwareProduct } from './ProposalHardwareProduct';
 import { isSoftware, isHardware, isSupport, isService, getClassificationLabel } from '@/utils/productClassification';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProposalHardwarePageProps {
     deal: Deal;
@@ -15,19 +16,21 @@ interface ProposalHardwarePageProps {
 }
 
 // Visual config per group type helper
-const getGroupStyles = (label: string, primary: string, accent: string) => {
-    const defaultStyles: Record<string, { color: string; accent: string }> = {
-        'Hardware & Infraestrutura': { color: primary, accent: primary },
-        'Suporte & Garantia': { color: proposalDocumentPrimitives.violet600, accent: proposalDocumentPrimitives.violet600 },
-        'Serviços Profissionais': { color: proposalDocumentPrimitives.emerald600, accent: proposalDocumentPrimitives.emerald600 },
-        'Geral': { color: proposalDocumentPrimitives.slate500, accent: proposalDocumentPrimitives.slate500 },
+type ProductGroupKey = 'hardware' | 'support' | 'services' | 'general';
+
+const getGroupStyles = (group: ProductGroupKey, primary: string, accent: string) => {
+    const defaultStyles: Record<ProductGroupKey, { color: string; accent: string }> = {
+        hardware: { color: primary, accent: primary },
+        support: { color: proposalDocumentPrimitives.violet600, accent: proposalDocumentPrimitives.violet600 },
+        services: { color: proposalDocumentPrimitives.emerald600, accent: proposalDocumentPrimitives.emerald600 },
+        general: { color: proposalDocumentPrimitives.slate500, accent: proposalDocumentPrimitives.slate500 },
     };
-    return defaultStyles[label] || defaultStyles['Geral'];
+    return defaultStyles[group] || defaultStyles.general;
 };
 
 // Renders a compact group separator bar
-function GroupSeparator({ label, primaryColor, accentColor }: { label: string, primaryColor: string, accentColor: string }) {
-    const style = getGroupStyles(label, primaryColor, accentColor);
+function GroupSeparator({ label, group, primaryColor, accentColor }: { label: string, group: ProductGroupKey, primaryColor: string, accentColor: string }) {
+    const style = getGroupStyles(group, primaryColor, accentColor);
     return (
         <div style={{
             display: 'flex',
@@ -81,9 +84,10 @@ function TechnicalSummaryGrid({ specs, primaryColor }: { specs: Array<{ label: s
     );
 }
 
-type RenderItem = { type: 'header'; label: string } | { type: 'product'; product: DealProduct } | { type: 'grid'; specs: Array<{ label: string; value: string }> };
+type RenderItem = { type: 'header'; label: string; group: ProductGroupKey } | { type: 'product'; product: DealProduct } | { type: 'grid'; specs: Array<{ label: string; value: string }> };
 
 export function ProposalHardwarePage({ deal, simplifiedProductNames = {}, themePrimary, themeAccent, brand = DEFAULT_ORGANIZATION_BRAND, layout = 'portrait' }: ProposalHardwarePageProps & { layout?: 'portrait' | 'landscape' }) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -134,7 +138,7 @@ export function ProposalHardwarePage({ deal, simplifiedProductNames = {}, themeP
     const renderItems: RenderItem[] = [];
 
     if (hw.length > 0) {
-        renderItems.push({ type: 'header', label: 'Hardware & Infraestrutura' });
+        renderItems.push({ type: 'header', label: vocabulary.lineHardwareGroup, group: 'hardware' });
         if (allHighlightedSpecs.length > 0) {
             renderItems.push({ type: 'grid', specs: allHighlightedSpecs });
         }
@@ -142,12 +146,12 @@ export function ProposalHardwarePage({ deal, simplifiedProductNames = {}, themeP
     }
 
     if (support.length > 0) {
-        renderItems.push({ type: 'header', label: 'Suporte & Garantia' });
+        renderItems.push({ type: 'header', label: vocabulary.lineSupport, group: 'support' });
         support.forEach(product => renderItems.push({ type: 'product', product }));
     }
 
     if (services.length > 0) {
-        renderItems.push({ type: 'header', label: 'Serviços Profissionais' });
+        renderItems.push({ type: 'header', label: 'Serviços Profissionais', group: 'services' });
         services.forEach(product => renderItems.push({ type: 'product', product }));
     }
 
@@ -197,11 +201,13 @@ export function ProposalHardwarePage({ deal, simplifiedProductNames = {}, themeP
         p.category?.toLowerCase().includes('server')
     );
 
-    let sectionTitle = "Infraestrutura de Hardware e Servidores";
-    if (hasStorage && hasServers) sectionTitle = "Infraestrutura de Storage e Servidores";
-    else if (hasStorage) sectionTitle = "Infraestrutura de Storage";
-    else if (hasServers) sectionTitle = "Infraestrutura de Servidores";
-    else if (hw.length === 0 && (services.length > 0 || support.length > 0)) sectionTitle = "Serviços & Suporte Ténico";
+    // Storage/server specific titles belong to the IT reseller vocabulary only.
+    const itReseller = vocabulary.preset === 'it_reseller';
+    let sectionTitle = itReseller ? "Infraestrutura de Hardware e Servidores" : vocabulary.lineHardwareGroup;
+    if (itReseller && hasStorage && hasServers) sectionTitle = "Infraestrutura de Storage e Servidores";
+    else if (itReseller && hasStorage) sectionTitle = "Infraestrutura de Storage";
+    else if (itReseller && hasServers) sectionTitle = "Infraestrutura de Servidores";
+    else if (hw.length === 0 && (services.length > 0 || support.length > 0)) sectionTitle = "Serviços & Suporte Técnico";
 
 
     return (
@@ -278,7 +284,7 @@ export function ProposalHardwarePage({ deal, simplifiedProductNames = {}, themeP
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {pageItems.map((item, idx) => {
                             if (item.type === 'header') {
-                                return <GroupSeparator key={`header-${idx}`} label={item.label} primaryColor={primaryColor} accentColor={accentColor} />;
+                                return <GroupSeparator key={`header-${idx}`} label={item.label} group={item.group} primaryColor={primaryColor} accentColor={accentColor} />;
                             }
                             if (item.type === 'grid') {
                                 return <TechnicalSummaryGrid key={`grid-${idx}`} specs={item.specs} primaryColor={primaryColor} />;

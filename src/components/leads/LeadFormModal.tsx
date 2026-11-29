@@ -8,6 +8,7 @@ import { Lead } from '@/types/lead';
 import { ThemeInput, ThemeLabel, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { useDialogBackgroundInert } from '@/components/ui/useDialogBackgroundInert';
 import { createLead, updateLead } from '@/app/(dashboard)/leads/actions';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface LeadFormModalProps {
     isOpen: boolean;
@@ -16,6 +17,7 @@ interface LeadFormModalProps {
 }
 
 export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
+    const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
     const formId = useId();
     useDialogBackgroundInert(isOpen);
@@ -28,6 +30,16 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
         interest: '',
         status: 'Novo'
     });
+
+    // Interest options follow the organization's product lines. A value saved
+    // earlier with a different wording stays selectable.
+    const interestOptions = Array.from(new Set([
+        vocabulary.lineHardware,
+        vocabulary.lineSoftware,
+        vocabulary.lineService,
+        vocabulary.lineSupport,
+        ...(formData.interest ? [formData.interest] : []),
+    ]));
 
     useEffect(() => {
         if (lead) {
@@ -150,11 +162,9 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
                             onChange={(e) => setFormData({ ...formData, interest: e.target.value })}
                         >
                             <option value="" className="bg-popover text-popover-foreground">Selecione...</option>
-                            <option value="Servidores IBM Power" className="bg-popover text-popover-foreground">Servidores IBM Power</option>
-                            <option value="Storage IBM FlashSystem" className="bg-popover text-popover-foreground">Storage IBM FlashSystem</option>
-                            <option value="Lenovo ThinkPad" className="bg-popover text-popover-foreground">Lenovo ThinkPad</option>
-                            <option value="Lenovo Servers (ThinkSystem)" className="bg-popover text-popover-foreground">Lenovo Servers (ThinkSystem)</option>
-                            <option value="Serviços Gerenciados" className="bg-popover text-popover-foreground">Serviços Gerenciados</option>
+                            {interestOptions.map(option => (
+                                <option key={option} value={option} className="bg-popover text-popover-foreground">{option}</option>
+                            ))}
                         </ThemeSelect>
                     </div>
 

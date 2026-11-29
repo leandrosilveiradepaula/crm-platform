@@ -23,8 +23,10 @@ import {
     ResponsiveContainer,
     Cell
 } from 'recharts';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 export const PurchaseOrderManager: React.FC = () => {
+    const vocabulary = useVocabulary();
     const { fetchPurchaseOrders, updatePurchaseOrder, loading } = usePurchaseOrders();
     const [orders, setOrders] = useState<PurchaseOrder[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
@@ -202,7 +204,7 @@ export const PurchaseOrderManager: React.FC = () => {
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
                     <input
                         type="text"
-                        placeholder="Buscar por distribuidor, deal, SKU ou ID..."
+                        placeholder={`Buscar por ${vocabulary.supplier.toLowerCase()}, deal, ${vocabulary.productCodeShort.toLowerCase()} ou ID...`}
                         value={searchTerm}
                         onChange={e => setSearchTerm(e.target.value)}
                         className="w-full bg-card border border-border rounded-[var(--radius-panel)] pl-10 pr-4 py-3 text-foreground focus:ring-2 focus:ring-info/50 focus:border-info/50 transition-all font-medium placeholder:text-muted-foreground shadow-control-ui"
@@ -240,7 +242,7 @@ export const PurchaseOrderManager: React.FC = () => {
                         <thead className="bg-muted sticky top-0 z-10">
                             <tr>
                                 <th className="px-6 py-4 text-left text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">ID / Data</th>
-                                <th className="px-6 py-4 text-left text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">Distribuidor</th>
+                                <th className="px-6 py-4 text-left text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">{vocabulary.supplier}</th>
                                 <th className="px-6 py-4 text-left text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">Venda Relacionada</th>
                                 <th className="px-6 py-4 text-left text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">Status</th>
                                 <th className="px-6 py-4 text-left text-metadata-ui font-semibold text-muted-foreground uppercase tracking-wider">Previsão Entrega</th>

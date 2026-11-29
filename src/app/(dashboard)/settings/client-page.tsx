@@ -9,6 +9,8 @@ import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { UsersSettings } from '@/components/settings/UsersSettings';
 import { SecurityTab } from '@/components/settings/SecurityTab';
 import { AuditLogTab } from '@/components/settings/AuditLogTab';
+import { VocabularySettings } from '@/components/settings/VocabularySettings';
+import type { sanitizeVocabularySettings } from '@/config/vocabulary';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -18,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { 
     Settings, Shield, Users, Kanban, Save, Loader2, 
-    Building2, Mail, Palette, Database 
+    Building2, Mail, Palette, Database, BookText
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from 'next-themes';
@@ -308,7 +310,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
     );
 }
 
-export function SettingsClientPage({ initialOrgSettings, initialStages }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[] }) {
+export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings> }) {
     const { can } = usePermissions();
 
     return (
@@ -325,6 +327,9 @@ export function SettingsClientPage({ initialOrgSettings, initialStages }: { init
                     </TabsTrigger>
                     <TabsTrigger value="branding">
                         <Palette className="h-4 w-4" /> Identidade
+                    </TabsTrigger>
+                    <TabsTrigger value="vocabulary">
+                        <BookText className="h-4 w-4" /> Vocabulário
                     </TabsTrigger>
                     <TabsTrigger value="profile">
                         <Settings className="h-4 w-4" /> Perfil
@@ -346,6 +351,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages }: { init
                 <div className="min-h-[600px] rounded-[var(--radius-panel)] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
                     <TabsContent value="general" className="mt-0 outline-none"><GeneralSettings initial={initialOrgSettings} /></TabsContent>
                     <TabsContent value="branding" className="mt-0 outline-none"><BrandingSettings initial={initialOrgSettings} /></TabsContent>
+                    <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
                     <TabsContent value="pipeline" className="mt-0 outline-none"><PipelineSettings /></TabsContent>
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
