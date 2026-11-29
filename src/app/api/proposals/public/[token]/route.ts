@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sanitizeVocabularySettings } from '@/config/vocabulary';
 
 export async function GET(
     request: NextRequest,
@@ -52,7 +53,20 @@ export async function GET(
             products: data.products_json ?? data.products,
         };
 
-        return NextResponse.json(mappedData);
+        // Business vocabulary of the proposal's organization: display labels
+        // only, the same ones the document already shows to the recipient.
+        let vocabularySettings: unknown = null;
+        if (typeof data.organization_id === 'string' && data.organization_id) {
+            const { data: setting } = await supabase
+                .from('app_settings')
+                .select('value')
+                .eq('organization_id', data.organization_id)
+                .eq('key', 'vocabulary')
+                .maybeSingle();
+            vocabularySettings = setting?.value ?? null;
+        }
+
+        return NextResponse.json({ ...mappedData, vocabulary: sanitizeVocabularySettings(vocabularySettings) });
     } catch {
         console.error('[PublicProposalRoute] public proposal fetch failed');
         return NextResponse.json(

@@ -149,7 +149,7 @@ export const AiAssistant = ({ isOpen, onClose, initialQuery }: AiAssistantProps)
             />
 
             {/* Sidebar */}
-            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-label="Watson AI" aria-modal="true" className={cn(
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-label="Assistente IA" aria-modal="true" className={cn(
                 "fixed top-0 right-0 h-full w-full sm:w-[400px] bg-background shadow-overlay-ui z-50 transform transition-transform duration-300 ease-in-out border-l border-border flex flex-col",
                 isOpen ? 'translate-x-0' : 'translate-x-full'
             )}>
@@ -160,7 +160,7 @@ export const AiAssistant = ({ isOpen, onClose, initialQuery }: AiAssistantProps)
                             <Bot className="h-6 w-6 text-primary-foreground" />
                         </div>
                         <div>
-                            <h2 className="font-bold text-section-title">IBM Watson AI</h2>
+                            <h2 className="font-bold text-section-title">Assistente IA</h2>
                             <p className="text-metadata-ui text-primary-foreground flex items-center gap-1">
                                 <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
                                 Online e pronto para ajudar
@@ -172,8 +172,8 @@ export const AiAssistant = ({ isOpen, onClose, initialQuery }: AiAssistantProps)
                         variant="ghost"
                         size="icon"
                         className="text-primary-foreground hover:text-primary-foreground hover:bg-primary-foreground/10"
-                        aria-label="Fechar Watson AI"
-                        title="Fechar Watson AI"
+                        aria-label="Fechar Assistente IA"
+                        title="Fechar Assistente IA"
                     >
                         <X className="h-6 w-6" />
                     </Button>
@@ -251,20 +251,20 @@ export const AiAssistant = ({ isOpen, onClose, initialQuery }: AiAssistantProps)
                             onChange={(e) => setInputValue(e.target.value)}
                             onKeyPress={(e) => e.key === 'Enter' && handleSend()}
                             placeholder="Faça uma pergunta sobre seus leads..."
-                            aria-label="Mensagem para Watson AI"
+                            aria-label="Mensagem para Assistente IA"
                             className="w-full pr-12 bg-muted/50 border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-foreground placeholder:text-muted-foreground"
                         />
                         <button
                             onClick={() => handleSend()}
                             disabled={!inputValue.trim() || isTyping}
-                            aria-label="Enviar mensagem ao Watson AI"
+                            aria-label="Enviar mensagem ao Assistente IA"
                             className="absolute right-2 p-1.5 bg-primary text-primary-foreground rounded-[var(--radius-control)] hover:bg-primary/90 disabled:opacity-50 disabled:hover:bg-primary transition-colors"
                         >
                             <Send className="h-4 w-4" />
                         </button>
                     </div>
                     <p className="text-center text-metadata-ui text-muted-foreground mt-2">
-                        O Watson AI pode cometer erros. Verifique informações importantes.
+                        O Assistente IA pode cometer erros. Verifique informações importantes.
                     </p>
                 </div>
             </div>

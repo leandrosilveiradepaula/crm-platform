@@ -1,5 +1,6 @@
 
 import jsPDF from 'jspdf';
+import { DEFAULT_VOCABULARY } from '@/config/vocabulary';
 
 interface AcceptanceTermData {
     dealTitle: string;
@@ -8,6 +9,8 @@ interface AcceptanceTermData {
     technicalLeadName?: string;
     date: string;
     checklist: Record<string, boolean>;
+    /** Organization vocabulary labels for checklist keys; defaults below. */
+    checklistLabels?: Record<string, string>;
 }
 
 export const generateAcceptanceTermPDF = (data: AcceptanceTermData) => {
@@ -56,11 +59,12 @@ export const generateAcceptanceTermPDF = (data: AcceptanceTermData) => {
     doc.setFont('helvetica', 'normal');
 
     const checklistLabels: Record<string, string> = {
-        'licenses_generated': 'Licenças Geradas',
-        'hardware_shipped': 'Hardware Enviado / Entregue',
+        'licenses_generated': DEFAULT_VOCABULARY.handoverLicenses,
+        'hardware_shipped': DEFAULT_VOCABULARY.handoverShipped,
         'access_credentials_created': 'Credenciais de Acesso Criadas',
         'onboarding_scheduled': 'Onboarding Agendado',
-        'documentation_sent': 'Documentação Técnica Enviada'
+        'documentation_sent': 'Documentação Técnica Enviada',
+        ...data.checklistLabels,
     };
 
     Object.entries(data.checklist).forEach(([key, value]) => {

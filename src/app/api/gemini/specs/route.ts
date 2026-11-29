@@ -24,7 +24,7 @@ export async function POST(request: Request) {
         ).join('\n\n');
 
         const prompt = `
-Tarefa: Atuar como Especialista em Hardware IBM/Lenovo.
+Tarefa: Atuar como Especialista em especificações técnicas de produtos.
 Analise a lista de produtos abaixo e extraia/organize as especificações técnicas MAIS IMPORTANTES para uma proposta comercial.
 
 PRODUTOS:

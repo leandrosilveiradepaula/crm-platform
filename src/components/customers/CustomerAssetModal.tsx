@@ -7,6 +7,7 @@ import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import type { CustomerAsset, ServiceContract } from '@/types/postSales';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface CustomerAssetModalProps {
     open: boolean;
@@ -18,6 +19,7 @@ interface CustomerAssetModalProps {
 }
 
 export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contracts, onSave }: CustomerAssetModalProps) {
+    const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
     
     // Form State
@@ -58,7 +60,7 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
         e.preventDefault();
         
         if (!nameModel.trim() || !manufacturer.trim()) {
-            toast.error('Preencha os campos obrigatórios: Fabricante e Modelo.');
+            toast.error(`Preencha os campos obrigatórios: ${vocabulary.manufacturer} e Modelo.`);
             return;
         }
 
@@ -77,7 +79,7 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
             };
 
             await onSave(payload);
-            toast.success(asset ? 'Equipamento/Licença atualizado.' : 'Equipamento/Licença cadastrado com sucesso!');
+            toast.success(asset ? `${vocabulary.asset}: registro atualizado.` : `${vocabulary.asset}: registro cadastrado com sucesso!`);
             onOpenChange(false);
         } catch (error: any) {
             toast.error(error.message || 'Erro ao salvar ativo.');
@@ -90,7 +92,7 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-[500px]">
                 <DialogHeader>
-                    <DialogTitle>{asset ? 'Editar Equipamento/Licença' : 'Cadastrar Equipamento/Licença'}</DialogTitle>
+                    <DialogTitle>{asset ? `Editar ${vocabulary.asset}` : `Cadastrar ${vocabulary.asset}`}</DialogTitle>
                     <DialogDescription>
                         Preencha os dados do equipamento ou licença de software que o cliente possui.
                     </DialogDescription>
@@ -106,9 +108,9 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
                                 value={type}
                                 onChange={(e) => setType(e.target.value as any)}
                             >
-                                <option value="hardware">Equipamento (Hardware)</option>
-                                <option value="software_license">Licença de Software</option>
-                                <option value="cloud_subscription">Assinatura Cloud</option>
+                                <option value="hardware">{vocabulary.assetTypeHardware}</option>
+                                <option value="software_license">{vocabulary.assetTypeSoftware}</option>
+                                <option value="cloud_subscription">{vocabulary.assetTypeSubscription}</option>
                             </ThemeSelect>
                         </div>
                         <div className="space-y-2">
@@ -129,10 +131,10 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
                     <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-2">
                             <label className="text-metadata-ui font-bold tracking-normal text-muted-foreground">
-                                Fabricante *
+                                {vocabulary.manufacturer} *
                             </label>
                             <ThemeInput
-                                placeholder="Ex: Dell, Microsoft"
+                                placeholder={vocabulary.manufacturer}
                                 value={manufacturer}
                                 onChange={(e) => setManufacturer(e.target.value)}
                                 required
@@ -143,7 +145,7 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
                                 Modelo / Título *
                             </label>
                             <ThemeInput
-                                placeholder="Ex: PowerEdge R740"
+                                placeholder="Ex: Modelo X"
                                 value={nameModel}
                                 onChange={(e) => setNameModel(e.target.value)}
                                 required
@@ -153,10 +155,10 @@ export function CustomerAssetModal({ open, onOpenChange, asset, accountId, contr
 
                     <div className="space-y-2">
                         <label className="text-metadata-ui font-bold tracking-normal text-muted-foreground">
-                            Nº de Série ou Chave de Licença
+                            {vocabulary.assetSerial}
                         </label>
                         <ThemeInput
-                            placeholder="S/N ou License Key"
+                            placeholder={vocabulary.assetSerial}
                             value={serialOrKey}
                             onChange={(e) => setSerialOrKey(e.target.value)}
                         />

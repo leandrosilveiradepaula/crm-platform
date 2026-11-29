@@ -45,13 +45,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { FilterBar } from '@/components/layout/FilterBar';
 import { ThemeInput } from '@/components/ui/theme/ThemeComponents';
 import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { supplierPaidLabel } from '@/config/vocabulary';
 
-const STATUS_CONFIG = {
+const BASE_STATUS_CONFIG = {
     pedido_gerado: { label: 'Pedido Gerado', color: 'bg-primary/10 text-primary', icon: FileText },
     nf_emitida: { label: 'NF Emitida', color: 'bg-info-subtle text-muted-foreground', icon: FileCheck },
     entregue: { label: 'Entregue', color: 'bg-warning-subtle text-warning-readable', icon: Truck },
     cliente_pagou: { label: 'Cliente Pagou', color: 'bg-success-subtle text-success-readable', icon: CreditCard },
-    distribuidor_pagou: { label: 'Distr. Pagou', color: 'bg-primary/10 text-primary', icon: DollarSign },
+    distribuidor_pagou: { label: 'Distribuidor pagou', color: 'bg-primary/10 text-primary', icon: DollarSign },
     comissao_paga: { label: 'Comissão Paga', color: 'bg-success-subtle text-success-readable', icon: CheckCircle2 },
 };
 
@@ -64,6 +66,8 @@ interface OrdersTabProps {
 }
 
 export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReload, initialFilter }: OrdersTabProps) {
+    const vocabulary = useVocabulary();
+    const STATUS_CONFIG = { ...BASE_STATUS_CONFIG, distribuidor_pagou: { ...BASE_STATUS_CONFIG.distribuidor_pagou, label: supplierPaidLabel(vocabulary) } };
     const [filterStatus, setFilterStatus] = useState<SalesOrder['status'] | 'active' | null>(
         (initialFilter as any) || null
     );
@@ -318,7 +322,7 @@ export function OrdersTab({ orders, onStatusUpdate, onInstallmentUpdate, onReloa
                                                 onClick={(e) => e.stopPropagation()}
                                                 className={`text-metadata-ui font-black ${order.billing_entity === OWN_BILLING_ENTITY_VALUE ? 'border-primary/50 text-primary bg-primary/5' : 'border-muted-foreground/30'}`}
                                             >
-                                                {order.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : 'Distribuidor'}
+                                                {order.billing_entity === OWN_BILLING_ENTITY_VALUE ? OWN_BILLING_LABEL : vocabulary.supplier}
                                             </Badge>
                                         </td>
                                         <td className="px-5 py-3 font-black text-body-ui tracking-tight">

@@ -85,7 +85,7 @@ export function Header({ onMenuClick, isMobileMenuOpen = false, isSidebarCollaps
                     size="icon"
                     onClick={() => setIsAiOpen(true)}
                     className="text-primary hover:bg-accent"
-                    title="Watson AI"
+                    title="Assistente IA"
                 >
                     <Bot className="h-5 w-5" />
                 </Button>

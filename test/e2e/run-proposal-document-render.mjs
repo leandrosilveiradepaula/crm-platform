@@ -131,7 +131,23 @@ try {
   assert.equal(results[0].pages, results[1].pages, 'Changing brand colors must not alter pagination');
   assert.equal(results[0].text, results[1].text, 'Changing brand colors must not alter proposal values or text');
   assert.equal(proposalDocumentBand(variants[1].accent, variants[1].primary), 'linear-gradient(90deg, #A84C21 0%, #234B6B 100%)');
-  const report = { sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), result: 'PASS', sectionCount: 8, variants: results.map(({ text, ...result }) => result), currencyTotals: 'PASS', rasterBrandColors: 'PASS', textAndPaginationUnchanged: 'PASS' };
+
+  // Organization vocabulary changes headings only: same pages and values.
+  const { resolveVocabulary } = await vite.ssrLoadModule('/src/config/vocabulary.ts');
+  const itPdf = join(output, 'vocabulary-it-reseller.pdf');
+  await writeFile(itPdf, await renderToBuffer(React.createElement(ProposalPdfDocument, { ...fixture, vocabulary: resolveVocabulary({ preset: 'it_reseller' }) })));
+  const itText = norm(execFileSync('pdftotext', ['-layout', itPdf, '-'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  const itPages = Number(execFileSync('pdfinfo', [itPdf], { encoding: 'utf8' }).match(/^Pages:\s+(\d+)$/m)?.[1]);
+  assert.equal(itPages, results[0].pages, 'Changing vocabulary must not alter pagination');
+  for (const marker of ['QASERVIDOR', 'QALICENCA', 'QASUPORTE', '2.468,00', '2,000.00', '900,00']) {
+    assert.ok(itText.includes(marker), 'it_reseller vocabulary missing rendered text/value: ' + marker);
+  }
+  const lower = (value) => value.toLocaleLowerCase('pt-BR');
+  assert.ok(lower(itText).includes('hardware & infraestrutura'), 'it_reseller vocabulary heading missing');
+  assert.ok(lower(itText).includes('licenciamento'), 'it_reseller software heading missing');
+  assert.ok(lower(results[0].text).includes('licenças e assinaturas'), 'default vocabulary software heading missing');
+  assert.ok(!lower(results[0].text).includes('infraestrutura'), 'default vocabulary must not use IT reseller headings');
+  const report = { sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), result: 'PASS', sectionCount: 8, variants: results.map(({ text, ...result }) => result), currencyTotals: 'PASS', rasterBrandColors: 'PASS', textAndPaginationUnchanged: 'PASS', vocabularyHeadingsOnly: 'PASS' };
   await writeFile(join(output, 'results.json'), JSON.stringify(report, null, 2) + '\n');
   console.log('CRM_PROPOSAL_RENDER=' + JSON.stringify(report));
 } finally {

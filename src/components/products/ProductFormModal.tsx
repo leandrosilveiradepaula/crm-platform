@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { type Product } from '@/types/product';
 import { useRouter } from 'next/navigation';
 import { invalidateProductsCache } from '@/hooks/useProducts';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 interface ProductFormModalProps {
     open: boolean;
@@ -38,15 +39,11 @@ const iconOptions = [
     { label: 'Mobile', icon: Smartphone, value: 'Smartphone' },
 ];
 
-const defaultSubcategories: Record<string, string[]> = {
-    'Hardware': ['Servidores', 'Storage', 'Networking', 'Dispositivos de Usuário', 'Periféricos'],
-    'Software': ['Sistema Operacional', 'Banco de Dados', 'Middleware', 'Segurança', 'Aplicações'],
-    'Serviço': ['Consultoria', 'Implementação', 'Suporte', 'Gerenciamento', 'Treinamento'],
-    'Suporte': ['Garantia', 'Manutenção', 'Consultoria', 'Assistência Técnica', 'Atualização'],
-};
 
 export function ProductFormModal({ open, onOpenChange, product, existingBrands, existingCategories, existingSubcategories = {}, registeredManufacturers = [] }: ProductFormModalProps) {
     const router = useRouter();
+    const vocabulary = useVocabulary();
+    const defaultCategory = vocabulary.catalogCategories[0] || '';
     const [loading, setLoading] = useState(false);
 
     // Merge brands from products with manufacturers from Accounts
@@ -57,7 +54,7 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
 
     // Form State
     const [formData, setFormData] = useState<Partial<Product>>({
-        name: '', category: 'Hardware', subcategory: '', brand: '', description: '', sku: '', icon: 'Server',
+        name: '', category: defaultCategory, subcategory: '', brand: '', description: '', sku: '', icon: 'Server',
         show_sku_on_proposal: true
     });
 
@@ -79,14 +76,14 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
             // Check subcategory logic strictly if needed, usually just relying on category match
         } else {
             setFormData({
-                name: '', category: 'Hardware', subcategory: '', brand: '', description: '', sku: '', icon: 'Server',
+                name: '', category: defaultCategory, subcategory: '', brand: '', description: '', sku: '', icon: 'Server',
                 show_sku_on_proposal: true
             });
             setIsCustomBrand(false);
             setIsCustomCategory(false);
             setIsCustomSubcategory(false);
         }
-    }, [product, open, existingBrands, existingCategories, registeredManufacturers]);
+    }, [product, open, existingBrands, existingCategories, registeredManufacturers, defaultCategory]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -111,7 +108,7 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
 
     // Merge hardcoded defaults with subcategories already saved in the DB for the selected category
     const currentSubcategories = Array.from(new Set([
-        ...(defaultSubcategories[formData.category || 'Hardware'] || []),
+        ...(vocabulary.catalogSubcategories[formData.category || defaultCategory] || []),
         ...(existingSubcategories[formData.category || ''] || []),
         // Always include the product's own subcategory (supports single-product subcategories)
         ...(formData.subcategory ? [formData.subcategory] : [])
@@ -143,24 +140,24 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
                                     value={formData.name}
                                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                     required
-                                    placeholder="Ex: ThinkPad X1 Carbon"
+                                    placeholder="Ex: Produto Modelo X"
                                 />
                             </div>
                             <div className="space-y-1">
-                                <ThemeLabel>SKU / Part Number</ThemeLabel>
+                                <ThemeLabel>{vocabulary.productCode}</ThemeLabel>
                                 <ThemeInput
                                     value={formData.sku}
                                     onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                                     className="font-mono"
                                     required
-                                    placeholder="Ex: 20U9001BUS"
+                                    placeholder="Ex: ABC-123"
                                 />
                             </div>
                         </div>
                         <div className="flex items-center justify-between p-3 bg-muted/30 rounded-[var(--radius-panel)] border border-border/50">
                             <div className="space-y-0.5">
-                                <ThemeLabel className="mb-0">Exibir SKU na Proposta</ThemeLabel>
-                                <p className="text-metadata-ui text-muted-foreground">O SKU/Partnumber será visível na tabela de investimentos da proposta PDF e no portal.</p>
+                                <ThemeLabel className="mb-0">Exibir {vocabulary.productCodeShort} na Proposta</ThemeLabel>
+                                <p className="text-metadata-ui text-muted-foreground">O {vocabulary.productCode} será visível na tabela de investimentos da proposta PDF e no portal.</p>
                             </div>
                             <Switch
                                 checked={formData.show_sku_on_proposal !== false}
@@ -201,9 +198,7 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
                                         </SelectTrigger>
                                         <SelectContent className="bg-popover border-border text-popover-foreground">
                                             {existingCategories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                                            {!existingCategories.includes('Hardware') && <SelectItem value="Hardware">Hardware</SelectItem>}
-                                            {!existingCategories.includes('Software') && <SelectItem value="Software">Software</SelectItem>}
-                                            {!existingCategories.includes('Serviço') && <SelectItem value="Serviço">Serviço</SelectItem>}
+                                            {vocabulary.catalogCategories.filter(c => !existingCategories.includes(c)).map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                                             <SelectItem value="__NEW__" className="text-primary font-bold">+ Nova Categoria</SelectItem>
                                         </SelectContent>
                                     </Select>
@@ -248,13 +243,13 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
 
                         {/* Brand */}
                         <div className="space-y-1">
-                            <ThemeLabel>Fabricante</ThemeLabel>
+                            <ThemeLabel>{vocabulary.manufacturer}</ThemeLabel>
                             {isCustomBrand ? (
                                 <div className="flex gap-2">
                                     <ThemeInput
                                         value={formData.brand}
                                         onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                                        placeholder="Novo fabricante..."
+                                        placeholder={`Nome (${vocabulary.manufacturer.toLowerCase()})...`}
                                     />
                                     <Button type="button" variant="outline" size="sm" onClick={() => setIsCustomBrand(false)} className="bg-muted text-foreground border-border hover:bg-muted/80 h-[34px]">Listar</Button>
                                 </div>
@@ -275,7 +270,7 @@ export function ProductFormModal({ open, onOpenChange, product, existingBrands, 
                                     </SelectTrigger>
                                     <SelectContent className="bg-popover border-border text-popover-foreground">
                                         {allAvailableBrands.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}
-                                        <SelectItem value="__NEW__" className="text-primary font-bold">+ Novo Fabricante</SelectItem>
+                                        <SelectItem value="__NEW__" className="text-primary font-bold">+ Adicionar {vocabulary.manufacturer.toLowerCase()}</SelectItem>
                                     </SelectContent>
                                 </Select>
                             )}

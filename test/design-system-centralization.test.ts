@@ -331,7 +331,7 @@ describe('Central design system — source propagation and strict migrated famil
     expect(dialog).toContain('aria-label="Título da oportunidade"');
     const partners = read('src/components/pipeline/tabs/PartnersTab.tsx');
     expect(partners).toContain('role="region"');
-    expect(partners).toContain('aria-label="Parceiros e distribuidores da oportunidade"');
+    expect(partners).toContain('aria-label={`Parceiros e ${vocabulary.supplierPlural.toLowerCase()} da oportunidade`}');
     expect(partners).toContain('tabIndex={0}');
     expect(partners).toContain('focus-visible:ring-2 focus-visible:ring-ring');
     const qa = read('test/e2e/run-authenticated-smoke.mjs');

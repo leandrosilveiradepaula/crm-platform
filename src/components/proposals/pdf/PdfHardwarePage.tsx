@@ -1,5 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
 import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { DEFAULT_VOCABULARY, splitAccentTitle, usesItResellerVocabulary, type BusinessVocabulary } from '@/config/vocabulary';
 import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
@@ -14,9 +15,12 @@ interface PdfHardwarePageProps {
     pdfColors: PdfColors;
     pdfStyles: any;
     brand?: OrganizationBrand;
+    vocabulary?: BusinessVocabulary;
 }
 
-export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND }: PdfHardwarePageProps) {
+export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND, vocabulary = DEFAULT_VOCABULARY }: PdfHardwarePageProps) {
+    const itReseller = usesItResellerVocabulary(vocabulary);
+    const [titleLead, titleAccent] = itReseller ? ['Infraestrutura &', 'Hardware'] : splitAccentTitle(vocabulary.lineHardwareGroup);
     const hardwareProducts = products.filter(p =>
         (isHardware(p) || isSupport(p) || isService(p)) && p.is_visible_on_proposal !== false
     );
@@ -57,7 +61,7 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
         }
     });
 
-    const renderProductList = (items: any[], title: string, color: string) => {
+    const renderProductList = (items: any[], title: string, color: string, showSpecGrid = false) => {
         if (items.length === 0) return null;
 
         const showSkuColumn = items.some(p => p.show_sku_on_proposal !== false && !!p.sku);
@@ -77,7 +81,7 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
                 </View>
 
                 {/* Technical Summary Grid (The "GRID") specifically for Hardware */}
-                {title === 'Hardware & Infraestrutura' && allHighlightedSpecs.length > 0 && (
+                {showSpecGrid && allHighlightedSpecs.length > 0 && (
                     <View wrap={false} style={{
                         flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12,
                         backgroundColor: proposalDocumentPrimitives.slate100, padding: 10, borderRadius: 10,
@@ -110,7 +114,7 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
                     </View>
                     {showSkuColumn && (
                         <View style={{ width: 80 }}>
-                            <Text style={{ fontSize: 9, fontWeight: 'bold', color: pdfColors.primary, textTransform: 'uppercase' }}>SKU</Text>
+                            <Text style={{ fontSize: 9, fontWeight: 'bold', color: pdfColors.primary, textTransform: 'uppercase' }}>{vocabulary.productCodeShort}</Text>
                         </View>
                     )}
                     <View style={{ width: 40, alignItems: 'center' }}>
@@ -203,11 +207,13 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
                         <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
-                        <Text style={pdfStyles.sectionTitle}>
-                            Infraestrutura &
-                        </Text>
+                        {titleLead ? (
+                            <Text style={pdfStyles.sectionTitle}>
+                                {titleLead}
+                            </Text>
+                        ) : null}
                         <Text style={[pdfStyles.sectionTitle, pdfStyles.sectionTitleAccent, { flexWrap: 'nowrap' }]}>
-                            Hardware
+                            {titleAccent}
                         </Text>
                     </View>
                     <View style={pdfStyles.titleUnderline} />
@@ -215,8 +221,8 @@ export function PdfHardwarePage({ products, simplifiedProductNames = {}, pdfColo
 
 
                 {/* Product Lists */}
-                {renderProductList(hw, 'Hardware & Infraestrutura', pdfColors.primary)}
-                {renderProductList(support, 'Suporte & Garantia', pdfColors.accent)}
+                {renderProductList(hw, vocabulary.lineHardwareGroup, pdfColors.primary, true)}
+                {renderProductList(support, vocabulary.lineSupport, pdfColors.accent)}
                 {renderProductList(services, 'Serviços Profissionais', pdfColors.emerald)}
 
             </View>

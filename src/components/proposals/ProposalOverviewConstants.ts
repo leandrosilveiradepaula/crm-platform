@@ -8,7 +8,7 @@ export const defaultObjectives: ProjectObjective[] = [
     {
         number: '01',
         title: 'Performance Elevada',
-        description: 'Infraestrutura otimizada para máximo desempenho e disponibilidade'
+        description: 'Solução dimensionada para máximo desempenho e disponibilidade'
     },
     {
         number: '02',

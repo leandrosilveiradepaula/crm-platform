@@ -1,6 +1,7 @@
 'use client';
 
 import { useReducer, useMemo, useCallback } from 'react';
+import { DEFAULT_VOCABULARY, usesItResellerVocabulary, type BusinessVocabulary } from '@/config/vocabulary';
 import type { Deal } from '@/types/deal';
 import { isHardware, isSoftware, isSupport } from '@/utils/productClassification';
 
@@ -84,18 +85,18 @@ export type EditorAction =
     | { type: 'SET_ACTIVE_SECTIONS'; sections: SectionId[] }
     | { type: 'UPDATE_BILLING_OVERRIDE'; distributorId: string; override: Partial<BillingOverride> }
     | { type: 'INIT_BILLING_OVERRIDES'; overrides: Record<string, BillingOverride> }
-    | { type: 'RESET'; deal: Deal };
+    | { type: 'RESET'; deal: Deal; vocabulary?: BusinessVocabulary };
 
 // ── Default Texts ─────────────────────────────────────────────────────
 const DEFAULT_DIFFERENTIALS = [
     {
         title: 'Expertise Técnica Comprovada',
-        description: 'Equipe certificada com anos de experiência em infraestrutura crítica e soluções enterprise',
+        description: 'Equipe experiente em projetos de missão crítica e soluções corporativas',
         icon: '🎯',
     },
     {
         title: 'Parcerias Estratégicas',
-        description: 'Relacionamento com os principais fabricantes e distribuidores do mercado',
+        description: 'Relacionamento próximo com os principais parceiros do mercado',
         icon: '🤝',
     },
     {
@@ -121,18 +122,19 @@ function createDefaultTexts(deal: Deal): EditableTexts {
 }
 
 // ── Smart Section Defaults ────────────────────────────────────────────
-function createSmartSections(deal: Deal): SectionDef[] {
+function createSmartSections(deal: Deal, vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY): SectionDef[] {
     const products = deal.deal_products || [];
     const hasSW = products.some(p => isSoftware(p) && p.is_visible_on_proposal !== false);
     const hasHW = products.some(p => (isHardware(p) || isSupport(p)) && p.is_visible_on_proposal !== false);
 
     // Dynamic labels based on product mix
+    const itReseller = usesItResellerVocabulary(vocabulary);
     const hwLabel = hasSW && hasHW
-        ? 'Infraestrutura & Hardware'
+        ? (itReseller ? 'Infraestrutura & Hardware' : vocabulary.lineHardwareGroup)
         : 'Especificação Técnica';
-    const swLabel = hasSW && !hasHW
-        ? 'Soluções & Licenciamento'
-        : 'Software & Licenciamento';
+    const swLabel = itReseller
+        ? (hasSW && !hasHW ? 'Soluções & Licenciamento' : 'Software & Licenciamento')
+        : vocabulary.lineSoftwareGroup;
 
     return [
         { id: 'cover', label: 'Capa', enabled: true },
@@ -286,7 +288,7 @@ function reducer(state: ProposalEditorState, action: EditorAction): ProposalEdit
             };
 
         case 'RESET':
-            return createInitialState(action.deal);
+            return createInitialState(action.deal, action.vocabulary);
 
         default:
             return state;
@@ -294,8 +296,8 @@ function reducer(state: ProposalEditorState, action: EditorAction): ProposalEdit
 }
 
 // ── Initial State Factory ─────────────────────────────────────────────
-function createInitialState(deal: Deal): ProposalEditorState {
-    const smartSections = createSmartSections(deal);
+function createInitialState(deal: Deal, vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY): ProposalEditorState {
+    const smartSections = createSmartSections(deal, vocabulary);
     const firstEnabled = smartSections.find(s => s.enabled);
     return {
         sections: smartSections,
@@ -319,9 +321,9 @@ function createInitialState(deal: Deal): ProposalEditorState {
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────
-export function useProposalEditorState(deal: Deal, initialData?: any) {
+export function useProposalEditorState(deal: Deal, initialData?: any, vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY) {
     const initFn = useCallback((d: Deal) => {
-        const defaultState = createInitialState(d);
+        const defaultState = createInitialState(d, vocabulary);
         if (!initialData) return defaultState;
 
         const merged = { ...defaultState };
@@ -367,7 +369,7 @@ export function useProposalEditorState(deal: Deal, initialData?: any) {
         }
 
         return merged;
-    }, [initialData]);
+    }, [initialData, vocabulary]);
 
     const [state, dispatch] = useReducer(reducer, deal, initFn);
 
@@ -396,7 +398,7 @@ export function useProposalEditorState(deal: Deal, initialData?: any) {
     const setGenerating = useCallback((value: boolean) => dispatch({ type: 'SET_GENERATING', value }), []);
     const updateBillingOverride = useCallback((distributorId: string, override: Partial<BillingOverride>) => dispatch({ type: 'UPDATE_BILLING_OVERRIDE', distributorId, override }), []);
     const initBillingOverrides = useCallback((overrides: Record<string, BillingOverride>) => dispatch({ type: 'INIT_BILLING_OVERRIDES', overrides }), []);
-    const reset = useCallback(() => dispatch({ type: 'RESET', deal }), [deal]);
+    const reset = useCallback(() => dispatch({ type: 'RESET', deal, vocabulary }), [deal, vocabulary]);
 
     const autoOptimize = useCallback(() => {
         const products = deal.deal_products || [];

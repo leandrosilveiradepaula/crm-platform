@@ -1,5 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
 import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { DEFAULT_VOCABULARY, splitAccentTitle, usesItResellerVocabulary, type BusinessVocabulary } from '@/config/vocabulary';
 import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
@@ -16,9 +17,12 @@ interface PdfSoftwarePageProps {
     pdfColors: PdfColors;
     pdfStyles: any;
     brand?: OrganizationBrand;
+    vocabulary?: BusinessVocabulary;
 }
 
-export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwareHighlights, benefitTiles, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND }: PdfSoftwarePageProps) {
+export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwareHighlights, benefitTiles, pdfColors, pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND, vocabulary = DEFAULT_VOCABULARY }: PdfSoftwarePageProps) {
+    const itReseller = usesItResellerVocabulary(vocabulary);
+    const [titleLead, titleAccent] = itReseller ? ['Software &', 'Licenciamento'] : splitAccentTitle(vocabulary.lineSoftwareGroup);
     const rawSoftware = products.filter(p => isSoftware(p) && p.is_visible_on_proposal !== false);
     const softwareProducts = rawSoftware.filter((p, i, self) =>
         i === self.findIndex(t => t.name === p.name)
@@ -44,9 +48,12 @@ export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwar
 
     const highlights = softwareHighlights && softwareHighlights.length > 0
         ? softwareHighlights
-        : [
+        : itReseller ? [
             { title: 'Infraestrutura Hiperconvergente (HCI)', value: 'Consolidação de recursos de computação, armazenamento e rede em uma única plataforma, simplificando a gestão e reduzindo custos operacionais.' },
             { title: 'Automação Inteligente', value: 'Automatização de tarefas de provisionamento, configuração e gerenciamento de recursos, liberando a equipe de TI para atividades estratégicas.' },
+        ] : [
+            { title: 'Implantação Acompanhada', value: 'Ativação e configuração conduzidas pela equipe responsável, com orientação ao time do cliente.' },
+            { title: 'Gestão Simplificada', value: 'Acompanhamento centralizado de vigência, renovações e itens contratados.' },
         ];
 
     // Extract tech specs from main product description
@@ -76,11 +83,13 @@ export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwar
                         <Image src={pdfLogoSource(brand)} style={pdfStyles.logo} />
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6 }}>
-                        <Text style={pdfStyles.sectionTitle}>
-                            Software &
-                        </Text>
+                        {titleLead ? (
+                            <Text style={pdfStyles.sectionTitle}>
+                                {titleLead}
+                            </Text>
+                        ) : null}
                         <Text style={[pdfStyles.sectionTitle, pdfStyles.sectionTitleAccent, { flexWrap: 'nowrap' }]}>
-                            Licenciamento
+                            {titleAccent}
                         </Text>
                     </View>
                     <View style={pdfStyles.titleUnderline} />
@@ -244,7 +253,7 @@ export function PdfSoftwarePage({ products, simplifiedProductNames = {}, softwar
                         }}>
                             <View style={{ width: 4, height: 14, backgroundColor: proposalDocumentPrimitives.green600, borderRadius: 2 }} />
                             <Text style={{ fontSize: 13, fontWeight: 'bold', color: pdfColors.primary, textTransform: 'uppercase' }}>
-                                Itens de Licenciamento Adicional
+                                {itReseller ? 'Itens de Licenciamento Adicional' : `Itens adicionais: ${vocabulary.lineSoftware.toLowerCase()}`}
                             </Text>
                         </View>
                         {softwareProducts.map((p, idx) => (

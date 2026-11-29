@@ -1,5 +1,6 @@
 import { proposalDocumentPrimitives } from '@/design-system/proposal-document-colors';
 import { DEFAULT_ORGANIZATION_BRAND, type OrganizationBrand } from '@/config/brand';
+import { DEFAULT_VOCABULARY, type BusinessVocabulary } from '@/config/vocabulary';
 import { pdfLogoSource } from './pdfBrand';
 import React from 'react';
 import { Page, View, Text, Image } from '@react-pdf/renderer';
@@ -17,6 +18,7 @@ interface PdfCoverPageProps {
     pdfColors: PdfColors;
     pdfStyles: any;
     brand?: OrganizationBrand;
+    vocabulary?: BusinessVocabulary;
 }
 
 export function PdfCoverPage({
@@ -28,7 +30,7 @@ export function PdfCoverPage({
     clientLogo,
     sellerName,
     pdfColors,
-    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND
+    pdfStyles, brand = DEFAULT_ORGANIZATION_BRAND, vocabulary = DEFAULT_VOCABULARY
 }: PdfCoverPageProps) {
     return (
         <Page size="A4" style={[pdfStyles.page, { paddingTop: 0, paddingBottom: 0, paddingLeft: 0, paddingRight: 0 }]}>
@@ -63,7 +65,7 @@ export function PdfCoverPage({
                             marginBottom: 24, lineHeight: 1.2,
                         }}
                     >
-                        {proposalTitle || 'Proposta de Solução de Infraestrutura e Licenciamento'}
+                        {proposalTitle || vocabulary.proposalTitle}
                     </Text>
 
                     {/* Subtitle */}

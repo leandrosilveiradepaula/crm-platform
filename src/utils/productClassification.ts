@@ -1,4 +1,5 @@
 import type { DealProduct } from '@/types/deal';
+import { DEFAULT_VOCABULARY, type BusinessVocabulary } from '../config/vocabulary';
 
 /**
  * Centralized logic for product classification
@@ -94,12 +95,13 @@ export const isHardware = (p: Partial<DealProduct>) => {
 };
 
 /**
- * Returns a human-readable label for the product category based on classification
+ * Returns a human-readable label for the product category based on classification,
+ * worded with the organization's vocabulary (labels only; classification is unchanged)
  */
-export const getClassificationLabel = (p: Partial<DealProduct>): string => {
-    if (isSoftware(p)) return 'Software & Licenças';
-    if (isService(p)) return 'Serviços';
-    if (isSupport(p)) return 'Suporte & Garantia';
-    if (isHardware(p)) return 'Hardware & Infraestrutura';
+export const getClassificationLabel = (p: Partial<DealProduct>, vocabulary: BusinessVocabulary = DEFAULT_VOCABULARY): string => {
+    if (isSoftware(p)) return vocabulary.lineSoftwareGroup;
+    if (isService(p)) return vocabulary.lineService;
+    if (isSupport(p)) return vocabulary.lineSupport;
+    if (isHardware(p)) return vocabulary.lineHardwareGroup;
     return 'Geral';
 };

@@ -30,6 +30,8 @@ import {
     formatProposalDisplayCurrency,
 } from '@/components/proposals/proposalDisplayValues';
 import { sortProductsHierarchically } from '@/utils/productSorting';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { usesItResellerVocabulary } from '@/config/vocabulary';
 
 // Default document palette (matches proposalDocumentPrimitives defaults)
 const COLORS = {
@@ -41,6 +43,7 @@ const COLORS = {
 };
 
 export function useProposalDocx() {
+    const vocabulary = useVocabulary();
     const [generatingDocx, setGeneratingDocx] = useState(false);
 
     const handleDownloadDocx = async (proposal: any, brand: OrganizationBrand = DEFAULT_ORGANIZATION_BRAND) => {
@@ -119,7 +122,7 @@ export function useProposalDocx() {
                         alignment: AlignmentType.LEFT,
                         children: [
                             new TextRun({
-                                text: (editableTexts.proposalTitle || proposal.title || "Proposta de Solução de Infraestrutura e Licenciamento").toUpperCase(),
+                                text: (editableTexts.proposalTitle || proposal.title || vocabulary.proposalTitle).toUpperCase(),
                                 bold: true,
                                 size: 56, // 28pt
                                 color: COLORS.primary,
@@ -395,7 +398,7 @@ export function useProposalDocx() {
                                                         spacing: { before: 120, after: 120 },
                                                         children: [
                                                             new TextRun({ text: simplifiedProductNames[p.name] || p.display_name || p.name, bold: true, size: 20, color: COLORS.text }),
-                                                            new TextRun({ text: p.sku ? `\nSKU: ${p.sku}` : '', size: 16, color: "64748B" })
+                                                            new TextRun({ text: p.sku ? `\n${vocabulary.productCodeShort}: ${p.sku}` : '', size: 16, color: "64748B" })
                                                         ]
                                                     })
                                                 ],
@@ -453,7 +456,7 @@ export function useProposalDocx() {
                             spacing: { before: 400, after: 400 },
                             children: [
                                 new TextRun({ text: "03. ", color: COLORS.accent, bold: true }),
-                                new TextRun({ text: "Software & Licenciamento", color: COLORS.primary, bold: true })
+                                new TextRun({ text: usesItResellerVocabulary(vocabulary) ? "Software & Licenciamento" : vocabulary.lineSoftwareGroup, color: COLORS.primary, bold: true })
                             ]
                         }),
                         ...swProducts.map((p: any) => new Paragraph({
@@ -698,7 +701,7 @@ export function useProposalDocx() {
                         usedDistIds.forEach((distId: any) => {
                             const override = billingOverrides[distId];
                             const productInGroup = mainProducts.find((p: any) => p.distributor_id === distId);
-                            const displayName = override?.selectedBranchName || productInGroup?.distributor_name || "Distribuidor";
+                            const displayName = override?.selectedBranchName || productInGroup?.distributor_name || vocabulary.supplier;
                             const displayCnpj = override?.selectedCnpj || productInGroup?.distributor_cnpj || "";
                             const displayTerms = override?.paymentTerms;
 

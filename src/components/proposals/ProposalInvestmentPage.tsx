@@ -7,6 +7,8 @@ import type { BillingOverride } from '@/hooks/useProposalEditorState';
 import { ProposalInvestmentTable, ProposalInvestmentOptionals } from './ProposalInvestmentComponents';
 import { buildProposalDisplayGroups } from './proposalDisplayValues';
 import { sortProductsHierarchically } from '@/utils/productSorting';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { usesItResellerVocabulary } from '@/config/vocabulary';
 
 interface ProposalInvestmentPageProps {
     deal: Deal;
@@ -20,6 +22,7 @@ interface ProposalInvestmentPageProps {
 }
 
 export function ProposalInvestmentPage({ deal, distributors = [], config, simplifiedProductNames = {}, billingOverrides = {}, themePrimary, themeAccent, brand = DEFAULT_ORGANIZATION_BRAND, layout = 'portrait' }: ProposalInvestmentPageProps & { layout?: 'portrait' | 'landscape' }) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -57,7 +60,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
         const resellerCnpjOverride = resellerProducts.find(p => p.distributor_cnpj && p.distributor_cnpj.length > 5)?.distributor_cnpj;
         
         groups.push({
-            title: `Faturamento Revenda (${brand.displayName})`,
+            title: usesItResellerVocabulary(vocabulary) ? `Faturamento Revenda (${brand.displayName})` : `Faturamento próprio (${brand.displayName})`,
             products: resellerProducts,
             type: 'reseller',
             // Pass the override directly in the group metadata for easier access
@@ -83,7 +86,7 @@ export function ProposalInvestmentPage({ deal, distributors = [], config, simpli
         const dist = dId !== 'no-dist' ? distributors.find(d => d.id === dId) : undefined;
         
         groups.push({
-            title: `Faturamento Direto (${dist?.name || 'Distribuidor'})`,
+            title: usesItResellerVocabulary(vocabulary) ? `Faturamento Direto (${dist?.name || vocabulary.supplier})` : `Faturamento via ${dist?.name || vocabulary.supplier.toLowerCase()}`,
             products: productsInGroup,
             type: 'direct',
             distributor: dist,
@@ -477,6 +480,7 @@ function GroupBillingInfo({ type, distributor, formatCNPJ, productNames = [], bi
 
 // Helper component for Price Study Section
 function PriceStudySection({ themePrimary }: { themePrimary?: string }) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     return (
         <div style={{ marginTop: '20px' }}>
@@ -493,7 +497,7 @@ function PriceStudySection({ themePrimary }: { themePrimary?: string }) {
                 lineHeight: '1.5'
             }}>
                 <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>Validade da Estimativa</div>
-                Este estudo tem validade até o dia <strong>25 de março de 2025</strong>, devido às constantes atualizações de preços por parte dos fabricantes nesse momento do mercado.
+                Este estudo tem validade até o dia <strong>25 de março de 2025</strong>, devido às constantes atualizações de preços por parte de {vocabulary.manufacturerPlural.toLowerCase()} e {vocabulary.supplierPlural.toLowerCase()} nesse momento do mercado.
             </div>
         </div>
     );

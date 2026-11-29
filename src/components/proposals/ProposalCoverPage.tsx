@@ -1,6 +1,7 @@
 import { proposalDocumentPrimitives, proposalDocumentBand } from '@/design-system/proposal-document-colors';
 import { DEFAULT_ORGANIZATION_BRAND, PLATFORM_ASSETS, type OrganizationBrand } from '@/config/brand';
 import React from 'react';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
 // Using inline styles for jsPDF/modern-screenshot compatibility
 export function ProposalCoverPage({
@@ -30,6 +31,7 @@ export function ProposalCoverPage({
     hideValues?: boolean;
     sellerName?: string;
 }) {
+    const vocabulary = useVocabulary();
     const primaryColor = themePrimary || proposalDocumentPrimitives.defaultPrimary;
     const accentColor = themeAccent || proposalDocumentPrimitives.defaultAccent;
     
@@ -104,7 +106,7 @@ export function ProposalCoverPage({
                     lineHeight: '1.3',
                     letterSpacing: '-0.02em'
                 }}>
-                    {mainTitle || "Proposta de Solução de Infraestrutura e Licenciamento"}
+                    {mainTitle || vocabulary.proposalTitle}
                 </h1>
 
                 {/* Subtitle */}

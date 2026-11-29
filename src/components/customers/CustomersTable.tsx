@@ -4,6 +4,8 @@ import { type Account } from '@/types/account';
 import { Button } from '@/components/ui/button';
 import { Pencil, Trash2, Building2, MapPin, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { relationshipTypeLabel } from '@/config/vocabulary';
 
 interface CustomersTableProps {
     accounts: Account[];
@@ -18,6 +20,7 @@ const statusColors: Record<string, string> = {
 };
 
 export function CustomersTable({ accounts, onEdit, onDelete, onView }: CustomersTableProps) {
+    const vocabulary = useVocabulary();
     return (
         <div role="region" aria-label="Tabela de empresas" tabIndex={0} data-qa-region="directory-table" className="min-w-0 max-w-full overflow-x-auto focus-ring bg-card border border-border rounded-[var(--radius-panel)]">
             <table aria-label="Empresas" className="w-full min-w-[var(--ds-directory-table-min-width)] text-body-ui">
@@ -52,7 +55,7 @@ export function CustomersTable({ accounts, onEdit, onDelete, onView }: Customers
                                                 {account.name}
                                             </button>
                                         ) : <p className="font-semibold text-foreground text-body-ui">{account.name}</p>}
-                                        <p className="text-metadata-ui text-muted-foreground font-medium capitalize">{account.relationship_type || 'Cliente'}</p>
+                                        <p className="text-metadata-ui text-muted-foreground font-medium capitalize">{relationshipTypeLabel(vocabulary, account.relationship_type || 'Cliente')}</p>
                                     </div>
                                 </div>
                             </td>

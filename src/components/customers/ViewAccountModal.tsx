@@ -22,6 +22,8 @@ import {
 } from '@/app/(dashboard)/accounts/actions';
 import { PostSalesTab } from '@/components/customers/PostSalesTab';
 import { getAccountAssets, getAccountContracts } from '@/app/(dashboard)/customers/postSalesActions';
+import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import { relationshipTypeLabel } from '@/config/vocabulary';
 
 interface ViewAccountModalProps {
     open: boolean;
@@ -44,6 +46,7 @@ const relationshipColors: Record<string, string> = {
 };
 
 export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAccountModalProps) {
+    const vocabulary = useVocabulary();
     const [activeTab, setActiveTab] = useState('overview');
 
     if (!account) return null;
@@ -83,7 +86,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                                     {account.status || 'Ativo'}
                                 </Badge>
                                 <Badge variant="outline" className={`text-metadata-ui font-black tracking-normal px-2 py-0.5 border-0 ${relationshipColors[account.relationship_type || 'Cliente'] || relationshipColors.Outro}`}>
-                                    {account.relationship_type || 'Cliente'}
+                                    {relationshipTypeLabel(vocabulary, account.relationship_type || 'Cliente')}
                                 </Badge>
                             </div>
                             <div className="flex items-center gap-4 mt-1 text-metadata-ui text-muted-foreground">
@@ -153,7 +156,7 @@ export function ViewAccountModal({ open, onOpenChange, account, onEdit }: ViewAc
                                     <InfoRow label="CNPJ" value={account.cnpj} mono />
                                     <InfoRow label="Inscrição Estadual" value={account.ie} mono />
                                     <InfoRow label="Segmento" value={account.segment} />
-                                    <InfoRow label="Tipo" value={account.relationship_type || 'Cliente'} />
+                                    <InfoRow label="Tipo" value={relationshipTypeLabel(vocabulary, account.relationship_type || 'Cliente')} />
                                     <InfoRow label="Cond. Pagamento" value={account.payment_terms} />
                                 </div>
                             </div>

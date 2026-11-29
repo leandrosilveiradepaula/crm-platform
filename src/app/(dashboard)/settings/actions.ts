@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
+// Relative import: server action tests load this module without path aliases.
+import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
@@ -68,6 +70,25 @@ export async function saveOrgSettings(settings: any) {
     const { organizationId } = await requireAuditedAdminAction('organization.save');
     const result = await SettingsService.saveOrgSettings(organizationId, settings);
     if (result.success) revalidatePath('/settings');
+    return result;
+}
+
+// ─── BUSINESS VOCABULARY ─────────────────────────────────────────────────────
+
+export async function getVocabularySettings() {
+    const { organizationId } = await requireSessionContext();
+    return await SettingsService.getVocabularySettings(organizationId);
+}
+
+export async function getOrganizationVocabulary(): Promise<BusinessVocabulary> {
+    const { organizationId } = await requireSessionContext();
+    return resolveVocabulary(await SettingsService.getVocabularySettings(organizationId));
+}
+
+export async function saveVocabularySettings(settings: VocabularySettings) {
+    const { organizationId } = await requireAuditedAdminAction('vocabulary.save');
+    const result = await SettingsService.saveVocabularySettings(organizationId, settings);
+    if (result.success) revalidatePath('/', 'layout');
     return result;
 }
 
