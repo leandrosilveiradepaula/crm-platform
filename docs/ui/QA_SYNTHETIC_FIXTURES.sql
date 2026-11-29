@@ -19,6 +19,9 @@ DECLARE
   proposal1 uuid;
   sales1 uuid;
   service1 uuid;
+  leadA uuid;
+  conv1 uuid;
+  conv2 uuid;
 BEGIN
   IF to_regclass('crm_qa_internal.tenant_fixture') IS NULL
      OR to_regclass('public.profiles') IS NULL
@@ -80,6 +83,22 @@ BEGIN
     VALUES (org1,'Lead Fictício A','lead-a@example.invalid','Empresa Prospecto Fictícia','Novo','QA'),
            (org1,'Lead Fictício B','lead-b@example.invalid','Empresa Teste Fictícia','Em contato','QA'),
            (org2,'Lead Controle Segregação','segregacao@example.invalid','Empresa Isolada','Novo','QA');
+
+  -- Service inbox: synthetic conversations only (no channel is connected).
+  SELECT id INTO STRICT leadA FROM public.leads WHERE organization_id=org1 AND contact_name='Lead Fictício A';
+  INSERT INTO public.omnichannel_conversations(organization_id,channel,lead_id,status,handled_by,queue,contact_name,contact_phone,unread_count,last_message_at)
+    VALUES (org1,'whatsapp',leadA,'active','agent','Recepção','Lead Fictício A','+55 11 90000-0001',2,now()-interval '5 minutes')
+    RETURNING id INTO conv1;
+  INSERT INTO public.omnichannel_conversations(organization_id,channel,status,handled_by,queue,contact_name,contact_phone,last_message_at)
+    VALUES (org1,'instagram','pending','human','Recepção','Contato Fictício Instagram',NULL,now()-interval '2 hours')
+    RETURNING id INTO conv2;
+  INSERT INTO public.omnichannel_messages(organization_id,conversation_id,direction,sender_type,content,created_at)
+    VALUES (org1,conv1,'inbound','contact','Mensagem fictícia de QA: gostaria de saber os horários.',now()-interval '7 minutes'),
+           (org1,conv1,'outbound','agent','Resposta fictícia do assistente virtual de QA.',now()-interval '6 minutes'),
+           (org1,conv1,'inbound','contact','Conversa Fictícia de Atendimento QA',now()-interval '5 minutes'),
+           (org1,conv2,'inbound','contact','Mensagem fictícia vinda do Instagram.',now()-interval '2 hours');
+  INSERT INTO public.omnichannel_conversations(organization_id,channel,status,handled_by,contact_name,last_message_at)
+    VALUES (org2,'whatsapp','active','agent','Conversa Controle Segregação',now());
 
   INSERT INTO public.pipeline_stages(organization_id,name,color,order_index)
     VALUES (org1,'Lead','#3b82f6',0),(org1,'Qualificação','#eab308',1),

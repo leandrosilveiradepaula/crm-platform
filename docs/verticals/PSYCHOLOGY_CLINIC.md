@@ -20,6 +20,8 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
 
 - Ficha do lead em gaveta lateral (clique ou Enter no cartão): etapa, "Ver conversa", marcar saída ou ganho, contato, origem com campanha/UTM, unidade, interesse e abas Histórico, Tarefas e Notas. Tarefas ficam em `activities.lead_id` e aparecem também em Atividades. Comparação com os prints da Clinia em `docs/ux/CLINIA_LEADS_COMPARISON.md`.
 
+- Central de atendimento (`/atendimento`, menu Operação): três colunas (caixas e filas; lista com busca; conversa aberta). Caixas: todas abertas, minhas, sem responsável, com o assistente, com a equipe, encerradas. Ações: "Atribuir a mim"/liberar, "Assumir do assistente" (pausa o agente e torna a pessoa responsável se ninguém for) e "Devolver ao assistente", encerrar/reabrir, notas internas. Conversas ligadas ao lead (link abre a ficha em `/leads?lead=`). Migration `20261129000100_platform_service_inbox` (conversa sem negócio obrigatório, `lead_id`, `assigned_to`, `queue`, `handled_by`, canal Instagram e chat do site, `sender_type`, ids externos únicos para deduplicar webhooks). Ações exigem `leads:edit` e ficam na organização do usuário. Responder ao contato ainda não existe: depende do WhatsApp oficial conectado (Bloco 3); a tela diz isso.
+
 Pendências conhecidas deste bloco: histórico etapa por etapa ainda não é gravado; responsável é texto livre (`leads.owner`), sem escolha de usuário; conversão de lead ainda cria empresa e oportunidade B2B; movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
 ## Bloco 2 — origem e campanha dos contatos (precisa de contas)

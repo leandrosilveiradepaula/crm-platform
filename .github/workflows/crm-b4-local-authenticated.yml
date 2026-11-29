@@ -95,7 +95,7 @@ jobs:
         run: npm run build
       - name: Install pinned browser QA tools with runtime integrity verification
         run: node scripts/install-isolated-browser-qa.mjs
-      - name: Audit real Next.js pages (four roles, 22-route matrix, mobile/desktop, both themes)
+      - name: Audit real Next.js pages (four roles, 23-route matrix, mobile/desktop, both themes)
         shell: bash
         run: |
           set -euo pipefail

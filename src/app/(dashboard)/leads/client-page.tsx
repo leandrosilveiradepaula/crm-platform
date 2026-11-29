@@ -24,11 +24,12 @@ import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
 interface LeadsClientPageProps {
     initialLeads: Lead[];
     funnel: LeadFunnel;
+    /** Opens this lead's drawer on arrival (link from the service inbox). */
+    initialLeadId?: string;
 }
 
-export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) {
+export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
-    // Kanban moves applied on top of the loaded leads (optimistic, with rollback).
     // Local changes (Kanban moves, notes) applied on top of the loaded leads.
     const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
     const currentLeads = useMemo(
@@ -38,7 +39,7 @@ export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) 
     const patchLead = (leadId: string, patch: Partial<Lead>) =>
         setLeadPatches(current => ({ ...current, [leadId]: { ...current[leadId], ...patch } }));
     const moveLead = createLeadMover(funnel, currentLeads, (leadId, status, lostReason) => patchLead(leadId, { status, lost_reason: lostReason }));
-    const [drawerLeadId, setDrawerLeadId] = useState<string | null>(null);
+    const [drawerLeadId, setDrawerLeadId] = useState<string | null>(initialLeadId && initialLeads.some(lead => lead.id === initialLeadId) ? initialLeadId : null);
     const drawerLead = drawerLeadId ? currentLeads.find(lead => lead.id === drawerLeadId) || null : null;
     const [newLeadStatus, setNewLeadStatus] = useState<string | undefined>(undefined);
     const [searchTerm, setSearchTerm] = useState('');
