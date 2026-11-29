@@ -32,6 +32,13 @@ não inclui o schema `storage`, então políticas de storage aparecem como
 Os arquivos da origem ficam em `.schema-compare/` (ignorado pelo Git). Não
 versionar dumps nem fotografias da origem.
 
+**Parte 5 (complementar).** `partes/5_codigo_funcoes.sql` traz o código-fonte
+das funções que só existem na origem ou que diferem, os gatilhos em
+`auth.users` e a configuração dos buckets. Serve para revisão e porte; a
+comparação a ignora. Atenção: o catálogo da origem guarda o código com CRLF,
+então o `body_md5` da parte 4 difere mesmo com o código igual. Para funções,
+confira pelo código-fonte da parte 5, sem `\r`.
+
 ## 2. Estrutura do destino
 
 ```bash

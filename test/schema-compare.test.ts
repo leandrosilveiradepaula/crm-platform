@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { compareSnapshots, countDifferences, mergeSnapshots, parseSnapshot, renderReport, RECONSTRUCTED_TABLES, SECTIONS } from '../scripts/schema-compare/compare.mjs';
 
 const partsDir = 'scripts/schema-compare/partes';
-const parts = readdirSync(partsDir).filter((f) => f.endsWith('.sql')).sort();
+const allParts = readdirSync(partsDir).filter((f) => f.endsWith('.sql')).sort();
+const parts = allParts.filter((f) => /^[1-4]_/.test(f));
 
 const base = () => ({
     format: 'crm-platform-schema-snapshot/1',
@@ -28,8 +29,9 @@ const base = () => ({
 describe('schema comparison tooling', () => {
     it('split catalog queries are read-only, never read application rows, and cover every section once', () => {
         expect(parts).toHaveLength(4);
+        expect(allParts).toContain('5_codigo_funcoes.sql');
         const covered: string[] = [];
-        for (const f of parts) {
+        for (const f of allParts) {
             const sql = readFileSync(`${partsDir}/${f}`, 'utf8');
             // Ignore comments and string literals (regexes mention CREATE INDEX/TRIGGER).
             const code = sql.replace(/--.*$/gm, '').replace(/'(?:[^']|'')*'/g, "''");
@@ -37,6 +39,7 @@ describe('schema comparison tooling', () => {
             expect(code).not.toMatch(/\bFROM\s+(public|crm_internal|service_desk)\./i);
             expect(code).not.toMatch(/information_schema\.(role_|table_|column_)/i);
             expect(code.trim().endsWith('AS snapshot;')).toBe(true);
+            if (!parts.includes(f)) continue;
             for (const m of sql.matchAll(/^\s*'([a-z_]+)', COALESCE\(/gm)) covered.push(m[1]);
         }
         expect(covered.sort()).toEqual(SECTIONS.map(([s]: [string]) => s).sort());
@@ -111,5 +114,36 @@ describe('schema comparison tooling', () => {
 
     it('identical snapshots have no differences', () => {
         expect(countDifferences(compareSnapshots(base(), base()))).toBe(0);
+    });
+});
+
+describe('origin alignment migrations', () => {
+    const align = readFileSync('supabase/migrations/20261029000000_platform_align_with_origin_schema.sql', 'utf8');
+    const routines = readFileSync('supabase/migrations/20261029000100_platform_restore_origin_routines.sql', 'utf8');
+
+    it('keep tenant isolation: global origin uniques become per-organization uniques', () => {
+        for (const col of ['cnpj', 'sku', 'provider', 'key']) {
+            expect(align).toMatch(new RegExp(`UNIQUE \\(organization_id, ${col}\\)`));
+            expect(align).not.toMatch(new RegExp(`'UNIQUE \\(${col}\\)'`));
+        }
+    });
+
+    it('ports the origin-only routines with tenant-safe writes and no anon execution', () => {
+        for (const fn of ['update_updated_at_column', 'calculate_deal_health', 'handle_deal_won_gamification',
+            'handle_new_user', 'is_manager', 'is_admin_or_manager', 'log_activity']) {
+            expect(routines).toContain(`FUNCTION public.${fn}()`);
+        }
+        expect(routines).toContain('INSERT INTO public.user_scores (user_id, organization_id,');
+        expect(routines).toContain('INSERT INTO public.audit_logs (organization_id,');
+        expect(routines).toContain("REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon");
+        expect(routines).toContain('CREATE TRIGGER on_auth_user_created');
+    });
+
+    it('carries no hard-coded company e-mail or origin identifiers', () => {
+        for (const sql of [align, routines]) {
+            expect(sql).not.toMatch(/[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z.]+/i);
+            expect(sql).not.toMatch(/b4366e33/);
+        }
+        expect(routines).toContain("'email', p.email,");
     });
 });

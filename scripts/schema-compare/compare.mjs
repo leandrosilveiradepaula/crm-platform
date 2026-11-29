@@ -102,7 +102,10 @@ export function loadSnapshot(target) {
     ? readdirSync(target).filter((f) => /\.(json|csv)$/i.test(f)).sort().map((f) => path.join(target, f))
     : [target];
   if (!files.length) throw new Error(`Nenhum arquivo .json/.csv em ${target}`);
-  return mergeSnapshots(files.map((f) => {
+  // A parte 5 (código de funções) é material de revisão, não fotografia.
+  const snapshots = files.filter((f) => !readFileSync(f, 'utf8').includes('crm-platform-function-sources/1'));
+  if (!snapshots.length) throw new Error(`Nenhuma fotografia em ${target}`);
+  return mergeSnapshots(snapshots.map((f) => {
     try { return parseSnapshot(readFileSync(f, 'utf8')); }
     catch (error) { throw new Error(`${f}: ${error.message}`); }
   }));

@@ -44,6 +44,10 @@ Testes de server actions carregam módulos sem alias `@/`: módulos importados p
 
 Ferramenta `scripts/schema-compare/`: `partes/*.sql` (somente leitura, catálogo, hash de corpos), `snapshot.sh` (só banco local), `load-dump.sh` (dump só de estrutura num Supabase local vazio), `compare.mjs` (relatório). Validada por ida e volta no destino (0 diferenças fora das políticas de storage, ausentes de `supabase db dump`). Destino migrado: 63 tabelas em `public`, `crm_internal` e `service_desk`, 740 colunas, 92 políticas. Pedida ao proprietário a exportação de estrutura do Supabase da origem (opção A: SQL Editor). A consulta única deu timeout de conexão no SQL Editor (29/11); substituída por 4 consultas leves em `scripts/schema-compare/partes/` (sem `information_schema`, grants via `aclexplode`), com resultado idêntico no destino. Comparação real e correções pendentes dessa exportação; arquivos da origem ficam em `.schema-compare/`, fora do Git.
 
+## 29/11/2026 — banco real da origem conferido (Claude Code)
+
+Proprietário exportou as partes 1 a 5 (consulta única dava timeout no SQL Editor). 455 diferenças antes, 276 depois, todas deliberadas (`docs/handoff/SCHEMA_COMPARISON.md`). Migrations `20261029000000_platform_align_with_origin_schema.sql` (78 colunas, tipos, defaults, NOT NULL, checks, FKs, índices da origem; UNIQUE globais viraram por organização) e `20261029000100_platform_restore_origin_routines.sql` (7 rotinas que só existiam no banco: saúde do negócio, gamificação, perfil no cadastro em `auth.users`, papéis, auditoria de perfis, `updated_at`; bucket `documents`). Achados: 4 tabelas usadas pelo código não existem na origem (listas de preço, modelos de e-mail); a migration de storage de notas fiscais nunca foi aplicada na origem; RPC da sala do negócio tinha e-mail fixo da Infodive (agora e-mail do responsável). Decisão em aberto: `deals.expected_close_date` mantido `date` (origem `timestamptz`). Arquivos da origem em `.schema-compare/`, fora do Git.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.
