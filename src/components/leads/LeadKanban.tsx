@@ -151,44 +151,49 @@ function LeadKanbanCard({ lead, index, lostReasonMissing, onOpen }: LeadKanbanCa
                 <article
                     ref={provided.innerRef}
                     {...provided.draggableProps}
-                    {...provided.dragHandleProps}
-                    aria-label={`Lead ${name}. Enter abre a ficha; espaço move o cartão.`}
                     data-qa-lead-card={lead.id}
                     onClick={() => onOpen(lead)}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpen(lead); }
-                    }}
-                    className={`cursor-pointer rounded-[var(--radius-control)] border border-border bg-card p-3 shadow-[var(--shadow-card)] outline-none transition-[box-shadow,border-color] hover:border-primary/30 focus-visible:ring-2 focus-visible:ring-ring ${snapshot.isDragging ? 'shadow-card-ui ring-2 ring-primary/30' : ''}`}
+                    className={`relative cursor-pointer rounded-[var(--radius-control)] border border-border bg-card shadow-[var(--shadow-card)] transition-[box-shadow,border-color] hover:border-primary/30 ${snapshot.isDragging ? 'shadow-card-ui ring-2 ring-primary/30' : ''}`}
                 >
-                    <div className="flex items-start justify-between gap-2">
-                        <p className="min-w-0 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{name}</p>
-                        {age === 0 && <span className="shrink-0 rounded-full border border-border bg-surface-subtle px-1.5 ds-type-label text-muted-foreground">Novo</span>}
-                    </div>
-
-                    <div className="mt-1.5 space-y-1 ds-type-label text-muted-foreground">
-                        {detail && <p className="flex items-center gap-1.5 [overflow-wrap:anywhere]"><User aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{detail}</p>}
-                        {source && <p className="flex items-center gap-1.5 [overflow-wrap:anywhere]"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{source}</p>}
-                        {lostReasonMissing && <p className="text-destructive-readable">Falta registrar o motivo</p>}
-                        {lead.lost_reason && <p>Motivo: {lead.lost_reason}</p>}
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                        <span className="ds-type-label text-muted-foreground">{age === null ? '' : age === 0 ? 'Chegou hoje' : `Há ${age} ${age === 1 ? 'dia' : 'dias'}`}</span>
-                        <div className="flex items-center gap-1.5">
-                            {whatsapp && (
-                                <a
-                                    href={`https://wa.me/${whatsapp}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={(event) => event.stopPropagation()}
-                                    aria-label={`Abrir conversa de WhatsApp com ${name}`}
-                                    className="focus-ring flex size-6 items-center justify-center rounded-full border border-border text-muted-foreground hover:text-foreground"
-                                >
-                                    <MessageCircle className="h-3.5 w-3.5" />
-                                </a>
-                            )}
-                            {owner && <span title={lead.owner || ''} className="flex size-6 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}</span>}
+                    {/* The drag handle holds no interactive children (axe nested-interactive). */}
+                    <div
+                        {...provided.dragHandleProps}
+                        aria-label={`Lead ${name}. Enter abre a ficha; espaço move o cartão.`}
+                        data-qa-lead-card-handle=""
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpen(lead); }
+                        }}
+                        className="rounded-[var(--radius-control)] p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        <div className="flex items-start justify-between gap-2">
+                            <p className="min-w-0 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{name}</p>
+                            {age === 0 && <span className="shrink-0 rounded-full border border-border bg-surface-subtle px-1.5 ds-type-label text-muted-foreground">Novo</span>}
                         </div>
+
+                        <div className="mt-1.5 space-y-1 ds-type-label text-muted-foreground">
+                            {detail && <p className="flex items-center gap-1.5 [overflow-wrap:anywhere]"><User aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{detail}</p>}
+                            {source && <p className="flex items-center gap-1.5 [overflow-wrap:anywhere]"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{source}</p>}
+                            {lostReasonMissing && <p className="text-destructive-readable">Falta registrar o motivo</p>}
+                            {lead.lost_reason && <p>Motivo: {lead.lost_reason}</p>}
+                        </div>
+
+                        <p className="mt-2 min-h-6 pr-16 ds-type-label leading-6 text-muted-foreground">{age === null ? '' : age === 0 ? 'Chegou hoje' : `Há ${age} ${age === 1 ? 'dia' : 'dias'}`}</p>
+                    </div>
+
+                    <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+                        {whatsapp && (
+                            <a
+                                href={`https://wa.me/${whatsapp}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(event) => event.stopPropagation()}
+                                aria-label={`Abrir conversa de WhatsApp com ${name}`}
+                                className="focus-ring flex size-6 items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                            >
+                                <MessageCircle className="h-3.5 w-3.5" />
+                            </a>
+                        )}
+                        {owner && <span title={lead.owner || ''} className="flex size-6 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}</span>}
                     </div>
                 </article>
             )}
