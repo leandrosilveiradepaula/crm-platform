@@ -64,6 +64,20 @@ export class LeadService {
         return data;
     }
 
+    /**
+     * A lead created by an integration (lead ads, WhatsApp). The external
+     * reference makes a repeated delivery a no-op instead of a second lead.
+     */
+    static async createIntegrationLead(organizationId: string, lead: Partial<Lead>, externalRef: string): Promise<'created' | 'duplicate' | 'failed'> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads')
+            .insert([{ ...lead, organization_id: organizationId, external_ref: externalRef }])
+            .select('id,status').single();
+        if (error) return error.code === '23505' ? 'duplicate' : 'failed';
+        await LeadService.recordEvent(organizationId, data.id, { kind: 'created', toStatus: data.status, actorType: 'integration' });
+        return 'created';
+    }
+
     static async updateLead(userId: string, id: string, organizationId: string, updates: Partial<Lead>) {
         const supabase = createAdminClient();
         // Tenant and identity columns never come from the caller.

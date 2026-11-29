@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bot, CheckCircle2, Hand, Inbox, Layers, MessageCircle, RotateCcw, Search, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, Inbox, Layers, MessageCircle, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
-import { addInboxNote, assignInboxConversation, getInboxMessages, setInboxHandler, setInboxStatus } from '@/app/(dashboard)/atendimento/actions';
+import {
+    addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
+} from '@/app/(dashboard)/atendimento/actions';
+import { isInsideCustomerWindow } from '@/config/whatsapp';
 import {
     INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
     countInboxViews, filterInboxConversations, inboxQueues,
@@ -119,6 +122,38 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
         return true;
     };
 
+    /** Team reply on WhatsApp. Writing while the assistant holds the conversation takes it over first. */
+    const sendReply = async (conversation: InboxConversation, text: string) => {
+        if (conversation.handledBy === 'agent') {
+            const taken = await setInboxHandler(conversation.id, 'human');
+            if (!taken.success) { toast.error(taken.error); return false; }
+            patch(conversation.id, { handledBy: 'human', ...(conversation.assignedTo ? {} : { assignedTo: userId, assignedName: userName || 'Você' }) });
+            if (messages[conversation.id]) appendMessage(conversation.id, {
+                id: `local-${Date.now()}`, senderType: 'system', senderName: null, createdAt: new Date().toISOString(),
+                content: 'A equipe assumiu a conversa. O assistente virtual está pausado.',
+            });
+        }
+        const result = await sendInboxReply(conversation.id, text);
+        if (!result.success) { toast.error(result.error); return false; }
+        appendMessage(conversation.id, {
+            id: result.data?.id || `local-${Date.now()}`, senderType: 'human', senderName: userName || 'Você',
+            content: text.trim(), createdAt: result.data?.createdAt || new Date().toISOString(), delivery: 'sent',
+        });
+        patch(conversation.id, { lastMessage: text.trim(), lastMessageAt: new Date().toISOString() });
+        return true;
+    };
+
+    /** Simulator: write as the contact, then show what the assistant did. */
+    const simulateContact = async (conversation: InboxConversation, text: string) => {
+        const result = await simulateContactMessage(conversation.id, text);
+        if (!result.success) { toast.error(result.error); return false; }
+        const [fresh, list] = await Promise.all([getInboxMessages(conversation.id), getInboxConversations().catch(() => null)]);
+        if (fresh.success) setMessages((current) => ({ ...current, [conversation.id]: fresh.data || [] }));
+        if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
+        if (result.data?.agent === 'handed_over') toast.info('O assistente passou a conversa para a equipe.');
+        return true;
+    };
+
     if (conversations.length === 0) {
         return (
             <section data-qa-region="service-inbox" aria-label="Central de atendimento" className="flex min-h-[var(--ds-inbox-min-height)] flex-col items-center justify-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
@@ -126,6 +161,9 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                 <h2 className="ds-type-section-title font-semibold text-foreground">Nenhuma conversa ainda</h2>
                 <p className="max-w-xl ds-type-body text-muted-foreground">
                     As conversas chegam aqui quando o WhatsApp oficial da organização estiver conectado. O assistente virtual responde primeiro e a equipe assume quando precisar.
+                </p>
+                <p className="max-w-xl ds-type-label text-muted-foreground">
+                    Para testar antes de conectar, use o simulador em <Link href="/settings" className="font-medium text-primary underline-offset-4 hover:underline">Configurações, Canais</Link>.
                 </p>
             </section>
         );
@@ -229,6 +267,8 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                         onHandOver={handOver}
                         onStatus={changeStatus}
                         onNote={saveNote}
+                        onReply={sendReply}
+                        onSimulate={simulateContact}
                     />
                 ) : (
                     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -261,6 +301,7 @@ function ConversationRow({ conversation, active, onOpen }: { conversation: Inbox
                 <span className="mt-0.5 block truncate ds-type-label text-muted-foreground">{conversation.lastMessage || 'Sem mensagens'}</span>
                 <span className="mt-1.5 flex flex-wrap items-center gap-1.5 ds-type-label">
                     <span className="rounded-full border border-border px-1.5 text-muted-foreground">{channel}</span>
+                    {conversation.isSimulated && <span className="flex items-center gap-1 rounded-full bg-warning-subtle px-1.5 text-warning-readable"><FlaskConical aria-hidden="true" className="h-3 w-3" />Simulada</span>}
                     <span className={`flex items-center gap-1 rounded-full px-1.5 ${conversation.handledBy === 'agent' ? 'bg-info-subtle text-foreground' : 'bg-success-subtle text-success-readable'}`}>
                         {conversation.handledBy === 'agent' ? <Bot aria-hidden="true" className="h-3 w-3" /> : <Users aria-hidden="true" className="h-3 w-3" />}
                         {conversation.handledBy === 'agent' ? 'Assistente' : 'Equipe'}
@@ -289,11 +330,18 @@ interface ConversationPaneProps {
     onHandOver: (conversation: InboxConversation, handler: 'agent' | 'human') => void;
     onStatus: (conversation: InboxConversation, status: 'active' | 'closed') => void;
     onNote: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onReply: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onSimulate: (conversation: InboxConversation, text: string) => Promise<boolean>;
 }
 
-function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote }: ConversationPaneProps) {
+type ComposerMode = 'reply' | 'note' | 'contact';
+
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate }: ConversationPaneProps) {
+    const canReply = conversation.channel === 'whatsapp';
+    const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
     const [note, setNote] = useState('');
     const [saving, setSaving] = useState(false);
+    const insideWindow = isInsideCustomerWindow(conversation.lastInboundAt);
     const logRef = useRef<HTMLDivElement>(null);
     const mine = conversation.assignedTo === userId;
     const closed = conversation.status === 'closed';
@@ -305,11 +353,38 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
 
     const submitNote = async () => {
         if (!note.trim() || saving) return;
+        if (mode === 'reply' && !insideWindow) return;
         setSaving(true);
-        const ok = await onNote(conversation, note);
+        const action = mode === 'reply' ? onReply : mode === 'contact' ? onSimulate : onNote;
+        const ok = await action(conversation, note);
         setSaving(false);
         if (ok) setNote('');
     };
+    const modes: Array<{ key: ComposerMode; label: string; icon: typeof Send }> = [
+        ...(canReply ? [{ key: 'reply' as const, label: 'Responder', icon: Send }] : []),
+        { key: 'note', label: 'Nota interna', icon: StickyNote },
+        ...(conversation.isSimulated ? [{ key: 'contact' as const, label: 'Como o contato', icon: FlaskConical }] : []),
+    ];
+    const composer = {
+        reply: {
+            label: 'Mensagem para o contato',
+            placeholder: conversation.handledBy === 'agent' ? 'Ao enviar, você assume a conversa e o assistente pausa.' : 'Escreva a resposta para o contato.',
+            help: conversation.isSimulated ? 'Conversa simulada: a mensagem não sai do CRM.' : 'Vai pelo WhatsApp oficial da organização.',
+            button: 'Enviar',
+        },
+        note: {
+            label: 'Nota interna (só a equipe vê)',
+            placeholder: 'Registre um combinado ou um aviso para a equipe. Não registre informações clínicas.',
+            help: 'Não é enviada ao contato.',
+            button: 'Salvar nota',
+        },
+        contact: {
+            label: 'Mensagem do contato (simulação)',
+            placeholder: 'Escreva como se fosse o paciente. O assistente responde se estiver com a conversa.',
+            help: 'Só existe em conversas simuladas, para testar o atendimento sem o WhatsApp.',
+            button: 'Simular mensagem',
+        },
+    }[mode];
 
     return (
         <>
@@ -363,23 +438,37 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                 {messages?.map((message) => <MessageBubble key={message.id} message={message} />)}
             </div>
 
-            <div className="space-y-2 border-t border-border p-3">
-                <label htmlFor="inbox-note" className="flex items-center gap-1.5 ds-type-label font-semibold text-foreground">
-                    <StickyNote aria-hidden="true" className="h-3.5 w-3.5" /> Nota interna (só a equipe vê)
-                </label>
+            <div className={`space-y-2 border-t border-border p-3 ${mode === 'note' ? 'bg-warning-subtle/40' : ''}`}>
+                <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
+                    {modes.map((item) => (
+                        <button key={item.key} type="button" role="radio" aria-checked={mode === item.key} onClick={() => setMode(item.key)}
+                            className={`focus-ring flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-semibold ${mode === item.key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
+                            <item.icon aria-hidden="true" className="h-3.5 w-3.5" /> {item.label}
+                        </button>
+                    ))}
+                </div>
+                {mode === 'reply' && !insideWindow && (
+                    <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground">
+                        <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        Já passaram 24 horas da última mensagem do contato. Fora dessa janela o WhatsApp só aceita modelos aprovados, que ainda não estão disponíveis aqui.
+                    </p>
+                )}
+                <label htmlFor="inbox-note" className="sr-only">{composer.label}</label>
                 <Textarea
                     id="inbox-note"
                     value={note}
-                    maxLength={2000}
+                    maxLength={mode === 'note' ? 2000 : 4096}
                     rows={2}
-                    placeholder="Registre um combinado ou um aviso para a equipe. Não registre informações clínicas."
+                    disabled={mode === 'reply' && (!insideWindow || closed)}
+                    placeholder={composer.placeholder}
                     onChange={(event) => setNote(event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submitNote(); } }}
                 />
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <p className="ds-type-label text-muted-foreground">Responder ao contato fica disponível quando o WhatsApp oficial estiver conectado.</p>
-                    <Button type="button" size="sm" disabled={!note.trim() || saving} onClick={() => void submitNote()}>
-                        <StickyNote className="h-4 w-4" /> {saving ? 'Salvando...' : 'Salvar nota'}
+                    <p className="ds-type-label text-muted-foreground">{composer.help}</p>
+                    <Button type="button" size="sm" disabled={!note.trim() || saving || (mode === 'reply' && (!insideWindow || closed))} onClick={() => void submitNote()}>
+                        {mode === 'reply' ? <Send className="h-4 w-4" /> : mode === 'contact' ? <FlaskConical className="h-4 w-4" /> : <StickyNote className="h-4 w-4" />}
+                        {saving ? 'Enviando...' : composer.button}
                     </Button>
                 </div>
             </div>
@@ -412,8 +501,22 @@ function MessageBubble({ message }: { message: InboxMessage }) {
                     </p>
                 )}
                 <p className="whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{message.content}</p>
-                <p className="mt-1 text-right ds-type-label text-muted-foreground">{time}</p>
+                <p className="mt-1 flex items-center justify-end gap-1 ds-type-label text-muted-foreground">
+                    {time}
+                    {outbound && message.delivery && <DeliveryMark state={message.delivery} />}
+                </p>
             </div>
         </div>
+    );
+}
+
+const DELIVERY_LABELS = { sent: 'Enviada', delivered: 'Entregue', read: 'Lida', failed: 'Não entregue' } as const;
+
+function DeliveryMark({ state }: { state: NonNullable<InboxMessage['delivery']> }) {
+    const Icon = state === 'sent' ? Check : state === 'failed' ? AlertTriangle : CheckCheck;
+    return (
+        <span className={`inline-flex items-center ${state === 'read' ? 'text-primary' : state === 'failed' ? 'text-destructive-readable' : ''}`} title={DELIVERY_LABELS[state]}>
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" /><span className="sr-only">{DELIVERY_LABELS[state]}</span>
+        </span>
     );
 }

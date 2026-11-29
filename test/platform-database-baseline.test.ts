@@ -25,6 +25,7 @@ const platformProduct = [
     '20261129000200_platform_service_agent_documents.sql',
     '20261129000300_platform_service_agent_llm.sql',
     '20261130000000_platform_lead_events.sql',
+    '20261201000000_platform_channel_connections.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

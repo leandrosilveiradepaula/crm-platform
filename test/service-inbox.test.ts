@@ -15,7 +15,7 @@ const read = (f: string) => readFileSync(f, 'utf8');
 const conversation = (overrides: Partial<InboxConversation>): InboxConversation => ({
     id: 'c', channel: 'whatsapp', status: 'active', handledBy: 'agent', queue: null,
     assignedTo: null, assignedName: null, contactName: 'Contato', contactPhone: null,
-    unreadCount: 0, lastMessageAt: null, lastMessage: null, lead: null, ...overrides,
+    unreadCount: 0, lastMessageAt: null, lastMessage: null, lead: null, lastInboundAt: null, isSimulated: false, ...overrides,
 });
 
 const sample = [
@@ -71,10 +71,13 @@ describe('service inbox server boundaries', () => {
         }
     });
 
-    it('does not pretend to send messages to the contact before a channel is connected', () => {
-        expect(actions).not.toMatch(/sendMessage|sendWhatsapp|graph\.facebook|wa\.me/i);
+    it('sends to the contact only through the WhatsApp service, never from the browser', () => {
+        expect(actions).not.toMatch(/graph\.facebook|wa\.me/i);
+        expect(actions).toMatch(/sendInboxReply[\s\S]*?requirePermission\('leads:edit'\)[\s\S]*?WhatsAppService\.sendTeamReply\(organizationId/);
+        expect(actions).toMatch(/simulateContactMessage[\s\S]*?InboxService\.simulatedRecipient\(organizationId, conversationId\)/);
         const ui = read('src/components/inbox/ServiceInbox.tsx');
-        expect(ui).toContain('Responder ao contato fica disponível quando o WhatsApp oficial estiver conectado.');
+        expect(ui).toContain('Fora dessa janela o WhatsApp só aceita modelos aprovados');
+        expect(ui).toContain('Conversa simulada: a mensagem não sai do CRM.');
         expect(ui).toContain('Não registre informações clínicas.');
     });
 

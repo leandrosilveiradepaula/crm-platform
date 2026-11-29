@@ -5,12 +5,13 @@ import {
 } from '@/config/service-inbox';
 
 const CONVERSATION_COLUMNS =
-    'id,channel,status,handled_by,queue,assigned_to,contact_name,contact_phone,unread_count,last_message_at,lead_id';
+    'id,channel,status,handled_by,queue,assigned_to,contact_name,contact_phone,unread_count,last_message_at,lead_id,last_inbound_at,is_simulated';
 
 type ConversationRow = {
     id: string; channel: string; status: string | null; handled_by: string | null; queue: string | null;
     assigned_to: string | null; contact_name: string | null; contact_phone: string | null;
     unread_count: number | null; last_message_at: string | null; lead_id: string | null;
+    last_inbound_at: string | null; is_simulated: boolean | null;
 };
 
 /**
@@ -71,6 +72,8 @@ export class InboxService {
                 lastMessageAt: row.last_message_at,
                 lastMessage: previewMap.get(row.id) ?? null,
                 lead,
+                lastInboundAt: row.last_inbound_at,
+                isSimulated: Boolean(row.is_simulated),
             };
         });
     }
@@ -100,13 +103,13 @@ export class InboxService {
         const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('omnichannel_messages')
-            .select('id,sender_type,sender_id,content,created_at')
+            .select('id,sender_type,sender_id,content,created_at,metadata')
             .eq('organization_id', organizationId)
             .eq('conversation_id', conversationId)
             .order('created_at', { ascending: true })
             .limit(500);
         if (error) throw new Error('Não foi possível carregar as mensagens.');
-        const rows = (data || []) as { id: string; sender_type: string | null; sender_id: string | null; content: string | null; created_at: string }[];
+        const rows = (data || []) as { id: string; sender_type: string | null; sender_id: string | null; content: string | null; created_at: string; metadata: { status?: unknown } | null }[];
         const senderIds = Array.from(new Set(rows.map((row) => row.sender_id).filter(Boolean))) as string[];
         const senders = senderIds.length
             ? (await supabase.from('profiles').select('id,full_name').eq('organization_id', organizationId).in('id', senderIds)).data || []
@@ -120,6 +123,7 @@ export class InboxService {
             senderName: row.sender_id ? senderMap.get(row.sender_id) || null : null,
             content: row.content || '',
             createdAt: row.created_at,
+            delivery: (['sent', 'delivered', 'read', 'failed'] as const).find((state) => state === row.metadata?.status) ?? null,
         }));
     }
 
@@ -171,6 +175,16 @@ export class InboxService {
         await InboxService.update(organizationId, conversationId, {
             status, closed_at: status === 'closed' ? new Date().toISOString() : null,
         });
+    }
+
+    /** The simulated contact behind a simulator conversation, or null for real ones. */
+    static async simulatedRecipient(organizationId: string, conversationId: string): Promise<{ waId: string; name: string | null } | null> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('omnichannel_conversations').select('external_id,contact_name,is_simulated')
+            .eq('id', conversationId).eq('organization_id', organizationId).maybeSingle();
+        const row = data as { external_id: string | null; contact_name: string | null; is_simulated: boolean } | null;
+        if (!row?.is_simulated || !row.external_id?.startsWith('sim:')) return null;
+        return { waId: row.external_id.slice(4), name: row.contact_name };
     }
 
     /** Internal note: visible to the team only, never sent to the contact. */

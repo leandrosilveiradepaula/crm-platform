@@ -1,0 +1,72 @@
+import { after, NextResponse } from 'next/server';
+import { WHATSAPP_LIMITS, parseWhatsAppWebhook } from '@/config/whatsapp';
+import { verifyHubSignature } from '@/lib/hub-signature';
+import { ChannelConnectionService } from '@/services/ChannelConnectionService';
+import { WhatsAppService } from '@/services/WhatsAppService';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * WhatsApp Cloud API webhook (public). GET answers Meta's subscription check
+ * with an organization's verify token. POST is accepted only when the
+ * signature matches the app secret of the organization that owns the
+ * business number; messages are stored and the assistant answers afterwards.
+ */
+export async function GET(request: Request) {
+    const url = new URL(request.url);
+    const mode = url.searchParams.get('hub.mode');
+    const token = url.searchParams.get('hub.verify_token') || '';
+    const challenge = url.searchParams.get('hub.challenge') || '';
+    if (mode === 'subscribe' && /^[A-Za-z0-9_-]{1,200}$/.test(challenge) && await ChannelConnectionService.verifyTokenMatches('whatsapp', token)) {
+        return new NextResponse(challenge, { status: 200, headers: { 'Content-Type': 'text/plain' } });
+    }
+    return new NextResponse('Forbidden', { status: 403 });
+}
+
+export async function POST(request: Request) {
+    const length = Number(request.headers.get('content-length') || '0');
+    if (length > WHATSAPP_LIMITS.bodyBytes) return new NextResponse('Payload too large', { status: 413 });
+    const raw = await request.text();
+    if (raw.length > WHATSAPP_LIMITS.bodyBytes) return new NextResponse('Payload too large', { status: 413 });
+    let payload: unknown;
+    try { payload = JSON.parse(raw); } catch { return new NextResponse('Bad request', { status: 400 }); }
+
+    const signature = request.headers.get('x-hub-signature-256');
+    const deliveries = parseWhatsAppWebhook(payload);
+    let accepted = 0;
+    let failed = 0;
+    const replies: Array<{ organizationId: string; conversationId: string }> = [];
+    for (const delivery of deliveries) {
+        const connection = await ChannelConnectionService.byExternalId('whatsapp', delivery.phoneNumberId);
+        const secrets = connection ? ChannelConnectionService.secrets(connection) : null;
+        // Without the number's app secret and a matching signature, nothing is read or written.
+        if (!connection || !secrets?.appSecret || !verifyHubSignature(raw, signature, secrets.appSecret)) continue;
+        accepted++;
+        for (const status of delivery.statuses) await WhatsAppService.applyStatus(connection.organization_id, status);
+        for (const inbound of delivery.inbound) {
+            try {
+                const result = await WhatsAppService.receive(connection.organization_id, inbound);
+                if (!result.duplicate && result.handledBy === 'agent') replies.push({ organizationId: connection.organization_id, conversationId: result.conversationId });
+            } catch {
+                failed++;
+                console.error('[whatsapp] message not stored');
+            }
+        }
+    }
+    if (deliveries.length && !accepted) return new NextResponse('Forbidden', { status: 403 });
+    // Meta delivers again on errors; stored messages are deduplicated by their id.
+    if (failed) return new NextResponse('Retry later', { status: 503 });
+
+    // Answer Meta right away; the assistant replies after the response is sent.
+    const unique = [...new Map(replies.map((item) => [item.conversationId, item])).values()];
+    if (unique.length) {
+        after(async () => {
+            for (const item of unique) {
+                try { await WhatsAppService.agentReply(item.organizationId, item.conversationId); }
+                catch { console.error('[whatsapp] assistant reply failed'); }
+            }
+        });
+    }
+    return NextResponse.json({ received: accepted });
+}

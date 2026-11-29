@@ -50,6 +50,10 @@ export interface InboxConversation {
     lastMessageAt: string | null;
     lastMessage: string | null;
     lead: { id: string; name: string; status: string } | null;
+    /** The contact's last message (WhatsApp's 24-hour window). */
+    lastInboundAt: string | null;
+    /** Created by the WhatsApp simulator: replies are never sent out. */
+    isSimulated: boolean;
 }
 
 export interface InboxMessage {
@@ -58,6 +62,8 @@ export interface InboxMessage {
     senderName: string | null;
     content: string;
     createdAt: string;
+    /** Delivery state of a message sent to the contact. */
+    delivery?: 'sent' | 'delivered' | 'read' | 'failed' | null;
 }
 
 export const INBOX_VIEWS = ['all', 'mine', 'unassigned', 'agent', 'team', 'closed'] as const;

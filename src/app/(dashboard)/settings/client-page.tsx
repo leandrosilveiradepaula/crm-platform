@@ -15,6 +15,8 @@ import type { StoredLeadFunnelSettings } from '@/config/lead-funnel';
 import { ServiceAgentSettings } from '@/components/settings/ServiceAgentSettings';
 import type { ServiceAgentDocument, ServiceAgentSettings as ServiceAgentSettingsValue } from '@/config/service-agent';
 import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
+import { ChannelSettings } from '@/components/settings/ChannelSettings';
+import type { ChannelView } from '@/config/channels';
 import type { sanitizeVocabularySettings } from '@/config/vocabulary';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -23,7 +25,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Bot, Settings, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText } from 'lucide-react';
+import { Bot, Settings, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from 'next-themes';
 import { saveOrgSettings } from '@/app/(dashboard)/settings/actions';
@@ -312,7 +314,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
     );
 }
 
-export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null }) {
+export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp = null }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null; initialWhatsApp?: ChannelView | null }) {
     const { can } = usePermissions();
 
     return (
@@ -342,6 +344,9 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsTrigger value="assistant">
                         <Bot className="h-4 w-4" /> Assistente
                     </TabsTrigger>
+                    <TabsTrigger value="channels">
+                        <MessageCircle className="h-4 w-4" /> Canais
+                    </TabsTrigger>
                     <TabsTrigger value="users">
                         <Users className="h-4 w-4" /> Equipe
                     </TabsTrigger>
@@ -360,6 +365,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
                     <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} /><PipelineSettings /></TabsContent>
                     <TabsContent value="assistant" className="mt-0 outline-none"><ServiceAgentSettings initial={initialServiceAgent} initialDocuments={initialAgentDocuments} initialLlm={initialAgentLlm} organizationName={initialOrgSettings.name} /></TabsContent>
+                    <TabsContent value="channels" className="mt-0 outline-none"><ChannelSettings initialWhatsApp={initialWhatsApp} canManage={can('integrations:manage')} /></TabsContent>
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>
                     <TabsContent value="audit" className="mt-0 outline-none"><AuditLogTab /></TabsContent>

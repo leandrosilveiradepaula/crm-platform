@@ -2,6 +2,8 @@
 
 import { requirePermission } from '@/lib/server-authorization';
 import { InboxService } from '@/services/InboxService';
+import { WhatsAppService } from '@/services/WhatsAppService';
+import { cleanOutgoingText } from '../../../config/whatsapp';
 import { cleanInboxNote, isInboxStatus, type InboxConversation, type InboxHandler, type InboxMessage } from '../../../config/service-inbox';
 
 /**
@@ -73,5 +75,40 @@ export async function addInboxNote(conversationId: string, note: string): Promis
         return { success: true, data: await InboxService.addNote(organizationId, conversationId, userId, content) };
     } catch {
         return { success: false, error: 'Não foi possível salvar a nota.' };
+    }
+}
+
+/** Reply to the contact on WhatsApp (team member). */
+export async function sendInboxReply(conversationId: string, text: string): Promise<Result<{ id: string; createdAt: string }>> {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const content = cleanOutgoingText(text);
+    if (!isId(conversationId) || !content) return { success: false, error: 'Escreva a mensagem.' };
+    try {
+        const result = await WhatsAppService.sendTeamReply(organizationId, conversationId, userId, content);
+        return result.ok ? { success: true, data: { id: result.id, createdAt: result.createdAt } } : { success: false, error: result.message };
+    } catch {
+        return { success: false, error: 'Não foi possível enviar a mensagem.' };
+    }
+}
+
+/**
+ * Simulator only: write as the contact in a simulated conversation, so the
+ * team can test the assistant end to end. Real conversations refuse it.
+ */
+export async function simulateContactMessage(conversationId: string, text: string): Promise<Result<{ agent: 'replied' | 'handed_over' | 'skipped' }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    const content = cleanOutgoingText(text);
+    if (!isId(conversationId) || !content) return { success: false, error: 'Escreva a mensagem do contato.' };
+    try {
+        const conversation = await InboxService.simulatedRecipient(organizationId, conversationId);
+        if (!conversation) return { success: false, error: 'Só conversas simuladas aceitam mensagens do contato por aqui.' };
+        const result = await WhatsAppService.receive(organizationId, {
+            waId: conversation.waId, name: conversation.name, messageId: `sim.in.${Date.now()}.${Math.floor(Math.random() * 10000)}`,
+            timestamp: new Date().toISOString(), text: content, referral: null,
+        }, { simulated: true });
+        const agent = result.handledBy === 'agent' ? await WhatsAppService.agentReply(organizationId, result.conversationId) : 'skipped';
+        return { success: true, data: { agent } };
+    } catch {
+        return { success: false, error: 'Não foi possível simular a mensagem.' };
     }
 }
