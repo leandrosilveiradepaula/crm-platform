@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { SettingsService } from '@/services/SettingsService';
-import { isLeadStageKey, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
+import { isLeadStageKey, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
 import { LeadService } from '@/services/LeadService';
 
@@ -14,16 +14,25 @@ export async function getLeads() {
     return await LeadService.getLeads(userId, organizationId);
 }
 
+/** Required fields depend on the organization's contact model. */
+async function applyContactModel(organizationId: string, lead: Partial<Lead>, partial: boolean): Promise<Partial<Lead>> {
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    const missing = missingLeadFields(funnel.contactModel, lead, partial);
+    if (missing.length > 0) throw new Error('Preencha: ' + missing.join(', ') + '.');
+    if (partial && !Object.prototype.hasOwnProperty.call(lead, 'company')) return lead;
+    return { ...lead, company: leadCompanyFor(funnel.contactModel, lead) ?? lead.company };
+}
+
 export async function createLead(lead: Partial<Lead>) {
     const { userId, organizationId } = await requireSessionContext();
-    const data = await LeadService.createLead(userId, organizationId, lead);
+    const data = await LeadService.createLead(userId, organizationId, await applyContactModel(organizationId, lead, false));
     revalidatePath('/leads');
     return data;
 }
 
 export async function updateLead(id: string, updates: Partial<Lead>) {
     const { userId, organizationId } = await requireSessionContext();
-    await LeadService.updateLead(userId, id, organizationId, updates);
+    await LeadService.updateLead(userId, id, organizationId, await applyContactModel(organizationId, updates, true));
     revalidatePath('/leads');
 }
 
@@ -43,13 +52,14 @@ export async function getLeadFunnel(): Promise<LeadFunnel> {
  * Move a lead to another Kanban column. Only the status changes, and only to
  * a column of the caller's organization funnel.
  */
-export async function updateLeadStage(id: string, status: string) {
+export async function updateLeadStage(id: string, status: string, lostReason?: string | null) {
     const { userId, organizationId } = await requirePermission('leads:edit');
     const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
     if (typeof id !== 'string' || !id || !isLeadStageKey(funnel, status)) {
         return { success: false, error: 'Etapa inválida para este funil.' };
     }
-    await LeadService.updateLead(userId, id, organizationId, { status });
+    // The reason is kept only on a lost column and only from the funnel's list.
+    await LeadService.updateLead(userId, id, organizationId, { status, lost_reason: lossReasonFor(funnel, status, lostReason) });
     revalidatePath('/leads');
     return { success: true };
 }

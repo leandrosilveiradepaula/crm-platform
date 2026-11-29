@@ -6,7 +6,7 @@ import { Edit, Megaphone, MessageCircle, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead } from '@/types/lead';
 import { updateLeadStage } from '@/app/(dashboard)/leads/actions';
-import { groupLeadsByStage, leadStageKeyFor, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
+import { groupLeadsByStage, leadStageKeyFor, leadStageKind, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
 import { Button } from '@/components/ui/button';
 import { whatsappDigits } from '@/utils/whatsapp';
 
@@ -31,24 +31,29 @@ interface LeadKanbanProps {
     leads: Lead[];
     onEdit: (lead: Lead) => void;
     /** Applies a status locally (optimistic move and rollback). */
-    onStatusChange: (leadId: string, status: string) => void;
+    onStatusChange: (leadId: string, status: string, lostReason: string | null) => void;
 }
 
 export function LeadKanban({ funnel, leads, onEdit, onStatusChange }: LeadKanbanProps) {
     const columns = useMemo(() => groupLeadsByStage(funnel, leads), [funnel, leads]);
 
-    const moveLead = async (leadId: string, status: string) => {
+    /** Move a lead, or set its exit reason when `lostReason` is given on a lost column. */
+    const moveLead = async (leadId: string, status: string, lostReason: string | null = null) => {
         const lead = leads.find((item) => item.id === leadId);
-        if (!lead || leadStageKeyFor(funnel, lead.status) === status) return;
-        const previousStatus = lead.status;
-        onStatusChange(leadId, status);
+        if (!lead) return;
+        const sameColumn = leadStageKeyFor(funnel, lead.status) === status;
+        if (sameColumn && (lead.lost_reason || null) === lostReason) return;
+        const previous = { status: lead.status, reason: lead.lost_reason || null };
+        onStatusChange(leadId, status, lostReason);
         try {
-            const result = await updateLeadStage(leadId, status);
+            const result = await updateLeadStage(leadId, status, lostReason);
             if (!result.success) throw new Error(result.error);
             const label = funnel.stages.find((stage) => stage.key === status)?.label || status;
-            toast.success(`Lead movido para ${label}.`);
+            if (sameColumn) toast.success('Motivo registrado.');
+            else if (leadStageKind(funnel, status) === 'lost') toast.success(`Lead movido para ${label}. Registre o motivo no cartão.`);
+            else toast.success(`Lead movido para ${label}.`);
         } catch {
-            onStatusChange(leadId, previousStatus);
+            onStatusChange(leadId, previous.status, previous.reason);
             toast.error('Não foi possível mover o lead.');
         }
     };
@@ -122,7 +127,7 @@ interface LeadKanbanCardProps {
     index: number;
     funnel: LeadFunnel;
     onEdit: (lead: Lead) => void;
-    onMove: (leadId: string, status: string) => void;
+    onMove: (leadId: string, status: string, lostReason?: string | null) => void;
 }
 
 function LeadKanbanCard({ lead, index, funnel, onEdit, onMove }: LeadKanbanCardProps) {
@@ -134,6 +139,8 @@ function LeadKanbanCard({ lead, index, funnel, onEdit, onMove }: LeadKanbanCardP
     const age = daysSince(lead.created_at);
     const currentKey = leadStageKeyFor(funnel, lead.status);
     const selectId = `lead-stage-${lead.id}`;
+    const reasonId = `lead-reason-${lead.id}`;
+    const isLost = leadStageKind(funnel, currentKey) === 'lost';
 
     return (
         <Draggable draggableId={lead.id} index={index}>
@@ -163,6 +170,21 @@ function LeadKanbanCard({ lead, index, funnel, onEdit, onMove }: LeadKanbanCardP
                         {lead.interest && <span>{lead.interest}</span>}
                         {age !== null && <span>{age === 0 ? 'Chegou hoje' : `Há ${age} ${age === 1 ? 'dia' : 'dias'}`}</span>}
                     </div>
+
+                    {isLost && (
+                        <div className="mt-2">
+                            <label htmlFor={reasonId} className="sr-only">Motivo de saída de {name}</label>
+                            <select
+                                id={reasonId}
+                                value={lead.lost_reason || ''}
+                                onChange={(event) => onMove(lead.id, currentKey, event.target.value || null)}
+                                className={`focus-ring h-8 w-full rounded-[var(--radius-control)] border bg-background px-2 ds-type-label text-foreground ${lead.lost_reason ? 'border-border' : 'border-destructive/50'}`}
+                            >
+                                <option value="">Motivo: escolher…</option>
+                                {funnel.lossReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                            </select>
+                        </div>
+                    )}
 
                     <div className="mt-3 flex items-center gap-2">
                         <label htmlFor={selectId} className="sr-only">Mover {name} para outra etapa</label>

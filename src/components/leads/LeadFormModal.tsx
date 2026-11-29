@@ -9,6 +9,7 @@ import { ThemeInput, ThemeLabel, ThemeSelect } from '@/components/ui/theme/Theme
 import { useDialogBackgroundInert } from '@/components/ui/useDialogBackgroundInert';
 import { createLead, updateLead } from '@/app/(dashboard)/leads/actions';
 import { useVocabulary } from '@/components/providers/VocabularyProvider';
+import type { LeadContactModel } from '@/config/lead-funnel';
 
 /** Suggestions only; the field is free text stored in `leads.source`. */
 const LEAD_SOURCE_SUGGESTIONS = ['Instagram', 'Facebook', 'WhatsApp', 'Google', 'Site', 'Indicação'];
@@ -17,9 +18,12 @@ interface LeadFormModalProps {
     isOpen: boolean;
     onClose: () => void;
     lead?: Lead;
+    /** `person`: individuals (name and phone required); `company`: B2B. */
+    contactModel?: LeadContactModel;
 }
 
-export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
+export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company' }: LeadFormModalProps) {
+    const isPerson = contactModel === 'person';
     const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
     const formId = useId();
@@ -48,7 +52,8 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
     useEffect(() => {
         if (lead) {
             setFormData({
-                company: lead.company,
+                // For individuals the name is stored as company; show it empty.
+                company: isPerson && lead.company === lead.contact_name ? '' : lead.company,
                 contact_name: lead.contact_name,
                 email: lead.email,
                 phone: lead.phone,
@@ -67,7 +72,7 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
                 status: 'Novo'
             });
         }
-    }, [lead, isOpen]);
+    }, [lead, isOpen, isPerson]);
 
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -83,7 +88,7 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
             onClose();
         } catch (error) {
             console.error('Error saving lead:', error);
-            alert('Erro ao salvar lead.');
+            alert(error instanceof Error && error.message.startsWith('Preencha') ? error.message : 'Erro ao salvar lead.');
         } finally {
             setLoading(false);
         }
@@ -106,21 +111,7 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
 
                 <form onSubmit={handleSubmit} className="p-[var(--ds-form-dialog-gutter)] grid grid-cols-2 gap-4">
                     <div className="col-span-2 space-y-1">
-                        <ThemeLabel htmlFor={`${formId}-company`}>Empresa *</ThemeLabel>
-                        <div className="relative">
-                            <Building className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
-                            <ThemeInput id={`${formId}-company`}
-                                required
-                                value={formData.company}
-                                onChange={e => setFormData({ ...formData, company: e.target.value })}
-                                className="pl-10"
-                                placeholder="Nome da empresa"
-                            />
-                        </div>
-                    </div>
-
-                    <div className="col-span-2 space-y-1">
-                        <ThemeLabel htmlFor={`${formId}-contact`}>Nome do Contato *</ThemeLabel>
+                        <ThemeLabel htmlFor={`${formId}-contact`}>{isPerson ? 'Nome *' : 'Nome do Contato *'}</ThemeLabel>
                         <div className="relative">
                             <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
                             <ThemeInput id={`${formId}-contact`}
@@ -133,26 +124,42 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
                         </div>
                     </div>
 
-                    <div className="col-span-2 md:col-span-1 space-y-1">
-                        <ThemeLabel htmlFor={`${formId}-email`}>Email *</ThemeLabel>
+                    <div className="col-span-2 space-y-1">
+                        <ThemeLabel htmlFor={`${formId}-company`}>{isPerson ? 'Empresa (opcional)' : 'Empresa *'}</ThemeLabel>
                         <div className="relative">
-                            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
-                            <ThemeInput id={`${formId}-email`}
-                                required
-                                type="email"
-                                value={formData.email}
-                                onChange={e => setFormData({ ...formData, email: e.target.value })}
+                            <Building className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
+                            <ThemeInput id={`${formId}-company`}
+                                required={!isPerson}
+                                value={formData.company}
+                                onChange={e => setFormData({ ...formData, company: e.target.value })}
                                 className="pl-10"
-                                placeholder="email@empresa.com"
+                                placeholder={isPerson ? 'Só se o lead representar uma empresa' : 'Nome da empresa'}
                             />
                         </div>
                     </div>
 
                     <div className="col-span-2 md:col-span-1 space-y-1">
-                        <ThemeLabel htmlFor={`${formId}-phone`}>Telefone</ThemeLabel>
+                        <ThemeLabel htmlFor={`${formId}-email`}>{isPerson ? 'E-mail' : 'Email *'}</ThemeLabel>
+                        <div className="relative">
+                            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
+                            <ThemeInput id={`${formId}-email`}
+                                required={!isPerson}
+                                type="email"
+                                value={formData.email}
+                                onChange={e => setFormData({ ...formData, email: e.target.value })}
+                                className="pl-10"
+                                placeholder={isPerson ? 'email@exemplo.com' : 'email@empresa.com'}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="col-span-2 md:col-span-1 space-y-1">
+                        <ThemeLabel htmlFor={`${formId}-phone`}>{isPerson ? 'Telefone / WhatsApp *' : 'Telefone'}</ThemeLabel>
                         <div className="relative">
                             <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
                             <ThemeInput id={`${formId}-phone`}
+                                required={isPerson}
+                                type="tel"
                                 value={formData.phone}
                                 onChange={e => setFormData({ ...formData, phone: e.target.value })}
                                 className="pl-10"

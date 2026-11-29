@@ -2,11 +2,15 @@
 
 Primeiro cliente real da plataforma: uma clínica de psicologia (a Winnicott). A plataforma continua genérica: a clínica é uma organização que escolhe modelos de configuração, sem nenhum nome de cliente no código (garantido em `test/lead-funnel.test.ts`).
 
-Jornada comercial do cliente: anúncio no Instagram → lead → conversa no WhatsApp → consulta agendada → consulta realizada → paciente fecha o atendimento. Somente jornada comercial: nenhum prontuário, anotação clínica ou dado de saúde nesta fase.
+Referência de escopo: proposta técnico-comercial enviada à clínica (novembro de 2026; arquivo do proprietário, fora do Git). Marco prioritário em 15/01/2027: agente de IA e central humana no WhatsApp + jornada do paciente no Kanban + integração com o Clínica Total. Depois disso, demais módulos do CRM, automações e indicadores.
+
+Jornada administrativa do paciente (como na proposta): Novo contato → Em atendimento → Triagem → Avaliação agendada → Em acompanhamento → Encerrado / alta → Reativação autorizada, com saída "Não agendou" e motivo. Nenhum prontuário, diagnóstico, prescrição ou orientação terapêutica. O **Clínica Total é a fonte oficial** de agenda, pacientes e prontuário; o CRM é a camada de relacionamento e atendimento e nunca confirma um agendamento sem retorno válido dele.
 
 ## Bloco 1 — quadro de leads (implementado nesta branch)
 
 - `src/config/lead-funnel.ts`: modelos de funil de leads por organização (`generic`, `psychology_clinic`), salvos em `app_settings` chave `lead_funnel`, com nomes de colunas editáveis. As colunas são valores de `leads.status`; as chaves armazenadas são compartilhadas entre modelos (`Novo`, `Em Contato`, `Convertido`, `Perdido`), então trocar de modelo não reescreve leads nem quebra a conversão (`LeadService` grava `Convertido`). Valor antigo `Desqualificado` aparece em `Perdido`; status desconhecido aparece na primeira coluna.
+- Motivos de saída por modelo (clínica: sem horário adequado, solicitou valores, vai avaliar, sem resposta, convênio não atendido, desistência, outro), gravados em `leads.lost_reason` (migration `20261129000000`), escolhidos no cartão da coluna de saída e validados no servidor.
+- Tipo de lead por organização: empresas (B2B: empresa, contato e e-mail obrigatórios) ou pessoas físicas (nome e telefone/WhatsApp obrigatórios; empresa e e-mail opcionais). A clínica usa pessoas físicas. Validado no servidor; como `leads.company` é NOT NULL, sem empresa grava-se o nome da pessoa.
 - Tela Leads: visualização em quadro (Kanban) como padrão, com arrastar e soltar e também um seletor "mover para" em cada cartão (teclado e celular), origem do lead, tempo desde a chegada e atalho para abrir o WhatsApp (`wa.me`). Cartões e lista mostram o nome da etapa do funil da organização.
 - Formulário do lead: campo Origem (`leads.source`) com sugestões (Instagram, WhatsApp, Indicação...).
 - Configurações → Funil: novo bloco "Funil de Leads" (ação auditada `lead_funnel.save`, permissão `settings:configure_pipeline`).
@@ -14,9 +18,11 @@ Jornada comercial do cliente: anúncio no Instagram → lead → conversa no Wha
 - Vocabulário: novo modelo `psychology_clinic` (sessões e atendimentos, pacotes e planos, convênio como parceiro que fatura, "Plano de Atendimento" como título da proposta), com as mesmas categorias armazenadas.
 - Correção de segurança: `LeadService.updateLead` ignora `id`, `organization_id` e `created_at` vindos do cliente (antes um update podia trocar a organização do lead).
 
-Pendências conhecidas deste bloco: o cadastro de lead ainda exige Empresa e E-mail (regra herdada de B2B; para pessoa física a clínica precisa repetir o nome); conversão de lead ainda cria empresa e oportunidade B2B; nenhuma migration nova (status é texto livre).
+Pendências conhecidas deste bloco: unidade (duas sedes), campanha e responsável ainda não são campos próprios do lead; conversão de lead ainda cria empresa e oportunidade B2B; movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
-## Bloco 2 — entrada automática dos leads do Instagram (próximo, precisa de contas)
+## Bloco 2 — origem e campanha dos contatos (precisa de contas)
+
+A proposta pede registrar origem, campanha, unidade, interesse e responsável. O Instagram entra como uma das origens:
 
 Meta Lead Ads: webhook `leadgen` da página → rota do CRM valida assinatura (`X-Hub-Signature-256` com o app secret) → busca os campos do lead na Graph API com token da página → cria lead em `Novo`, `source = 'Instagram'`, campanha/anúncio/formulário em colunas próprias, deduplicando por `leadgen_id`. Cada organização liga a própria página; tokens ficam no servidor, nunca no navegador. Precisa de: Gerenciador de Negócios da Meta com a página e a conta do Instagram da clínica, um app Meta com a permissão `leads_retrieval` e `pages_manage_metadata`, e acesso de administrador à página.
 
@@ -24,11 +30,17 @@ Meta Lead Ads: webhook `leadgen` da página → rota do CRM valida assinatura (`
 
 Canal recomendado: WhatsApp Business Platform (Cloud API oficial da Meta). Provedores oficiais (BSPs, ex.: Twilio, 360dialog) são alternativa se a clínica preferir suporte e cobrança em reais. APIs não oficiais (que espelham o WhatsApp Web) ficam fora: risco de bloqueio do número e de vazamento de conversas.
 
+Central de atendimento (prioridade da proposta): caixa de entrada compartilhada, filas e status, distribuição por equipe/unidade/disponibilidade, atribuição e transferência sem duplicidade, notas internas, anexos e respostas rápidas, a equipe assume a conversa pausando o agente e devolve depois, alertas de espera para supervisores.
+
+Integração com o Clínica Total (caminho crítico): consulta de serviços, profissionais, convênios e horários; localização e cadastro autorizado de pacientes; agendar, confirmar, cancelar e remarcar; status de comparecimento e faltas se a API oferecer. Se o Clínica Total não responder, a solicitação fica pendente para a recepção. Depende da contratação/liberação da API, documentação e credenciais pela clínica.
+
 Desenho do agente:
 - Webhook de mensagens → `omnichannel_conversations`/`omnichannel_messages` (já existem; hoje exigem `deal_id` e não aceitam canal `instagram`, então uma migration vai relaxar isso para vincular a conversa ao lead).
 - Claude responde dentro da janela de 24 h; fora dela, só com modelos de mensagem aprovados pela Meta.
-- Ferramentas do agente: consultar horários livres, marcar/remarcar/cancelar consulta (atividade do tipo reunião no CRM, ou a agenda que a clínica já usa), mover o lead no funil, registrar observações comerciais, passar para uma pessoa.
+- Ferramentas do agente: base de conhecimento validada pela clínica (serviços, unidades, horários, convênios, tom de voz), consultar horários e agendar/remarcar/cancelar via Clínica Total, mover o contato na jornada, registrar observações administrativas, passar para uma pessoa. Disponível 24 h; a equipe humana segue os horários da clínica.
 - Regras: o agente não faz atendimento psicológico nem triagem clínica; ao sinal de sofrimento grave ou risco, para, chama a equipe imediatamente e informa o CVV (188). Transparência de que é um assistente virtual. LGPD: dados de saúde são sensíveis, então a conversa guarda o mínimo necessário, com acesso restrito à organização e prazo de retenção definido pela clínica.
 - Painel: caixa de conversas por lead, com botão para a equipe assumir a conversa e devolver ao agente.
 
-Contas necessárias: número de telefone dedicado ao WhatsApp Business, conta WhatsApp Business na Meta (verificação da empresa), chave da API do Claude, definição da agenda (agenda do CRM ou Google Agenda da clínica), e o ambiente de homologação (Supabase/Vercel) já pendente.
+Contas e acessos necessários: número de WhatsApp da clínica no WhatsApp Business Platform (verificação da empresa na Meta), API, documentação e credenciais do Clínica Total, chave da API do Claude, e o ambiente de homologação (Supabase/Vercel) já pendente. Custos de terceiros (Meta, IA, hospedagem, API do Clínica Total) ficam com a clínica, conforme a proposta.
+
+Cronograma da proposta: imersão e validação de acessos de 07 a 11/12/2026; agente e central em paralelo com a jornada no Kanban de 14/12 a 08/01; homologação, treinamento e entrada em operação de 11 a 15/01/2027.

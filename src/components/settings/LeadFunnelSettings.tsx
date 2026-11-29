@@ -12,10 +12,13 @@ import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
+    LEAD_CONTACT_MODELS,
+    LEAD_CONTACT_MODEL_LABELS,
     LEAD_FUNNEL_PRESETS,
     LEAD_FUNNEL_PRESET_DEFINITIONS,
     LEAD_STAGE_LABEL_MAX_LENGTH,
     sanitizeLeadFunnelSettings,
+    type LeadContactModel,
     type LeadFunnelPresetId,
     type StoredLeadFunnelSettings,
 } from '@/config/lead-funnel';
@@ -27,6 +30,9 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     const canEdit = can('settings:configure_pipeline');
     const [preset, setPreset] = useState<LeadFunnelPresetId>(initial.preset);
     const [labels, setLabels] = useState<Record<string, string>>(initial.labels);
+    const [contactModel, setContactModel] = useState<LeadContactModel>(
+        initial.contactModel || LEAD_FUNNEL_PRESET_DEFINITIONS[initial.preset].contactModel
+    );
     const [saving, setSaving] = useState(false);
 
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
@@ -35,7 +41,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     const handleSave = async () => {
         setSaving(true);
         try {
-            const result = await saveLeadFunnelSettings({ preset, labels });
+            const result = await saveLeadFunnelSettings({ preset, labels, contactModel });
             if (result.success) {
                 toast.success('Funil de leads atualizado!');
                 router.refresh();
@@ -70,7 +76,11 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                         id="lead-funnel-preset"
                         value={preset}
                         disabled={!canEdit}
-                        onChange={(e) => setPreset(e.target.value as LeadFunnelPresetId)}
+                        onChange={(e) => {
+                            const next = e.target.value as LeadFunnelPresetId;
+                            setPreset(next);
+                            setContactModel(LEAD_FUNNEL_PRESET_DEFINITIONS[next].contactModel);
+                        }}
                     >
                         {LEAD_FUNNEL_PRESETS.map((id) => (
                             <option key={id} value={id}>{LEAD_FUNNEL_PRESET_DEFINITIONS[id].name}</option>
@@ -89,6 +99,21 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                         Restaurar nomes do modelo
                     </Button>
                 </div>
+            </div>
+
+            <div className="space-y-2 md:max-w-xl">
+                <Label htmlFor="lead-contact-model" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Quem são os leads</Label>
+                <ThemeSelect
+                    id="lead-contact-model"
+                    value={contactModel}
+                    disabled={!canEdit}
+                    onChange={(e) => setContactModel(e.target.value as LeadContactModel)}
+                >
+                    {LEAD_CONTACT_MODELS.map((id) => (
+                        <option key={id} value={id}>{LEAD_CONTACT_MODEL_LABELS[id]}</option>
+                    ))}
+                </ThemeSelect>
+                <p className="text-metadata-ui text-muted-foreground">Define os campos obrigatórios do cadastro de lead.</p>
             </div>
 
             <Separator className="bg-border/50" />

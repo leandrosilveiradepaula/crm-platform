@@ -12,6 +12,8 @@ export interface Lead {
     origin?: string | null;
     mobile_phone?: string | null;
     notes?: string | null;
+    /** Reason the lead left the funnel (lost column). */
+    lost_reason?: string | null;
     interest?: string;
     cnpj?: string;
     ie?: string;

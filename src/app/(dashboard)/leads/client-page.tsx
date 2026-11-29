@@ -28,9 +28,9 @@ interface LeadsClientPageProps {
 export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
     // Kanban moves applied on top of the loaded leads (optimistic, with rollback).
-    const [stageMoves, setStageMoves] = useState<Record<string, string>>({});
+    const [stageMoves, setStageMoves] = useState<Record<string, { status: string; lost_reason: string | null }>>({});
     const currentLeads = useMemo(
-        () => leads.map(lead => (stageMoves[lead.id] ? { ...lead, status: stageMoves[lead.id] } : lead)),
+        () => leads.map(lead => (stageMoves[lead.id] ? { ...lead, ...stageMoves[lead.id] } : lead)),
         [leads, stageMoves]
     );
     const [searchTerm, setSearchTerm] = useState('');
@@ -236,7 +236,7 @@ export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) 
                     funnel={funnel}
                     leads={filteredLeads}
                     onEdit={handleEdit}
-                    onStatusChange={(leadId, status) => setStageMoves(current => ({ ...current, [leadId]: status }))}
+                    onStatusChange={(leadId, status, lostReason) => setStageMoves(current => ({ ...current, [leadId]: { status, lost_reason: lostReason } }))}
                 />
             ))}
 
@@ -254,6 +254,7 @@ export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) 
                 isOpen={isFormOpen}
                 onClose={handleCloseForm}
                 lead={selectedLead}
+                contactModel={funnel.contactModel}
             />
 
             {selectedLead && (

@@ -18,8 +18,11 @@ export type LeadFunnelPresetId = typeof LEAD_FUNNEL_PRESETS[number];
 /** Visual tone of a column; mapped to design-system stage tokens in the UI. */
 export type LeadStageTone = 'new' | 'qualification' | 'proposal' | 'negotiation' | 'won' | 'lost';
 
-/** Open stages are worked on; won and lost close the lead. */
-export type LeadStageKind = 'open' | 'won' | 'lost';
+/**
+ * Open stages are worked on; won is the conversion; closed is a later end
+ * after conversion (e.g. care finished); lost leaves the funnel with a reason.
+ */
+export type LeadStageKind = 'open' | 'won' | 'closed' | 'lost';
 
 export interface LeadStage {
     /** Stored `leads.status` value. */
@@ -30,11 +33,27 @@ export interface LeadStage {
     kind: LeadStageKind;
 }
 
+/**
+ * Who a lead is. `company`: a business with a contact person (B2B; company,
+ * contact and e-mail required). `person`: an individual (B2C, e.g. a patient;
+ * name and phone required, company and e-mail optional).
+ */
+export const LEAD_CONTACT_MODELS = ['company', 'person'] as const;
+export type LeadContactModel = typeof LEAD_CONTACT_MODELS[number];
+
+export const LEAD_CONTACT_MODEL_LABELS: Readonly<Record<LeadContactModel, string>> = Object.freeze({
+    company: 'Empresas (B2B): empresa, contato e e-mail obrigatórios',
+    person: 'Pessoas físicas: nome e telefone/WhatsApp obrigatórios',
+});
+
 export interface LeadFunnelPreset {
     id: LeadFunnelPresetId;
     name: string;
     description: string;
+    contactModel: LeadContactModel;
     stages: readonly LeadStage[];
+    /** Reasons offered when a lead leaves the funnel (stored in `leads.lost_reason`). */
+    lossReasons: readonly string[];
 }
 
 /** Stored values every preset understands. */
@@ -43,8 +62,12 @@ export const LEAD_STATUS_CONTACTED = 'Em Contato' as const;
 export const LEAD_STATUS_QUALIFIED = 'Qualificado' as const;
 export const LEAD_STATUS_CONVERTED = 'Convertido' as const;
 export const LEAD_STATUS_LOST = 'Perdido' as const;
-export const LEAD_STATUS_APPOINTMENT_SCHEDULED = 'Consulta agendada' as const;
-export const LEAD_STATUS_APPOINTMENT_DONE = 'Consulta realizada' as const;
+export const LEAD_STATUS_TRIAGE = 'Triagem' as const;
+export const LEAD_STATUS_EVALUATION_SCHEDULED = 'Avaliação agendada' as const;
+export const LEAD_STATUS_ENDED = 'Encerrado' as const;
+export const LEAD_STATUS_REACTIVATION = 'Reativação autorizada' as const;
+export const LEAD_LOSS_REASON_OTHER = 'Outro' as const;
+export const LEAD_LOSS_REASON_MAX_LENGTH = 80;
 
 /**
  * Older stored values shown in the column that replaced them. They are not
@@ -61,6 +84,7 @@ const GENERIC: LeadFunnelPreset = Object.freeze({
     id: 'generic',
     name: 'Comercial (qualquer negócio)',
     description: 'Etapas neutras de qualificação de interessados até a conversão em cliente.',
+    contactModel: 'company',
     stages: freezeStages([
         { key: LEAD_STATUS_NEW, label: 'Novo', description: 'Acabou de chegar, ainda sem contato.', tone: 'new', kind: 'open' },
         { key: LEAD_STATUS_CONTACTED, label: 'Em contato', description: 'Primeira conversa em andamento.', tone: 'qualification', kind: 'open' },
@@ -68,25 +92,35 @@ const GENERIC: LeadFunnelPreset = Object.freeze({
         { key: LEAD_STATUS_CONVERTED, label: 'Convertido', description: 'Virou cliente ou oportunidade.', tone: 'won', kind: 'won' },
         { key: LEAD_STATUS_LOST, label: 'Perdido', description: 'Não seguiu ou não tem perfil.', tone: 'lost', kind: 'lost' },
     ]),
+    lossReasons: Object.freeze(['Sem resposta', 'Sem orçamento', 'Escolheu outra empresa', 'Sem perfil', LEAD_LOSS_REASON_OTHER]),
 });
 
 /**
- * Clinics that sell psychological care: leads arrive from social media
- * campaigns, a WhatsApp conversation books the first appointment, and the
- * lead closes when the person starts care. Commercial journey only: no
- * clinical record or health data belongs to these stages.
+ * Clinics of psychological care: the patient journey from the first contact
+ * (campaign, site, WhatsApp) through administrative triage and the scheduled
+ * evaluation to ongoing care, discharge and authorized reactivation.
+ * Administrative journey only: no clinical record, diagnosis or health data
+ * belongs to these stages; the clinic's own scheduling system stays the
+ * official agenda.
  */
 const PSYCHOLOGY_CLINIC: LeadFunnelPreset = Object.freeze({
     id: 'psychology_clinic',
-    name: 'Clínica de psicologia',
-    description: 'Do lead da campanha até o paciente que fecha o atendimento, com consulta agendada no meio.',
+    name: 'Clínica de psicologia (jornada do paciente)',
+    description: 'Do primeiro contato à avaliação agendada, acompanhamento, encerramento e reativação autorizada.',
+    contactModel: 'person',
     stages: freezeStages([
-        { key: LEAD_STATUS_NEW, label: 'Novo lead', description: 'Chegou pela campanha e ainda não foi atendido.', tone: 'new', kind: 'open' },
-        { key: LEAD_STATUS_CONTACTED, label: 'Em conversa', description: 'Atendimento em andamento, por exemplo no WhatsApp.', tone: 'qualification', kind: 'open' },
-        { key: LEAD_STATUS_APPOINTMENT_SCHEDULED, label: 'Consulta agendada', description: 'Primeira consulta marcada.', tone: 'proposal', kind: 'open' },
-        { key: LEAD_STATUS_APPOINTMENT_DONE, label: 'Consulta realizada', description: 'Fez a primeira consulta; falta fechar o atendimento.', tone: 'negotiation', kind: 'open' },
-        { key: LEAD_STATUS_CONVERTED, label: 'Paciente fechado', description: 'Contratou o atendimento.', tone: 'won', kind: 'won' },
-        { key: LEAD_STATUS_LOST, label: 'Não seguiu', description: 'Desistiu, não respondeu ou não tem perfil.', tone: 'lost', kind: 'lost' },
+        { key: LEAD_STATUS_NEW, label: 'Novo contato', description: 'Chegou (campanha, site, WhatsApp) e ainda não foi atendido.', tone: 'new', kind: 'open' },
+        { key: LEAD_STATUS_CONTACTED, label: 'Em atendimento', description: 'Conversa em andamento com o agente ou a recepção.', tone: 'qualification', kind: 'open' },
+        { key: LEAD_STATUS_TRIAGE, label: 'Triagem', description: 'Triagem administrativa: serviço, unidade, modalidade e convênio.', tone: 'qualification', kind: 'open' },
+        { key: LEAD_STATUS_EVALUATION_SCHEDULED, label: 'Avaliação agendada', description: 'Avaliação marcada na agenda oficial da clínica.', tone: 'proposal', kind: 'open' },
+        { key: LEAD_STATUS_CONVERTED, label: 'Em acompanhamento', description: 'Paciente em atendimento contínuo.', tone: 'won', kind: 'won' },
+        { key: LEAD_STATUS_ENDED, label: 'Encerrado / alta', description: 'Acompanhamento encerrado.', tone: 'negotiation', kind: 'closed' },
+        { key: LEAD_STATUS_REACTIVATION, label: 'Reativação autorizada', description: 'Ex-paciente que autorizou novo contato.', tone: 'proposal', kind: 'open' },
+        { key: LEAD_STATUS_LOST, label: 'Não agendou', description: 'Saiu antes de agendar; registre o motivo.', tone: 'lost', kind: 'lost' },
+    ]),
+    lossReasons: Object.freeze([
+        'Sem horário adequado', 'Solicitou valores', 'Vai avaliar', 'Sem resposta',
+        'Convênio não atendido', 'Desistência', LEAD_LOSS_REASON_OTHER,
     ]),
 });
 
@@ -103,16 +137,21 @@ export interface LeadFunnelSettings {
     preset?: LeadFunnelPresetId | string | null;
     /** Column label overrides by stored key. */
     labels?: Record<string, string | null> | null;
+    /** Overrides the preset's contact model; omitted when equal to it. */
+    contactModel?: LeadContactModel | string | null;
 }
 
 export interface StoredLeadFunnelSettings {
     preset: LeadFunnelPresetId;
     labels: Record<string, string>;
+    contactModel?: LeadContactModel;
 }
 
 export interface LeadFunnel {
     preset: LeadFunnelPresetId;
+    contactModel: LeadContactModel;
     stages: readonly LeadStage[];
+    lossReasons: readonly string[];
 }
 
 const isPresetId = (value: unknown): value is LeadFunnelPresetId =>
@@ -137,14 +176,21 @@ export function sanitizeLeadFunnelSettings(input: unknown): StoredLeadFunnelSett
         const value = cleanLabel((source as Record<string, unknown>)[stage.key]);
         if (value && value !== stage.label) labels[stage.key] = value;
     }
-    return { preset, labels };
+    const stored: StoredLeadFunnelSettings = { preset, labels };
+    const model = raw.contactModel;
+    if (typeof model === 'string' && (LEAD_CONTACT_MODELS as readonly string[]).includes(model)
+        && model !== LEAD_FUNNEL_PRESET_DEFINITIONS[preset].contactModel) {
+        stored.contactModel = model as LeadContactModel;
+    }
+    return stored;
 }
 
 export function resolveLeadFunnel(settings?: unknown): LeadFunnel {
-    const { preset, labels } = sanitizeLeadFunnelSettings(settings);
-    const stages = LEAD_FUNNEL_PRESET_DEFINITIONS[preset].stages.map((stage) =>
+    const { preset, labels, contactModel } = sanitizeLeadFunnelSettings(settings);
+    const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
+    const stages = definition.stages.map((stage) =>
         Object.freeze({ ...stage, label: labels[stage.key] || stage.label }));
-    return Object.freeze({ preset, stages: Object.freeze(stages) });
+    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons });
 }
 
 export const DEFAULT_LEAD_FUNNEL: LeadFunnel = resolveLeadFunnel(null);
@@ -175,4 +221,54 @@ export function groupLeadsByStage<T extends { status?: string | null }>(funnel: 
     for (const stage of funnel.stages) columns[stage.key] = [];
     for (const lead of leads) columns[leadStageKeyFor(funnel, lead.status)].push(lead);
     return columns;
+}
+
+// ── Lead identity rules by contact model ──────────────────────────────────
+
+export interface LeadIdentityFields {
+    company?: string | null;
+    contact_name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+}
+
+const filled = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+
+/**
+ * Missing required fields for a lead, as Portuguese field names. `partial`
+ * checks only fields present in the input (updates).
+ */
+export function missingLeadFields(model: LeadContactModel, lead: LeadIdentityFields, partial = false): string[] {
+    const required: Array<[keyof LeadIdentityFields, string]> = model === 'person'
+        ? [['contact_name', 'Nome'], ['phone', 'Telefone/WhatsApp']]
+        : [['company', 'Empresa'], ['contact_name', 'Nome do contato'], ['email', 'E-mail']];
+    return required
+        .filter(([key]) => !partial || Object.prototype.hasOwnProperty.call(lead, key))
+        .filter(([key]) => !filled(lead[key]))
+        .map(([, label]) => label);
+}
+
+/**
+ * `leads.company` is NOT NULL in the schema. For an individual without a
+ * company, the person's own name is stored there (as the source did for
+ * private customers), so existing queries and conversion keep working.
+ */
+export function leadCompanyFor(model: LeadContactModel, lead: LeadIdentityFields): string | null | undefined {
+    if (model === 'person' && !filled(lead.company) && filled(lead.contact_name)) return (lead.contact_name as string).trim();
+    return lead.company;
+}
+
+/** Stage kind of a column key, or null when unknown. */
+export function leadStageKind(funnel: LeadFunnel, status: string): LeadStageKind | null {
+    return funnel.stages.find((stage) => stage.key === status)?.kind ?? null;
+}
+
+/**
+ * Reason to store with a move: only on a lost column, only a reason this
+ * funnel offers; anything else clears it (null).
+ */
+export function lossReasonFor(funnel: LeadFunnel, status: string, reason: unknown): string | null {
+    if (leadStageKind(funnel, status) !== 'lost' || typeof reason !== 'string') return null;
+    const clean = reason.trim();
+    return funnel.lossReasons.includes(clean) ? clean : null;
 }
