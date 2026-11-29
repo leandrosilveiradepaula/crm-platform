@@ -52,7 +52,21 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
     if (!rows.length) return <Empty>Nenhum lead no período.</Empty>;
     const max = Math.max(...rows.map((row) => row.leads));
     return (
-        <div role="region" aria-label={`Tabela: ${caption.toLowerCase()}`} tabIndex={0} className="focus-ring overflow-x-auto rounded-[var(--radius-control)] border border-border">
+        <>
+        {/* Phones get a list: a wide table would scroll and clip its columns. */}
+        <ul aria-label={caption} className="space-y-3 sm:hidden">
+            {rows.map((row) => (
+                <li key={row.key || row.label} className="space-y-1 rounded-[var(--radius-control)] border border-border p-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{row.label}</span>
+                        <span className="ds-type-body tabular-nums text-foreground">{number(row.leads)} {row.leads === 1 ? 'lead' : 'leads'}</span>
+                    </div>
+                    <Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} leads`} />
+                    <p className="text-metadata-ui text-muted-foreground">Chegaram a “{wonLabel}”: {number(row.won)} ({percent(row.rate)})</p>
+                </li>
+            ))}
+        </ul>
+        <div role="region" aria-label={`Tabela: ${caption.toLowerCase()}`} tabIndex={0} className="focus-ring hidden overflow-x-auto rounded-[var(--radius-control)] border border-border sm:block">
             <table className="w-full min-w-[32rem]">
                 <caption className="sr-only">{caption}</caption>
                 <thead><tr className="border-b border-border bg-muted/30">
@@ -75,6 +89,7 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
                 </tbody>
             </table>
         </div>
+        </>
     );
 }
 
@@ -129,8 +144,23 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
             <StatsGrid items={stats} />
 
             <Panel region="stages" title="Jornada por etapa" description="Quantos leads do período passaram por cada etapa, quantos estão nela agora e o tempo típico que ficam ali.">
-                {report.total === 0 ? <Empty>Nenhum lead no período.</Empty> : (
-                    <div role="region" aria-label="Tabela da jornada por etapa" tabIndex={0} className="focus-ring overflow-x-auto rounded-[var(--radius-control)] border border-border">
+                {report.total === 0 ? <Empty>Nenhum lead no período.</Empty> : (<>
+                    <ul aria-label="Leads por etapa da jornada" className="space-y-3 sm:hidden">
+                        {report.stages.map((stage) => (
+                            <li key={stage.key} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{stage.label}</span>
+                                    <span className="ds-type-body tabular-nums text-foreground">{number(stage.reached)} <span className="text-muted-foreground">({percent(stage.share)})</span></span>
+                                </div>
+                                <Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} leads`} />
+                                <dl className="grid grid-cols-2 gap-2 text-metadata-ui">
+                                    <div><dt className="text-muted-foreground">Estão agora</dt><dd className="tabular-nums text-foreground">{number(stage.current)}</dd></div>
+                                    <div><dt className="text-muted-foreground">Tempo típico</dt><dd className="tabular-nums text-foreground">{days(stage.medianDays)}</dd></div>
+                                </dl>
+                            </li>
+                        ))}
+                    </ul>
+                    <div role="region" aria-label="Tabela da jornada por etapa" tabIndex={0} className="focus-ring hidden overflow-x-auto rounded-[var(--radius-control)] border border-border sm:block">
                         <table className="w-full min-w-[40rem]">
                             <caption className="sr-only">Leads por etapa da jornada</caption>
                             <thead><tr className="border-b border-border bg-muted/30">
@@ -155,8 +185,8 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                             </tbody>
                         </table>
                     </div>
-                )}
-                <p className="text-metadata-ui text-muted-foreground">Tempo típico é a mediana entre entrar e sair da etapa; só conta passagens já concluídas.</p>
+                </>)}
+                <p className="text-metadata-ui text-muted-foreground">Passaram é quantos leads do período estiveram na etapa em algum momento. Tempo típico é a mediana entre entrar e sair da etapa; só conta passagens já concluídas.</p>
             </Panel>
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
