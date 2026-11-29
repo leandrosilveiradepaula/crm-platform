@@ -20,8 +20,9 @@ const EMPTY_VIEW: ServiceAgentLlmView = {
 };
 
 /** Settings → Assistente: which AI answers and with which key. */
-export function ServiceAgentLlm({ initial, disabled }: { initial: ServiceAgentLlmView | null; disabled: boolean }) {
-    const [view, setView] = useState<ServiceAgentLlmView>(initial ?? EMPTY_VIEW);
+export function ServiceAgentLlm({ initial, disabled, onChange }: { initial: ServiceAgentLlmView | null; disabled: boolean; onChange?: (view: ServiceAgentLlmView) => void }) {
+    const [view, setViewState] = useState<ServiceAgentLlmView>(initial ?? EMPTY_VIEW);
+    const setView = (next: ServiceAgentLlmView) => { setViewState(next); onChange?.(next); };
     const [model, setModel] = useState(view.model);
     const [effort, setEffort] = useState<ServiceAgentLlmEffort>(view.effort);
     const [apiKey, setApiKey] = useState('');

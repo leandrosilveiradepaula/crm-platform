@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bot, BrainCircuit, Building2, CircleHelp, Clock, FileText, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { Bot, BrainCircuit, MessagesSquare, Building2, CircleHelp, Clock, FileText, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { saveServiceAgentSettings } from '@/app/(dashboard)/settings/actions';
 import { ServiceAgentDocuments } from '@/components/settings/ServiceAgentDocuments';
 import { ServiceAgentLlm } from '@/components/settings/ServiceAgentLlm';
+import { ServiceAgentTestChat } from '@/components/settings/ServiceAgentTestChat';
 import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
@@ -93,6 +94,7 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
     const [settings, setSettings] = useState<AgentSettings>(initial);
     const [saving, setSaving] = useState(false);
     const [documents, setDocuments] = useState<ServiceAgentDocument[]>(initialDocuments);
+    const [llm, setLlm] = useState<ServiceAgentLlmView | null>(initialLlm);
     const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) => setSettings((current) => ({ ...current, [key]: value }));
 
     const preview = useMemo(() => buildServiceAgentInstructions(
@@ -140,7 +142,7 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
             </p>
 
             <Section icon={BrainCircuit} region="llm" title="Conexão com a IA" description="Qual inteligência artificial responde e com qual chave. Esta parte tem botão de salvar próprio.">
-                <ServiceAgentLlm initial={initialLlm} disabled={disabled} />
+                <ServiceAgentLlm initial={initialLlm} disabled={disabled} onChange={setLlm} />
             </Section>
 
             <Section icon={UserRound} region="identity" title="Identidade e tom" description="Como o assistente se apresenta.">
@@ -270,6 +272,10 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 <p className="mt-2 text-metadata-ui text-muted-foreground">É o texto que o assistente vai receber; os documentos em uso entram completos no lugar indicado. Revise com a equipe antes de ligar o canal.</p>
                 <pre data-qa-agent-preview="" tabIndex={0} className="focus-ring mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-[var(--radius-control)] border border-border bg-card p-3 ds-type-label text-foreground">{preview}</pre>
             </details>
+
+            <Section icon={MessagesSquare} region="test" title="Testar o assistente" description="Converse com o assistente aqui dentro antes de ligar o WhatsApp. Usa a configuração desta tela, mesmo sem salvar, e os documentos em uso. Ele ainda não consulta a agenda.">
+                <ServiceAgentTestChat settings={settings} ready={Boolean(llm?.hasKey && llm.encryptionReady)} disabled={disabled} />
+            </Section>
 
             <div className="flex justify-end pt-2">
                 <Button onClick={handleSave} disabled={saving || disabled} size="lg">

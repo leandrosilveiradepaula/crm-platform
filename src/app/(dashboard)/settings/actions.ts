@@ -5,7 +5,8 @@ import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from '@/services/ServiceAgentLlmService';
-import { isServiceAgentLlmEffort, isServiceAgentLlmModel, looksLikeAnthropicKey } from '../../../config/service-agent-llm';
+import { SERVICE_AGENT_TEST_NOTE, isServiceAgentLlmEffort, isServiceAgentLlmModel, looksLikeAnthropicKey, sanitizeServiceAgentTestMessages } from '../../../config/service-agent-llm';
+import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../../../config/service-agent';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
 import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
@@ -188,6 +189,29 @@ export async function testServiceAgentLlm() {
     const { organizationId } = await requireAuditedAdminAction('service_agent.llm.manage');
     const result = await ServiceAgentLlmService.test(organizationId);
     return { ...result, value: await ServiceAgentLlmService.getView(organizationId) };
+}
+
+/**
+ * Test conversation: the configuration on screen (saved or not), the
+ * documents in use and the saved key answer one message. Nothing is stored
+ * and the assistant has no access to the agenda yet.
+ */
+export async function testServiceAgentConversation(settings: unknown, messages: unknown) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.test');
+    const conversation = sanitizeServiceAgentTestMessages(messages);
+    if (!conversation) return { ok: false as const, message: 'Conversa inválida. Recomece o teste.' };
+    try {
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const [org, documents] = await Promise.all([
+            SettingsService.getOrgSettings(organizationId).catch(() => null),
+            ServiceAgentDocumentService.enabledContents(organizationId),
+        ]);
+        const config = sanitizeServiceAgentSettings(settings, funnel.preset === 'psychology_clinic');
+        const instructions = buildServiceAgentInstructions(config, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + SERVICE_AGENT_TEST_NOTE;
+        return await ServiceAgentLlmService.reply(organizationId, instructions, conversation);
+    } catch {
+        return { ok: false as const, message: 'Não foi possível testar agora.' };
+    }
 }
 
 export async function saveServiceAgentSettings(settings: unknown) {

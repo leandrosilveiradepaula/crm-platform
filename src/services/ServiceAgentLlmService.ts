@@ -3,13 +3,24 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
 import {
     SERVICE_AGENT_LLM_DEFAULT, apiKeyHint, isServiceAgentLlmEffort,
-    type ServiceAgentLlmEffort, type ServiceAgentLlmView,
+    type ServiceAgentLlmEffort, type ServiceAgentLlmView, type ServiceAgentTestMessage,
 } from '@/config/service-agent-llm';
 
 type Row = {
     provider: 'anthropic'; model: string; effort: string; api_key_ciphertext: string | null; api_key_hint: string | null;
     last_test_at: string | null; last_test_ok: boolean | null; last_test_message: string | null;
 };
+
+/** Provider errors in words the administrator can act on; never the raw error. */
+function describeProviderError(error: unknown): string {
+    if (error instanceof Anthropic.AuthenticationError) return 'A chave foi recusada pelo provedor. Confira se está correta e ativa.';
+    if (error instanceof Anthropic.PermissionDeniedError) return 'A chave não tem permissão para usar este modelo.';
+    if (error instanceof Anthropic.NotFoundError) return 'O modelo escolhido não está disponível para esta conta.';
+    if (error instanceof Anthropic.RateLimitError) return 'Limite de uso atingido na conta do provedor. Tente mais tarde.';
+    if (error instanceof Anthropic.APIConnectionError) return 'Não foi possível falar com o provedor agora. Tente de novo.';
+    if (error instanceof Anthropic.APIError) return `O provedor respondeu com erro ${error.status ?? ''}.`.replace(' .', '.');
+    return 'Falha inesperada ao falar com o provedor.';
+}
 
 const COLUMNS = 'provider,model,effort,api_key_ciphertext,api_key_hint,last_test_at,last_test_ok,last_test_message';
 
@@ -84,18 +95,48 @@ export class ServiceAgentLlmService {
             });
             result = { ok: true, message: 'Conexão funcionando.' };
         } catch (error) {
-            if (error instanceof Anthropic.AuthenticationError) result = { ok: false, message: 'A chave foi recusada pelo provedor. Confira se está correta e ativa.' };
-            else if (error instanceof Anthropic.PermissionDeniedError) result = { ok: false, message: 'A chave não tem permissão para usar este modelo.' };
-            else if (error instanceof Anthropic.NotFoundError) result = { ok: false, message: 'O modelo escolhido não está disponível para esta conta.' };
-            else if (error instanceof Anthropic.RateLimitError) result = { ok: false, message: 'Limite de uso atingido na conta do provedor. Tente mais tarde.' };
-            else if (error instanceof Anthropic.APIConnectionError) result = { ok: false, message: 'Não foi possível falar com o provedor agora. Tente de novo.' };
-            else if (error instanceof Anthropic.APIError) result = { ok: false, message: `O provedor respondeu com erro ${error.status ?? ''}.`.replace(' .', '.') };
-            else result = { ok: false, message: 'Falha inesperada no teste.' };
+            result = { ok: false, message: describeProviderError(error) };
         }
         const supabase = createAdminClient();
         await supabase.from('service_agent_llm').update({
             last_test_at: new Date().toISOString(), last_test_ok: result.ok, last_test_message: result.message,
         }).eq('organization_id', organizationId);
         return result;
+    }
+
+    private static async client(organizationId: string): Promise<{ client: Anthropic; row: Row } | { error: string }> {
+        const row = await ServiceAgentLlmService.row(organizationId);
+        if (!row?.api_key_ciphertext) return { error: 'Salve e teste a chave da IA antes de conversar.' };
+        try {
+            return { client: new Anthropic({ apiKey: openSecret(row.api_key_ciphertext), maxRetries: 1, timeout: 90_000 }), row };
+        } catch {
+            return { error: 'Não foi possível abrir a chave salva. Salve a chave de novo.' };
+        }
+    }
+
+    /**
+     * One reply of the assistant with the organization's saved model, effort
+     * and key. Used by the test conversation; nothing is stored.
+     */
+    static async reply(organizationId: string, instructions: string, messages: ServiceAgentTestMessage[]):
+        Promise<{ ok: true; text: string; inputTokens: number; outputTokens: number } | { ok: false; message: string }> {
+        const ready = await ServiceAgentLlmService.client(organizationId);
+        if ('error' in ready) return { ok: false, message: ready.error };
+        const effort = isServiceAgentLlmEffort(ready.row.effort) ? ready.row.effort as ServiceAgentLlmEffort : SERVICE_AGENT_LLM_DEFAULT.effort;
+        try {
+            const response = await ready.client.messages.create({
+                model: ready.row.model,
+                max_tokens: 4096,
+                output_config: { effort },
+                system: instructions,
+                messages,
+            });
+            const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
+            if (response.stop_reason === 'refusal') return { ok: false, message: 'O modelo recusou responder a esta mensagem.' };
+            if (!text) return { ok: false, message: 'O modelo não devolveu texto. Tente de novo.' };
+            return { ok: true, text, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
+        } catch (error) {
+            return { ok: false, message: describeProviderError(error) };
+        }
     }
 }
