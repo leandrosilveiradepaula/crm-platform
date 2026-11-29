@@ -29,11 +29,11 @@ describe('lead data requests (LGPD)', () => {
         expect(data).toContain('.range(from, from + page - 1)');
     });
 
-    it('erases conversations, tasks and the lead of the caller organization only', () => {
+    it('erases conversations, tasks, appointments and the lead of the caller organization only', () => {
         const erase = slice('static async eraseLeadData', 'static async deleteLead');
         expect(erase).toContain('assertLeadInOrganization(organizationId, leadId)');
-        expect(erase.match(/\.delete\(\)/g)?.length).toBe(3);
-        expect(erase.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(3);
+        expect(erase.match(/\.delete\(\)/g)?.length).toBe(4);
+        expect(erase.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(4);
         expect(erase.indexOf("from('omnichannel_conversations')")).toBeLessThan(erase.indexOf("from('leads')"));
     });
 

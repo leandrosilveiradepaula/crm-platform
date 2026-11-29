@@ -167,12 +167,18 @@ export function splitAgentReply(text: string): { text: string; handoff: boolean 
     return { text: text.split(AGENT_HANDOFF_TAG).join('').trim(), handoff };
 }
 
-/** Rules added to the assistant's instructions when it answers on WhatsApp. */
-export const WHATSAPP_AGENT_NOTE = [
-    'Você está respondendo no WhatsApp. Escreva mensagens curtas, em texto simples, sem títulos nem tabelas.',
-    'Você ainda não consulta nem altera a agenda: para marcar, remarcar ou cancelar, colete o pedido e passe para a equipe.',
-    `Quando precisar passar a conversa para a equipe (pedido do contato, assunto fora do que sabe, agendamento, reclamação ou sinal de risco), escreva a sua última mensagem ao contato e termine com ${AGENT_HANDOFF_TAG}.`,
-].join('\n');
+/**
+ * Rules added to the assistant's instructions when it answers on WhatsApp.
+ * With a scheduling note the assistant books through its tools; without one
+ * it collects the request and hands it to the team.
+ */
+export function whatsappAgentNote(schedulingNote: string | null = null): string {
+    return [
+        'Você está respondendo no WhatsApp. Escreva mensagens curtas, em texto simples, sem títulos nem tabelas.',
+        schedulingNote || 'Você ainda não consulta nem altera a agenda: para marcar, remarcar ou cancelar, colete o pedido e passe para a equipe.',
+        `Quando precisar passar a conversa para a equipe (pedido do contato, assunto fora do que sabe, ${schedulingNote ? 'remarcação, cancelamento' : 'agendamento'}, reclamação ou sinal de risco), escreva a sua última mensagem ao contato e termine com ${AGENT_HANDOFF_TAG}.`,
+    ].join('\n');
+}
 
 /**
  * Conversation history for the assistant: contact messages are the user

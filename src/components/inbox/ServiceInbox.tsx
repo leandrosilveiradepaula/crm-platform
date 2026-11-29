@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, Inbox, Layers, MessageCircle, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bot, CalendarPlus, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, Inbox, Layers, MessageCircle, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -11,6 +11,7 @@ import {
     addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
 } from '@/app/(dashboard)/atendimento/actions';
 import { isInsideCustomerWindow } from '@/config/whatsapp';
+import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import {
     INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
     countInboxViews, filterInboxConversations, inboxQueues,
@@ -154,6 +155,13 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
         return true;
     };
 
+    /** After a booking or cancellation: the system line and the lead's new stage. */
+    const refresh = async (conversation: InboxConversation) => {
+        const [fresh, list] = await Promise.all([getInboxMessages(conversation.id), getInboxConversations().catch(() => null)]);
+        if (fresh.success) setMessages((current) => ({ ...current, [conversation.id]: fresh.data || [] }));
+        if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
+    };
+
     if (conversations.length === 0) {
         return (
             <section data-qa-region="service-inbox" aria-label="Central de atendimento" className="flex min-h-[var(--ds-inbox-min-height)] flex-col items-center justify-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
@@ -163,7 +171,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                     As conversas chegam aqui quando o WhatsApp oficial da organização estiver conectado. O assistente virtual responde primeiro e a equipe assume quando precisar.
                 </p>
                 <p className="max-w-xl ds-type-label text-muted-foreground">
-                    Para testar antes de conectar, use o simulador em <Link href="/settings" className="font-medium text-primary underline-offset-4 hover:underline">Configurações, Canais</Link>.
+                    Para testar antes de conectar, use o simulador em <Link href="/settings?tab=channels" className="font-medium text-primary underline-offset-4 hover:underline">Configurações, Canais</Link>.
                 </p>
             </section>
         );
@@ -269,6 +277,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                         onNote={saveNote}
                         onReply={sendReply}
                         onSimulate={simulateContact}
+                        onScheduled={refresh}
                     />
                 ) : (
                     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -332,11 +341,13 @@ interface ConversationPaneProps {
     onNote: (conversation: InboxConversation, text: string) => Promise<boolean>;
     onReply: (conversation: InboxConversation, text: string) => Promise<boolean>;
     onSimulate: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onScheduled: (conversation: InboxConversation) => void;
 }
 
 type ComposerMode = 'reply' | 'note' | 'contact';
 
-function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate }: ConversationPaneProps) {
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onScheduled }: ConversationPaneProps) {
+    const [scheduling, setScheduling] = useState(false);
     const canReply = conversation.channel === 'whatsapp';
     const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
     const [note, setNote] = useState('');
@@ -425,12 +436,28 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             <Bot className="h-4 w-4" /> Devolver ao assistente
                         </Button>
                     )}
+                    {conversation.lead && (
+                        <Button type="button" size="sm" variant="outline" onClick={() => setScheduling(true)}>
+                            <CalendarPlus className="h-4 w-4" /> Agendar
+                        </Button>
+                    )}
                     <Button type="button" size="sm" variant="outline" onClick={() => onStatus(conversation, closed ? 'active' : 'closed')}>
                         {closed ? <RotateCcw className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
                         {closed ? 'Reabrir' : 'Encerrar'}
                     </Button>
                 </div>
             </header>
+            {conversation.lead && (
+                <SchedulingSheet
+                    open={scheduling}
+                    onOpenChange={setScheduling}
+                    conversationId={conversation.id}
+                    contactName={conversation.contactName}
+                    channel={conversation.channel}
+                    lastInboundAt={conversation.lastInboundAt}
+                    onChanged={() => onScheduled(conversation)}
+                />
+            )}
 
             <div ref={logRef} role="log" aria-label={`Mensagens com ${conversation.contactName}`} tabIndex={0} className="focus-ring min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-4">
                 {loading && <p className="text-center ds-type-label text-muted-foreground">Carregando mensagens...</p>}

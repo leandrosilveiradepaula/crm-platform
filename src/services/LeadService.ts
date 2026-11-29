@@ -14,6 +14,7 @@ export interface LeadDataExport {
     lead: Record<string, unknown>;
     history: unknown[];
     tasks: unknown[];
+    appointments: unknown[];
     conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
     linked: { deals: number; proposals: number };
 }
@@ -223,17 +224,19 @@ export class LeadService {
         if (error || !lead) throw new Error('Lead não encontrado.');
         const { organization_id: _tenant, ...record } = lead as Record<string, unknown>;
 
-        const [events, tasks, conversations, deals, proposals] = await Promise.all([
+        const [events, tasks, appointments, conversations, deals, proposals] = await Promise.all([
             supabase.from('lead_events').select('kind,from_status,to_status,lost_reason,actor_type,created_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
             supabase.from('activities').select('title,status,"dueDate",created_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
+            supabase.from('appointments').select('service_name,professional_name,starts_at,ends_at,status,provider,created_at,cancelled_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('starts_at', { ascending: true }).limit(5000),
             supabase.from('omnichannel_conversations').select('id,channel,contact_name,contact_phone,status,created_at,closed_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
             supabase.from('deals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
             supabase.from('proposals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
         ]);
-        if (events.error || tasks.error || conversations.error) throw new Error('Não foi possível reunir os dados do lead.');
+        if (events.error || tasks.error || appointments.error || conversations.error) throw new Error('Não foi possível reunir os dados do lead.');
 
         const conversationRows = (conversations.data || []) as Array<Record<string, unknown> & { id: string }>;
         const messages: Array<Record<string, unknown> & { conversation_id: string }> = [];
@@ -255,6 +258,7 @@ export class LeadService {
             lead: record,
             history: events.data || [],
             tasks: tasks.data || [],
+            appointments: appointments.data || [],
             conversations: conversationRows.map(({ id, ...conversation }) => ({
                 ...conversation,
                 messages: messages.filter((message) => message.conversation_id === id)
@@ -266,7 +270,8 @@ export class LeadService {
 
     /**
      * Erases a lead on a data-subject request (LGPD): its conversations and
-     * messages, its tasks and the lead itself (history goes with it). Deals and
+     * messages, its tasks, the CRM's record of its appointments (the official
+     * agenda keeps its own) and the lead itself (history goes with it). Deals and
      * proposals created from the lead are company records and stay, unlinked.
      */
     static async eraseLeadData(organizationId: string, leadId: string) {
@@ -278,6 +283,9 @@ export class LeadService {
         const tasks = await supabase.from('activities').delete()
             .eq('organization_id', organizationId).eq('lead_id', leadId);
         if (tasks.error) throw new Error('Não foi possível excluir as tarefas do lead.');
+        const appointments = await supabase.from('appointments').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (appointments.error) throw new Error('Não foi possível excluir os agendamentos do lead.');
         const lead = await supabase.from('leads').delete()
             .eq('organization_id', organizationId).eq('id', leadId);
         if (lead.error) throw new Error('Não foi possível excluir o lead.');

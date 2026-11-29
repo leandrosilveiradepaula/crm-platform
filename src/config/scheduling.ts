@@ -1,0 +1,313 @@
+/**
+ * Scheduling: what the organization offers (services, professionals, weekly
+ * hours) and the free slots that follow from it. The official agenda is an
+ * external system reached through a provider; until a real one is connected,
+ * the simulated provider books against the CRM's own appointment records.
+ * Pure helpers only: nothing here touches the database or the network.
+ */
+
+export const SCHEDULING_SETTINGS_KEY = 'scheduling';
+export const SCHEDULING_PROVIDERS = ['none', 'simulated'] as const;
+export type SchedulingProviderId = typeof SCHEDULING_PROVIDERS[number];
+export const SCHEDULING_PROVIDER_LABELS: Readonly<Record<SchedulingProviderId, string>> = Object.freeze({
+    none: 'Nenhuma',
+    simulated: 'Agenda simulada (para testes)',
+});
+
+export const SCHEDULING_LIMITS = {
+    services: 20, professionals: 30, intervalsPerDay: 4, name: 80,
+    minDuration: 15, maxDuration: 240, maxNoticeHours: 168, maxHorizonDays: 60, slots: 40, agentSlots: 12,
+} as const;
+export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
+export const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
+
+export interface SchedulingServiceItem { id: string; name: string; durationMinutes: number }
+export interface SchedulingProfessional { id: string; name: string; serviceIds: string[] }
+export interface TimeInterval { start: string; end: string }
+
+export interface SchedulingSettings {
+    provider: SchedulingProviderId;
+    timeZone: string;
+    services: SchedulingServiceItem[];
+    professionals: SchedulingProfessional[];
+    /** Seven entries, Sunday first; each holds the open intervals of that weekday. */
+    hours: TimeInterval[][];
+    minNoticeHours: number;
+    horizonDays: number;
+    /** The assistant may search and book on its own; otherwise it hands scheduling to the team. */
+    agentCanBook: boolean;
+}
+
+const WORKDAY: TimeInterval[] = [{ start: '08:00', end: '12:00' }, { start: '13:00', end: '18:00' }];
+export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
+    provider: 'none',
+    timeZone: 'America/Sao_Paulo',
+    services: [],
+    professionals: [],
+    hours: [[], WORKDAY, WORKDAY, WORKDAY, WORKDAY, WORKDAY, []],
+    minNoticeHours: 2,
+    horizonDays: 14,
+    agentCanBook: false,
+}) as SchedulingSettings;
+
+const ID = /^[A-Za-z0-9_-]{1,40}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const name = (value: unknown) => typeof value === 'string' ? value.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '';
+const int = (value: unknown, min: number, max: number, fallback: number) => {
+    const number = typeof value === 'number' ? value : Number(value);
+    return Number.isInteger(number) && number >= min && number <= max ? number : fallback;
+};
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+export function isValidTimeZone(value: unknown): value is string {
+    if (typeof value !== 'string' || !value || value.length > 64) return false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; }
+}
+
+/** Keeps only valid, non-overlapping intervals, in order. */
+function cleanIntervals(value: unknown): TimeInterval[] {
+    const list = (Array.isArray(value) ? value : [])
+        .map((item) => record(item))
+        .filter((item) => typeof item.start === 'string' && typeof item.end === 'string' && TIME.test(item.start) && TIME.test(item.end))
+        .map((item) => ({ start: item.start as string, end: item.end as string }))
+        .filter((item) => minutes(item.end) > minutes(item.start))
+        .sort((a, b) => minutes(a.start) - minutes(b.start));
+    const out: TimeInterval[] = [];
+    for (const item of list) {
+        const last = out[out.length - 1];
+        if (last && minutes(item.start) < minutes(last.end)) continue;
+        if (out.length < SCHEDULING_LIMITS.intervalsPerDay) out.push(item);
+    }
+    return out;
+}
+
+export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
+    const raw = record(input);
+    const provider = SCHEDULING_PROVIDERS.includes(raw.provider as SchedulingProviderId) ? raw.provider as SchedulingProviderId : DEFAULT_SCHEDULING_SETTINGS.provider;
+    const seen = new Set<string>();
+    const services: SchedulingServiceItem[] = [];
+    for (const item of Array.isArray(raw.services) ? raw.services : []) {
+        const row = record(item);
+        const id = typeof row.id === 'string' && ID.test(row.id) ? row.id : '';
+        const label = name(row.name);
+        if (!id || !label || seen.has(id) || services.length >= SCHEDULING_LIMITS.services) continue;
+        seen.add(id);
+        services.push({ id, name: label, durationMinutes: int(row.durationMinutes, SCHEDULING_LIMITS.minDuration, SCHEDULING_LIMITS.maxDuration, 50) });
+    }
+    const serviceIds = new Set(services.map((service) => service.id));
+    const professionals: SchedulingProfessional[] = [];
+    for (const item of Array.isArray(raw.professionals) ? raw.professionals : []) {
+        const row = record(item);
+        const id = typeof row.id === 'string' && ID.test(row.id) ? row.id : '';
+        const label = name(row.name);
+        if (!id || !label || seen.has(id) || professionals.length >= SCHEDULING_LIMITS.professionals) continue;
+        seen.add(id);
+        const offered = [...new Set((Array.isArray(row.serviceIds) ? row.serviceIds : []).filter((value): value is string => typeof value === 'string' && serviceIds.has(value)))];
+        professionals.push({ id, name: label, serviceIds: offered });
+    }
+    const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
+    return {
+        provider,
+        timeZone: isValidTimeZone(raw.timeZone) ? raw.timeZone : DEFAULT_SCHEDULING_SETTINGS.timeZone,
+        services,
+        professionals,
+        hours: hoursInput.map(cleanIntervals),
+        minNoticeHours: int(raw.minNoticeHours, 0, SCHEDULING_LIMITS.maxNoticeHours, DEFAULT_SCHEDULING_SETTINGS.minNoticeHours),
+        horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
+        agentCanBook: raw.agentCanBook === true,
+    };
+}
+
+/** Problems that keep the agenda from offering any slot; empty when it is usable. */
+export function schedulingIssues(settings: SchedulingSettings): string[] {
+    if (settings.provider === 'none') return [];
+    const issues: string[] = [];
+    if (!settings.services.length) issues.push('Cadastre pelo menos um serviço.');
+    if (!settings.professionals.some((professional) => professional.serviceIds.length)) issues.push('Ligue pelo menos um profissional a um serviço.');
+    if (!settings.hours.some((day) => day.length)) issues.push('Defina os horários de pelo menos um dia.');
+    return issues;
+}
+
+// ── Time zones ──────────────────────────────────────────────────────────────
+
+/** Wall-clock parts of an instant in a time zone. */
+export function zonedParts(at: number, timeZone: string) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(at));
+    const get = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+    return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') };
+}
+
+function offsetAt(at: number, timeZone: string) {
+    const p = zonedParts(at, timeZone);
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(at / 1000) * 1000;
+}
+
+/** The instant of a wall-clock time in a time zone (second pass covers daylight-saving changes). */
+export function zonedTimeToUtc(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): number {
+    const guess = Date.UTC(year, month - 1, day, hour, minute);
+    const first = guess - offsetAt(guess, timeZone);
+    return guess - offsetAt(first, timeZone);
+}
+
+// ── Slots ───────────────────────────────────────────────────────────────────
+
+export interface Slot {
+    /** Stable reference of the slot: professional and start instant. */
+    ref: string;
+    start: string;
+    end: string;
+    serviceId: string;
+    serviceName: string;
+    professionalId: string;
+    professionalName: string;
+}
+
+export interface BusyPeriod { professionalId: string; start: string; end: string }
+
+export const slotRef = (professionalId: string, startIso: string) => `${professionalId}@${startIso}`;
+
+export function parseSlotRef(value: unknown): { professionalId: string; start: string } | null {
+    if (typeof value !== 'string' || value.length > 80) return null;
+    const at = value.lastIndexOf('@');
+    if (at < 1) return null;
+    const professionalId = value.slice(0, at);
+    const start = value.slice(at + 1);
+    if (!ID.test(professionalId) || !Number.isFinite(Date.parse(start)) || new Date(Date.parse(start)).toISOString() !== start) return null;
+    return { professionalId, start };
+}
+
+/**
+ * Free slots of a service from now on, inside the organization's hours,
+ * notice and horizon, without overlapping busy periods of the professional.
+ * Slots follow each other from the start of each open interval.
+ */
+export function availableSlots(settings: SchedulingSettings, query: {
+    serviceId: string; professionalId?: string | null; busy?: BusyPeriod[]; now?: number; limit?: number;
+}): Slot[] {
+    const service = settings.services.find((item) => item.id === query.serviceId);
+    if (!service) return [];
+    const professionals = settings.professionals.filter((item) =>
+        item.serviceIds.includes(service.id) && (!query.professionalId || item.id === query.professionalId));
+    if (!professionals.length) return [];
+    const now = query.now ?? Date.now();
+    const earliest = now + settings.minNoticeHours * 3_600_000;
+    const duration = service.durationMinutes * 60_000;
+    const limit = Math.min(query.limit ?? SCHEDULING_LIMITS.slots, 200);
+    const busy = (query.busy || []).map((item) => ({ professionalId: item.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }));
+    const today = zonedParts(now, settings.timeZone);
+    const slots: Slot[] = [];
+    for (let offset = 0; offset < settings.horizonDays && slots.length < limit; offset++) {
+        const date = new Date(Date.UTC(today.year, today.month - 1, today.day + offset));
+        const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
+        const daySlots: Slot[] = [];
+        for (const interval of settings.hours[date.getUTCDay()] || []) {
+            const open = zonedTimeToUtc(year, month, day, Number(interval.start.slice(0, 2)), Number(interval.start.slice(3)), settings.timeZone);
+            const close = zonedTimeToUtc(year, month, day, Number(interval.end.slice(0, 2)), Number(interval.end.slice(3)), settings.timeZone);
+            for (let start = open; start + duration <= close; start += duration) {
+                if (start < earliest) continue;
+                for (const professional of professionals) {
+                    const end = start + duration;
+                    if (busy.some((item) => item.professionalId === professional.id && item.start < end && item.end > start)) continue;
+                    const startIso = new Date(start).toISOString();
+                    daySlots.push({
+                        ref: slotRef(professional.id, startIso), start: startIso, end: new Date(end).toISOString(),
+                        serviceId: service.id, serviceName: service.name, professionalId: professional.id, professionalName: professional.name,
+                    });
+                }
+            }
+        }
+        daySlots.sort((a, b) => a.start.localeCompare(b.start) || a.professionalName.localeCompare(b.professionalName, 'pt-BR'));
+        slots.push(...daySlots.slice(0, limit - slots.length));
+    }
+    return slots;
+}
+
+/** "seg. 1 de dez. às 09:00" in the organization's time zone. */
+export function formatSlotTime(iso: string, timeZone: string): string {
+    const date = new Date(iso);
+    const day = new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(date);
+    const get = (type: string) => day.find((part) => part.type === type)?.value || '';
+    return `${get('weekday')} ${get('day')} de ${get('month')} às ${formatSlotHour(iso, timeZone)}`.replace(/\s+/g, ' ');
+}
+
+export function formatSlotDay(iso: string, timeZone: string): string {
+    const text = new Intl.DateTimeFormat('pt-BR', { timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso));
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function formatSlotHour(iso: string, timeZone: string): string {
+    return new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+}
+
+/** Slots grouped by local day, keeping order. */
+export function groupSlotsByDay(slots: Slot[], timeZone: string): { day: string; slots: Slot[] }[] {
+    const groups: { day: string; slots: Slot[] }[] = [];
+    for (const slot of slots) {
+        const day = formatSlotDay(slot.start, timeZone);
+        const last = groups[groups.length - 1];
+        if (last?.day === day) last.slots.push(slot);
+        else groups.push({ day, slots: [slot] });
+    }
+    return groups;
+}
+
+// ── Assistant ───────────────────────────────────────────────────────────────
+
+export const AGENT_SCHEDULING_TOOLS = {
+    search: 'buscar_horarios',
+    book: 'agendar_horario',
+} as const;
+
+/** What the assistant learns about the agenda: services and professionals by id. */
+export function schedulingAgentNote(settings: SchedulingSettings): string {
+    const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${service.durationMinutes} min)`).join('\n');
+    const professionals = settings.professionals.filter((item) => item.serviceIds.length)
+        .map((item) => `- ${item.id}: ${item.name} (atende: ${item.serviceIds.map((id) => settings.services.find((service) => service.id === id)?.name).filter(Boolean).join(', ')})`).join('\n');
+    return [
+        `Você pode consultar horários livres com ${AGENT_SCHEDULING_TOOLS.search} e marcar com ${AGENT_SCHEDULING_TOOLS.book}.`,
+        'Ofereça no máximo três horários por mensagem. Antes de marcar, confirme com o contato o horário e o profissional escolhidos.',
+        `Só diga que está agendado depois que ${AGENT_SCHEDULING_TOOLS.book} confirmar. Se a ferramenta falhar, avise o contato e passe para a equipe.`,
+        'Remarcações, cancelamentos e casos fora destas opções: colete o pedido e passe para a equipe.',
+        `Serviços:\n${services}`,
+        `Profissionais:\n${professionals}`,
+    ].join('\n');
+}
+
+export function slotsForAgent(slots: Slot[], timeZone: string): string {
+    if (!slots.length) return 'Nenhum horário livre encontrado nesse período.';
+    return slots.slice(0, SCHEDULING_LIMITS.agentSlots)
+        .map((slot) => `ref ${slot.ref}: ${formatSlotTime(slot.start, timeZone)}, ${slot.professionalName}, ${slot.serviceName}`).join('\n');
+}
+
+// ── Appointments ────────────────────────────────────────────────────────────
+
+export type AppointmentStatus = 'confirmed' | 'cancelled';
+
+export interface AppointmentView {
+    id: string;
+    start: string;
+    end: string;
+    serviceName: string;
+    professionalName: string;
+    status: AppointmentStatus;
+    isSimulated: boolean;
+    bookedBy: 'user' | 'agent';
+}
+
+/** System line written in the conversation when a booking is confirmed or cancelled. */
+export function appointmentLine(kind: 'booked' | 'cancelled', item: { start: string; serviceName: string; professionalName: string }, timeZone: string, simulated: boolean, byAgent = false): string {
+    const what = `${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}`;
+    const suffix = simulated ? ' (agenda simulada)' : '';
+    return kind === 'booked'
+        ? `${byAgent ? 'O assistente agendou' : 'Agendado'}: ${what}${suffix}.`
+        : `Agendamento cancelado: ${what}${suffix}.`;
+}
+
+/** Message the team may send to the contact after booking. */
+export function bookingMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
+    return `Seu horário está marcado: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}.`;
+}

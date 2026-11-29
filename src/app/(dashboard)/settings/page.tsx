@@ -1,5 +1,6 @@
 import { SettingsClientPage } from './client-page';
 import { getWhatsAppConnection } from './channel-actions';
+import { getSchedulingSettings } from './scheduling-actions';
 import { getLeadFunnelSettings, getOrgSettings, getPipelineStages, getServiceAgentDocuments, getServiceAgentLlm, getServiceAgentSettings, getVocabularySettings } from './actions';
 import { sanitizeLeadFunnelSettings } from '@/config/lead-funnel';
 import { sanitizeVocabularySettings } from '@/config/vocabulary';
@@ -9,8 +10,9 @@ export const metadata = {
     title: 'Configurações | CRM Next Gen',
 };
 
-export default async function SettingsPage() {
-    const [orgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp] = await Promise.all([
+export default async function SettingsPage({ searchParams }: { searchParams?: Promise<{ tab?: string | string[] }> }) {
+    const tab = (await searchParams)?.tab;
+    const [orgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp, initialScheduling] = await Promise.all([
         getOrgSettings().catch(() => ({ name: '', support_email: '' })),
         getPipelineStages().catch(() => []),
         getVocabularySettings().catch(() => sanitizeVocabularySettings(null)),
@@ -19,7 +21,8 @@ export default async function SettingsPage() {
         getServiceAgentDocuments().catch(() => []),
         getServiceAgentLlm().catch(() => null),
         getWhatsAppConnection().catch(() => null),
+        getSchedulingSettings().catch(() => null),
     ]);
 
-    return <SettingsClientPage initialOrgSettings={orgSettings} initialStages={initialStages} initialVocabulary={initialVocabulary} initialLeadFunnel={initialLeadFunnel} initialServiceAgent={initialServiceAgent} initialAgentDocuments={initialAgentDocuments} initialAgentLlm={initialAgentLlm} initialWhatsApp={initialWhatsApp} />;
+    return <SettingsClientPage initialOrgSettings={orgSettings} initialStages={initialStages} initialVocabulary={initialVocabulary} initialLeadFunnel={initialLeadFunnel} initialServiceAgent={initialServiceAgent} initialAgentDocuments={initialAgentDocuments} initialAgentLlm={initialAgentLlm} initialWhatsApp={initialWhatsApp} initialScheduling={initialScheduling} initialTab={typeof tab === 'string' ? tab : null} />;
 }

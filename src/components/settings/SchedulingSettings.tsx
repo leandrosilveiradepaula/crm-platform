@@ -1,0 +1,246 @@
+'use client';
+
+import { useMemo, useState, type ReactNode } from 'react';
+import { CalendarClock, Clock, Loader2, Plus, Save, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
+import {
+    DEFAULT_SCHEDULING_SETTINGS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
+    schedulingIssues, type SchedulingSettings as Settings,
+} from '@/config/scheduling';
+
+const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
+const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+/** Monday first, as people read a week; settings keep Sunday at index 0. */
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+const PROVIDER_HELP: Record<Settings['provider'], string> = {
+    none: 'Ninguém agenda pelo CRM. O assistente coleta o pedido e passa para a equipe.',
+    simulated: 'Horários gerados pelas regras abaixo, para testar o atendimento. Só agenda em conversas simuladas e nada vai para a agenda oficial.',
+};
+
+function Block({ id, icon: Icon, title, description, children }: { id: string; icon: typeof Clock; title: string; description: string; children: ReactNode }) {
+    return (
+        <section aria-labelledby={`${id}-title`} className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
+            <div className="flex items-start gap-3">
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Icon className="h-4 w-4" /></span>
+                <div className="min-w-0">
+                    <h4 id={`${id}-title`} className="ds-type-body font-semibold text-foreground">{title}</h4>
+                    <p className="text-metadata-ui text-muted-foreground">{description}</p>
+                </div>
+            </div>
+            {children}
+        </section>
+    );
+}
+
+export function SchedulingSettings({ initial, canManage }: { initial: Settings | null; canManage: boolean }) {
+    const [settings, setSettings] = useState<Settings>(initial ?? DEFAULT_SCHEDULING_SETTINGS);
+    const [saving, setSaving] = useState(false);
+    const issues = useMemo(() => schedulingIssues(settings), [settings]);
+    const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
+
+    if (!canManage) {
+        return (
+            <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 text-metadata-ui text-foreground">
+                Só administradores podem ver e alterar a agenda.
+            </p>
+        );
+    }
+
+    const setService = (id: string, patch: Partial<Settings['services'][number]>) =>
+        update({ services: settings.services.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+    const removeService = (id: string) => update({
+        services: settings.services.filter((item) => item.id !== id),
+        professionals: settings.professionals.map((item) => ({ ...item, serviceIds: item.serviceIds.filter((serviceId) => serviceId !== id) })),
+    });
+    const setProfessional = (id: string, patch: Partial<Settings['professionals'][number]>) =>
+        update({ professionals: settings.professionals.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+    const setHour = (day: number, index: number, key: 'start' | 'end', value: string) =>
+        update({ hours: settings.hours.map((list, i) => (i === day ? list.map((item, j) => (j === index ? { ...item, [key]: value } : item)) : list)) });
+    const addInterval = (day: number) => update({
+        hours: settings.hours.map((list, i) => {
+            if (i !== day) return list;
+            const last = list[list.length - 1];
+            return [...list, last ? { start: last.end, end: last.end < '18:00' ? '18:00' : '20:00' } : { start: '08:00', end: '12:00' }];
+        }),
+    });
+    const removeInterval = (day: number, index: number) => update({ hours: settings.hours.map((list, i) => (i === day ? list.filter((_, j) => j !== index) : list)) });
+
+    const save = async () => {
+        if (settings.services.some((item) => !item.name.trim()) || settings.professionals.some((item) => !item.name.trim())) {
+            toast.error('Dê um nome a cada serviço e profissional, ou remova a linha.');
+            return;
+        }
+        setSaving(true);
+        const result = await saveSchedulingSettings(settings);
+        setSaving(false);
+        if (!result.success) { toast.error(result.error); return; }
+        setSettings(result.value);
+        toast.success('Agenda salva.');
+    };
+
+    return (
+        <div className="space-y-6" data-qa-region="scheduling-settings">
+            <div>
+                <h3 className="ds-type-section-title text-foreground">Agenda</h3>
+                <p className="text-metadata-ui text-muted-foreground">
+                    O sistema de agenda da organização é a fonte oficial dos horários. A conexão com ele entra quando a API e a documentação estiverem disponíveis; até lá, a agenda simulada testa o atendimento.
+                </p>
+            </div>
+
+            <Block id="scheduling-provider" icon={CalendarClock} title="Agenda usada" description="Onde os horários são consultados e marcados.">
+                <div role="radiogroup" aria-labelledby="scheduling-provider-title" className="grid gap-2 sm:grid-cols-2">
+                    {SCHEDULING_PROVIDERS.map((provider) => (
+                        <label key={provider} className={`flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border p-3 ${settings.provider === provider ? 'border-primary bg-primary/5' : 'border-border'}`}>
+                            <input type="radio" name="scheduling-provider" value={provider} checked={settings.provider === provider} onChange={() => update({ provider })} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" />
+                            <span className="min-w-0">
+                                <span className="block ds-type-body font-medium text-foreground">{SCHEDULING_PROVIDER_LABELS[provider]}</span>
+                                <span className="block text-metadata-ui text-muted-foreground">{PROVIDER_HELP[provider]}</span>
+                            </span>
+                        </label>
+                    ))}
+                </div>
+            </Block>
+
+            <Block id="scheduling-services" icon={Stethoscope} title="Serviços" description="O que pode ser agendado e quanto tempo ocupa na agenda.">
+                {settings.services.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum serviço ainda. Exemplo: Avaliação inicial, 50 minutos.</p>}
+                <ul className="space-y-2">
+                    {settings.services.map((service, index) => (
+                        <li key={service.id} className="flex flex-wrap items-end gap-2">
+                            <div className="min-w-0 flex-1 basis-48 space-y-1">
+                                <Label htmlFor={`service-${service.id}`} className={labelClass}>{`Serviço ${index + 1}`}</Label>
+                                <Input id={`service-${service.id}`} value={service.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Avaliação inicial" onChange={(event) => setService(service.id, { name: event.target.value })} />
+                            </div>
+                            <div className="w-36 space-y-1">
+                                <Label htmlFor={`service-${service.id}-duration`} className={labelClass}>Duração</Label>
+                                <ThemeSelect id={`service-${service.id}-duration`} value={String(service.durationMinutes)} onChange={(event) => setService(service.id, { durationMinutes: Number(event.target.value) })} className="h-10 w-full">
+                                    {[...new Set([...SCHEDULING_DURATIONS, service.durationMinutes])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{`${value} min`}</option>)}
+                                </ThemeSelect>
+                            </div>
+                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${service.name || `serviço ${index + 1}`}`} onClick={() => removeService(service.id)}>
+                                <Trash2 className="h-4 w-4" />
+                            </Button>
+                        </li>
+                    ))}
+                </ul>
+                <Button type="button" variant="outline" size="sm" disabled={settings.services.length >= SCHEDULING_LIMITS.services}
+                    onClick={() => update({ services: [...settings.services, { id: newId('s'), name: '', durationMinutes: 50 }] })}>
+                    <Plus className="h-4 w-4" /> Adicionar serviço
+                </Button>
+            </Block>
+
+            <Block id="scheduling-professionals" icon={UserRound} title="Profissionais" description="Quem atende e quais serviços cada pessoa faz. Todos seguem os horários abaixo.">
+                {settings.professionals.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum profissional ainda.</p>}
+                <ul className="space-y-3">
+                    {settings.professionals.map((professional, index) => (
+                        <li key={professional.id} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+                            <div className="flex items-end gap-2">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                    <Label htmlFor={`professional-${professional.id}`} className={labelClass}>{`Profissional ${index + 1}`}</Label>
+                                    <Input id={`professional-${professional.id}`} value={professional.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Nome como o contato deve ler" onChange={(event) => setProfessional(professional.id, { name: event.target.value })} />
+                                </div>
+                                <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${professional.name || `profissional ${index + 1}`}`}
+                                    onClick={() => update({ professionals: settings.professionals.filter((item) => item.id !== professional.id) })}>
+                                    <Trash2 className="h-4 w-4" />
+                                </Button>
+                            </div>
+                            {settings.services.length > 0 ? (
+                                <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
+                                    <legend className="sr-only">{`Serviços de ${professional.name || `profissional ${index + 1}`}`}</legend>
+                                    {settings.services.map((service) => {
+                                        const id = `professional-${professional.id}-${service.id}`;
+                                        const checked = professional.serviceIds.includes(service.id);
+                                        return (
+                                            <span key={service.id} className="flex items-center gap-2">
+                                                <Checkbox id={id} checked={checked} onCheckedChange={(value) => setProfessional(professional.id, {
+                                                    serviceIds: value === true ? [...professional.serviceIds, service.id] : professional.serviceIds.filter((item) => item !== service.id),
+                                                })} />
+                                                <Label htmlFor={id} className="text-metadata-ui text-foreground">{service.name || 'Serviço sem nome'}</Label>
+                                            </span>
+                                        );
+                                    })}
+                                </fieldset>
+                            ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços para ligar ao profissional.</p>}
+                        </li>
+                    ))}
+                </ul>
+                <Button type="button" variant="outline" size="sm" disabled={settings.professionals.length >= SCHEDULING_LIMITS.professionals}
+                    onClick={() => update({ professionals: [...settings.professionals, { id: newId('p'), name: '', serviceIds: settings.services.map((item) => item.id) }] })}>
+                    <Plus className="h-4 w-4" /> Adicionar profissional
+                </Button>
+            </Block>
+
+            <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Os horários livres saem destes intervalos, um atrás do outro, pela duração do serviço.">
+                <ul className="divide-y divide-border">
+                    {WEEK_ORDER.map((day) => {
+                        const list = settings.hours[day] || [];
+                        return (
+                            <li key={day} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start">
+                                <span className="w-24 shrink-0 pt-2 ds-type-body font-medium text-foreground">{WEEKDAY_LABELS[day]}</span>
+                                <div className="min-w-0 flex-1 space-y-2">
+                                    {list.length === 0 && <p className="pt-2 text-metadata-ui text-muted-foreground">Fechado</p>}
+                                    {list.map((interval, index) => (
+                                        <div key={index} className="flex flex-wrap items-center gap-2">
+                                            <Input type="time" aria-label={`${WEEKDAY_LABELS[day]}, início do intervalo ${index + 1}`} value={interval.start} onChange={(event) => setHour(day, index, 'start', event.target.value)} className="w-32" />
+                                            <span className="text-metadata-ui text-muted-foreground">até</span>
+                                            <Input type="time" aria-label={`${WEEKDAY_LABELS[day]}, fim do intervalo ${index + 1}`} value={interval.end} onChange={(event) => setHour(day, index, 'end', event.target.value)} className="w-32" />
+                                            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remover intervalo ${index + 1} de ${WEEKDAY_LABELS[day]}`} onClick={() => removeInterval(day, index)}>
+                                                <Trash2 className="h-4 w-4" />
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                                <Button type="button" variant="ghost" size="sm" className="self-start" disabled={list.length >= SCHEDULING_LIMITS.intervalsPerDay} onClick={() => addInterval(day)}>
+                                    <Plus className="h-4 w-4" /> Intervalo
+                                </Button>
+                            </li>
+                        );
+                    })}
+                </ul>
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima (horas)</Label>
+                        <Input id="scheduling-notice" type="number" inputMode="numeric" min={0} max={SCHEDULING_LIMITS.maxNoticeHours} value={settings.minNoticeHours}
+                            onChange={(event) => update({ minNoticeHours: Math.max(0, Math.min(SCHEDULING_LIMITS.maxNoticeHours, Math.trunc(Number(event.target.value) || 0))) })} />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="scheduling-horizon" className={labelClass}>Mostrar horários dos próximos (dias)</Label>
+                        <Input id="scheduling-horizon" type="number" inputMode="numeric" min={1} max={SCHEDULING_LIMITS.maxHorizonDays} value={settings.horizonDays}
+                            onChange={(event) => update({ horizonDays: Math.max(1, Math.min(SCHEDULING_LIMITS.maxHorizonDays, Math.trunc(Number(event.target.value) || 1))) })} />
+                    </div>
+                </div>
+                <p className="text-metadata-ui text-muted-foreground">Fuso horário: {settings.timeZone.replace('_', ' ')}.</p>
+            </Block>
+
+            <Block id="scheduling-agent" icon={CalendarClock} title="Assistente" description="Se o assistente do WhatsApp pode marcar sozinho.">
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="scheduling-agent-book" className="ds-type-body font-medium text-foreground">O assistente pode agendar</Label>
+                        <p id="scheduling-agent-book-help" className="text-metadata-ui text-muted-foreground">
+                            Ele consulta os horários livres, confirma com o contato e marca. Remarcar e cancelar continuam com a equipe. Com a agenda simulada, só em conversas simuladas.
+                        </p>
+                    </div>
+                    <Switch id="scheduling-agent-book" aria-describedby="scheduling-agent-book-help" checked={settings.agentCanBook} onCheckedChange={(checked) => update({ agentCanBook: checked })} />
+                </div>
+            </Block>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                {issues.length > 0 ? (
+                    <ul role="status" className="space-y-1 text-metadata-ui text-muted-foreground">
+                        {issues.map((issue) => <li key={issue}>{issue}</li>)}
+                    </ul>
+                ) : <span />}
+                <Button type="button" onClick={save} disabled={saving}>
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar agenda
+                </Button>
+            </div>
+        </div>
+    );
+}

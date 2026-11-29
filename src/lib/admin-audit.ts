@@ -18,6 +18,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'service_agent.test': 'settings:manage_organization',
   'leads.data_export': 'leads:delete',
   'leads.data_erase': 'leads:delete',
+  'scheduling.save': 'settings:manage_organization',
   'channels.whatsapp.manage': 'integrations:manage',
   'channels.whatsapp.simulate': 'integrations:manage',
   'integrations.toggle': 'integrations:manage',

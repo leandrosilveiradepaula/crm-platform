@@ -4,11 +4,13 @@ import { normalizePhone } from '@/lib/string-utils';
 import { leadCompanyFor, resolveLeadFunnel } from '@/config/lead-funnel';
 import { buildServiceAgentInstructions } from '@/config/service-agent';
 import {
-    WHATSAPP_AGENT_NOTE, WHATSAPP_GRAPH_VERSION, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
+    WHATSAPP_GRAPH_VERSION, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
     phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
 } from '@/config/whatsapp';
 import { ChannelConnectionService } from './ChannelConnectionService';
 import { LeadService } from './LeadService';
+import { SchedulingService } from './SchedulingService';
+import { schedulingAgentNote } from '@/config/scheduling';
 import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
@@ -248,13 +250,16 @@ export class WhatsAppService {
         if (!history) return 'skipped';
 
         const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
-        const [settings, org, documents] = await Promise.all([
+        const [settings, org, documents, scheduling] = await Promise.all([
             SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic'),
             SettingsService.getOrgSettings(organizationId).catch(() => null),
             ServiceAgentDocumentService.enabledContents(organizationId),
+            SchedulingService.settings(organizationId),
         ]);
-        const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + WHATSAPP_AGENT_NOTE;
-        const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history);
+        const tools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
+        const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
+            + '\n\n' + whatsappAgentNote(tools ? schedulingAgentNote(scheduling) : null);
+        const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {
             await WhatsAppService.handToTeam(organizationId, conversationId, `O assistente não conseguiu responder (${answer.message}) e passou a conversa para a equipe.`);
             return 'handed_over';

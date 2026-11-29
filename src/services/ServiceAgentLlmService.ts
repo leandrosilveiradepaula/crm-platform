@@ -22,6 +22,13 @@ function describeProviderError(error: unknown): string {
     return 'Falha inesperada ao falar com o provedor.';
 }
 
+/** Tools the assistant may call while it answers; run on the server. */
+export interface AgentTools {
+    definitions: Anthropic.Tool[];
+    run(name: string, input: unknown): Promise<{ text: string; isError?: boolean }>;
+}
+const AGENT_TOOL_ROUNDS = 4;
+
 const COLUMNS = 'provider,model,effort,api_key_ciphertext,api_key_hint,last_test_at,last_test_ok,last_test_message';
 
 /**
@@ -116,25 +123,50 @@ export class ServiceAgentLlmService {
 
     /**
      * One reply of the assistant with the organization's saved model, effort
-     * and key. Used by the test conversation; nothing is stored.
+     * and key. With tools, the model may call them a few times before it
+     * answers; each call runs on the server and its result goes back to the
+     * model. Nothing is stored here.
      */
-    static async reply(organizationId: string, instructions: string, messages: ServiceAgentTestMessage[]):
+    static async reply(organizationId: string, instructions: string, messages: ServiceAgentTestMessage[], tools?: AgentTools):
         Promise<{ ok: true; text: string; inputTokens: number; outputTokens: number } | { ok: false; message: string }> {
         const ready = await ServiceAgentLlmService.client(organizationId);
         if ('error' in ready) return { ok: false, message: ready.error };
         const effort = isServiceAgentLlmEffort(ready.row.effort) ? ready.row.effort as ServiceAgentLlmEffort : SERVICE_AGENT_LLM_DEFAULT.effort;
+        const conversation: Anthropic.MessageParam[] = messages.map((message) => ({ role: message.role, content: message.content }));
+        let inputTokens = 0;
+        let outputTokens = 0;
         try {
-            const response = await ready.client.messages.create({
-                model: ready.row.model,
-                max_tokens: 4096,
-                output_config: { effort },
-                system: instructions,
-                messages,
-            });
-            const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
-            if (response.stop_reason === 'refusal') return { ok: false, message: 'O modelo recusou responder a esta mensagem.' };
-            if (!text) return { ok: false, message: 'O modelo não devolveu texto. Tente de novo.' };
-            return { ok: true, text, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens };
+            for (let round = 0; round <= AGENT_TOOL_ROUNDS; round++) {
+                const response = await ready.client.messages.create({
+                    model: ready.row.model,
+                    max_tokens: 4096,
+                    output_config: { effort },
+                    system: instructions,
+                    messages: conversation,
+                    ...(tools?.definitions.length ? { tools: tools.definitions, tool_choice: round < AGENT_TOOL_ROUNDS ? { type: 'auto' as const } : { type: 'none' as const } } : {}),
+                });
+                inputTokens += response.usage.input_tokens;
+                outputTokens += response.usage.output_tokens;
+                if (response.stop_reason === 'refusal') return { ok: false, message: 'O modelo recusou responder a esta mensagem.' };
+                if (response.stop_reason === 'tool_use' && tools) {
+                    const calls = response.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
+                    conversation.push({ role: 'assistant', content: response.content });
+                    const results: Anthropic.ToolResultBlockParam[] = [];
+                    for (const call of calls) {
+                        let output: { text: string; isError?: boolean };
+                        try { output = await tools.run(call.name, call.input); } catch {
+                            output = { text: 'A ferramenta falhou. Avise o contato e passe para a equipe.', isError: true };
+                        }
+                        results.push({ type: 'tool_result', tool_use_id: call.id, content: output.text.slice(0, 4000), is_error: output.isError || undefined });
+                    }
+                    conversation.push({ role: 'user', content: results });
+                    continue;
+                }
+                const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
+                if (!text) return { ok: false, message: 'O modelo não devolveu texto. Tente de novo.' };
+                return { ok: true, text, inputTokens, outputTokens };
+            }
+            return { ok: false, message: 'O assistente não chegou a uma resposta.' };
         } catch (error) {
             return { ok: false, message: describeProviderError(error) };
         }
