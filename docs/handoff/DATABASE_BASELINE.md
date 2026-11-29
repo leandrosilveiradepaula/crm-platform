@@ -30,6 +30,6 @@ PostgreSQL 16.15 descartável com stub do Supabase: 80/80 migrations aplicadas, 
 
 ## Riscos e limites
 
-- É uma **reconstrução**, não um dump. Tipos, defaults, índices e constraints das tabelas reconstruídas podem divergir do banco hospedado da origem. A forma mais fiel de fechar isso é comparar com um dump somente de estrutura do banco da origem (`supabase db dump --schema-only`), feito pelo proprietário.
+- É uma **reconstrução**, não um dump. Tipos, defaults, índices e constraints das tabelas reconstruídas podem divergir do banco hospedado da origem. A ferramenta `scripts/schema-compare/` (ver o README dela) compara a estrutura real da origem, exportada pelo proprietário sem dados, com o banco migrado do destino. Em 29/11/2026 a comparação rodou com a exportação real da origem; as correções e as diferenças mantidas de propósito estão em `SCHEMA_COMPARISON.md` (migrations `20261029000000` e `20261029000100`).
 - Tabelas reconstruídas sem política de tenant (por exemplo `email_templates`, módulos novos) ficam acessíveis só por `service_role`, que é o caminho usado pelas server actions. Políticas por organização para elas são trabalho futuro deliberado.
 - Migrations históricas incluem correções de dados da origem (e-mail do proprietário, fallback de e-mail da empresa). Num banco novo elas não fazem nada; foram mantidas por fidelidade e hash.

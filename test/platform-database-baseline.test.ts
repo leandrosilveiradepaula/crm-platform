@@ -12,6 +12,12 @@ const ADAPTED_HISTORICAL: Record<string, { source: string; adapted: string }> = 
         adapted: 'b1a2cb45a8503430bd9409ad09c61233af973e3288e3e110336486b3009c696c',
     },
 };
+// Applied after every historical migration, from the origin schema comparison
+// (docs/handoff/SCHEMA_COMPARISON.md).
+const originAlignment = [
+    '20261029000000_platform_align_with_origin_schema.sql',
+    '20261029000100_platform_restore_origin_routines.sql',
+];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
     '20261026204000_platform_untracked_email_templates.sql',
@@ -46,7 +52,7 @@ describe('platform database baseline', () => {
             expect(actual, name).toBe(ADAPTED_HISTORICAL[name]?.adapted ?? hash);
             if (ADAPTED_HISTORICAL[name]) expect(hash, name).toBe(ADAPTED_HISTORICAL[name].source);
         }
-        expect(files).toHaveLength(75 + reconstruction.length + 1); // + legacy seed cleanup
+        expect(files).toHaveLength(75 + reconstruction.length + 1 + originAlignment.length); // + legacy seed cleanup
     });
 
     it('orders reconstruction migrations before the authoritative tenant RLS', () => {
@@ -73,7 +79,9 @@ describe('platform database baseline', () => {
 
     it('removes the source legacy-tenant seed rows only on a database where that tenant is unused', () => {
         const name = '20261028000000_platform_remove_legacy_seed_rows.sql';
-        expect(files[files.length - 1]).toBe(name);
+        // Runs after every historical/reconstruction migration; only the origin
+        // alignment migrations (no seed rows) may follow it.
+        expect(files.slice(files.indexOf(name) + 1)).toEqual(originAlignment);
         const sql = readFileSync(`${dir}/${name}`, 'utf8');
         expect(sql).toContain('FROM public.profiles WHERE organization_id = legacy');
         expect(sql).not.toMatch(/\b(INSERT|UPDATE|ALTER|GRANT|CREATE POLICY|DROP)\b/);

@@ -53,8 +53,8 @@ BEGIN
   INSERT INTO public.products(organization_id,name,category,brand,sku,price)
     VALUES (org1,'Licença Demonstrativa','Software','Marca Fictícia','QA-SW-002',1200)
     RETURNING id INTO product2;
-  INSERT INTO public.products(organization_id,name,category,sku,price)
-    VALUES (org2,'Produto Isolado','Serviços','QA-ISOLATED-003',300);
+  INSERT INTO public.products(organization_id,name,category,brand,sku,price)
+    VALUES (org2,'Produto Isolado','Serviços','Marca Fictícia','QA-ISOLATED-003',300);
 
   INSERT INTO public.deals(organization_id,account_id,title,company,stage,value,probability,expected_close_date)
     VALUES (org1,account1,'Oportunidade Fictícia Servidores','Empresa Exemplo Aurora','Proposta',15000,65,current_date+21)
@@ -76,7 +76,7 @@ BEGIN
     VALUES (org1,'Reunião de demonstração','Agenda fictícia','meeting','pending','medium',current_date+7,account1,deal1),
            (org1,'Enviar material demonstrativo','Tarefa fictícia','task','pending','low',current_date+10,account2,deal2);
 
-  INSERT INTO public.leads(organization_id,name,email,company,status,source)
+  INSERT INTO public.leads(organization_id,contact_name,email,company,status,source)
     VALUES (org1,'Lead Fictício A','lead-a@example.invalid','Empresa Prospecto Fictícia','Novo','QA'),
            (org1,'Lead Fictício B','lead-b@example.invalid','Empresa Teste Fictícia','Em contato','QA'),
            (org2,'Lead Controle Segregação','segregacao@example.invalid','Empresa Isolada','Novo','QA');

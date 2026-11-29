@@ -64,7 +64,9 @@ for (const account of QA_ACCOUNTS) {
     }), 'LOCAL_QA_AUTH_CREATE_FAILED');
     if (!created.user?.id) throw new Error('LOCAL_QA_NO_USER_ID');
     users.set(account.email, created.user.id);
-    assert(await admin.from('profiles').insert({
+    // The on_auth_user_created trigger (ported from the origin database)
+    // already created a bare profile; complete it like the invite signup does.
+    assert(await admin.from('profiles').upsert({
         id: created.user.id,
         organization_id: tenant[account.tenant],
         email: account.email,
