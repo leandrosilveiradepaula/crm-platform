@@ -2,15 +2,15 @@
 # Carrega um dump SOMENTE DE ESTRUTURA da origem num Supabase local vazio
 # (sem nenhuma migration deste repositório) e gera a fotografia dele.
 #
-#   scripts/schema-compare/load-dump.sh <schema.sql> <saida.json>
+#   scripts/schema-compare/load-dump.sh <schema.sql> <pasta-saida>
 #
 # Requer Docker e Supabase CLI v2. Sobe uma pilha própria em portas 55xxx,
 # separada da pilha do repositório, e a derruba no fim (sem backup).
 # Recusa o arquivo se ele contiver dados (COPY ... FROM stdin / INSERT INTO).
 set -euo pipefail
 
-dump="${1:?uso: load-dump.sh <schema.sql> <saida.json>}"
-out="${2:?uso: load-dump.sh <schema.sql> <saida.json>}"
+dump="${1:?uso: load-dump.sh <schema.sql> <pasta-saida>}"
+out="${2:?uso: load-dump.sh <schema.sql> <pasta-saida>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 supabase_bin="${SUPABASE_BIN:-supabase}"
 

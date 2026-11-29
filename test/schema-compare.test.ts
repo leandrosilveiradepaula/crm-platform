@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 // @ts-expect-error plain ESM script without type declarations
-import { compareSnapshots, countDifferences, parseSnapshot, renderReport, RECONSTRUCTED_TABLES } from '../scripts/schema-compare/compare.mjs';
+import { compareSnapshots, countDifferences, mergeSnapshots, parseSnapshot, renderReport, RECONSTRUCTED_TABLES, SECTIONS } from '../scripts/schema-compare/compare.mjs';
 
-const sql = readFileSync('scripts/schema-compare/catalog_snapshot.sql', 'utf8');
+const partsDir = 'scripts/schema-compare/partes';
+const parts = readdirSync(partsDir).filter((f) => f.endsWith('.sql')).sort();
 
 const base = () => ({
     format: 'crm-platform-schema-snapshot/1',
@@ -25,13 +26,21 @@ const base = () => ({
 });
 
 describe('schema comparison tooling', () => {
-    it('catalog snapshot query is read-only and never reads application rows', () => {
-        // Ignore comments and string literals (regexes mention CREATE INDEX/TRIGGER).
-        const code = sql.replace(/--.*$/gm, '').replace(/'(?:[^']|'')*'/g, "''");
-        expect(code).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE|COPY|DO)\b/i);
-        expect(code).not.toMatch(/\bFROM\s+(public|crm_internal|service_desk)\./i);
-        expect(code).toMatch(/md5\(f\.prosrc\)/);
-        expect(code.trim().endsWith('AS snapshot;')).toBe(true);
+    it('split catalog queries are read-only, never read application rows, and cover every section once', () => {
+        expect(parts).toHaveLength(4);
+        const covered: string[] = [];
+        for (const f of parts) {
+            const sql = readFileSync(`${partsDir}/${f}`, 'utf8');
+            // Ignore comments and string literals (regexes mention CREATE INDEX/TRIGGER).
+            const code = sql.replace(/--.*$/gm, '').replace(/'(?:[^']|'')*'/g, "''");
+            expect(code).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|GRANT|REVOKE|TRUNCATE|COPY|DO)\b/i);
+            expect(code).not.toMatch(/\bFROM\s+(public|crm_internal|service_desk)\./i);
+            expect(code).not.toMatch(/information_schema\.(role_|table_|column_)/i);
+            expect(code.trim().endsWith('AS snapshot;')).toBe(true);
+            for (const m of sql.matchAll(/^\s*'([a-z_]+)', COALESCE\(/gm)) covered.push(m[1]);
+        }
+        expect(covered.sort()).toEqual(SECTIONS.map(([s]: [string]) => s).sort());
+        expect(readFileSync(`${partsDir}/4_funcoes_triggers_views.sql`, 'utf8')).toMatch(/md5\(f\.prosrc\)/);
     });
 
     it('tracks exactly the tables the reconstruction migrations create', () => {
@@ -82,6 +91,22 @@ describe('schema comparison tooling', () => {
         const report = renderReport(result, origin, dest, { originLabel: 'o', destLabel: 'd' });
         expect(report).toContain('Diferenças: **3**');
         expect(report).toContain('| `public.leads` | sim | 3 |');
+    });
+
+    it('merges part exports and skips sections a side did not provide', () => {
+        const full = base();
+        const { columns, constraints, indexes, ...rest } = full;
+        const partA = { ...rest, columns };
+        const partB = { format: full.format, constraints };
+        const merged = mergeSnapshots([partA, partB]);
+        expect(merged.sections).toContain('columns');
+        expect(merged.sections).not.toContain('indexes');
+        expect(() => mergeSnapshots([partA, partA])).toThrow();
+        const result = compareSnapshots(merged, mergeSnapshots([full]));
+        expect(result.indexes.skipped).toBe(true);
+        expect(countDifferences(result)).toBe(0);
+        expect(renderReport(result, merged, full, { originLabel: 'o', destLabel: 'd' })).toContain('Não comparado');
+        void indexes;
     });
 
     it('identical snapshots have no differences', () => {

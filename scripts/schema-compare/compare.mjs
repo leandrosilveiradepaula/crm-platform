@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Compara duas fotografias de estrutura geradas por catalog_snapshot.sql.
+// Compara duas fotografias de estrutura geradas pelas consultas de partes/.
 //
 //   node scripts/schema-compare/compare.mjs <origem> <destino> [--out relatorio.md] [--strict]
 //
-// <origem>/<destino> podem ser:
+// <origem>/<destino> podem ser um arquivo ou uma PASTA com as exportações das
+// partes (partes/1_..4_*.sql), que são juntadas. Cada arquivo pode ser:
 //   - o JSON do snapshot (objeto com "format": "crm-platform-schema-snapshot/1");
 //   - o JSON copiado/baixado do SQL Editor do Supabase ([{"snapshot": {...}}]);
 //   - o CSV baixado do SQL Editor (coluna "snapshot").
@@ -11,7 +12,7 @@
 // Só lê os arquivos indicados. Nenhuma conexão de rede ou banco.
 // --strict: sai com código 1 se houver qualquer diferença relevante.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -75,9 +76,36 @@ export function parseSnapshot(text) {
   if (value && value.snapshot !== undefined && value.format === undefined) value = value.snapshot;
   if (typeof value === 'string') value = JSON.parse(value);
   if (!value || value.format !== 'crm-platform-schema-snapshot/1') {
-    throw new Error('Arquivo não é uma fotografia gerada por catalog_snapshot.sql');
+    throw new Error('Arquivo não é uma fotografia gerada pelas consultas de partes/');
   }
   return value;
+}
+
+// Junta exportações de partes (ou um snapshot completo) num único snapshot.
+// `sections` lista as seções presentes; seções ausentes não são comparadas.
+export function mergeSnapshots(parts) {
+  const merged = { format: 'crm-platform-schema-snapshot/1', server_version: null, sections: [] };
+  for (const part of parts) {
+    merged.server_version ??= part.server_version ?? null;
+    for (const [section] of SECTIONS) {
+      if (part[section] === undefined) continue;
+      if (merged.sections.includes(section)) throw new Error(`Seção "${section}" repetida nas exportações`);
+      merged[section] = part[section];
+      merged.sections.push(section);
+    }
+  }
+  return merged;
+}
+
+export function loadSnapshot(target) {
+  const files = statSync(target).isDirectory()
+    ? readdirSync(target).filter((f) => /\.(json|csv)$/i.test(f)).sort().map((f) => path.join(target, f))
+    : [target];
+  if (!files.length) throw new Error(`Nenhum arquivo .json/.csv em ${target}`);
+  return mergeSnapshots(files.map((f) => {
+    try { return parseSnapshot(readFileSync(f, 'utf8')); }
+    catch (error) { throw new Error(`${f}: ${error.message}`); }
+  }));
 }
 
 // Normaliza diferenças que não mudam o significado.
@@ -105,7 +133,12 @@ function tableOf(section, key) {
 
 export function compareSnapshots(origin, dest) {
   const result = {};
+  const has = (snap, section) => (snap.sections ? snap.sections.includes(section) : snap[section] !== undefined);
   for (const [section] of SECTIONS) {
+    if (!has(origin, section) || !has(dest, section)) {
+      result[section] = { onlyOrigin: [], onlyDest: [], changed: [], renamed: [], skipped: true };
+      continue;
+    }
     const a = origin[section] ?? {};
     const b = dest[section] ?? {};
     const onlyOrigin = [];
@@ -158,7 +191,10 @@ export function renderReport(result, origin, dest, { originLabel, destLabel }) {
   lines.push('# Comparação de estrutura: origem × destino', '');
   lines.push(`- Origem: ${originLabel} (PostgreSQL ${origin.server_version ?? '?'})`);
   lines.push(`- Destino: ${destLabel} (PostgreSQL ${dest.server_version ?? '?'})`);
-  lines.push(`- Diferenças: **${total}**`, '');
+  lines.push(`- Diferenças: **${total}**`);
+  const skipped = SECTIONS.filter(([section]) => result[section].skipped).map(([, title]) => title);
+  if (skipped.length) lines.push(`- **Não comparado** (exportação ausente em um dos lados): ${skipped.join(', ')}`);
+  lines.push('');
 
   lines.push('## Tabelas reconstruídas no destino', '');
   lines.push('| Tabela | Na origem | Diferenças |', '|---|---|---|');
@@ -178,6 +214,7 @@ export function renderReport(result, origin, dest, { originLabel, destLabel }) {
   lines.push('## Resumo por seção', '', '| Seção | Só na origem | Só no destino | Diferentes | Só nome diferente |', '|---|---|---|---|---|');
   for (const [section, title] of SECTIONS) {
     const s = result[section];
+    if (s.skipped) { lines.push(`| ${title} | não comparado | | | |`); continue; }
     lines.push(`| ${title} | ${s.onlyOrigin.length} | ${s.onlyDest.length} | ${s.changed.length} | ${s.renamed.length} |`);
   }
   lines.push('');
@@ -225,8 +262,8 @@ function main(argv) {
     return 2;
   }
   const [originFile, destFile] = files;
-  const origin = parseSnapshot(readFileSync(originFile, 'utf8'));
-  const dest = parseSnapshot(readFileSync(destFile, 'utf8'));
+  const origin = loadSnapshot(originFile);
+  const dest = loadSnapshot(destFile);
   const result = compareSnapshots(origin, dest);
   const report = renderReport(result, origin, dest, {
     originLabel: path.basename(originFile), destLabel: path.basename(destFile),

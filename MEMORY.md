@@ -42,7 +42,7 @@ Testes de server actions carregam módulos sem alias `@/`: módulos importados p
 
 ## 28/11/2026 — conferência das tabelas reconstruídas (Claude Code)
 
-Ferramenta `scripts/schema-compare/`: `catalog_snapshot.sql` (somente leitura, catálogo, hash de corpos), `snapshot.sh` (só banco local), `load-dump.sh` (dump só de estrutura num Supabase local vazio), `compare.mjs` (relatório). Validada por ida e volta no destino (0 diferenças fora das políticas de storage, ausentes de `supabase db dump`). Destino migrado: 63 tabelas em `public`, `crm_internal` e `service_desk`, 740 colunas, 92 políticas. Pedida ao proprietário a exportação de estrutura do Supabase da origem (opção A: SQL Editor). Comparação real e correções pendentes dessa exportação; arquivos da origem ficam em `.schema-compare/`, fora do Git.
+Ferramenta `scripts/schema-compare/`: `partes/*.sql` (somente leitura, catálogo, hash de corpos), `snapshot.sh` (só banco local), `load-dump.sh` (dump só de estrutura num Supabase local vazio), `compare.mjs` (relatório). Validada por ida e volta no destino (0 diferenças fora das políticas de storage, ausentes de `supabase db dump`). Destino migrado: 63 tabelas em `public`, `crm_internal` e `service_desk`, 740 colunas, 92 políticas. Pedida ao proprietário a exportação de estrutura do Supabase da origem (opção A: SQL Editor). A consulta única deu timeout de conexão no SQL Editor (29/11); substituída por 4 consultas leves em `scripts/schema-compare/partes/` (sem `information_schema`, grants via `aclexplode`), com resultado idêntico no destino. Comparação real e correções pendentes dessa exportação; arquivos da origem ficam em `.schema-compare/`, fora do Git.
 
 ## Next action
 
