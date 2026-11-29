@@ -165,6 +165,14 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                         onChange={(event) => set('greeting', event.target.value)} />
                 </div>
                 <div className="space-y-2">
+                    <Label htmlFor="agent-privacy" className={labelClass}>Aviso de privacidade</Label>
+                    <Textarea id="agent-privacy" rows={2} value={settings.privacyNotice} maxLength={L.privacyNotice} disabled={disabled}
+                        aria-describedby="agent-privacy-help"
+                        placeholder="Ex.: Seus dados são usados só para o seu atendimento, conforme a LGPD. Saiba mais em: (link da política)."
+                        onChange={(event) => set('privacyNotice', event.target.value)} />
+                    <p id="agent-privacy-help" className="text-metadata-ui text-muted-foreground">Vai junto com a primeira resposta de cada conversa. O texto final deve ser validado pelo jurídico da organização.</p>
+                </div>
+                <div className="space-y-2">
                     <Label htmlFor="agent-about" className={labelClass}>Sobre a organização</Label>
                     <Textarea id="agent-about" rows={3} value={settings.about} maxLength={L.about} disabled={disabled}
                         placeholder="Quem atende, para quem, abordagem e diferenciais, em poucas frases."

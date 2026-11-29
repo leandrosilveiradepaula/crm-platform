@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import {
-    CalendarClock, CheckCircle2, Circle, Edit, Flag, Link2, Mail, MapPin, Megaphone, MessageCircle, Phone,
-    Plus, Sparkles, Tag, Trophy, User, X, XCircle,
+    CalendarClock, CheckCircle2, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, Phone,
+    Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, X, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
-import { createLeadTask, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { createLeadTask, eraseLeadData, exportLeadData, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { usePermissions } from '@/hooks/usePermissions';
 import { describeLeadEvent, leadEventActorLabel, type LeadEvent, type LeadMember } from '@/config/lead-journey';
 import { leadStageKeyFor, leadStageKind, leadStageLabel, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -47,6 +48,8 @@ interface LeadDrawerProps {
     /** Changes when the lead moved, so the history reloads. */
     historyVersion?: number;
     onOwnerChanged?: (leadId: string, ownerId: string | null) => void;
+    /** The lead's data was erased on request (LGPD). */
+    onErased?: (leadId: string) => void;
 }
 
 /**
@@ -68,7 +71,8 @@ export function LeadDrawer({ lead, ...props }: LeadDrawerProps) {
     );
 }
 
-function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged }: LeadDrawerProps & { lead: Lead }) {
+function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged, onErased }: LeadDrawerProps & { lead: Lead }) {
+    const { can } = usePermissions();
     const [ownerVersion, setOwnerVersion] = useState(0);
     const stageKey = leadStageKeyFor(funnel, lead.status);
     const stage = funnel.stages.find((item) => item.key === stageKey) || funnel.stages[0];
@@ -178,6 +182,8 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
                     </DetailSection>
+
+                    {can('leads:delete') && <PrivacySection lead={lead} name={name} onErased={() => onErased?.(lead.id)} />}
                 </section>
 
                 <aside aria-label="Histórico, tarefas e notas" className="flex min-h-0 flex-col border-t border-border bg-surface-subtle lg:border-l lg:border-t-0">
@@ -251,6 +257,83 @@ function OwnerRow({ lead, members, onChanged }: { lead: Lead; members: LeadMembe
                 {legacy && <p className="mt-1 ds-type-label text-muted-foreground">Anotado antes: {legacy}</p>}
             </div>
         </div>
+    );
+}
+
+/**
+ * LGPD requests from the contact: export everything the CRM keeps about the
+ * person, or erase it. Admins and managers only; the server audits both.
+ */
+function PrivacySection({ lead, name, onErased }: { lead: Lead; name: string; onErased: () => void }) {
+    const [busy, setBusy] = useState<'export' | 'erase' | null>(null);
+    const [confirming, setConfirming] = useState(false);
+
+    const download = async () => {
+        setBusy('export');
+        try {
+            const data = await exportLeadData(lead.id);
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `dados-do-contato-${new Date().toISOString().slice(0, 10)}.json`;
+            link.click();
+            URL.revokeObjectURL(url);
+            toast.success('Arquivo com os dados do contato baixado.');
+        } catch {
+            toast.error('Não foi possível exportar os dados.');
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const erase = async () => {
+        setBusy('erase');
+        try {
+            await eraseLeadData(lead.id);
+            toast.success('Dados do contato excluídos.');
+            onErased();
+        } catch {
+            toast.error('Não foi possível excluir os dados.');
+            setBusy(null);
+        }
+    };
+
+    return (
+        <section aria-labelledby="lead-privacy-title" className="space-y-3 rounded-[var(--radius-panel)] border border-border p-4">
+            <div className="flex items-start gap-2">
+                <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                <div>
+                    <h3 id="lead-privacy-title" className="ds-type-body font-semibold text-foreground">Privacidade (LGPD)</h3>
+                    <p className="text-metadata-ui text-muted-foreground">Quando a pessoa pedir, exporte ou exclua tudo o que o CRM guarda dela: cadastro, histórico, tarefas, notas e conversas.</p>
+                </div>
+            </div>
+            {!confirming ? (
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void download()}>
+                        {busy === 'export' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Exportar dados
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={busy !== null} className="text-destructive-readable" onClick={() => setConfirming(true)}>
+                        <Trash2 className="h-4 w-4" /> Excluir dados
+                    </Button>
+                </div>
+            ) : (
+                <div role="group" aria-labelledby="lead-erase-title" className="space-y-3 rounded-[var(--radius-control)] border border-destructive bg-destructive/5 p-3">
+                    <p id="lead-erase-title" className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">Excluir todos os dados de {name}?</p>
+                    <ul className="list-disc space-y-1 pl-5 text-metadata-ui text-foreground">
+                        <li>Apaga o lead, o histórico, as tarefas, as notas e as conversas com as mensagens.</li>
+                        <li>Não dá para desfazer. Se precisar, exporte os dados antes.</li>
+                        <li>Negócios e propostas criados a partir deste lead continuam e perdem o vínculo.</li>
+                    </ul>
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirming(false)}>Cancelar</Button>
+                        <Button variant="destructive" size="sm" disabled={busy !== null} onClick={() => void erase()}>
+                            {busy === 'erase' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Excluir definitivamente
+                        </Button>
+                    </div>
+                </div>
+            )}
+        </section>
     );
 }
 

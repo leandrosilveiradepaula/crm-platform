@@ -40,10 +40,14 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     const [leads] = useState<Lead[]>(initialLeads);
     // Local changes (Kanban moves, notes) applied on top of the loaded leads.
     const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
+    // Leads deleted or erased in this session leave the board right away.
+    const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(() => new Set());
     const currentLeads = useMemo(
-        () => leads.map(lead => (leadPatches[lead.id] ? { ...lead, ...leadPatches[lead.id] } : lead)),
-        [leads, leadPatches]
+        () => leads.filter(lead => !removedIds.has(lead.id))
+            .map(lead => (leadPatches[lead.id] ? { ...lead, ...leadPatches[lead.id] } : lead)),
+        [leads, leadPatches, removedIds]
     );
+    const removeLead = (leadId: string) => setRemovedIds(current => new Set(current).add(leadId));
     const patchLead = (leadId: string, patch: Partial<Lead>) =>
         setLeadPatches(current => ({ ...current, [leadId]: { ...current[leadId], ...patch } }));
     const [historyVersion, setHistoryVersion] = useState(0);
@@ -133,7 +137,13 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
 
     const handleDelete = async (lead: Lead) => {
         if (confirm(`Tem certeza que deseja apagar o lead "${lead.contact_name}"?`)) {
-            await deleteLead(lead.id);
+            try {
+                await deleteLead(lead.id);
+                removeLead(lead.id);
+                toast.success('Lead excluído.');
+            } catch {
+                toast.error('Você não tem permissão para excluir leads, ou não foi possível excluir agora.');
+            }
         }
     };
 
@@ -350,6 +360,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 historyVersion={historyVersion}
                 onOwnerChanged={(leadId, ownerId) => patchLead(leadId, { owner_id: ownerId })}
                 onNotesSaved={(leadId, notes) => patchLead(leadId, { notes })}
+                onErased={(leadId) => { setDrawerLeadId(null); removeLead(leadId); }}
             />
 
             {selectedLead && (

@@ -9,6 +9,15 @@ type LeadEventInput = {
 };
 
 /** Fields the conversion may copy onto the lead; never identity or tenant columns. */
+export interface LeadDataExport {
+    exportedAt: string;
+    lead: Record<string, unknown>;
+    history: unknown[];
+    tasks: unknown[];
+    conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
+    linked: { deals: number; proposals: number };
+}
+
 const CONVERSION_FIELDS = [
     'company', 'contact_name', 'email', 'phone', 'cnpj', 'ie', 'zip', 'street', 'number', 'complement',
     'neighborhood', 'city', 'state', 'interest',
@@ -186,6 +195,79 @@ export class LeadService {
         }
         const members = await LeadService.getMembers(organizationId);
         return { leads, events, members };
+    }
+
+    /**
+     * Everything the CRM keeps about one lead, for a data-subject request
+     * (LGPD): the lead record, its history, tasks and conversations. Tenant
+     * columns are left out; nothing from other leads or organizations.
+     */
+    static async exportLeadData(organizationId: string, leadId: string): Promise<LeadDataExport> {
+        const supabase = createAdminClient();
+        const { data: lead, error } = await supabase
+            .from('leads').select('*').eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !lead) throw new Error('Lead não encontrado.');
+        const { organization_id: _tenant, ...record } = lead as Record<string, unknown>;
+
+        const [events, tasks, conversations, deals, proposals] = await Promise.all([
+            supabase.from('lead_events').select('kind,from_status,to_status,lost_reason,actor_type,created_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
+            supabase.from('activities').select('title,status,"dueDate",created_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
+            supabase.from('omnichannel_conversations').select('id,channel,contact_name,contact_phone,status,created_at,closed_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
+            supabase.from('deals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
+            supabase.from('proposals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
+        ]);
+        if (events.error || tasks.error || conversations.error) throw new Error('Não foi possível reunir os dados do lead.');
+
+        const conversationRows = (conversations.data || []) as Array<Record<string, unknown> & { id: string }>;
+        const messages: Array<Record<string, unknown> & { conversation_id: string }> = [];
+        if (conversationRows.length) {
+            const page = 1000;
+            for (let from = 0; from < 50_000; from += page) {
+                const { data, error: messageError } = await supabase.from('omnichannel_messages')
+                    .select('conversation_id,sender_type,content,created_at')
+                    .eq('organization_id', organizationId).in('conversation_id', conversationRows.map((row) => row.id))
+                    .order('created_at', { ascending: true }).range(from, from + page - 1);
+                if (messageError) throw new Error('Não foi possível reunir as mensagens do lead.');
+                messages.push(...((data || []) as typeof messages));
+                if (!data || data.length < page) break;
+            }
+        }
+
+        return {
+            exportedAt: new Date().toISOString(),
+            lead: record,
+            history: events.data || [],
+            tasks: tasks.data || [],
+            conversations: conversationRows.map(({ id, ...conversation }) => ({
+                ...conversation,
+                messages: messages.filter((message) => message.conversation_id === id)
+                    .map(({ conversation_id: _conversation, ...message }) => message),
+            })),
+            linked: { deals: deals.count || 0, proposals: proposals.count || 0 },
+        };
+    }
+
+    /**
+     * Erases a lead on a data-subject request (LGPD): its conversations and
+     * messages, its tasks and the lead itself (history goes with it). Deals and
+     * proposals created from the lead are company records and stay, unlinked.
+     */
+    static async eraseLeadData(organizationId: string, leadId: string) {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const conversations = await supabase.from('omnichannel_conversations').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (conversations.error) throw new Error('Não foi possível excluir as conversas do lead.');
+        const tasks = await supabase.from('activities').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (tasks.error) throw new Error('Não foi possível excluir as tarefas do lead.');
+        const lead = await supabase.from('leads').delete()
+            .eq('organization_id', organizationId).eq('id', leadId);
+        if (lead.error) throw new Error('Não foi possível excluir o lead.');
+        return true;
     }
 
     static async deleteLead(userId: string, id: string, organizationId: string) {

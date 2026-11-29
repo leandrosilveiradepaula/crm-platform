@@ -84,7 +84,7 @@ describe('lead journey report boundaries', () => {
     const actions = readFileSync('src/app/(dashboard)/leads/actions.ts', 'utf8');
 
     it('reads only the caller organization, paged', () => {
-        const data = service.slice(service.indexOf('static async getJourneyReportData'), service.indexOf('static async deleteLead'));
+        const data = service.slice(service.indexOf('static async getJourneyReportData'), service.indexOf('static async exportLeadData'));
         expect(data.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(2);
         expect(data).toContain('.range(from, from + page - 1)');
         expect(actions).toMatch(/getLeadJourneyReport[\s\S]*?requireSessionContext\(\)[\s\S]*?isLeadReportPeriod\(period\)/);

@@ -44,6 +44,16 @@ describe('service agent configuration', () => {
         expect(many.services).toHaveLength(SERVICE_AGENT_LIMITS.services);
     });
 
+    it('sends the privacy notice, bounded, only when the organization writes one', () => {
+        const base = sanitizeServiceAgentSettings({ healthMode: true });
+        expect(base.privacyNotice).toBe('');
+        expect(buildServiceAgentInstructions(base)).not.toContain('Aviso de privacidade');
+        const withNotice = sanitizeServiceAgentSettings({ privacyNotice: '  Seus dados ficam protegidos.  ' + 'x'.repeat(2000) });
+        expect(withNotice.privacyNotice.length).toBe(SERVICE_AGENT_LIMITS.privacyNotice);
+        const notice = sanitizeServiceAgentSettings({ privacyNotice: 'Seus dados ficam protegidos.' });
+        expect(buildServiceAgentInstructions(notice)).toContain('na primeira resposta de cada conversa, inclua este aviso com estas palavras: "Seus dados ficam protegidos."');
+    });
+
     it('always applies the fixed rules; health organizations get the crisis protocol', () => {
         expect(serviceAgentFixedRules({ healthMode: false }).join(' ')).toContain('assistente virtual');
         expect(serviceAgentFixedRules({ healthMode: false }).join(' ')).not.toContain('CVV');

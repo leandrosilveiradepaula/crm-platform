@@ -44,6 +44,8 @@ export interface ServiceAgentSettings {
     assistantName: string;
     tone: ServiceAgentTone;
     greeting: string;
+    /** Privacy notice (LGPD) sent with the first reply of each conversation. */
+    privacyNotice: string;
     about: string;
     services: ServiceAgentService[];
     units: ServiceAgentUnit[];
@@ -58,7 +60,7 @@ export interface ServiceAgentSettings {
 
 export const SERVICE_AGENT_LIMITS = {
     name: 60, short: 120, item: 80, details: 400, address: 200, hours: 200,
-    greeting: 500, about: 1500, question: 200, answer: 800, teamHours: 300,
+    greeting: 500, privacyNotice: 600, about: 1500, question: 200, answer: 800, teamHours: 300,
     services: 30, units: 10, insurance: 30, faq: 30, handoffTopics: 20,
 } as const;
 
@@ -93,6 +95,7 @@ export function defaultServiceAgentSettings(healthMode = false): ServiceAgentSet
         assistantName: 'Assistente virtual',
         tone: healthMode ? 'welcoming' : 'professional',
         greeting: '',
+        privacyNotice: '',
         about: '',
         services: [],
         units: [],
@@ -136,6 +139,7 @@ export function sanitizeServiceAgentSettings(value: unknown, healthModeDefault =
         assistantName: text(raw.assistantName, L.name) || defaults.assistantName,
         tone: oneOf(raw.tone, SERVICE_AGENT_TONES, defaults.tone),
         greeting: text(raw.greeting, L.greeting),
+        privacyNotice: text(raw.privacyNotice, L.privacyNotice),
         about: text(raw.about, L.about),
         services: list(raw.services, L.services, (item) => {
             const row = record(item);
@@ -194,6 +198,7 @@ export function buildServiceAgentInstructions(
     const org = organizationName.trim() || 'a organização';
     lines.push(`Você é ${settings.assistantName}, o assistente virtual de atendimento de ${org}. ${TONE_INSTRUCTIONS[settings.tone]}`);
     if (settings.greeting) lines.push('', `Saudação inicial: ${settings.greeting}`);
+    if (settings.privacyNotice) lines.push('', `Aviso de privacidade: na primeira resposta de cada conversa, inclua este aviso com estas palavras: "${settings.privacyNotice}"`);
     if (settings.about) lines.push('', 'Sobre a organização:', settings.about);
     if (settings.services.length) {
         lines.push('', 'Serviços:');

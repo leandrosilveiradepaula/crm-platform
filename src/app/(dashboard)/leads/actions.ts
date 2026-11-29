@@ -6,10 +6,11 @@ import { computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type Le
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
+import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { SettingsService } from '@/services/SettingsService';
 import { isLeadStageKey, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
-import { LeadService } from '@/services/LeadService';
+import { LeadService, type LeadDataExport } from '@/services/LeadService';
 
 export async function getLeads() {
     const { userId, organizationId } = await requireSessionContext();
@@ -39,9 +40,25 @@ export async function updateLead(id: string, updates: Partial<Lead>) {
 }
 
 export async function deleteLead(id: string) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:delete');
     await LeadService.deleteLead(userId, id, organizationId);
     revalidatePath('/leads');
+}
+
+/** LGPD request: everything the CRM keeps about one lead. Audited; admins and managers only. */
+export async function exportLeadData(id: string): Promise<LeadDataExport> {
+    if (!isId(id)) throw new Error('Lead inválido.');
+    const { organizationId } = await requireAuditedAdminAction('leads.data_export');
+    return LeadService.exportLeadData(organizationId, id);
+}
+
+/** LGPD request: erase the lead, its conversations, tasks and history. Audited; admins and managers only. */
+export async function eraseLeadData(id: string) {
+    if (!isId(id)) throw new Error('Lead inválido.');
+    const { organizationId } = await requireAuditedAdminAction('leads.data_erase');
+    await LeadService.eraseLeadData(organizationId, id);
+    revalidatePath('/leads');
+    revalidatePath('/atendimento');
 }
 
 /** The organization's lead funnel (Kanban columns). */

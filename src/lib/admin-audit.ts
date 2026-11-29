@@ -16,6 +16,8 @@ const ADMIN_EVENT_PERMISSIONS = {
   'service_agent.documents.manage': 'settings:manage_organization',
   'service_agent.llm.manage': 'settings:manage_organization',
   'service_agent.test': 'settings:manage_organization',
+  'leads.data_export': 'leads:delete',
+  'leads.data_erase': 'leads:delete',
   'integrations.toggle': 'integrations:manage',
   'integrations.apikey.create': 'integrations:manage',
   'integrations.apikey.revoke': 'integrations:manage',
