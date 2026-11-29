@@ -5,7 +5,13 @@ export interface Lead {
     contact_name: string;
     email: string;
     phone: string;
-    status: 'Novo' | 'Convertido' | 'Qualificado' | 'Perdido';
+    /** Column of the organization's lead funnel (see config/lead-funnel). */
+    status: string;
+    /** Where the lead came from, e.g. a campaign or channel. */
+    source?: string | null;
+    origin?: string | null;
+    mobile_phone?: string | null;
+    notes?: string | null;
     interest?: string;
     cnpj?: string;
     ie?: string;

@@ -1,17 +1,19 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Lead } from '@/types/lead';
 import { LeadCard } from '@/components/leads/LeadCard';
 import { LeadsTable } from '@/components/leads/LeadsTable';
 import { LeadFormModal } from '@/components/leads/LeadFormModal';
 import { LeadConversionModal } from '@/components/leads/LeadConversionModal';
 import { LeadEnrichmentModal } from '@/components/leads/LeadEnrichmentModal';
+import { LeadKanban } from '@/components/leads/LeadKanban';
+import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import { deleteLead } from '@/app/(dashboard)/leads/actions';
 import { Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
-import { ViewToggle, type ViewMode } from '@/components/ui/ViewToggle';
+import { ViewToggle, type BoardViewMode } from '@/components/ui/ViewToggle';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { FilterBar } from '@/components/layout/FilterBar';
@@ -20,14 +22,21 @@ import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
 
 interface LeadsClientPageProps {
     initialLeads: Lead[];
+    funnel: LeadFunnel;
 }
 
-export function LeadsClientPage({ initialLeads }: LeadsClientPageProps) {
+export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
+    // Kanban moves applied on top of the loaded leads (optimistic, with rollback).
+    const [stageMoves, setStageMoves] = useState<Record<string, string>>({});
+    const currentLeads = useMemo(
+        () => leads.map(lead => (stageMoves[lead.id] ? { ...lead, status: stageMoves[lead.id] } : lead)),
+        [leads, stageMoves]
+    );
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('all');
     const [filterInterest, setFilterInterest] = useState('all');
-    const [view, setView] = useState<ViewMode>('cards');
+    const [view, setView] = useState<BoardViewMode>('board');
 
     // Modal States
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -53,11 +62,11 @@ export function LeadsClientPage({ initialLeads }: LeadsClientPageProps) {
     // Unique Interests for filter
     const uniqueInterests = Array.from(new Set(leads.map(l => l.interest).filter(Boolean))).sort();
 
-    const filteredLeads = leads.filter(lead => {
+    const filteredLeads = currentLeads.filter(lead => {
         const matchesSearch = (lead.contact_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
             (lead.company || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
             (lead.email || '').toLowerCase().includes(searchTerm.toLowerCase());
-        const matchesStatus = filterStatus === 'all' || lead.status === filterStatus;
+        const matchesStatus = filterStatus === 'all' || leadStageKeyFor(funnel, lead.status) === filterStatus;
         const matchesInterest = filterInterest === 'all' || lead.interest === filterInterest;
         return matchesSearch && matchesStatus && matchesInterest;
     });
@@ -175,12 +184,10 @@ export function LeadsClientPage({ initialLeads }: LeadsClientPageProps) {
                         onChange={e => setFilterStatus(e.target.value)}
                         className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none"
                     >
-                        <option value="all">Status: Todos</option>
-                        <option value="Novo">Novo</option>
-                        <option value="Em Contato">Em Contato</option>
-                        <option value="Qualificado">Qualificado</option>
-                        <option value="Desqualificado">Desqualificado</option>
-                        <option value="Convertido">Convertido</option>
+                        <option value="all">Etapa: Todas</option>
+                        {funnel.stages.map(stage => (
+                            <option key={stage.key} value={stage.key}>{stage.label}</option>
+                        ))}
                     </ThemeSelect>
 
                     <ThemeSelect
@@ -195,7 +202,7 @@ export function LeadsClientPage({ initialLeads }: LeadsClientPageProps) {
                         ))}
                     </ThemeSelect>
 
-                    <ViewToggle view={view} onViewChange={setView} />
+                    <ViewToggle view={view} onViewChange={setView} boardLabel="Visualização em quadro (Kanban)" />
                 </div>
             </FilterBar>
 
@@ -211,16 +218,25 @@ export function LeadsClientPage({ initialLeads }: LeadsClientPageProps) {
                             onDelete={handleDelete}
                             onConvert={handleConvert}
                             onEnrich={handleEnrich}
+                            funnel={funnel}
                         />
                     ))}
                 </div>
-            ) : (
+            ) : view === 'list' ? (
                 <LeadsTable
                     onEnrich={handleEnrich}
                     leads={filteredLeads}
                     onEdit={handleEdit}
                     onDelete={handleDelete}
                     onConvert={handleConvert}
+                    funnel={funnel}
+                />
+            ) : (
+                <LeadKanban
+                    funnel={funnel}
+                    leads={filteredLeads}
+                    onEdit={handleEdit}
+                    onStatusChange={(leadId, status) => setStageMoves(current => ({ ...current, [leadId]: status }))}
                 />
             ))}
 

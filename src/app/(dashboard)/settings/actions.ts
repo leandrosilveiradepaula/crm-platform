@@ -5,6 +5,7 @@ import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
+import type { LeadFunnelSettings } from '../../../config/lead-funnel';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
@@ -89,6 +90,23 @@ export async function saveVocabularySettings(settings: VocabularySettings) {
     const { organizationId } = await requireAuditedAdminAction('vocabulary.save');
     const result = await SettingsService.saveVocabularySettings(organizationId, settings);
     if (result.success) revalidatePath('/', 'layout');
+    return result;
+}
+
+// ─── LEAD FUNNEL ─────────────────────────────────────────────────────────────
+
+export async function getLeadFunnelSettings() {
+    const { organizationId } = await requireSessionContext();
+    return await SettingsService.getLeadFunnelSettings(organizationId);
+}
+
+export async function saveLeadFunnelSettings(settings: LeadFunnelSettings) {
+    const { organizationId } = await requireAuditedAdminAction('lead_funnel.save');
+    const result = await SettingsService.saveLeadFunnelSettings(organizationId, settings);
+    if (result.success) {
+        revalidatePath('/settings');
+        revalidatePath('/leads');
+    }
     return result;
 }
 

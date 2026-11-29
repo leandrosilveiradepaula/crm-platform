@@ -10,6 +10,9 @@ import { useDialogBackgroundInert } from '@/components/ui/useDialogBackgroundIne
 import { createLead, updateLead } from '@/app/(dashboard)/leads/actions';
 import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
+/** Suggestions only; the field is free text stored in `leads.source`. */
+const LEAD_SOURCE_SUGGESTIONS = ['Instagram', 'Facebook', 'WhatsApp', 'Google', 'Site', 'Indicação'];
+
 interface LeadFormModalProps {
     isOpen: boolean;
     onClose: () => void;
@@ -28,6 +31,7 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
         email: '',
         phone: '',
         interest: '',
+        source: '',
         status: 'Novo'
     });
 
@@ -49,6 +53,7 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
                 email: lead.email,
                 phone: lead.phone,
                 interest: lead.interest || '',
+                source: lead.source || '',
                 status: lead.status
             });
         } else {
@@ -58,6 +63,7 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
                 email: '',
                 phone: '',
                 interest: '',
+                source: '',
                 status: 'Novo'
             });
         }
@@ -166,6 +172,20 @@ export function LeadFormModal({ isOpen, onClose, lead }: LeadFormModalProps) {
                                 <option key={option} value={option} className="bg-popover text-popover-foreground">{option}</option>
                             ))}
                         </ThemeSelect>
+                    </div>
+
+                    <div className="col-span-2 space-y-1">
+                        <ThemeLabel htmlFor={`${formId}-source`}>Origem</ThemeLabel>
+                        <ThemeInput id={`${formId}-source`}
+                            list={`${formId}-source-options`}
+                            value={formData.source || ''}
+                            onChange={e => setFormData({ ...formData, source: e.target.value })}
+                            placeholder="Ex.: Instagram, WhatsApp, Indicação"
+                            maxLength={80}
+                        />
+                        <datalist id={`${formId}-source-options`}>
+                            {LEAD_SOURCE_SUGGESTIONS.map(option => <option key={option} value={option} />)}
+                        </datalist>
                     </div>
 
                     <DialogFooter className="col-span-2 border-t border-border pt-4 mt-2 flex items-center justify-end gap-3">

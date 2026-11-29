@@ -11,6 +11,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'organization.save': 'settings:manage_organization',
   'vocabulary.save': 'settings:manage_organization',
   'pipeline.save': 'settings:configure_pipeline',
+  'lead_funnel.save': 'settings:configure_pipeline',
   'integrations.toggle': 'integrations:manage',
   'integrations.apikey.create': 'integrations:manage',
   'integrations.apikey.revoke': 'integrations:manage',

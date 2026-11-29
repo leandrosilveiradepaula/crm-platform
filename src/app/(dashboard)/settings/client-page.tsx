@@ -10,6 +10,8 @@ import { UsersSettings } from '@/components/settings/UsersSettings';
 import { SecurityTab } from '@/components/settings/SecurityTab';
 import { AuditLogTab } from '@/components/settings/AuditLogTab';
 import { VocabularySettings } from '@/components/settings/VocabularySettings';
+import { LeadFunnelSettings } from '@/components/settings/LeadFunnelSettings';
+import type { StoredLeadFunnelSettings } from '@/config/lead-funnel';
 import type { sanitizeVocabularySettings } from '@/config/vocabulary';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -310,7 +312,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
     );
 }
 
-export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings> }) {
+export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings }) {
     const { can } = usePermissions();
 
     return (
@@ -353,7 +355,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsContent value="branding" className="mt-0 outline-none"><BrandingSettings initial={initialOrgSettings} /></TabsContent>
                     <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
-                    <TabsContent value="pipeline" className="mt-0 outline-none"><PipelineSettings /></TabsContent>
+                    <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} /><PipelineSettings /></TabsContent>
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>
                     <TabsContent value="audit" className="mt-0 outline-none"><AuditLogTab /></TabsContent>

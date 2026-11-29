@@ -43,7 +43,10 @@ export class LeadService {
 
     static async updateLead(userId: string, id: string, organizationId: string, updates: Partial<Lead>) {
         const supabase = createAdminClient();
-        const normalizedUpdates = { ...updates };
+        // Tenant and identity columns never come from the caller.
+        const { id: _id, organization_id: _org, created_at: _created, ...rest } = updates;
+        void _id; void _org; void _created;
+        const normalizedUpdates: Partial<Lead> = { ...rest };
         if (updates.company) normalizedUpdates.company = normalizeCasing(updates.company, 'name');
         if (updates.contact_name) normalizedUpdates.contact_name = normalizeCasing(updates.contact_name, 'name');
         if (updates.cnpj) normalizedUpdates.cnpj = normalizeTaxId(updates.cnpj);

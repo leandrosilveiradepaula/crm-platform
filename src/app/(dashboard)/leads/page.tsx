@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
-import { getLeads } from './actions';
+import { getLeadFunnel, getLeads } from './actions';
+import { DEFAULT_LEAD_FUNNEL } from '@/config/lead-funnel';
 import { LeadsClientPage } from './client-page';
 
 export const metadata = {
@@ -7,11 +8,14 @@ export const metadata = {
 };
 
 export default async function LeadsPage() {
-    const leads = await getLeads();
+    const [leads, funnel] = await Promise.all([
+        getLeads(),
+        getLeadFunnel().catch(() => DEFAULT_LEAD_FUNNEL),
+    ]);
 
     return (
         <Suspense fallback={<div className="text-white p-8">Carregando leads...</div>}>
-            <LeadsClientPage initialLeads={leads} />
+            <LeadsClientPage initialLeads={leads} funnel={funnel} />
         </Suspense>
     );
 }

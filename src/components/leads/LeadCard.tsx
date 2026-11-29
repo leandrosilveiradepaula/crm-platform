@@ -13,6 +13,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MoreVertical } from 'lucide-react';
+import { DEFAULT_LEAD_FUNNEL, leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
 
 interface LeadCardProps {
     lead: Lead;
@@ -20,9 +21,11 @@ interface LeadCardProps {
     onDelete: (lead: Lead) => void;
     onConvert: (lead: Lead) => void;
     onEnrich: (lead: Lead) => void;
+    /** Organization funnel used to word the status badge. */
+    funnel?: LeadFunnel;
 }
 
-export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich }: LeadCardProps) {
+export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich, funnel = DEFAULT_LEAD_FUNNEL }: LeadCardProps) {
     const statusColors = {
         'Novo': 'bg-surface-subtle text-foreground border-border',
         'Convertido': 'bg-success-subtle text-foreground border-border',
@@ -88,7 +91,7 @@ export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich }: LeadCa
 
                 <div className="flex items-center justify-between pt-2 border-t border-border">
                     <Badge variant="outline" className={`${statusColors[lead.status as keyof typeof statusColors] || 'bg-muted text-foreground'} border text-metadata-ui font-black tracking-normal px-1.5 py-0.5 rounded-[var(--radius-control)]`}>
-                        {lead.status}
+                        {leadStageLabel(funnel, lead.status)}
                     </Badge>
 
                     {lead.status !== 'Convertido' ? (
