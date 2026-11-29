@@ -14,6 +14,7 @@ import { LeadFunnelSettings } from '@/components/settings/LeadFunnelSettings';
 import type { StoredLeadFunnelSettings } from '@/config/lead-funnel';
 import { ServiceAgentSettings } from '@/components/settings/ServiceAgentSettings';
 import type { ServiceAgentDocument, ServiceAgentSettings as ServiceAgentSettingsValue } from '@/config/service-agent';
+import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import type { sanitizeVocabularySettings } from '@/config/vocabulary';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -311,7 +312,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
     );
 }
 
-export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[] }) {
+export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null }) {
     const { can } = usePermissions();
 
     return (
@@ -358,7 +359,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
                     <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} /><PipelineSettings /></TabsContent>
-                    <TabsContent value="assistant" className="mt-0 outline-none"><ServiceAgentSettings initial={initialServiceAgent} initialDocuments={initialAgentDocuments} organizationName={initialOrgSettings.name} /></TabsContent>
+                    <TabsContent value="assistant" className="mt-0 outline-none"><ServiceAgentSettings initial={initialServiceAgent} initialDocuments={initialAgentDocuments} initialLlm={initialAgentLlm} organizationName={initialOrgSettings.name} /></TabsContent>
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>
                     <TabsContent value="audit" className="mt-0 outline-none"><AuditLogTab /></TabsContent>

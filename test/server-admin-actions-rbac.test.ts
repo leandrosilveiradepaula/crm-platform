@@ -23,6 +23,7 @@ vi.mock('@/lib/supabase/admin',()=>({createAdminClient:mocked.createAdminClient}
 vi.mock('@/services/UserService',()=>({UserService:mocked.userService}));
 vi.mock('@/services/SettingsService',()=>({SettingsService:mocked.settingsService}));
 vi.mock('@/services/ServiceAgentDocumentService',()=>({ServiceAgentDocumentService:{}}));
+vi.mock('@/services/ServiceAgentLlmService',()=>({ServiceAgentLlmService:{}}));
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}));
 
 import * as settings from '../src/app/(dashboard)/settings/actions';

@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
+import { ServiceAgentLlmService } from '@/services/ServiceAgentLlmService';
+import { isServiceAgentLlmEffort, isServiceAgentLlmModel, looksLikeAnthropicKey } from '../../../config/service-agent-llm';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
 import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
@@ -146,6 +148,46 @@ export async function deleteServiceAgentDocument(id: string) {
     } catch {
         return { success: false as const, error: 'Não foi possível remover o documento.' };
     }
+}
+
+/** AI provider connection; the key itself never comes back to the browser. */
+export async function getServiceAgentLlm() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return await ServiceAgentLlmService.getView(organizationId);
+}
+
+export async function saveServiceAgentLlm(input: { model: string; effort: string; apiKey?: string }) {
+    const { organizationId, userId } = await requireAuditedAdminAction('service_agent.llm.manage');
+    const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
+    if (!isServiceAgentLlmModel('anthropic', input?.model) || !isServiceAgentLlmEffort(input?.effort)) {
+        return { success: false as const, error: 'Modelo ou nível de esforço inválido.' };
+    }
+    if (apiKey && !looksLikeAnthropicKey(apiKey)) {
+        return { success: false as const, error: 'A chave não parece uma chave da Anthropic (começa com sk-ant-).' };
+    }
+    try {
+        await ServiceAgentLlmService.save(organizationId, userId, { model: input.model, effort: input.effort, apiKey: apiKey || null });
+        return { success: true as const, value: await ServiceAgentLlmService.getView(organizationId) };
+    } catch (error) {
+        const notReady = error instanceof Error && error.message === 'SECRET_BOX_NOT_CONFIGURED';
+        return { success: false as const, error: notReady ? 'O servidor ainda não tem a chave de criptografia (CRM_SECRETS_KEY).' : 'Não foi possível salvar a conexão com a IA.' };
+    }
+}
+
+export async function removeServiceAgentLlmKey() {
+    const { organizationId, userId } = await requireAuditedAdminAction('service_agent.llm.manage');
+    try {
+        await ServiceAgentLlmService.removeKey(organizationId, userId);
+        return { success: true as const, value: await ServiceAgentLlmService.getView(organizationId) };
+    } catch {
+        return { success: false as const, error: 'Não foi possível remover a chave.' };
+    }
+}
+
+export async function testServiceAgentLlm() {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.llm.manage');
+    const result = await ServiceAgentLlmService.test(organizationId);
+    return { ...result, value: await ServiceAgentLlmService.getView(organizationId) };
 }
 
 export async function saveServiceAgentSettings(settings: unknown) {

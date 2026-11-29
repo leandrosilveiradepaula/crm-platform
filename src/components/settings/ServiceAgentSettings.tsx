@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bot, Building2, CircleHelp, Clock, FileText, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { Bot, BrainCircuit, Building2, CircleHelp, Clock, FileText, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { saveServiceAgentSettings } from '@/app/(dashboard)/settings/actions';
 import { ServiceAgentDocuments } from '@/components/settings/ServiceAgentDocuments';
+import { ServiceAgentLlm } from '@/components/settings/ServiceAgentLlm';
+import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     SERVICE_AGENT_LIMITS as L,
@@ -83,7 +85,7 @@ function TagList({ id, label, items, max, length, placeholder, disabled, onChang
 }
 
 /** Settings → Assistente: knowledge base and behaviour of the virtual assistant. */
-export function ServiceAgentSettings({ initial, initialDocuments = [], organizationName }: { initial: AgentSettings; initialDocuments?: ServiceAgentDocument[]; organizationName?: string }) {
+export function ServiceAgentSettings({ initial, initialDocuments = [], initialLlm = null, organizationName }: { initial: AgentSettings; initialDocuments?: ServiceAgentDocument[]; initialLlm?: ServiceAgentLlmView | null; organizationName?: string }) {
     const router = useRouter();
     const { can } = usePermissions();
     const canEdit = can('settings:manage_organization');
@@ -134,8 +136,12 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], organizat
 
             <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info bg-info-subtle p-3 ds-type-body text-foreground">
                 <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                O assistente ainda não está conectado. Ele começa a responder quando o WhatsApp oficial e a chave do serviço de IA forem configurados no servidor. Você já pode preparar e revisar o conteúdo.
+                O assistente ainda não está conectado. Ele começa a responder quando o WhatsApp oficial estiver conectado e a conexão com a IA abaixo estiver testada. Você já pode preparar e revisar o conteúdo.
             </p>
+
+            <Section icon={BrainCircuit} region="llm" title="Conexão com a IA" description="Qual inteligência artificial responde e com qual chave. Esta parte tem botão de salvar próprio.">
+                <ServiceAgentLlm initial={initialLlm} disabled={disabled} />
+            </Section>
 
             <Section icon={UserRound} region="identity" title="Identidade e tom" description="Como o assistente se apresenta.">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
