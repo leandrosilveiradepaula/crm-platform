@@ -31,7 +31,10 @@ export interface Lead {
     neighborhood?: string;
     city?: string;
     state?: string;
+    /** Legacy free-text owner; shown only when owner_id is empty. */
     owner?: string;
+    /** Member of the organization responsible for the lead. */
+    owner_id?: string | null;
     created_at: string;
     updated_at: string;
 }

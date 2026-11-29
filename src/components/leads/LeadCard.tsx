@@ -26,6 +26,9 @@ interface LeadCardProps {
 }
 
 export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich, funnel = DEFAULT_LEAD_FUNNEL }: LeadCardProps) {
+    const wonLabel = leadStageLabel(funnel, 'Convertido');
+    // People move to the won column; companies open the B2B conversion.
+    const convertLabel = funnel.contactModel === 'person' ? wonLabel : 'Converter';
     const statusColors = {
         'Novo': 'bg-surface-subtle text-foreground border-border',
         'Convertido': 'bg-success-subtle text-foreground border-border',
@@ -102,12 +105,12 @@ export function LeadCard({ lead, onEdit, onDelete, onConvert, onEnrich, funnel =
                             onClick={() => onConvert(lead)}
                         >
                             <CheckCircle className="h-3 w-3 mr-1" />
-                            Converter
+                            {convertLabel}
                         </Button>
                     ) : (
                         <div className="text-foreground text-metadata-ui font-black tracking-normal flex items-center bg-success-subtle px-1.5 py-0.5 rounded-[var(--radius-control)] border border-success/20">
                             <CheckCircle className="h-3 w-3 mr-1" />
-                            Convertido
+                            {wonLabel}
                         </div>
                     )}
                 </div>

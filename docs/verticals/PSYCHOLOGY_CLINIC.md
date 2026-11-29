@@ -28,7 +28,9 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
 
 - Conexão com a IA (Configurações → Assistente): provedor Claude (Anthropic), modelo (Opus, Sonnet ou Haiku 5.5) e nível de esforço; chave da API da conta da organização, cifrada no servidor com AES-256-GCM usando `CRM_SECRETS_KEY` (`src/lib/secret-box.ts`) e guardada em `service_agent_llm` (migration `20261129000300`), sem nunca voltar ao navegador (só os 4 últimos caracteres). "Testar conexão" faz uma chamada real e pequena ao provedor e guarda o resultado. Ações só de administrador e auditadas (`service_agent.llm.manage`). Sem `CRM_SECRETS_KEY` a tela avisa e não aceita chave. Outros provedores podem ser adicionados depois.
 
-Pendências conhecidas deste bloco: histórico etapa por etapa ainda não é gravado; responsável é texto livre (`leads.owner`), sem escolha de usuário; conversão de lead ainda cria empresa e oportunidade B2B; movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
+- Jornada completa (migration `20261130000000_platform_lead_events`): `lead_events` grava criação, cada mudança de etapa (de, para, motivo), troca de responsável e conversão, com quem fez (pessoa, assistente, integração ou sistema); a aba Histórico da ficha mostra isso. `leads.owner_id` liga o lead a um usuário ativo da organização, escolhido na ficha (`setLeadOwner`, `leads:edit`); o texto antigo `leads.owner` só aparece quando não há usuário. Conversão: organizações de pessoas físicas não criam empresa nem oportunidade, o botão move o lead para a etapa final do funil; a conversão B2B passou a exigir `leads:edit` e só copia campos permitidos (antes aceitava qualquer coluna vinda do navegador). Filtros do Kanban por origem, unidade, responsável e data de chegada (`src/config/lead-journey.ts`).
+
+Pendências conhecidas deste bloco: movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
 ## Bloco 2 — origem e campanha dos contatos (precisa de contas)
 

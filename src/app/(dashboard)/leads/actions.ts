@@ -1,6 +1,7 @@
 'use server';
 
 import { Lead, LeadTask } from '@/types/lead';
+import type { LeadEvent, LeadMember } from '../../../config/lead-journey';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
@@ -94,6 +95,34 @@ export async function saveLeadNotes(leadId: string, notes: string) {
     const { userId, organizationId } = await requirePermission('leads:edit');
     const clean = typeof notes === 'string' ? notes.slice(0, 5000) : '';
     await LeadService.updateLead(userId, leadId, organizationId, { notes: clean });
+    revalidatePath('/leads');
+    return { success: true };
+}
+
+// ── Lead drawer: journey history and owner ─────────────────────────────────
+
+const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
+
+export async function getLeadEvents(leadId: string): Promise<LeadEvent[]> {
+    const { organizationId } = await requireSessionContext();
+    if (!isId(leadId)) return [];
+    return await LeadService.getLeadEvents(organizationId, leadId);
+}
+
+/** Active members of the organization who can own leads. */
+export async function getLeadMembers(): Promise<LeadMember[]> {
+    const { organizationId } = await requireSessionContext();
+    return await LeadService.getMembers(organizationId);
+}
+
+export async function setLeadOwner(leadId: string, ownerId: string | null) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId) || (ownerId !== null && !isId(ownerId))) return { success: false, error: 'Responsável inválido.' };
+    try {
+        await LeadService.updateLead(userId, leadId, organizationId, { owner_id: ownerId });
+    } catch {
+        return { success: false, error: 'Não foi possível trocar o responsável.' };
+    }
     revalidatePath('/leads');
     return { success: true };
 }

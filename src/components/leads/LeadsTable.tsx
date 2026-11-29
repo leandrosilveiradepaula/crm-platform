@@ -24,6 +24,7 @@ const statusColors: Record<string, string> = {
 };
 
 export function LeadsTable({ leads, onEdit, onDelete, onConvert, onEnrich, funnel = DEFAULT_LEAD_FUNNEL }: LeadsTableProps) {
+    const convertVerb = funnel.contactModel === 'person' ? `Mover para ${leadStageLabel(funnel, 'Convertido')}` : 'Converter';
     return (
         <div role="region" aria-label="Tabela de leads" tabIndex={0} data-qa-region="directory-table" className="min-w-0 max-w-full overflow-x-auto focus-ring bg-card border border-border rounded-[var(--radius-panel)]">
             <table aria-label="Leads" className="w-full min-w-[var(--ds-directory-table-min-width)] text-body-ui">
@@ -77,7 +78,7 @@ export function LeadsTable({ leads, onEdit, onDelete, onConvert, onEnrich, funne
                             <td className="px-4 py-3">
                                 <div className="flex items-center gap-1 justify-end">
                                     {onEnrich && <Button variant="ghost" size="icon" aria-label={`Pesquisar empresa do lead ${lead.contact_name || lead.company || ''}`} onClick={() => onEnrich(lead)}><Sparkles aria-hidden="true" /></Button>}
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-success-readable" aria-label={`Converter lead ${lead.contact_name || lead.company || ''}`} title="Converter" onClick={() => onConvert(lead)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-success-readable" aria-label={`${convertVerb}: ${lead.contact_name || lead.company || 'lead'}`} title={convertVerb} onClick={() => onConvert(lead)}>
                                         <ArrowRightLeft className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" aria-label={`Editar lead ${lead.contact_name || lead.company || ''}`} onClick={() => onEdit(lead)}>

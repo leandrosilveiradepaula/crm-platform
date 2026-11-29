@@ -8,6 +8,7 @@ import { Lead } from '@/types/lead';
 import { updateLeadStage } from '@/app/(dashboard)/leads/actions';
 import { groupLeadsByStage, leadStageKeyFor, leadStageKind, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
 import { Button } from '@/components/ui/button';
+import { leadOwnerName, type LeadMember } from '@/config/lead-journey';
 import { whatsappDigits } from '@/utils/whatsapp';
 
 /** Stage colour as a ring marker (column header) and a dot (pills). */
@@ -35,7 +36,7 @@ export type LeadStatusChange = (leadId: string, status: string, lostReason: stri
  * Moves a lead (or records its exit reason on a lost column) with an
  * optimistic local update and rollback. Shared by the board and the drawer.
  */
-export function createLeadMover(funnel: LeadFunnel, leads: Lead[], onStatusChange: LeadStatusChange) {
+export function createLeadMover(funnel: LeadFunnel, leads: Lead[], onStatusChange: LeadStatusChange, onSaved?: (leadId: string) => void) {
     return async (leadId: string, status: string, lostReason: string | null = null) => {
         const lead = leads.find((item) => item.id === leadId);
         if (!lead) return;
@@ -46,6 +47,7 @@ export function createLeadMover(funnel: LeadFunnel, leads: Lead[], onStatusChang
         try {
             const result = await updateLeadStage(leadId, status, lostReason);
             if (!result.success) throw new Error(result.error);
+            onSaved?.(leadId);
             const label = funnel.stages.find((stage) => stage.key === status)?.label || status;
             if (sameColumn) toast.success('Motivo registrado.');
             else if (leadStageKind(funnel, status) === 'lost') toast.success(`Lead movido para ${label}. Registre o motivo na ficha.`);
@@ -65,9 +67,11 @@ interface LeadKanbanProps {
     /** Opens the new-lead form preset to a column. */
     onCreate?: (status: string) => void;
     onMove: (leadId: string, status: string, lostReason?: string | null) => void;
+    /** Members of the organization, to show who owns each lead. */
+    members?: LeadMember[];
 }
 
-export function LeadKanban({ funnel, leads, onOpen, onCreate, onMove }: LeadKanbanProps) {
+export function LeadKanban({ funnel, leads, onOpen, onCreate, onMove, members = [] }: LeadKanbanProps) {
     const columns = useMemo(() => groupLeadsByStage(funnel, leads), [funnel, leads]);
 
     const onDragEnd = (result: DropResult) => {
@@ -112,7 +116,7 @@ export function LeadKanban({ funnel, leads, onOpen, onCreate, onMove }: LeadKanb
                                             className={`min-h-[var(--ds-kanban-column-min-height)] flex-1 space-y-2 rounded-[var(--radius-control)] transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/30' : ''}`}
                                         >
                                             {stageLeads.map((lead, index) => (
-                                                <LeadKanbanCard key={lead.id} lead={lead} index={index} lostReasonMissing={stage.kind === 'lost' && !lead.lost_reason} onOpen={onOpen} />
+                                                <LeadKanbanCard key={lead.id} lead={lead} index={index} ownerName={leadOwnerName(lead, members)} lostReasonMissing={stage.kind === 'lost' && !lead.lost_reason} onOpen={onOpen} />
                                             ))}
                                             {provided.placeholder}
                                             {stageLeads.length === 0 && !snapshot.isDraggingOver && (
@@ -133,17 +137,18 @@ export function LeadKanban({ funnel, leads, onOpen, onCreate, onMove }: LeadKanb
 interface LeadKanbanCardProps {
     lead: Lead;
     index: number;
+    ownerName: string | null;
     lostReasonMissing: boolean;
     onOpen: (lead: Lead) => void;
 }
 
-function LeadKanbanCard({ lead, index, lostReasonMissing, onOpen }: LeadKanbanCardProps) {
+function LeadKanbanCard({ lead, index, ownerName, lostReasonMissing, onOpen }: LeadKanbanCardProps) {
     const name = lead.contact_name || lead.company || 'Lead sem nome';
     const detail = lead.interest || lead.unit || (lead.company && lead.company !== lead.contact_name ? lead.company : null);
     const source = lead.utm_campaign ? `${lead.source || 'Campanha'} · ${lead.utm_campaign}` : lead.source || lead.origin || null;
     const whatsapp = whatsappDigits(lead.mobile_phone || lead.phone);
     const age = daysSince(lead.created_at);
-    const owner = initials(lead.owner);
+    const owner = initials(ownerName);
 
     return (
         <Draggable draggableId={lead.id} index={index}>
@@ -193,7 +198,7 @@ function LeadKanbanCard({ lead, index, lostReasonMissing, onOpen }: LeadKanbanCa
                                 <MessageCircle className="h-3.5 w-3.5" />
                             </a>
                         )}
-                        {owner && <span title={lead.owner || ''} className="flex size-6 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}</span>}
+                        {owner && <span title={ownerName ? `Responsável: ${ownerName}` : ''} className="flex size-6 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}</span>}
                     </div>
                 </article>
             )}

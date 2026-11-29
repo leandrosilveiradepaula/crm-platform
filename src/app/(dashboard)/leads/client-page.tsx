@@ -10,6 +10,11 @@ import { LeadEnrichmentModal } from '@/components/leads/LeadEnrichmentModal';
 import { LeadKanban, createLeadMover } from '@/components/leads/LeadKanban';
 import { LeadDrawer } from '@/components/leads/LeadDrawer';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
+import {
+    EMPTY_LEAD_JOURNEY_FILTERS, LEAD_NO_OWNER, LEAD_PERIODS, leadFilterOptions, leadSourceOf, matchesLeadJourneyFilters,
+    type LeadJourneyFilters, type LeadMember, type LeadPeriodKey,
+} from '@/config/lead-journey';
+import { toast } from 'sonner';
 import { deleteLead } from '@/app/(dashboard)/leads/actions';
 import { Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -24,11 +29,13 @@ import { PremiumEmptyState } from '@/components/ui/PremiumEmptyState';
 interface LeadsClientPageProps {
     initialLeads: Lead[];
     funnel: LeadFunnel;
+    /** Active members of the organization (lead owners). */
+    members?: LeadMember[];
     /** Opens this lead's drawer on arrival (link from the service inbox). */
     initialLeadId?: string;
 }
 
-export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsClientPageProps) {
+export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
     // Local changes (Kanban moves, notes) applied on top of the loaded leads.
     const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
@@ -38,13 +45,17 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
     );
     const patchLead = (leadId: string, patch: Partial<Lead>) =>
         setLeadPatches(current => ({ ...current, [leadId]: { ...current[leadId], ...patch } }));
-    const moveLead = createLeadMover(funnel, currentLeads, (leadId, status, lostReason) => patchLead(leadId, { status, lost_reason: lostReason }));
+    const [historyVersion, setHistoryVersion] = useState(0);
+    const moveLead = createLeadMover(funnel, currentLeads, (leadId, status, lostReason) => patchLead(leadId, { status, lost_reason: lostReason }), () => setHistoryVersion(v => v + 1));
     const [drawerLeadId, setDrawerLeadId] = useState<string | null>(initialLeadId && initialLeads.some(lead => lead.id === initialLeadId) ? initialLeadId : null);
     const drawerLead = drawerLeadId ? currentLeads.find(lead => lead.id === drawerLeadId) || null : null;
     const [newLeadStatus, setNewLeadStatus] = useState<string | undefined>(undefined);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('all');
     const [filterInterest, setFilterInterest] = useState('all');
+    const [journey, setJourney] = useState<LeadJourneyFilters>(EMPTY_LEAD_JOURNEY_FILTERS);
+    const setJourneyFilter = (patch: Partial<LeadJourneyFilters>) => setJourney(current => ({ ...current, ...patch }));
+    const personModel = funnel.contactModel === 'person';
     const [view, setView] = useState<BoardViewMode>('board');
 
     // Modal States
@@ -68,6 +79,14 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
         }, {} as Record<string, number>)
     ).sort((a, b) => b[1] - a[1])[0]?.[0] || 'N/A';
 
+    const topSource = Object.entries(
+        leads.reduce((acc, l) => {
+            const source = leadSourceOf(l);
+            if (source) acc[source] = (acc[source] || 0) + 1;
+            return acc;
+        }, {} as Record<string, number>)
+    ).sort((a, b) => b[1] - a[1])[0]?.[0] || 'N/A';
+
     // Unique Interests for filter
     const uniqueInterests = Array.from(new Set(leads.map(l => l.interest).filter(Boolean))).sort();
 
@@ -77,10 +96,12 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
             (lead.email || '').toLowerCase().includes(searchTerm.toLowerCase());
         const matchesStatus = filterStatus === 'all' || leadStageKeyFor(funnel, lead.status) === filterStatus;
         const matchesInterest = filterInterest === 'all' || lead.interest === filterInterest;
-        return matchesSearch && matchesStatus && matchesInterest;
+        return matchesSearch && matchesStatus && matchesInterest && matchesLeadJourneyFilters(lead, journey);
     });
+    const sourceOptions = leadFilterOptions(leads, leadSourceOf);
+    const unitOptions = leadFilterOptions(leads, lead => lead.unit);
 
-    const clearFilters = () => { setSearchTerm(''); setFilterStatus('all'); setFilterInterest('all'); };
+    const clearFilters = () => { setSearchTerm(''); setFilterStatus('all'); setFilterInterest('all'); setJourney(EMPTY_LEAD_JOURNEY_FILTERS); };
 
     const handleEdit = (lead: Lead) => {
         setSelectedLead(lead);
@@ -88,6 +109,12 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
     };
 
     const handleConvert = (lead: Lead) => {
+        // People are not converted into companies: the lead moves to the won column.
+        if (personModel) {
+            const won = funnel.stages.find(stage => stage.kind === 'won');
+            if (won) void moveLead(lead.id, won.key); else toast.error('O funil não tem etapa final.');
+            return;
+        }
         setSelectedLead(lead);
         setIsConversionOpen(true);
     };
@@ -133,14 +160,26 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
             icon: Users,
             tone: 'primary',
         },
-        {
+        personModel ? {
+            label: "Sem Responsável",
+            value: currentLeads.filter(l => !l.owner_id && !l.owner?.trim()).length,
+            description: "Leads sem ninguém cuidando",
+            icon: Target,
+            tone: 'success',
+        } : {
             label: "Interesse Principal",
             value: topInterest,
             description: "Maior volume",
             icon: Target,
             tone: 'success',
         },
-        {
+        personModel ? {
+            label: "Origem Principal",
+            value: topSource,
+            description: "Canal com mais leads",
+            icon: TrendingUp,
+            tone: 'info',
+        } : {
             label: "Cidade Principal",
             value: topCity,
             description: "Localização chave",
@@ -160,7 +199,8 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
         }
     ];
 
-    const hasFilters = searchTerm !== '' || filterStatus !== 'all' || filterInterest !== 'all';
+    const hasFilters = searchTerm !== '' || filterStatus !== 'all' || filterInterest !== 'all'
+        || journey.source !== 'all' || journey.unit !== 'all' || journey.owner !== 'all' || journey.period !== 'all';
 
     return (
         <div className="flex-1 space-y-6 pb-10">
@@ -200,16 +240,42 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
                         ))}
                     </ThemeSelect>
 
-                    <ThemeSelect
-                        aria-label="Filtrar leads por interesse"
-                        value={filterInterest}
-                        onChange={e => setFilterInterest(e.target.value)}
-                        className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none"
-                    >
-                        <option value="all">Interesse: Todos</option>
-                        {uniqueInterests.map(interest => (
-                            <option key={interest} value={interest || ''}>{interest}</option>
-                        ))}
+                    {uniqueInterests.length > 0 && (
+                        <ThemeSelect
+                            aria-label="Filtrar leads por interesse"
+                            value={filterInterest}
+                            onChange={e => setFilterInterest(e.target.value)}
+                            className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none"
+                        >
+                            <option value="all">Interesse: Todos</option>
+                            {uniqueInterests.map(interest => (
+                                <option key={interest} value={interest || ''}>{interest}</option>
+                            ))}
+                        </ThemeSelect>
+                    )}
+
+                    {sourceOptions.length > 0 && (
+                        <ThemeSelect aria-label="Filtrar leads por origem" value={journey.source} onChange={e => setJourneyFilter({ source: e.target.value })} className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none">
+                            <option value="all">Origem: Todas</option>
+                            {sourceOptions.map(source => <option key={source} value={source}>{source}</option>)}
+                        </ThemeSelect>
+                    )}
+
+                    {unitOptions.length > 0 && (
+                        <ThemeSelect aria-label="Filtrar leads por unidade" value={journey.unit} onChange={e => setJourneyFilter({ unit: e.target.value })} className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none">
+                            <option value="all">Unidade: Todas</option>
+                            {unitOptions.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                        </ThemeSelect>
+                    )}
+
+                    <ThemeSelect aria-label="Filtrar leads por responsável" value={journey.owner} onChange={e => setJourneyFilter({ owner: e.target.value })} className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none">
+                        <option value="all">Responsável: Todos</option>
+                        <option value={LEAD_NO_OWNER}>Sem responsável</option>
+                        {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                    </ThemeSelect>
+
+                    <ThemeSelect aria-label="Filtrar leads por data de chegada" value={journey.period} onChange={e => setJourneyFilter({ period: e.target.value as LeadPeriodKey })} className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none">
+                        {LEAD_PERIODS.map(period => <option key={period.key} value={period.key}>{period.key === 'all' ? 'Chegada: Qualquer data' : `Chegada: ${period.label}`}</option>)}
                     </ThemeSelect>
 
                     <ViewToggle view={view} onViewChange={setView} boardLabel="Visualização em quadro (Kanban)" />
@@ -248,6 +314,7 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
                     onOpen={lead => setDrawerLeadId(lead.id)}
                     onCreate={status => { setSelectedLead(undefined); setNewLeadStatus(status); setIsFormOpen(true); }}
                     onMove={moveLead}
+                    members={members}
                 />
             ))}
 
@@ -275,6 +342,9 @@ export function LeadsClientPage({ initialLeads, funnel, initialLeadId }: LeadsCl
                 onClose={() => setDrawerLeadId(null)}
                 onEdit={lead => { setDrawerLeadId(null); handleEdit(lead); }}
                 onMove={moveLead}
+                members={members}
+                historyVersion={historyVersion}
+                onOwnerChanged={(leadId, ownerId) => patchLead(leadId, { owner_id: ownerId })}
                 onNotesSaved={(leadId, notes) => patchLead(leadId, { notes })}
             />
 

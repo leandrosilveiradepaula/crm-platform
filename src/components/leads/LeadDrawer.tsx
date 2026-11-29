@@ -7,8 +7,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
-import { createLeadTask, getLeadTasks, saveLeadNotes, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
-import { leadStageKeyFor, leadStageKind, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
+import { createLeadTask, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { describeLeadEvent, leadEventActorLabel, type LeadEvent, type LeadMember } from '@/config/lead-journey';
+import { leadStageKeyFor, leadStageKind, leadStageLabel, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
@@ -41,28 +42,34 @@ interface LeadDrawerProps {
     onEdit: (lead: Lead) => void;
     onMove: (leadId: string, status: string, lostReason?: string | null) => void;
     onNotesSaved?: (leadId: string, notes: string) => void;
+    /** Members who can own the lead. */
+    members?: LeadMember[];
+    /** Changes when the lead moved, so the history reloads. */
+    historyVersion?: number;
+    onOwnerChanged?: (leadId: string, ownerId: string | null) => void;
 }
 
 /**
  * Lead detail as a wide side drawer over the board: stage and quick actions on
  * top, details on the left, history / tasks / notes on the right.
  */
-export function LeadDrawer({ lead, funnel, onClose, onEdit, onMove, onNotesSaved }: LeadDrawerProps) {
+export function LeadDrawer({ lead, ...props }: LeadDrawerProps) {
     return (
-        <Sheet open={!!lead} onOpenChange={(open) => { if (!open) onClose(); }}>
+        <Sheet open={!!lead} onOpenChange={(open) => { if (!open) props.onClose(); }}>
             <SheetContent
                 side="right"
                 showCloseButton={false}
                 data-qa-region="lead-drawer"
                 className="w-full gap-0 overflow-hidden p-0 sm:max-w-5xl"
             >
-                {lead && <LeadDrawerBody key={lead.id} lead={lead} funnel={funnel} onClose={onClose} onEdit={onEdit} onMove={onMove} onNotesSaved={onNotesSaved} />}
+                {lead && <LeadDrawerBody key={lead.id} lead={lead} {...props} />}
             </SheetContent>
         </Sheet>
     );
 }
 
-function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved }: LeadDrawerProps & { lead: Lead }) {
+function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged }: LeadDrawerProps & { lead: Lead }) {
+    const [ownerVersion, setOwnerVersion] = useState(0);
     const stageKey = leadStageKeyFor(funnel, lead.status);
     const stage = funnel.stages.find((item) => item.key === stageKey) || funnel.stages[0];
     const wonStage = funnel.stages.find((item) => item.kind === 'won');
@@ -148,7 +155,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved }:
                         <DetailRow icon={User} label="Nome" value={name} />
                         <DetailRow icon={Phone} label="Telefone" value={phone} />
                         <DetailRow icon={Mail} label="E-mail" value={lead.email} />
-                        <DetailRow icon={User} label="Responsável" value={lead.owner} />
+                        <OwnerRow lead={lead} members={members} onChanged={(ownerId) => { onOwnerChanged?.(lead.id, ownerId); setOwnerVersion((v) => v + 1); }} />
                         <DetailRow icon={CalendarClock} label="Chegou em" value={formatDate(lead.created_at, true)} />
                     </DetailSection>
 
@@ -180,7 +187,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved }:
                             <TabsTrigger value="tasks">Tarefas</TabsTrigger>
                             <TabsTrigger value="notes">Notas</TabsTrigger>
                         </TabsList>
-                        <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} stageLabel={stage.label} /></TabsContent>
+                        <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} funnel={funnel} version={historyVersion + ownerVersion} /></TabsContent>
                         <TabsContent value="tasks" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadTasks leadId={lead.id} /></TabsContent>
                         <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadNotes lead={lead} onSaved={onNotesSaved} /></TabsContent>
                     </Tabs>
@@ -209,27 +216,89 @@ function DetailRow({ icon: Icon, label, value }: { icon: typeof User; label: str
     );
 }
 
-/** Only events the CRM actually stores; stage-by-stage history is not recorded yet. */
-function LeadHistory({ lead, stageLabel }: { lead: Lead; stageLabel: string }) {
-    const events: Array<{ icon: typeof Flag; title: string; detail: string }> = [];
-    if (lead.updated_at && lead.updated_at !== lead.created_at) {
-        events.push({ icon: Sparkles, title: `Etapa atual: ${stageLabel}`, detail: `Última atualização em ${formatDate(lead.updated_at, true)}` });
-    }
-    if (lead.lost_reason) events.push({ icon: XCircle, title: `Motivo: ${lead.lost_reason}`, detail: 'Motivo de saída registrado' });
-    events.push({ icon: Flag, title: 'Lead criado', detail: `${lead.source ? `Origem: ${lead.source} · ` : ''}${formatDate(lead.created_at, true)}` });
+function OwnerRow({ lead, members, onChanged }: { lead: Lead; members: LeadMember[]; onChanged: (ownerId: string | null) => void }) {
+    const [saving, setSaving] = useState(false);
+    const legacy = !lead.owner_id && lead.owner?.trim() ? lead.owner.trim() : null;
+    const change = async (value: string) => {
+        const ownerId = value || null;
+        setSaving(true);
+        try {
+            const result = await setLeadOwner(lead.id, ownerId);
+            if (!result.success) throw new Error(result.error);
+            onChanged(ownerId);
+            toast.success(ownerId ? 'Responsável definido.' : 'Responsável removido.');
+        } catch {
+            toast.error('Não foi possível trocar o responsável.');
+        } finally {
+            setSaving(false);
+        }
+    };
     return (
-        <ol className="space-y-4">
-            {events.map((event) => (
-                <li key={event.title} className="flex gap-3">
+        <div className="flex items-start gap-3 border-b border-border py-2.5">
+            <User aria-hidden="true" className="mt-2 h-4 w-4 shrink-0 text-muted-foreground" />
+            <label htmlFor="lead-drawer-owner" className="w-32 shrink-0 pt-1.5 ds-type-body text-muted-foreground">Responsável</label>
+            <div className="min-w-0 flex-1">
+                <select
+                    id="lead-drawer-owner"
+                    value={lead.owner_id || ''}
+                    disabled={saving}
+                    onChange={(event) => void change(event.target.value)}
+                    className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 ds-type-body text-foreground"
+                >
+                    <option value="">Sem responsável</option>
+                    {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                </select>
+                {legacy && <p className="mt-1 ds-type-label text-muted-foreground">Anotado antes: {legacy}</p>}
+            </div>
+        </div>
+    );
+}
+
+const EVENT_ICON: Record<LeadEvent['kind'], typeof Flag> = { created: Flag, stage: Sparkles, owner: User, converted: Trophy };
+
+/** Journey history recorded by the server (creation, stage, owner, conversion). */
+function LeadHistory({ lead, funnel, version }: { lead: Lead; funnel: LeadFunnel; version: number }) {
+    const [events, setEvents] = useState<LeadEvent[] | null>(null);
+    useEffect(() => {
+        let active = true;
+        getLeadEvents(lead.id)
+            .then((rows) => { if (active) setEvents(rows); })
+            .catch(() => { if (active) { setEvents([]); toast.error('Não foi possível carregar o histórico.'); } });
+        return () => { active = false; };
+    }, [lead.id, version]);
+
+    if (events === null) return <p className="ds-type-label text-muted-foreground">Carregando histórico…</p>;
+    const label = (status: string | null) => (status ? leadStageLabel(funnel, status) : '—');
+    const hasCreated = events.some((event) => event.kind === 'created');
+    return (
+        <ol className="space-y-4" aria-label="Histórico do lead">
+            {events.map((event) => {
+                const Icon = EVENT_ICON[event.kind] || Flag;
+                return (
+                    <li key={event.id} className="flex gap-3">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+                            <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{describeLeadEvent(event, label)}</p>
+                            {event.lostReason && <p className="ds-type-label text-foreground">Motivo: {event.lostReason}</p>}
+                            <p className="ds-type-label text-muted-foreground">{leadEventActorLabel(event)} · {formatDate(event.createdAt, true)}</p>
+                        </div>
+                    </li>
+                );
+            })}
+            {!hasCreated && (
+                <li className="flex gap-3">
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-                        <event.icon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                        <Flag aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
                     </span>
                     <div className="min-w-0">
-                        <p className="ds-type-body font-medium text-foreground">{event.title}</p>
-                        <p className="ds-type-label text-muted-foreground">{event.detail}</p>
+                        <p className="ds-type-body font-medium text-foreground">Lead criado</p>
+                        <p className="ds-type-label text-muted-foreground">{lead.source ? `Origem: ${lead.source} · ` : ''}{formatDate(lead.created_at, true)}</p>
+                        {events.length === 0 && <p className="ds-type-label text-muted-foreground">As mudanças de etapa passam a aparecer aqui.</p>}
                     </div>
                 </li>
-            ))}
+            )}
         </ol>
     );
 }
