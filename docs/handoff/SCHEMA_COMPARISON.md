@@ -50,7 +50,7 @@ Ajustes de teste/QA:
 | UNIQUE global de `accounts.cnpj`, `products.sku`, `integrations.provider`, `organization_settings.key` → UNIQUE por organização | Na plataforma, duas organizações podem ter o mesmo cliente/SKU. |
 | NOT NULL extras do destino (`organization_id`, `created_at`, contadores com default) | Endurecimento; sem efeito para a aplicação. |
 | FKs para `profiles` em vez de `auth.users` (`deals.owner_id`, `user_scores`, `user_badges`, `project_handovers.technical_lead_id`) | A aplicação faz embed `profiles(...)` via PostgREST (ex.: líderes no Dashboard). |
-| `deals.expected_close_date` como `date` (origem: `timestamptz`) | A data salva à meia-noite UTC aparece como o dia anterior no horário de Brasília. Manter `date` evita esse deslocamento. **Decisão do proprietário, se quiser igualar.** |
+| `deals.expected_close_date` como `date` (origem: `timestamptz`) | A data salva à meia-noite UTC aparece como o dia anterior no horário de Brasília. Manter `date` evita esse deslocamento. **Proprietário decidiu manter `date` (29/11/2026).** |
 | `deal_products.quantity` `numeric` (origem: `integer`) e `distributor_branch_id` `uuid` com FK (origem: `text`) | Mais permissivo / com integridade; mesmos valores para a aplicação. |
 | `deal_products.category` sem default `'Hardware'` | Vocabulário genérico da plataforma (`docs/handoff/VOCABULARY.md`); a aplicação sempre envia a categoria. |
 | 117 colunas só do destino (ex.: `deals.updated_at`, `accounts.description`, `leads.name/source`) | Extras anuláveis da reconstrução ou do histórico; não atrapalham. Remover exigiria provar que nenhum código usa. |
