@@ -20,9 +20,11 @@ interface LeadFormModalProps {
     lead?: Lead;
     /** `person`: individuals (name and phone required); `company`: B2B. */
     contactModel?: LeadContactModel;
+    /** Column of a new lead created from the board. */
+    defaultStatus?: string;
 }
 
-export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company' }: LeadFormModalProps) {
+export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company', defaultStatus }: LeadFormModalProps) {
     const isPerson = contactModel === 'person';
     const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
@@ -59,6 +61,8 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company' 
                 phone: lead.phone,
                 interest: lead.interest || '',
                 source: lead.source || '',
+                utm_campaign: lead.utm_campaign || '',
+                unit: lead.unit || '',
                 status: lead.status
             });
         } else {
@@ -69,10 +73,12 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company' 
                 phone: '',
                 interest: '',
                 source: '',
-                status: 'Novo'
+                utm_campaign: '',
+                unit: '',
+                status: defaultStatus || 'Novo'
             });
         }
-    }, [lead, isOpen, isPerson]);
+    }, [lead, isOpen, isPerson, defaultStatus]);
 
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -179,6 +185,26 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company' 
                                 <option key={option} value={option} className="bg-popover text-popover-foreground">{option}</option>
                             ))}
                         </ThemeSelect>
+                    </div>
+
+                    <div className="col-span-2 md:col-span-1 space-y-1">
+                        <ThemeLabel htmlFor={`${formId}-campaign`}>Campanha</ThemeLabel>
+                        <ThemeInput id={`${formId}-campaign`}
+                            value={formData.utm_campaign || ''}
+                            onChange={e => setFormData({ ...formData, utm_campaign: e.target.value })}
+                            placeholder="Ex.: ansiedade-novembro"
+                            maxLength={120}
+                        />
+                    </div>
+
+                    <div className="col-span-2 md:col-span-1 space-y-1">
+                        <ThemeLabel htmlFor={`${formId}-unit`}>Unidade</ThemeLabel>
+                        <ThemeInput id={`${formId}-unit`}
+                            value={formData.unit || ''}
+                            onChange={e => setFormData({ ...formData, unit: e.target.value })}
+                            placeholder="Ex.: Zona Sul, Online"
+                            maxLength={80}
+                        />
                     </div>
 
                     <div className="col-span-2 space-y-1">

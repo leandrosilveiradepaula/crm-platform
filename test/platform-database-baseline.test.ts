@@ -20,7 +20,7 @@ const originAlignment = [
 ];
 // Product changes made in the destination, after the origin alignment.
 const platformProduct = [
-    '20261129000000_platform_leads_lost_reason.sql',
+    '20261129000000_platform_lead_journey.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

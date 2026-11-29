@@ -7,7 +7,8 @@ import { LeadsTable } from '@/components/leads/LeadsTable';
 import { LeadFormModal } from '@/components/leads/LeadFormModal';
 import { LeadConversionModal } from '@/components/leads/LeadConversionModal';
 import { LeadEnrichmentModal } from '@/components/leads/LeadEnrichmentModal';
-import { LeadKanban } from '@/components/leads/LeadKanban';
+import { LeadKanban, createLeadMover } from '@/components/leads/LeadKanban';
+import { LeadDrawer } from '@/components/leads/LeadDrawer';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import { deleteLead } from '@/app/(dashboard)/leads/actions';
 import { Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
@@ -28,11 +29,18 @@ interface LeadsClientPageProps {
 export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
     // Kanban moves applied on top of the loaded leads (optimistic, with rollback).
-    const [stageMoves, setStageMoves] = useState<Record<string, { status: string; lost_reason: string | null }>>({});
+    // Local changes (Kanban moves, notes) applied on top of the loaded leads.
+    const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
     const currentLeads = useMemo(
-        () => leads.map(lead => (stageMoves[lead.id] ? { ...lead, ...stageMoves[lead.id] } : lead)),
-        [leads, stageMoves]
+        () => leads.map(lead => (leadPatches[lead.id] ? { ...lead, ...leadPatches[lead.id] } : lead)),
+        [leads, leadPatches]
     );
+    const patchLead = (leadId: string, patch: Partial<Lead>) =>
+        setLeadPatches(current => ({ ...current, [leadId]: { ...current[leadId], ...patch } }));
+    const moveLead = createLeadMover(funnel, currentLeads, (leadId, status, lostReason) => patchLead(leadId, { status, lost_reason: lostReason }));
+    const [drawerLeadId, setDrawerLeadId] = useState<string | null>(null);
+    const drawerLead = drawerLeadId ? currentLeads.find(lead => lead.id === drawerLeadId) || null : null;
+    const [newLeadStatus, setNewLeadStatus] = useState<string | undefined>(undefined);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('all');
     const [filterInterest, setFilterInterest] = useState('all');
@@ -102,6 +110,7 @@ export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) 
 
     const handleCloseForm = () => {
         setIsFormOpen(false);
+        setNewLeadStatus(undefined);
         setSelectedLead(undefined);
     };
 
@@ -235,8 +244,9 @@ export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) 
                 <LeadKanban
                     funnel={funnel}
                     leads={filteredLeads}
-                    onEdit={handleEdit}
-                    onStatusChange={(leadId, status, lostReason) => setStageMoves(current => ({ ...current, [leadId]: { status, lost_reason: lostReason } }))}
+                    onOpen={lead => setDrawerLeadId(lead.id)}
+                    onCreate={status => { setSelectedLead(undefined); setNewLeadStatus(status); setIsFormOpen(true); }}
+                    onMove={moveLead}
                 />
             ))}
 
@@ -255,6 +265,16 @@ export function LeadsClientPage({ initialLeads, funnel }: LeadsClientPageProps) 
                 onClose={handleCloseForm}
                 lead={selectedLead}
                 contactModel={funnel.contactModel}
+                defaultStatus={newLeadStatus}
+            />
+
+            <LeadDrawer
+                lead={drawerLead}
+                funnel={funnel}
+                onClose={() => setDrawerLeadId(null)}
+                onEdit={lead => { setDrawerLeadId(null); handleEdit(lead); }}
+                onMove={moveLead}
+                onNotesSaved={(leadId, notes) => patchLead(leadId, { notes })}
             />
 
             {selectedLead && (

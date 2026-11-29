@@ -1,6 +1,6 @@
 'use server';
 
-import { Lead } from '@/types/lead';
+import { Lead, LeadTask } from '@/types/lead';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
@@ -60,6 +60,40 @@ export async function updateLeadStage(id: string, status: string, lostReason?: s
     }
     // The reason is kept only on a lost column and only from the funnel's list.
     await LeadService.updateLead(userId, id, organizationId, { status, lost_reason: lossReasonFor(funnel, status, lostReason) });
+    revalidatePath('/leads');
+    return { success: true };
+}
+
+// ── Lead drawer: tasks and notes ───────────────────────────────────────────
+
+export async function getLeadTasks(leadId: string): Promise<LeadTask[]> {
+    const { organizationId } = await requireSessionContext();
+    if (typeof leadId !== 'string' || !leadId) return [];
+    return await LeadService.getLeadTasks(organizationId, leadId);
+}
+
+const cleanTaskTitle = (value: unknown) =>
+    typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+
+export async function createLeadTask(leadId: string, title: string, dueDate?: string | null) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const cleanTitle = cleanTaskTitle(title);
+    if (!leadId || !cleanTitle) return { success: false, error: 'Escreva a tarefa.' };
+    const due = typeof dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : null;
+    await LeadService.createLeadTask(userId, organizationId, leadId, cleanTitle, due);
+    return { success: true };
+}
+
+export async function setLeadTaskDone(leadId: string, taskId: string, done: boolean) {
+    const { organizationId } = await requirePermission('leads:edit');
+    await LeadService.setLeadTaskDone(organizationId, leadId, taskId, done === true);
+    return { success: true };
+}
+
+export async function saveLeadNotes(leadId: string, notes: string) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const clean = typeof notes === 'string' ? notes.slice(0, 5000) : '';
+    await LeadService.updateLead(userId, leadId, organizationId, { notes: clean });
     revalidatePath('/leads');
     return { success: true };
 }

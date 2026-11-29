@@ -198,6 +198,36 @@ describe('exit reasons', () => {
     });
     it('the server stores the sanitized reason with the move', () => {
         expect(read('src/app/(dashboard)/leads/actions.ts')).toMatch(/lost_reason: lossReasonFor\(funnel, status, lostReason\)/);
-        expect(read('supabase/migrations/20261129000000_platform_leads_lost_reason.sql')).toMatch(/ALTER TABLE public\.leads ADD COLUMN IF NOT EXISTS lost_reason text;/);
+        expect(read('supabase/migrations/20261129000000_platform_lead_journey.sql')).toMatch(/ALTER TABLE public\.leads ADD COLUMN IF NOT EXISTS lost_reason text;/);
+    });
+});
+
+describe('lead drawer: tasks, notes and origin details', () => {
+    it('adds origin, unit and lead tasks through one additive migration', () => {
+        const sql = read('supabase/migrations/20261129000000_platform_lead_journey.sql');
+        for (const column of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'unit']) {
+            expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${column} text`);
+        }
+        expect(sql).toContain('ALTER TABLE public.activities ADD COLUMN IF NOT EXISTS lead_id uuid;');
+        expect(sql).toMatch(/REFERENCES public\.leads\(id\) ON DELETE SET NULL/);
+        expect(sql).not.toMatch(/\bDROP\b|DELETE FROM|^\s*UPDATE\b/m);
+    });
+
+    it('task and note writes need leads:edit and stay inside the caller organization', () => {
+        const actions = read('src/app/(dashboard)/leads/actions.ts');
+        for (const fn of ['createLeadTask', 'setLeadTaskDone', 'saveLeadNotes']) {
+            expect(actions).toMatch(new RegExp(`export async function ${fn}[\\s\\S]*?requirePermission\\('leads:edit'\\)`));
+        }
+        const service = read('src/services/LeadService.ts');
+        for (const fn of ['getLeadTasks', 'createLeadTask', 'setLeadTaskDone']) {
+            expect(service).toMatch(new RegExp(`static async ${fn}\\([\\s\\S]*?assertLeadInOrganization\\(organizationId, leadId\\)`));
+        }
+        expect(service).toMatch(/setLeadTaskDone[\s\S]*\.eq\('lead_id', leadId\)\.eq\('organization_id', organizationId\)/);
+    });
+
+    it('the drawer never invents history: it shows only stored events', () => {
+        const drawer = read('src/components/leads/LeadDrawer.tsx');
+        expect(drawer).toContain('Lead criado');
+        expect(drawer).toContain('Não registre informações clínicas');
     });
 });

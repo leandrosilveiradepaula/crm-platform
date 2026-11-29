@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
-import { Edit, Megaphone, MessageCircle, Phone } from 'lucide-react';
+import { Megaphone, MessageCircle, Plus, User } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead } from '@/types/lead';
 import { updateLeadStage } from '@/app/(dashboard)/leads/actions';
@@ -10,15 +10,15 @@ import { groupLeadsByStage, leadStageKeyFor, leadStageKind, type LeadFunnel, typ
 import { Button } from '@/components/ui/button';
 import { whatsappDigits } from '@/utils/whatsapp';
 
-const TONE_CLASSES: Record<LeadStageTone, { accent: string; surface: string }> = {
-    new: { accent: 'bg-primary', surface: 'bg-primary/5 border-primary/20' },
-    qualification: { accent: 'bg-stage-qualification', surface: 'bg-stage-qualification/5 border-stage-qualification/20' },
-    proposal: { accent: 'bg-stage-proposal', surface: 'bg-stage-proposal/5 border-stage-proposal/20' },
-    negotiation: { accent: 'bg-stage-negotiation', surface: 'bg-stage-negotiation/5 border-stage-negotiation/20' },
-    won: { accent: 'bg-stage-won', surface: 'bg-stage-won/5 border-stage-won/20' },
-    lost: { accent: 'bg-stage-lost', surface: 'bg-stage-lost/5 border-stage-lost/20' },
+/** Stage colour as a ring marker (column header) and a dot (pills). */
+export const LEAD_STAGE_TONE_RING: Record<LeadStageTone, string> = {
+    new: 'border-primary',
+    qualification: 'border-stage-qualification',
+    proposal: 'border-stage-proposal',
+    negotiation: 'border-stage-negotiation',
+    won: 'border-stage-won',
+    lost: 'border-stage-lost',
 };
-
 
 const daysSince = (iso: string | undefined) => {
     if (!iso) return null;
@@ -26,19 +26,17 @@ const daysSince = (iso: string | undefined) => {
     return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 86_400_000)) : null;
 };
 
-interface LeadKanbanProps {
-    funnel: LeadFunnel;
-    leads: Lead[];
-    onEdit: (lead: Lead) => void;
-    /** Applies a status locally (optimistic move and rollback). */
-    onStatusChange: (leadId: string, status: string, lostReason: string | null) => void;
-}
+const initials = (value?: string | null) =>
+    (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 
-export function LeadKanban({ funnel, leads, onEdit, onStatusChange }: LeadKanbanProps) {
-    const columns = useMemo(() => groupLeadsByStage(funnel, leads), [funnel, leads]);
+export type LeadStatusChange = (leadId: string, status: string, lostReason: string | null) => void;
 
-    /** Move a lead, or set its exit reason when `lostReason` is given on a lost column. */
-    const moveLead = async (leadId: string, status: string, lostReason: string | null = null) => {
+/**
+ * Moves a lead (or records its exit reason on a lost column) with an
+ * optimistic local update and rollback. Shared by the board and the drawer.
+ */
+export function createLeadMover(funnel: LeadFunnel, leads: Lead[], onStatusChange: LeadStatusChange) {
+    return async (leadId: string, status: string, lostReason: string | null = null) => {
         const lead = leads.find((item) => item.id === leadId);
         if (!lead) return;
         const sameColumn = leadStageKeyFor(funnel, lead.status) === status;
@@ -50,61 +48,71 @@ export function LeadKanban({ funnel, leads, onEdit, onStatusChange }: LeadKanban
             if (!result.success) throw new Error(result.error);
             const label = funnel.stages.find((stage) => stage.key === status)?.label || status;
             if (sameColumn) toast.success('Motivo registrado.');
-            else if (leadStageKind(funnel, status) === 'lost') toast.success(`Lead movido para ${label}. Registre o motivo no cartão.`);
+            else if (leadStageKind(funnel, status) === 'lost') toast.success(`Lead movido para ${label}. Registre o motivo na ficha.`);
             else toast.success(`Lead movido para ${label}.`);
         } catch {
             onStatusChange(leadId, previous.status, previous.reason);
             toast.error('Não foi possível mover o lead.');
         }
     };
+}
+
+interface LeadKanbanProps {
+    funnel: LeadFunnel;
+    leads: Lead[];
+    /** Opens the lead drawer. */
+    onOpen: (lead: Lead) => void;
+    /** Opens the new-lead form preset to a column. */
+    onCreate?: (status: string) => void;
+    onMove: (leadId: string, status: string, lostReason?: string | null) => void;
+}
+
+export function LeadKanban({ funnel, leads, onOpen, onCreate, onMove }: LeadKanbanProps) {
+    const columns = useMemo(() => groupLeadsByStage(funnel, leads), [funnel, leads]);
 
     const onDragEnd = (result: DropResult) => {
         const { destination, source, draggableId } = result;
         if (!destination || destination.droppableId === source.droppableId) return;
-        void moveLead(draggableId, destination.droppableId);
+        void onMove(draggableId, destination.droppableId);
     };
 
     return (
         <DragDropContext onDragEnd={onDragEnd}>
             <div role="region" aria-label="Quadro de leads" tabIndex={0} data-qa-region="leads-kanban" className="min-w-0 flex-1 overflow-visible pb-4 focus-ring xl:overflow-x-auto">
-                <div className="flex min-h-[var(--ds-kanban-board-min-height)] flex-col gap-[var(--ds-stat-gap)] xl:flex-row">
+                <div className="flex min-h-[var(--ds-kanban-board-min-height)] flex-col gap-3 xl:flex-row">
                     {funnel.stages.map((stage) => {
                         const stageLeads = columns[stage.key] || [];
-                        const tone = TONE_CLASSES[stage.tone];
                         return (
                             <section
                                 key={stage.key}
                                 data-qa-lead-stage={stage.key}
                                 aria-label={`${stage.label}: ${stageLeads.length} leads`}
-                                className="flex w-full shrink-0 flex-col xl:w-auto xl:grow xl:shrink xl:basis-[var(--ds-kanban-column-width)] xl:min-w-[var(--ds-kanban-column-min-width)]"
+                                className="flex w-full shrink-0 flex-col rounded-[var(--radius-panel)] bg-muted/50 p-2 xl:w-auto xl:grow xl:shrink xl:basis-[var(--ds-kanban-column-width)] xl:min-w-[var(--ds-kanban-column-min-width)]"
                             >
-                                <header className="mb-2 rounded-[var(--radius-panel)] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex min-w-0 items-center gap-2">
-                                            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${tone.accent}`} />
-                                            <h3 className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{stage.label}</h3>
-                                        </div>
-                                        <span className="ds-type-body font-semibold text-foreground">{stageLeads.length}</span>
+                                <header className="px-1.5 pb-2 pt-1" title={stage.description}>
+                                    <div className="flex min-w-0 items-center gap-2">
+                                        <span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-[3px] bg-card ${LEAD_STAGE_TONE_RING[stage.tone]}`} />
+                                        <h3 className="min-w-0 truncate ds-type-body font-semibold text-foreground">{stage.label}</h3>
+                                        <span className="rounded-full bg-card px-2 py-0.5 ds-type-label font-medium text-muted-foreground">{stageLeads.length}</span>
                                     </div>
-                                    <p className="mt-1 ds-type-label text-muted-foreground">{stage.description}</p>
+                                    <p className="mt-1 line-clamp-1 ds-type-label text-muted-foreground">{stage.description}</p>
                                 </header>
+
+                                {onCreate && (
+                                    <Button type="button" variant="outline" size="sm" className="mb-2 w-full rounded-full bg-card" onClick={() => onCreate(stage.key)}>
+                                        <Plus className="h-4 w-4" /> Novo lead
+                                    </Button>
+                                )}
 
                                 <Droppable droppableId={stage.key}>
                                     {(provided, snapshot) => (
                                         <div
                                             ref={provided.innerRef}
                                             {...provided.droppableProps}
-                                            className={`min-h-[var(--ds-kanban-column-min-height)] flex-1 space-y-2 rounded-[var(--radius-panel)] border p-2 transition-colors ${tone.surface} ${snapshot.isDraggingOver ? 'ring-2 ring-primary/30' : ''}`}
+                                            className={`min-h-[var(--ds-kanban-column-min-height)] flex-1 space-y-2 rounded-[var(--radius-control)] transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/30' : ''}`}
                                         >
                                             {stageLeads.map((lead, index) => (
-                                                <LeadKanbanCard
-                                                    key={lead.id}
-                                                    lead={lead}
-                                                    index={index}
-                                                    funnel={funnel}
-                                                    onEdit={onEdit}
-                                                    onMove={moveLead}
-                                                />
+                                                <LeadKanbanCard key={lead.id} lead={lead} index={index} lostReasonMissing={stage.kind === 'lost' && !lead.lost_reason} onOpen={onOpen} />
                                             ))}
                                             {provided.placeholder}
                                             {stageLeads.length === 0 && !snapshot.isDraggingOver && (
@@ -125,22 +133,17 @@ export function LeadKanban({ funnel, leads, onEdit, onStatusChange }: LeadKanban
 interface LeadKanbanCardProps {
     lead: Lead;
     index: number;
-    funnel: LeadFunnel;
-    onEdit: (lead: Lead) => void;
-    onMove: (leadId: string, status: string, lostReason?: string | null) => void;
+    lostReasonMissing: boolean;
+    onOpen: (lead: Lead) => void;
 }
 
-function LeadKanbanCard({ lead, index, funnel, onEdit, onMove }: LeadKanbanCardProps) {
+function LeadKanbanCard({ lead, index, lostReasonMissing, onOpen }: LeadKanbanCardProps) {
     const name = lead.contact_name || lead.company || 'Lead sem nome';
-    const company = lead.company && lead.company !== lead.contact_name ? lead.company : null;
-    const source = lead.source || lead.origin || null;
-    const phone = lead.mobile_phone || lead.phone;
-    const whatsapp = whatsappDigits(phone);
+    const detail = lead.interest || lead.unit || (lead.company && lead.company !== lead.contact_name ? lead.company : null);
+    const source = lead.utm_campaign ? `${lead.source || 'Campanha'} · ${lead.utm_campaign}` : lead.source || lead.origin || null;
+    const whatsapp = whatsappDigits(lead.mobile_phone || lead.phone);
     const age = daysSince(lead.created_at);
-    const currentKey = leadStageKeyFor(funnel, lead.status);
-    const selectId = `lead-stage-${lead.id}`;
-    const reasonId = `lead-reason-${lead.id}`;
-    const isLost = leadStageKind(funnel, currentKey) === 'lost';
+    const owner = initials(lead.owner);
 
     return (
         <Draggable draggableId={lead.id} index={index}>
@@ -149,67 +152,43 @@ function LeadKanbanCard({ lead, index, funnel, onEdit, onMove }: LeadKanbanCardP
                     ref={provided.innerRef}
                     {...provided.draggableProps}
                     {...provided.dragHandleProps}
-                    aria-label={`Lead ${name}`}
+                    aria-label={`Lead ${name}. Enter abre a ficha; espaço move o cartão.`}
                     data-qa-lead-card={lead.id}
-                    className={`rounded-[var(--radius-panel)] border border-border bg-card p-3 shadow-[var(--shadow-card)] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring ${snapshot.isDragging ? 'shadow-card-ui ring-2 ring-primary/30' : ''}`}
+                    onClick={() => onOpen(lead)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); onOpen(lead); }
+                    }}
+                    className={`cursor-pointer rounded-[var(--radius-control)] border border-border bg-card p-3 shadow-[var(--shadow-card)] outline-none transition-[box-shadow,border-color] hover:border-primary/30 focus-visible:ring-2 focus-visible:ring-ring ${snapshot.isDragging ? 'shadow-card-ui ring-2 ring-primary/30' : ''}`}
                 >
                     <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <p className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{name}</p>
-                            {company && <p className="ds-type-label text-muted-foreground [overflow-wrap:anywhere]">{company}</p>}
-                        </div>
-                        <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label={`Editar ${name}`} onClick={() => onEdit(lead)}>
-                            <Edit className="h-3.5 w-3.5" />
-                        </Button>
+                        <p className="min-w-0 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{name}</p>
+                        {age === 0 && <span className="shrink-0 rounded-full border border-border bg-surface-subtle px-1.5 ds-type-label text-muted-foreground">Novo</span>}
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 ds-type-label text-muted-foreground">
-                        {source && (
-                            <span className="inline-flex items-center gap-1"><Megaphone aria-hidden="true" className="h-3 w-3" />{source}</span>
-                        )}
-                        {lead.interest && <span>{lead.interest}</span>}
-                        {age !== null && <span>{age === 0 ? 'Chegou hoje' : `Há ${age} ${age === 1 ? 'dia' : 'dias'}`}</span>}
+                    <div className="mt-1.5 space-y-1 ds-type-label text-muted-foreground">
+                        {detail && <p className="flex items-center gap-1.5 [overflow-wrap:anywhere]"><User aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{detail}</p>}
+                        {source && <p className="flex items-center gap-1.5 [overflow-wrap:anywhere]"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{source}</p>}
+                        {lostReasonMissing && <p className="text-destructive-readable">Falta registrar o motivo</p>}
+                        {lead.lost_reason && <p>Motivo: {lead.lost_reason}</p>}
                     </div>
 
-                    {isLost && (
-                        <div className="mt-2">
-                            <label htmlFor={reasonId} className="sr-only">Motivo de saída de {name}</label>
-                            <select
-                                id={reasonId}
-                                value={lead.lost_reason || ''}
-                                onChange={(event) => onMove(lead.id, currentKey, event.target.value || null)}
-                                className={`focus-ring h-8 w-full rounded-[var(--radius-control)] border bg-background px-2 ds-type-label text-foreground ${lead.lost_reason ? 'border-border' : 'border-destructive/50'}`}
-                            >
-                                <option value="">Motivo: escolher…</option>
-                                {funnel.lossReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
-                            </select>
-                        </div>
-                    )}
-
-                    <div className="mt-3 flex items-center gap-2">
-                        <label htmlFor={selectId} className="sr-only">Mover {name} para outra etapa</label>
-                        <select
-                            id={selectId}
-                            value={currentKey}
-                            onChange={(event) => onMove(lead.id, event.target.value)}
-                            className="focus-ring h-8 min-w-0 flex-1 rounded-[var(--radius-control)] border border-border bg-background px-2 ds-type-label text-foreground"
-                        >
-                            {funnel.stages.map((stage) => (
-                                <option key={stage.key} value={stage.key}>{stage.label}</option>
-                            ))}
-                        </select>
-                        {whatsapp && (
-                            <Button asChild variant="outline" size="icon" className="h-8 w-8 shrink-0">
-                                <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label={`Abrir conversa de WhatsApp com ${name}`}>
-                                    <MessageCircle className="h-4 w-4" />
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="ds-type-label text-muted-foreground">{age === null ? '' : age === 0 ? 'Chegou hoje' : `Há ${age} ${age === 1 ? 'dia' : 'dias'}`}</span>
+                        <div className="flex items-center gap-1.5">
+                            {whatsapp && (
+                                <a
+                                    href={`https://wa.me/${whatsapp}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(event) => event.stopPropagation()}
+                                    aria-label={`Abrir conversa de WhatsApp com ${name}`}
+                                    className="focus-ring flex size-6 items-center justify-center rounded-full border border-border text-muted-foreground hover:text-foreground"
+                                >
+                                    <MessageCircle className="h-3.5 w-3.5" />
                                 </a>
-                            </Button>
-                        )}
-                        {phone && !whatsapp && (
-                            <Button asChild variant="outline" size="icon" className="h-8 w-8 shrink-0">
-                                <a href={`tel:${phone}`} aria-label={`Ligar para ${name}`}><Phone className="h-4 w-4" /></a>
-                            </Button>
-                        )}
+                            )}
+                            {owner && <span title={lead.owner || ''} className="flex size-6 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}</span>}
+                        </div>
                     </div>
                 </article>
             )}

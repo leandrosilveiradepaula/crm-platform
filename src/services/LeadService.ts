@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { Lead } from '@/types/lead';
+import { Lead, LeadTask } from '@/types/lead';
 import { normalizeCasing, normalizeTaxId, normalizePhone, normalizeZip } from '@/lib/string-utils';
 
 export class LeadService {
@@ -75,6 +75,55 @@ export class LeadService {
             .eq('id', id)
             .eq('organization_id', organizationId);
         if (error) throw new Error('Não foi possível excluir o lead.');
+        return true;
+    }
+
+    // ── Lead tasks (activities with lead_id) ────────────────────────────────
+
+    /** Throws unless the lead belongs to the organization. */
+    private static async assertLeadInOrganization(organizationId: string, leadId: string) {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('leads').select('id').eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !data) throw new Error('Lead não encontrado.');
+    }
+
+    static async getLeadTasks(organizationId: string, leadId: string): Promise<LeadTask[]> {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('activities')
+            .select('id,title,status,"dueDate",created_at')
+            .eq('organization_id', organizationId)
+            .eq('lead_id', leadId)
+            .order('created_at', { ascending: false })
+            .limit(100);
+        if (error) throw new Error('Não foi possível carregar as tarefas do lead.');
+        return (data || []).map((row: { id: string; title: string; status: LeadTask['status']; dueDate: string | null; created_at: string }) => ({
+            id: row.id, title: row.title, status: row.status, dueDate: row.dueDate, createdAt: row.created_at,
+        }));
+    }
+
+    static async createLeadTask(userId: string, organizationId: string, leadId: string, title: string, dueDate: string | null) {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const now = new Date().toISOString();
+        const { error } = await supabase.from('activities').insert([{
+            title, type: 'task', status: 'pending', priority: 'medium',
+            "dueDate": dueDate, "assignedTo": userId, lead_id: leadId,
+            organization_id: organizationId, source: 'lead', created_at: now, updated_at: now,
+        }]);
+        if (error) throw new Error('Não foi possível criar a tarefa.');
+        return true;
+    }
+
+    static async setLeadTaskDone(organizationId: string, leadId: string, taskId: string, done: boolean) {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const { error } = await supabase.from('activities')
+            .update({ status: done ? 'completed' : 'pending', updated_at: new Date().toISOString() })
+            .eq('id', taskId).eq('lead_id', leadId).eq('organization_id', organizationId);
+        if (error) throw new Error('Não foi possível atualizar a tarefa.');
         return true;
     }
 

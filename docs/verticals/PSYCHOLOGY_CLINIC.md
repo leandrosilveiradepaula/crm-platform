@@ -9,7 +9,7 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
 ## Bloco 1 — quadro de leads (implementado nesta branch)
 
 - `src/config/lead-funnel.ts`: modelos de funil de leads por organização (`generic`, `psychology_clinic`), salvos em `app_settings` chave `lead_funnel`, com nomes de colunas editáveis. As colunas são valores de `leads.status`; as chaves armazenadas são compartilhadas entre modelos (`Novo`, `Em Contato`, `Convertido`, `Perdido`), então trocar de modelo não reescreve leads nem quebra a conversão (`LeadService` grava `Convertido`). Valor antigo `Desqualificado` aparece em `Perdido`; status desconhecido aparece na primeira coluna.
-- Motivos de saída por modelo (clínica: sem horário adequado, solicitou valores, vai avaliar, sem resposta, convênio não atendido, desistência, outro), gravados em `leads.lost_reason` (migration `20261129000000`), escolhidos no cartão da coluna de saída e validados no servidor.
+- Motivos de saída por modelo (clínica: sem horário adequado, solicitou valores, vai avaliar, sem resposta, convênio não atendido, desistência, outro), gravados em `leads.lost_reason` (migration `20261129000000_platform_lead_journey`), escolhidos no cartão da coluna de saída e validados no servidor.
 - Tipo de lead por organização: empresas (B2B: empresa, contato e e-mail obrigatórios) ou pessoas físicas (nome e telefone/WhatsApp obrigatórios; empresa e e-mail opcionais). A clínica usa pessoas físicas. Validado no servidor; como `leads.company` é NOT NULL, sem empresa grava-se o nome da pessoa.
 - Tela Leads: visualização em quadro (Kanban) como padrão, com arrastar e soltar e também um seletor "mover para" em cada cartão (teclado e celular), origem do lead, tempo desde a chegada e atalho para abrir o WhatsApp (`wa.me`). Cartões e lista mostram o nome da etapa do funil da organização.
 - Formulário do lead: campo Origem (`leads.source`) com sugestões (Instagram, WhatsApp, Indicação...).
@@ -18,7 +18,9 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
 - Vocabulário: novo modelo `psychology_clinic` (sessões e atendimentos, pacotes e planos, convênio como parceiro que fatura, "Plano de Atendimento" como título da proposta), com as mesmas categorias armazenadas.
 - Correção de segurança: `LeadService.updateLead` ignora `id`, `organization_id` e `created_at` vindos do cliente (antes um update podia trocar a organização do lead).
 
-Pendências conhecidas deste bloco: unidade (duas sedes), campanha e responsável ainda não são campos próprios do lead; conversão de lead ainda cria empresa e oportunidade B2B; movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
+- Ficha do lead em gaveta lateral (clique ou Enter no cartão): etapa, "Ver conversa", marcar saída ou ganho, contato, origem com campanha/UTM, unidade, interesse e abas Histórico, Tarefas e Notas. Tarefas ficam em `activities.lead_id` e aparecem também em Atividades. Comparação com os prints da Clinia em `docs/ux/CLINIA_LEADS_COMPARISON.md`.
+
+Pendências conhecidas deste bloco: histórico etapa por etapa ainda não é gravado; responsável é texto livre (`leads.owner`), sem escolha de usuário; conversão de lead ainda cria empresa e oportunidade B2B; movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
 ## Bloco 2 — origem e campanha dos contatos (precisa de contas)
 
