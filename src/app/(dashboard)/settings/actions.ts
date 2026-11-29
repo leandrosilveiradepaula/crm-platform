@@ -5,7 +5,7 @@ import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
-import type { LeadFunnelSettings } from '../../../config/lead-funnel';
+import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
@@ -107,6 +107,22 @@ export async function saveLeadFunnelSettings(settings: LeadFunnelSettings) {
         revalidatePath('/settings');
         revalidatePath('/leads');
     }
+    return result;
+}
+
+// ─── VIRTUAL ASSISTANT ───────────────────────────────────────────────────────
+
+/** Health rules start on when the organization uses a health-care lead funnel. */
+export async function getServiceAgentSettings() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    return await SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic');
+}
+
+export async function saveServiceAgentSettings(settings: unknown) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.save');
+    const result = await SettingsService.saveServiceAgentSettings(organizationId, settings);
+    if (result.success) revalidatePath('/settings');
     return result;
 }
 

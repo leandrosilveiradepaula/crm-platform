@@ -1,0 +1,266 @@
+'use client';
+
+import { useMemo, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { Bot, Building2, CircleHelp, Clock, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { saveServiceAgentSettings } from '@/app/(dashboard)/settings/actions';
+import { usePermissions } from '@/hooks/usePermissions';
+import {
+    SERVICE_AGENT_LIMITS as L,
+    SERVICE_AGENT_MODALITIES,
+    SERVICE_AGENT_MODALITY_LABELS,
+    SERVICE_AGENT_PRICE_POLICIES,
+    SERVICE_AGENT_PRICE_POLICY_LABELS,
+    SERVICE_AGENT_TONES,
+    SERVICE_AGENT_TONE_LABELS,
+    buildServiceAgentInstructions,
+    sanitizeServiceAgentSettings,
+    serviceAgentFixedRules,
+    type ServiceAgentModality,
+    type ServiceAgentPricePolicy,
+    type ServiceAgentSettings as AgentSettings,
+    type ServiceAgentTone,
+} from '@/config/service-agent';
+
+const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
+
+function Section({ icon: Icon, title, description, children, region }: { icon: typeof Bot; title: string; description: string; children: ReactNode; region: string }) {
+    return (
+        <section aria-labelledby={`agent-${region}-title`} data-qa-agent-section={region} className="space-y-4 rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
+            <div className="flex items-start gap-3">
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Icon className="h-4 w-4" /></span>
+                <div className="min-w-0">
+                    <h4 id={`agent-${region}-title`} className="ds-type-body font-semibold text-foreground">{title}</h4>
+                    <p className="text-metadata-ui text-muted-foreground">{description}</p>
+                </div>
+            </div>
+            {children}
+        </section>
+    );
+}
+
+/** Editable list of short texts (convênios, handoff topics). */
+function TagList({ id, label, items, max, length, placeholder, disabled, onChange }: { id: string; label: string; items: string[]; max: number; length: number; placeholder: string; disabled: boolean; onChange: (items: string[]) => void }) {
+    const [draft, setDraft] = useState('');
+    const add = () => {
+        const value = draft.trim();
+        if (!value || items.length >= max || items.some((item) => item.toLowerCase() === value.toLowerCase())) return;
+        onChange([...items, value.slice(0, length)]);
+        setDraft('');
+    };
+    return (
+        <div className="space-y-2">
+            <Label htmlFor={id} className={labelClass}>{label}</Label>
+            <div className="flex gap-2">
+                <Input id={id} value={draft} maxLength={length} placeholder={placeholder} disabled={disabled || items.length >= max}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} />
+                <Button type="button" variant="outline" disabled={disabled || !draft.trim()} onClick={add}><Plus className="h-4 w-4" /> Adicionar</Button>
+            </div>
+            {items.length > 0 && (
+                <ul className="flex flex-wrap gap-2" aria-label={label}>
+                    {items.map((item) => (
+                        <li key={item} className="flex items-center gap-1 rounded-full border border-border bg-card py-0.5 pl-3 pr-1 ds-type-label text-foreground">
+                            {item}
+                            <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={`Remover ${item}`} onClick={() => onChange(items.filter((entry) => entry !== item))}>
+                                <Trash2 className="h-3 w-3" />
+                            </Button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
+
+/** Settings → Assistente: knowledge base and behaviour of the virtual assistant. */
+export function ServiceAgentSettings({ initial, organizationName }: { initial: AgentSettings; organizationName?: string }) {
+    const router = useRouter();
+    const { can } = usePermissions();
+    const canEdit = can('settings:manage_organization');
+    const disabled = !canEdit;
+    const [settings, setSettings] = useState<AgentSettings>(initial);
+    const [saving, setSaving] = useState(false);
+    const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) => setSettings((current) => ({ ...current, [key]: value }));
+
+    const preview = useMemo(() => buildServiceAgentInstructions(sanitizeServiceAgentSettings(settings), organizationName), [settings, organizationName]);
+    const rules = serviceAgentFixedRules(settings);
+
+    const updateRow = <K extends 'services' | 'units' | 'faq'>(key: K, index: number, patch: Partial<AgentSettings[K][number]>) =>
+        set(key, settings[key].map((row, position) => (position === index ? { ...row, ...patch } : row)) as AgentSettings[K]);
+    const removeRow = (key: 'services' | 'units' | 'faq', index: number) =>
+        set(key, settings[key].filter((_, position) => position !== index) as never);
+
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            const result = await saveServiceAgentSettings(settings);
+            if (result.success) {
+                setSettings(result.value);
+                toast.success('Assistente virtual atualizado!');
+                router.refresh();
+            } else {
+                toast.error(result.error);
+            }
+        } catch {
+            toast.error('Você não tem permissão para alterar o assistente virtual.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className="space-y-6" data-qa-region="settings-service-agent">
+            <div className="flex items-center gap-3">
+                <div className="rounded-[var(--radius-panel)] bg-primary/10 p-2.5"><Bot className="h-5 w-5 text-primary" /></div>
+                <div>
+                    <h3 className="text-section-title font-black tracking-tight text-foreground">Assistente virtual</h3>
+                    <p className="text-metadata-ui font-medium text-muted-foreground">O que o assistente sabe e como ele atende. Use só informações que a organização validou.</p>
+                </div>
+            </div>
+
+            <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info bg-info-subtle p-3 ds-type-body text-foreground">
+                <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                O assistente ainda não está conectado. Ele começa a responder quando o WhatsApp oficial e a chave do serviço de IA forem configurados no servidor. Você já pode preparar e revisar o conteúdo.
+            </p>
+
+            <Section icon={UserRound} region="identity" title="Identidade e tom" description="Como o assistente se apresenta.">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                        <Label htmlFor="agent-name" className={labelClass}>Nome do assistente</Label>
+                        <Input id="agent-name" value={settings.assistantName} maxLength={L.name} disabled={disabled} onChange={(event) => set('assistantName', event.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="agent-tone" className={labelClass}>Tom de voz</Label>
+                        <ThemeSelect id="agent-tone" value={settings.tone} disabled={disabled} onChange={(event) => set('tone', event.target.value as ServiceAgentTone)}>
+                            {SERVICE_AGENT_TONES.map((tone) => <option key={tone} value={tone}>{SERVICE_AGENT_TONE_LABELS[tone]}</option>)}
+                        </ThemeSelect>
+                    </div>
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="agent-greeting" className={labelClass}>Saudação inicial</Label>
+                    <Textarea id="agent-greeting" rows={2} value={settings.greeting} maxLength={L.greeting} disabled={disabled}
+                        placeholder="Ex.: Olá! Sou o assistente virtual. Posso ajudar com horários, unidades e agendamento de avaliação."
+                        onChange={(event) => set('greeting', event.target.value)} />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="agent-about" className={labelClass}>Sobre a organização</Label>
+                    <Textarea id="agent-about" rows={3} value={settings.about} maxLength={L.about} disabled={disabled}
+                        placeholder="Quem atende, para quem, abordagem e diferenciais, em poucas frases."
+                        onChange={(event) => set('about', event.target.value)} />
+                </div>
+            </Section>
+
+            <Section icon={Stethoscope} region="services" title="Serviços" description="O que a organização oferece. Inclua valores só se o assistente puder informá-los.">
+                <ul className="space-y-3">
+                    {settings.services.map((service, index) => (
+                        <li key={index} className="grid grid-cols-1 gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+                            <Input aria-label={`Serviço ${index + 1}: nome`} value={service.name} maxLength={L.item} disabled={disabled} placeholder="Nome do serviço" onChange={(event) => updateRow('services', index, { name: event.target.value })} />
+                            <Input aria-label={`Serviço ${index + 1}: detalhes`} value={service.details} maxLength={L.details} disabled={disabled} placeholder="Para quem é, duração, modalidade, valor" onChange={(event) => updateRow('services', index, { details: event.target.value })} />
+                            <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover serviço ${index + 1}`} onClick={() => removeRow('services', index)}><Trash2 className="h-4 w-4" /></Button>
+                        </li>
+                    ))}
+                </ul>
+                <Button type="button" variant="outline" disabled={disabled || settings.services.length >= L.services} onClick={() => set('services', [...settings.services, { name: '', details: '' }])}>
+                    <Plus className="h-4 w-4" /> Adicionar serviço
+                </Button>
+            </Section>
+
+            <Section icon={Building2} region="units" title="Unidades e convênios" description="Onde e como o atendimento acontece.">
+                <ul className="space-y-3">
+                    {settings.units.map((unit, index) => (
+                        <li key={index} className="grid grid-cols-1 gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 md:grid-cols-2">
+                            <Input aria-label={`Unidade ${index + 1}: nome`} value={unit.name} maxLength={L.item} disabled={disabled} placeholder="Nome da unidade" onChange={(event) => updateRow('units', index, { name: event.target.value })} />
+                            <ThemeSelect aria-label={`Unidade ${index + 1}: modalidade`} value={unit.modality} disabled={disabled} onChange={(event) => updateRow('units', index, { modality: event.target.value as ServiceAgentModality })}>
+                                {SERVICE_AGENT_MODALITIES.map((modality) => <option key={modality} value={modality}>{SERVICE_AGENT_MODALITY_LABELS[modality]}</option>)}
+                            </ThemeSelect>
+                            <Input aria-label={`Unidade ${index + 1}: endereço`} value={unit.address} maxLength={L.address} disabled={disabled} placeholder="Endereço ou bairro" onChange={(event) => updateRow('units', index, { address: event.target.value })} />
+                            <div className="flex gap-2">
+                                <Input aria-label={`Unidade ${index + 1}: horário`} value={unit.hours} maxLength={L.hours} disabled={disabled} placeholder="Horário de atendimento" onChange={(event) => updateRow('units', index, { hours: event.target.value })} />
+                                <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover unidade ${index + 1}`} onClick={() => removeRow('units', index)}><Trash2 className="h-4 w-4" /></Button>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+                <Button type="button" variant="outline" disabled={disabled || settings.units.length >= L.units} onClick={() => set('units', [...settings.units, { name: '', address: '', modality: 'in_person', hours: '' }])}>
+                    <Plus className="h-4 w-4" /> Adicionar unidade
+                </Button>
+                <TagList id="agent-insurance" label="Convênios aceitos" items={settings.insurance} max={L.insurance} length={L.item} placeholder="Nome do convênio" disabled={disabled} onChange={(items) => set('insurance', items)} />
+            </Section>
+
+            <Section icon={Clock} region="hours" title="Equipe e valores" description="Quando a equipe humana responde e o que o assistente faz quando perguntam preço.">
+                <div className="space-y-2">
+                    <Label htmlFor="agent-team-hours" className={labelClass}>Horário da equipe humana</Label>
+                    <Input id="agent-team-hours" value={settings.teamHours} maxLength={L.teamHours} disabled={disabled} placeholder="Ex.: segunda a sexta, das 8h às 20h" onChange={(event) => set('teamHours', event.target.value)} />
+                    <p className="text-metadata-ui text-muted-foreground">O assistente responde 24 horas. Fora deste horário, ele avisa quando a equipe retorna.</p>
+                </div>
+                <fieldset className="space-y-2">
+                    <legend className={labelClass}>Quando perguntarem valores</legend>
+                    {SERVICE_AGENT_PRICE_POLICIES.map((policy) => (
+                        <label key={policy} className="flex items-center gap-2 ds-type-body text-foreground">
+                            <input type="radio" name="agent-price-policy" value={policy} checked={settings.pricePolicy === policy} disabled={disabled}
+                                onChange={() => set('pricePolicy', policy as ServiceAgentPricePolicy)} className="size-4 accent-[var(--primary)]" />
+                            {SERVICE_AGENT_PRICE_POLICY_LABELS[policy]}
+                        </label>
+                    ))}
+                </fieldset>
+            </Section>
+
+            <Section icon={CircleHelp} region="faq" title="Perguntas frequentes" description="Respostas prontas que a organização validou.">
+                <ul className="space-y-3">
+                    {settings.faq.map((item, index) => (
+                        <li key={index} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                            <div className="flex gap-2">
+                                <Input aria-label={`Pergunta ${index + 1}`} value={item.question} maxLength={L.question} disabled={disabled} placeholder="Pergunta" onChange={(event) => updateRow('faq', index, { question: event.target.value })} />
+                                <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover pergunta ${index + 1}`} onClick={() => removeRow('faq', index)}><Trash2 className="h-4 w-4" /></Button>
+                            </div>
+                            <Textarea aria-label={`Resposta ${index + 1}`} rows={2} value={item.answer} maxLength={L.answer} disabled={disabled} placeholder="Resposta" onChange={(event) => updateRow('faq', index, { answer: event.target.value })} />
+                        </li>
+                    ))}
+                </ul>
+                <Button type="button" variant="outline" disabled={disabled || settings.faq.length >= L.faq} onClick={() => set('faq', [...settings.faq, { question: '', answer: '' }])}>
+                    <Plus className="h-4 w-4" /> Adicionar pergunta
+                </Button>
+            </Section>
+
+            <Section icon={ShieldCheck} region="rules" title="Passar para a equipe e regras" description="Quando o assistente chama uma pessoa e o que ele nunca faz.">
+                <TagList id="agent-handoff" label="Passar para a equipe quando houver" items={settings.handoffTopics} max={L.handoffTopics} length={L.short} placeholder="Ex.: pedido de reembolso" disabled={disabled} onChange={(items) => set('handoffTopics', items)} />
+                <div className="flex items-start justify-between gap-4 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                    <div>
+                        <Label htmlFor="agent-health" className="ds-type-body font-semibold text-foreground">Organização da área da saúde</Label>
+                        <p className="text-metadata-ui text-muted-foreground">Liga as regras de saúde: nada de atendimento clínico e protocolo de crise com CVV e SAMU.</p>
+                    </div>
+                    <Switch id="agent-health" checked={settings.healthMode} disabled={disabled} onCheckedChange={(checked) => set('healthMode', checked)} />
+                </div>
+                <div>
+                    <p className="flex items-center gap-1.5 text-metadata-ui font-semibold text-muted-foreground"><Lock aria-hidden="true" className="h-3.5 w-3.5" /> Regras obrigatórias (não editáveis)</p>
+                    <ul className="mt-2 space-y-1.5">
+                        {rules.map((rule) => (
+                            <li key={rule} className="flex items-start gap-2 ds-type-body text-foreground"><ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-success-readable" />{rule}</li>
+                        ))}
+                    </ul>
+                </div>
+            </Section>
+
+            <details className="rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
+                <summary className="focus-ring cursor-pointer rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground">Prévia das instruções do assistente</summary>
+                <p className="mt-2 text-metadata-ui text-muted-foreground">É exatamente o texto que o assistente vai receber. Revise com a equipe antes de ligar o canal.</p>
+                <pre data-qa-agent-preview="" tabIndex={0} className="focus-ring mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-[var(--radius-control)] border border-border bg-card p-3 ds-type-label text-foreground">{preview}</pre>
+            </details>
+
+            <div className="flex justify-end pt-2">
+                <Button onClick={handleSave} disabled={saving || disabled} size="lg">
+                    {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                    Salvar assistente
+                </Button>
+            </div>
+        </div>
+    );
+}
