@@ -1,31 +1,163 @@
 'use server';
 
-import { Lead } from '@/types/lead';
+import { Lead, LeadTask } from '@/types/lead';
+import type { LeadEvent, LeadMember } from '../../../config/lead-journey';
+import { computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type LeadJourneyReport, type LeadReportPeriod } from '../../../config/lead-journey-report';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
+import { requirePermission } from '@/lib/server-authorization';
+import { requireAuditedAdminAction } from '@/lib/admin-audit';
+import { SettingsService } from '@/services/SettingsService';
+import { isLeadStageKey, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
-import { LeadService } from '@/services/LeadService';
+import { LeadService, type LeadDataExport } from '@/services/LeadService';
 
 export async function getLeads() {
     const { userId, organizationId } = await requireSessionContext();
     return await LeadService.getLeads(userId, organizationId);
 }
 
+/** Required fields depend on the organization's contact model. */
+async function applyContactModel(organizationId: string, lead: Partial<Lead>, partial: boolean): Promise<Partial<Lead>> {
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    const missing = missingLeadFields(funnel.contactModel, lead, partial);
+    if (missing.length > 0) throw new Error('Preencha: ' + missing.join(', ') + '.');
+    if (partial && !Object.prototype.hasOwnProperty.call(lead, 'company')) return lead;
+    return { ...lead, company: leadCompanyFor(funnel.contactModel, lead) ?? lead.company };
+}
+
 export async function createLead(lead: Partial<Lead>) {
     const { userId, organizationId } = await requireSessionContext();
-    const data = await LeadService.createLead(userId, organizationId, lead);
+    const data = await LeadService.createLead(userId, organizationId, await applyContactModel(organizationId, lead, false));
     revalidatePath('/leads');
     return data;
 }
 
 export async function updateLead(id: string, updates: Partial<Lead>) {
     const { userId, organizationId } = await requireSessionContext();
-    await LeadService.updateLead(userId, id, organizationId, updates);
+    await LeadService.updateLead(userId, id, organizationId, await applyContactModel(organizationId, updates, true));
     revalidatePath('/leads');
 }
 
 export async function deleteLead(id: string) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:delete');
     await LeadService.deleteLead(userId, id, organizationId);
     revalidatePath('/leads');
+}
+
+/** LGPD request: everything the CRM keeps about one lead. Audited; admins and managers only. */
+export async function exportLeadData(id: string): Promise<LeadDataExport> {
+    if (!isId(id)) throw new Error('Lead inválido.');
+    const { organizationId } = await requireAuditedAdminAction('leads.data_export');
+    return LeadService.exportLeadData(organizationId, id);
+}
+
+/** LGPD request: erase the lead, its conversations, tasks and history. Audited; admins and managers only. */
+export async function eraseLeadData(id: string) {
+    if (!isId(id)) throw new Error('Lead inválido.');
+    const { organizationId } = await requireAuditedAdminAction('leads.data_erase');
+    await LeadService.eraseLeadData(organizationId, id);
+    revalidatePath('/leads');
+    revalidatePath('/atendimento');
+}
+
+/** The organization's lead funnel (Kanban columns). */
+export async function getLeadFunnel(): Promise<LeadFunnel> {
+    const { organizationId } = await requireSessionContext();
+    return resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+}
+
+/**
+ * Move a lead to another Kanban column. Only the status changes, and only to
+ * a column of the caller's organization funnel.
+ */
+export async function updateLeadStage(id: string, status: string, lostReason?: string | null) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    if (typeof id !== 'string' || !id || !isLeadStageKey(funnel, status)) {
+        return { success: false, error: 'Etapa inválida para este funil.' };
+    }
+    // The reason is kept only on a lost column and only from the funnel's list.
+    await LeadService.updateLead(userId, id, organizationId, { status, lost_reason: lossReasonFor(funnel, status, lostReason) });
+    revalidatePath('/leads');
+    return { success: true };
+}
+
+// ── Lead drawer: tasks and notes ───────────────────────────────────────────
+
+export async function getLeadTasks(leadId: string): Promise<LeadTask[]> {
+    const { organizationId } = await requireSessionContext();
+    if (typeof leadId !== 'string' || !leadId) return [];
+    return await LeadService.getLeadTasks(organizationId, leadId);
+}
+
+const cleanTaskTitle = (value: unknown) =>
+    typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+
+export async function createLeadTask(leadId: string, title: string, dueDate?: string | null) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const cleanTitle = cleanTaskTitle(title);
+    if (!leadId || !cleanTitle) return { success: false, error: 'Escreva a tarefa.' };
+    const due = typeof dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : null;
+    await LeadService.createLeadTask(userId, organizationId, leadId, cleanTitle, due);
+    return { success: true };
+}
+
+export async function setLeadTaskDone(leadId: string, taskId: string, done: boolean) {
+    const { organizationId } = await requirePermission('leads:edit');
+    await LeadService.setLeadTaskDone(organizationId, leadId, taskId, done === true);
+    return { success: true };
+}
+
+export async function saveLeadNotes(leadId: string, notes: string) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const clean = typeof notes === 'string' ? notes.slice(0, 5000) : '';
+    await LeadService.updateLead(userId, leadId, organizationId, { notes: clean });
+    revalidatePath('/leads');
+    return { success: true };
+}
+
+// ── Lead drawer: journey history and owner ─────────────────────────────────
+
+const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
+
+export async function getLeadEvents(leadId: string): Promise<LeadEvent[]> {
+    const { organizationId } = await requireSessionContext();
+    if (!isId(leadId)) return [];
+    return await LeadService.getLeadEvents(organizationId, leadId);
+}
+
+/** Active members of the organization who can own leads. */
+export async function getLeadMembers(): Promise<LeadMember[]> {
+    const { organizationId } = await requireSessionContext();
+    return await LeadService.getMembers(organizationId);
+}
+
+export async function setLeadOwner(leadId: string, ownerId: string | null) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId) || (ownerId !== null && !isId(ownerId))) return { success: false, error: 'Responsável inválido.' };
+    try {
+        await LeadService.updateLead(userId, leadId, organizationId, { owner_id: ownerId });
+    } catch {
+        return { success: false, error: 'Não foi possível trocar o responsável.' };
+    }
+    revalidatePath('/leads');
+    return { success: true };
+}
+
+// ── Journey indicators ──────────────────────────────────────────────────────
+
+/** Indicators of the leads that arrived in the period (same visibility as the board). */
+export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Promise<LeadJourneyReport> {
+    const { organizationId } = await requireSessionContext();
+    const safePeriod: LeadReportPeriod = isLeadReportPeriod(period) ? period : '90';
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    const { leads, events, members } = await LeadService.getJourneyReportData(organizationId, leadReportCutoff(safePeriod));
+    const ids = new Set(leads.map((lead) => lead.id));
+    return computeLeadJourneyReport(
+        funnel, safePeriod,
+        leads.map((lead) => ({ ...lead, source: lead.source || lead.origin })),
+        events.filter((event) => ids.has(event.lead_id)),
+        new Map(members.map((member) => [member.id, member.name])),
+    );
 }

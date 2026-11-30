@@ -1,0 +1,549 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, ArrowLeft, Bot, CalendarPlus, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, Inbox, Layers, MessageCircle, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import {
+    addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
+} from '@/app/(dashboard)/atendimento/actions';
+import { isInsideCustomerWindow } from '@/config/whatsapp';
+import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import {
+    INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
+    countInboxViews, filterInboxConversations, inboxQueues,
+    type InboxConversation, type InboxMessage, type InboxView,
+} from '@/config/service-inbox';
+import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
+
+const VIEW_ICONS: Record<InboxView, typeof Inbox> = {
+    all: Inbox, mine: UserCheck, unassigned: UserMinus, agent: Bot, team: Users, closed: CheckCircle2,
+};
+
+const initials = (value?: string | null) =>
+    (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
+
+function formatListTime(iso: string | null) {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const now = new Date();
+    if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return 'Ontem';
+    return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+}
+
+const formatMessageTime = (iso: string) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+
+interface ServiceInboxProps {
+    initialConversations: InboxConversation[];
+    userId: string;
+    userName?: string | null;
+    funnel: LeadFunnel;
+}
+
+export function ServiceInbox({ initialConversations, userId, userName, funnel }: ServiceInboxProps) {
+    const [conversations, setConversations] = useState(initialConversations);
+    const [view, setView] = useState<InboxView>('all');
+    const [queue, setQueue] = useState<string | null>(null);
+    const [search, setSearch] = useState('');
+    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [messages, setMessages] = useState<Record<string, InboxMessage[]>>({});
+    const [loadingId, setLoadingId] = useState<string | null>(null);
+
+    const counts = useMemo(() => countInboxViews(conversations, userId), [conversations, userId]);
+    const queues = useMemo(() => inboxQueues(conversations), [conversations]);
+    const visible = useMemo(() => filterInboxConversations(conversations, { view, queue, search, userId }), [conversations, view, queue, search, userId]);
+    const selected = selectedId ? conversations.find((conversation) => conversation.id === selectedId) || null : null;
+
+    const patch = (id: string, changes: Partial<InboxConversation>) =>
+        setConversations((current) => current.map((conversation) => (conversation.id === id ? { ...conversation, ...changes } : conversation)));
+
+    const openConversation = async (conversation: InboxConversation) => {
+        setSelectedId(conversation.id);
+        if (conversation.unreadCount) patch(conversation.id, { unreadCount: 0 });
+        if (messages[conversation.id]) return;
+        setLoadingId(conversation.id);
+        const result = await getInboxMessages(conversation.id);
+        setLoadingId(null);
+        if (result.success) setMessages((current) => ({ ...current, [conversation.id]: result.data || [] }));
+        else toast.error(result.error);
+    };
+
+    const appendMessage = (conversationId: string, message: InboxMessage) =>
+        setMessages((current) => ({ ...current, [conversationId]: [...(current[conversationId] || []), message] }));
+
+    /** Optimistic change with rollback when the server refuses it. */
+    const run = async (conversation: InboxConversation, changes: Partial<InboxConversation>, action: () => Promise<{ success: boolean; error?: string }>, done: string) => {
+        const previous: Partial<InboxConversation> = Object.fromEntries(Object.keys(changes).map((key) => [key, conversation[key as keyof InboxConversation]]));
+        patch(conversation.id, changes);
+        const result = await action();
+        if (result.success) toast.success(done);
+        else { patch(conversation.id, previous); toast.error(result.error || 'Não foi possível atualizar a conversa.'); }
+        return result.success;
+    };
+
+    const assignToMe = (conversation: InboxConversation, mine: boolean) =>
+        run(conversation, { assignedTo: mine ? userId : null, assignedName: mine ? userName || 'Você' : null },
+            () => assignInboxConversation(conversation.id, mine), mine ? 'Conversa atribuída a você.' : 'Conversa sem responsável.');
+
+    const handOver = async (conversation: InboxConversation, handler: 'agent' | 'human') => {
+        const takesOwnership = handler === 'human' && !conversation.assignedTo;
+        const ok = await run(conversation,
+            { handledBy: handler, ...(takesOwnership ? { assignedTo: userId, assignedName: userName || 'Você' } : {}) },
+            () => setInboxHandler(conversation.id, handler),
+            handler === 'human' ? 'Você assumiu a conversa. O assistente está pausado.' : 'Conversa devolvida ao assistente.');
+        if (ok && messages[conversation.id]) {
+            appendMessage(conversation.id, {
+                id: `local-${Date.now()}`, senderType: 'system', senderName: null, createdAt: new Date().toISOString(),
+                content: handler === 'human' ? 'A equipe assumiu a conversa. O assistente virtual está pausado.' : 'Conversa devolvida ao assistente virtual.',
+            });
+        }
+    };
+
+    const changeStatus = (conversation: InboxConversation, status: 'active' | 'closed') =>
+        run(conversation, { status }, () => setInboxStatus(conversation.id, status), status === 'closed' ? 'Conversa encerrada.' : 'Conversa reaberta.');
+
+    const saveNote = async (conversation: InboxConversation, text: string) => {
+        const result = await addInboxNote(conversation.id, text);
+        if (!result.success) { toast.error(result.error); return false; }
+        appendMessage(conversation.id, {
+            id: result.data?.id || `local-${Date.now()}`, senderType: 'note', senderName: userName || 'Você',
+            content: text.trim(), createdAt: result.data?.createdAt || new Date().toISOString(),
+        });
+        toast.success('Nota interna salva.');
+        return true;
+    };
+
+    /** Team reply on WhatsApp. Writing while the assistant holds the conversation takes it over first. */
+    const sendReply = async (conversation: InboxConversation, text: string) => {
+        if (conversation.handledBy === 'agent') {
+            const taken = await setInboxHandler(conversation.id, 'human');
+            if (!taken.success) { toast.error(taken.error); return false; }
+            patch(conversation.id, { handledBy: 'human', ...(conversation.assignedTo ? {} : { assignedTo: userId, assignedName: userName || 'Você' }) });
+            if (messages[conversation.id]) appendMessage(conversation.id, {
+                id: `local-${Date.now()}`, senderType: 'system', senderName: null, createdAt: new Date().toISOString(),
+                content: 'A equipe assumiu a conversa. O assistente virtual está pausado.',
+            });
+        }
+        const result = await sendInboxReply(conversation.id, text);
+        if (!result.success) { toast.error(result.error); return false; }
+        appendMessage(conversation.id, {
+            id: result.data?.id || `local-${Date.now()}`, senderType: 'human', senderName: userName || 'Você',
+            content: text.trim(), createdAt: result.data?.createdAt || new Date().toISOString(), delivery: 'sent',
+        });
+        patch(conversation.id, { lastMessage: text.trim(), lastMessageAt: new Date().toISOString() });
+        return true;
+    };
+
+    /** Simulator: write as the contact, then show what the assistant did. */
+    const simulateContact = async (conversation: InboxConversation, text: string) => {
+        const result = await simulateContactMessage(conversation.id, text);
+        if (!result.success) { toast.error(result.error); return false; }
+        const [fresh, list] = await Promise.all([getInboxMessages(conversation.id), getInboxConversations().catch(() => null)]);
+        if (fresh.success) setMessages((current) => ({ ...current, [conversation.id]: fresh.data || [] }));
+        if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
+        if (result.data?.agent === 'handed_over') toast.info('O assistente passou a conversa para a equipe.');
+        return true;
+    };
+
+    /** After a booking or cancellation: the system line and the lead's new stage. */
+    const refresh = async (conversation: InboxConversation) => {
+        const [fresh, list] = await Promise.all([getInboxMessages(conversation.id), getInboxConversations().catch(() => null)]);
+        if (fresh.success) setMessages((current) => ({ ...current, [conversation.id]: fresh.data || [] }));
+        if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
+    };
+
+    if (conversations.length === 0) {
+        return (
+            <section data-qa-region="service-inbox" aria-label="Central de atendimento" className="flex min-h-[var(--ds-inbox-min-height)] flex-col items-center justify-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
+                <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><MessageCircle aria-hidden="true" className="h-6 w-6" /></span>
+                <h2 className="ds-type-section-title font-semibold text-foreground">Nenhuma conversa ainda</h2>
+                <p className="max-w-xl ds-type-body text-muted-foreground">
+                    As conversas chegam aqui quando o WhatsApp oficial da organização estiver conectado. O assistente virtual responde primeiro e a equipe assume quando precisar.
+                </p>
+                <p className="max-w-xl ds-type-label text-muted-foreground">
+                    Para testar antes de conectar, use o simulador em <Link href="/settings?tab=channels" className="font-medium text-primary underline-offset-4 hover:underline">Configurações, Canais</Link>.
+                </p>
+            </section>
+        );
+    }
+
+    return (
+        <section
+            data-qa-region="service-inbox"
+            aria-label="Central de atendimento"
+            className="grid min-h-[var(--ds-inbox-min-height)] grid-cols-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)] lg:h-[var(--ds-inbox-height)] lg:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)]"
+        >
+            {/* Column 1: inboxes and queues (desktop) */}
+            <nav aria-label="Caixas de conversa" className="hidden min-h-0 flex-col gap-4 overflow-y-auto border-r border-border bg-muted/40 p-3 lg:flex">
+                <div>
+                    <p className="px-2 pb-1 ds-type-label font-semibold text-muted-foreground">Caixas</p>
+                    <ul className="space-y-0.5">
+                        {INBOX_VIEWS.map((item) => {
+                            const Icon = VIEW_ICONS[item];
+                            const active = view === item;
+                            return (
+                                <li key={item}>
+                                    <button
+                                        type="button"
+                                        aria-current={active ? 'true' : undefined}
+                                        onClick={() => setView(item)}
+                                        className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left ds-type-body ${active ? 'bg-card font-semibold text-foreground shadow-[var(--shadow-card)]' : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'}`}
+                                    >
+                                        <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                                        <span className="min-w-0 flex-1 truncate">{INBOX_VIEW_LABELS[item]}</span>
+                                        <span className="ds-type-label text-muted-foreground">{counts[item]}</span>
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+                {queues.length > 0 && (
+                    <div>
+                        <p className="px-2 pb-1 ds-type-label font-semibold text-muted-foreground">Filas</p>
+                        <ul className="space-y-0.5">
+                            {[null, ...queues].map((item) => {
+                                const active = queue === item;
+                                return (
+                                    <li key={item ?? 'all-queues'}>
+                                        <button
+                                            type="button"
+                                            aria-current={active ? 'true' : undefined}
+                                            onClick={() => setQueue(item)}
+                                            className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left ds-type-body ${active ? 'bg-card font-semibold text-foreground shadow-[var(--shadow-card)]' : 'text-muted-foreground hover:bg-card/60 hover:text-foreground'}`}
+                                        >
+                                            <Layers aria-hidden="true" className="h-4 w-4 shrink-0" />
+                                            <span className="min-w-0 flex-1 truncate">{item ?? 'Todas as filas'}</span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+                )}
+            </nav>
+
+            {/* Column 2: conversation list */}
+            <div className={`min-h-0 flex-col border-r border-border ${selected ? 'hidden lg:flex' : 'flex'}`}>
+                <div className="space-y-2 border-b border-border p-3">
+                    <div className="grid grid-cols-2 gap-2 lg:hidden">
+                        <ThemeSelect aria-label="Caixa de conversas" value={view} onChange={(event) => setView(event.target.value as InboxView)} className="h-10 min-w-0">
+                            {INBOX_VIEWS.map((item) => <option key={item} value={item}>{`${INBOX_VIEW_LABELS[item]} (${counts[item]})`}</option>)}
+                        </ThemeSelect>
+                        <ThemeSelect aria-label="Fila" value={queue ?? ''} onChange={(event) => setQueue(event.target.value || null)} className="h-10 min-w-0">
+                            <option value="">Todas as filas</option>
+                            {queues.map((item) => <option key={item} value={item}>{item}</option>)}
+                        </ThemeSelect>
+                    </div>
+                    <div className="relative">
+                        <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <ThemeInput aria-label="Buscar conversas" placeholder="Buscar por nome, telefone ou mensagem" value={search} onChange={(event) => setSearch(event.target.value)} className="h-10 w-full pl-9" />
+                    </div>
+                </div>
+                <ul aria-label={`${INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+                    {visible.map((conversation) => (
+                        <li key={conversation.id}>
+                            <ConversationRow conversation={conversation} active={conversation.id === selectedId} onOpen={openConversation} />
+                        </li>
+                    ))}
+                    {visible.length === 0 && <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">Nenhuma conversa nesta caixa.</li>}
+                </ul>
+            </div>
+
+            {/* Column 3: open conversation */}
+            <div className={`min-h-0 flex-col ${selected ? 'flex' : 'hidden lg:flex'}`}>
+                {selected ? (
+                    <ConversationPane
+                        key={selected.id}
+                        conversation={selected}
+                        messages={messages[selected.id]}
+                        loading={loadingId === selected.id}
+                        userId={userId}
+                        funnel={funnel}
+                        onBack={() => setSelectedId(null)}
+                        onAssign={assignToMe}
+                        onHandOver={handOver}
+                        onStatus={changeStatus}
+                        onNote={saveNote}
+                        onReply={sendReply}
+                        onSimulate={simulateContact}
+                        onScheduled={refresh}
+                    />
+                ) : (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+                        <MessageCircle aria-hidden="true" className="h-8 w-8 text-muted-foreground" />
+                        <p className="ds-type-body font-semibold text-foreground">Escolha uma conversa</p>
+                        <p className="max-w-sm ds-type-label text-muted-foreground">Veja o histórico, assuma do assistente virtual quando precisar e registre notas para a equipe.</p>
+                    </div>
+                )}
+            </div>
+        </section>
+    );
+}
+
+function ConversationRow({ conversation, active, onOpen }: { conversation: InboxConversation; active: boolean; onOpen: (conversation: InboxConversation) => void }) {
+    const channel = INBOX_CHANNEL_LABELS[conversation.channel];
+    return (
+        <button
+            type="button"
+            data-qa-inbox-conversation={conversation.id}
+            aria-current={active ? 'true' : undefined}
+            onClick={() => onOpen(conversation)}
+            className={`focus-ring flex w-full items-start gap-3 px-3 py-3 text-left transition-colors ${active ? 'bg-primary/10' : 'hover:bg-muted/60'}`}
+        >
+            <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted ds-type-label font-semibold text-foreground">{initials(conversation.contactName)}</span>
+            <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-2">
+                    <span className={`min-w-0 truncate ds-type-body text-foreground ${conversation.unreadCount ? 'font-semibold' : 'font-medium'}`}>{conversation.contactName}</span>
+                    <span className="shrink-0 ds-type-label text-muted-foreground">{formatListTime(conversation.lastMessageAt)}</span>
+                </span>
+                <span className="mt-0.5 block truncate ds-type-label text-muted-foreground">{conversation.lastMessage || 'Sem mensagens'}</span>
+                <span className="mt-1.5 flex flex-wrap items-center gap-1.5 ds-type-label">
+                    <span className="rounded-full border border-border px-1.5 text-muted-foreground">{channel}</span>
+                    {conversation.isSimulated && <span className="flex items-center gap-1 rounded-full bg-warning-subtle px-1.5 text-warning-readable"><FlaskConical aria-hidden="true" className="h-3 w-3" />Simulada</span>}
+                    <span className={`flex items-center gap-1 rounded-full px-1.5 ${conversation.handledBy === 'agent' ? 'bg-info-subtle text-foreground' : 'bg-success-subtle text-success-readable'}`}>
+                        {conversation.handledBy === 'agent' ? <Bot aria-hidden="true" className="h-3 w-3" /> : <Users aria-hidden="true" className="h-3 w-3" />}
+                        {conversation.handledBy === 'agent' ? 'Assistente' : 'Equipe'}
+                    </span>
+                    {conversation.status === 'pending' && <span className="rounded-full bg-warning-subtle px-1.5 text-warning-readable">Aguardando</span>}
+                    {conversation.assignedName && <span className="truncate text-muted-foreground">{conversation.assignedName}</span>}
+                    {conversation.unreadCount > 0 && (
+                        <span className="ml-auto rounded-full bg-primary px-1.5 font-semibold text-primary-foreground">
+                            {conversation.unreadCount}<span className="sr-only"> não lidas</span>
+                        </span>
+                    )}
+                </span>
+            </span>
+        </button>
+    );
+}
+
+interface ConversationPaneProps {
+    conversation: InboxConversation;
+    messages: InboxMessage[] | undefined;
+    loading: boolean;
+    userId: string;
+    funnel: LeadFunnel;
+    onBack: () => void;
+    onAssign: (conversation: InboxConversation, mine: boolean) => void;
+    onHandOver: (conversation: InboxConversation, handler: 'agent' | 'human') => void;
+    onStatus: (conversation: InboxConversation, status: 'active' | 'closed') => void;
+    onNote: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onReply: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onSimulate: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onScheduled: (conversation: InboxConversation) => void;
+}
+
+type ComposerMode = 'reply' | 'note' | 'contact';
+
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onScheduled }: ConversationPaneProps) {
+    const [scheduling, setScheduling] = useState(false);
+    const canReply = conversation.channel === 'whatsapp';
+    const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
+    const [note, setNote] = useState('');
+    const [saving, setSaving] = useState(false);
+    const insideWindow = isInsideCustomerWindow(conversation.lastInboundAt);
+    const logRef = useRef<HTMLDivElement>(null);
+    const mine = conversation.assignedTo === userId;
+    const closed = conversation.status === 'closed';
+
+    useEffect(() => {
+        const log = logRef.current;
+        if (log) log.scrollTop = log.scrollHeight;
+    }, [messages?.length]);
+
+    const submitNote = async () => {
+        if (!note.trim() || saving) return;
+        if (mode === 'reply' && !insideWindow) return;
+        setSaving(true);
+        const action = mode === 'reply' ? onReply : mode === 'contact' ? onSimulate : onNote;
+        const ok = await action(conversation, note);
+        setSaving(false);
+        if (ok) setNote('');
+    };
+    const modes: Array<{ key: ComposerMode; label: string; icon: typeof Send }> = [
+        ...(canReply ? [{ key: 'reply' as const, label: 'Responder', icon: Send }] : []),
+        { key: 'note', label: 'Nota interna', icon: StickyNote },
+        ...(conversation.isSimulated ? [{ key: 'contact' as const, label: 'Como o contato', icon: FlaskConical }] : []),
+    ];
+    const composer = {
+        reply: {
+            label: 'Mensagem para o contato',
+            placeholder: conversation.handledBy === 'agent' ? 'Ao enviar, você assume a conversa e o assistente pausa.' : 'Escreva a resposta para o contato.',
+            help: conversation.isSimulated ? 'Conversa simulada: a mensagem não sai do CRM.' : 'Vai pelo WhatsApp oficial da organização.',
+            button: 'Enviar',
+        },
+        note: {
+            label: 'Nota interna (só a equipe vê)',
+            placeholder: 'Registre um combinado ou um aviso para a equipe. Não registre informações clínicas.',
+            help: 'Não é enviada ao contato.',
+            button: 'Salvar nota',
+        },
+        contact: {
+            label: 'Mensagem do contato (simulação)',
+            placeholder: 'Escreva como se fosse o paciente. O assistente responde se estiver com a conversa.',
+            help: 'Só existe em conversas simuladas, para testar o atendimento sem o WhatsApp.',
+            button: 'Simular mensagem',
+        },
+    }[mode];
+
+    return (
+        <>
+            <header className="space-y-3 border-b border-border p-3">
+                <div className="flex items-start gap-3">
+                    <Button type="button" variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Voltar para a lista" onClick={onBack}>
+                        <ArrowLeft className="h-4 w-4" />
+                    </Button>
+                    <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted ds-type-body font-semibold text-foreground">{initials(conversation.contactName)}</span>
+                    <div className="min-w-0 flex-1">
+                        <h2 className="truncate ds-type-section-title font-semibold text-foreground">{conversation.contactName}</h2>
+                        <p className="ds-type-label text-muted-foreground [overflow-wrap:anywhere]">
+                            {[INBOX_CHANNEL_LABELS[conversation.channel], conversation.contactPhone, conversation.queue].filter(Boolean).join(' · ')}
+                        </p>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 ds-type-label text-muted-foreground">
+                            <span>Responde agora: <strong className="font-semibold text-foreground">{INBOX_HANDLER_LABELS[conversation.handledBy]}</strong></span>
+                            <span>Responsável: <strong className="font-semibold text-foreground">{conversation.assignedName || 'ninguém'}</strong></span>
+                            <span>{INBOX_STATUS_LABELS[conversation.status]}</span>
+                            {conversation.lead && (
+                                <Link href={`/leads?lead=${conversation.lead.id}`} className="focus-ring rounded-[var(--radius-control)] font-medium text-primary underline-offset-4 hover:underline">
+                                    Lead: {leadStageLabel(funnel, conversation.lead.status)}
+                                </Link>
+                            )}
+                        </p>
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant={mine ? 'outline' : 'default'} onClick={() => onAssign(conversation, !mine)}>
+                        {mine ? <UserMinus className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                        {mine ? 'Liberar' : 'Atribuir a mim'}
+                    </Button>
+                    {conversation.handledBy === 'agent' ? (
+                        <Button type="button" size="sm" variant="outline" disabled={closed} onClick={() => onHandOver(conversation, 'human')}>
+                            <Hand className="h-4 w-4" /> Assumir do assistente
+                        </Button>
+                    ) : (
+                        <Button type="button" size="sm" variant="outline" disabled={closed} onClick={() => onHandOver(conversation, 'agent')}>
+                            <Bot className="h-4 w-4" /> Devolver ao assistente
+                        </Button>
+                    )}
+                    {conversation.lead && (
+                        <Button type="button" size="sm" variant="outline" onClick={() => setScheduling(true)}>
+                            <CalendarPlus className="h-4 w-4" /> Agendar
+                        </Button>
+                    )}
+                    <Button type="button" size="sm" variant="outline" onClick={() => onStatus(conversation, closed ? 'active' : 'closed')}>
+                        {closed ? <RotateCcw className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                        {closed ? 'Reabrir' : 'Encerrar'}
+                    </Button>
+                </div>
+            </header>
+            {conversation.lead && (
+                <SchedulingSheet
+                    open={scheduling}
+                    onOpenChange={setScheduling}
+                    conversationId={conversation.id}
+                    contactName={conversation.contactName}
+                    channel={conversation.channel}
+                    lastInboundAt={conversation.lastInboundAt}
+                    onChanged={() => onScheduled(conversation)}
+                />
+            )}
+
+            <div ref={logRef} role="log" aria-label={`Mensagens com ${conversation.contactName}`} tabIndex={0} className="focus-ring min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-4">
+                {loading && <p className="text-center ds-type-label text-muted-foreground">Carregando mensagens...</p>}
+                {!loading && messages?.length === 0 && <p className="text-center ds-type-label text-muted-foreground">Sem mensagens nesta conversa.</p>}
+                {messages?.map((message) => <MessageBubble key={message.id} message={message} />)}
+            </div>
+
+            <div className={`space-y-2 border-t border-border p-3 ${mode === 'note' ? 'bg-warning-subtle/40' : ''}`}>
+                <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
+                    {modes.map((item) => (
+                        <button key={item.key} type="button" role="radio" aria-checked={mode === item.key} onClick={() => setMode(item.key)}
+                            className={`focus-ring flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-semibold ${mode === item.key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
+                            <item.icon aria-hidden="true" className="h-3.5 w-3.5" /> {item.label}
+                        </button>
+                    ))}
+                </div>
+                {mode === 'reply' && !insideWindow && (
+                    <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground">
+                        <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        Já passaram 24 horas da última mensagem do contato. Fora dessa janela o WhatsApp só aceita modelos aprovados, que ainda não estão disponíveis aqui.
+                    </p>
+                )}
+                <label htmlFor="inbox-note" className="sr-only">{composer.label}</label>
+                <Textarea
+                    id="inbox-note"
+                    value={note}
+                    maxLength={mode === 'note' ? 2000 : 4096}
+                    rows={2}
+                    disabled={mode === 'reply' && (!insideWindow || closed)}
+                    placeholder={composer.placeholder}
+                    onChange={(event) => setNote(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submitNote(); } }}
+                />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="ds-type-label text-muted-foreground">{composer.help}</p>
+                    <Button type="button" size="sm" disabled={!note.trim() || saving || (mode === 'reply' && (!insideWindow || closed))} onClick={() => void submitNote()}>
+                        {mode === 'reply' ? <Send className="h-4 w-4" /> : mode === 'contact' ? <FlaskConical className="h-4 w-4" /> : <StickyNote className="h-4 w-4" />}
+                        {saving ? 'Enviando...' : composer.button}
+                    </Button>
+                </div>
+            </div>
+        </>
+    );
+}
+
+function MessageBubble({ message }: { message: InboxMessage }) {
+    const time = formatMessageTime(message.createdAt);
+    if (message.senderType === 'system') {
+        return <p className="text-center ds-type-label text-muted-foreground">{message.content} · {time}</p>;
+    }
+    if (message.senderType === 'note') {
+        return (
+            <div className="mx-auto max-w-[var(--ds-inbox-bubble-max-width)] rounded-[var(--radius-control)] border border-warning bg-warning-subtle px-3 py-2">
+                <p className="flex items-center gap-1.5 ds-type-label font-semibold text-warning-readable"><StickyNote aria-hidden="true" className="h-3.5 w-3.5" /> Nota interna{message.senderName ? ` · ${message.senderName}` : ''}</p>
+                <p className="mt-1 whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{message.content}</p>
+                <p className="mt-1 ds-type-label text-muted-foreground">{time}</p>
+            </div>
+        );
+    }
+    const outbound = message.senderType !== 'contact';
+    const author = message.senderType === 'agent' ? 'Assistente virtual' : message.senderType === 'human' ? message.senderName || 'Equipe' : null;
+    return (
+        <div className={`flex ${outbound ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[var(--ds-inbox-bubble-max-width)] rounded-[var(--radius-control)] px-3 py-2 ${outbound ? (message.senderType === 'agent' ? 'bg-info-subtle' : 'bg-primary/10') : 'border border-border bg-card'}`}>
+                {author && (
+                    <p className="flex items-center gap-1.5 ds-type-label font-semibold text-foreground">
+                        {message.senderType === 'agent' ? <Bot aria-hidden="true" className="h-3.5 w-3.5" /> : <Users aria-hidden="true" className="h-3.5 w-3.5" />}{author}
+                    </p>
+                )}
+                <p className="whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{message.content}</p>
+                <p className="mt-1 flex items-center justify-end gap-1 ds-type-label text-muted-foreground">
+                    {time}
+                    {outbound && message.delivery && <DeliveryMark state={message.delivery} />}
+                </p>
+            </div>
+        </div>
+    );
+}
+
+const DELIVERY_LABELS = { sent: 'Enviada', delivered: 'Entregue', read: 'Lida', failed: 'Não entregue' } as const;
+
+function DeliveryMark({ state }: { state: NonNullable<InboxMessage['delivery']> }) {
+    const Icon = state === 'sent' ? Check : state === 'failed' ? AlertTriangle : CheckCheck;
+    return (
+        <span className={`inline-flex items-center ${state === 'read' ? 'text-primary' : state === 'failed' ? 'text-destructive-readable' : ''}`} title={DELIVERY_LABELS[state]}>
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" /><span className="sr-only">{DELIVERY_LABELS[state]}</span>
+        </span>
+    );
+}

@@ -1,0 +1,174 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
+import {
+    SERVICE_AGENT_LLM_DEFAULT, apiKeyHint, isServiceAgentLlmEffort,
+    type ServiceAgentLlmEffort, type ServiceAgentLlmView, type ServiceAgentTestMessage,
+} from '@/config/service-agent-llm';
+
+type Row = {
+    provider: 'anthropic'; model: string; effort: string; api_key_ciphertext: string | null; api_key_hint: string | null;
+    last_test_at: string | null; last_test_ok: boolean | null; last_test_message: string | null;
+};
+
+/** Provider errors in words the administrator can act on; never the raw error. */
+function describeProviderError(error: unknown): string {
+    if (error instanceof Anthropic.AuthenticationError) return 'A chave foi recusada pelo provedor. Confira se está correta e ativa.';
+    if (error instanceof Anthropic.PermissionDeniedError) return 'A chave não tem permissão para usar este modelo.';
+    if (error instanceof Anthropic.NotFoundError) return 'O modelo escolhido não está disponível para esta conta.';
+    if (error instanceof Anthropic.RateLimitError) return 'Limite de uso atingido na conta do provedor. Tente mais tarde.';
+    if (error instanceof Anthropic.APIConnectionError) return 'Não foi possível falar com o provedor agora. Tente de novo.';
+    if (error instanceof Anthropic.APIError) return `O provedor respondeu com erro ${error.status ?? ''}.`.replace(' .', '.');
+    return 'Falha inesperada ao falar com o provedor.';
+}
+
+/** Tools the assistant may call while it answers; run on the server. */
+export interface AgentTools {
+    definitions: Anthropic.Tool[];
+    run(name: string, input: unknown): Promise<{ text: string; isError?: boolean }>;
+}
+const AGENT_TOOL_ROUNDS = 4;
+
+const COLUMNS = 'provider,model,effort,api_key_ciphertext,api_key_hint,last_test_at,last_test_ok,last_test_message';
+
+/**
+ * AI provider connection of the virtual assistant. The admin client bypasses
+ * RLS, so every statement is keyed by the caller's organization. The API key
+ * is sealed before it is stored and is never returned to the browser.
+ */
+export class ServiceAgentLlmService {
+    private static async row(organizationId: string): Promise<Row | null> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('service_agent_llm').select(COLUMNS)
+            .eq('organization_id', organizationId).maybeSingle();
+        if (error) throw new Error('Não foi possível carregar a conexão com a IA.');
+        return (data as Row | null) ?? null;
+    }
+
+    static async getView(organizationId: string): Promise<ServiceAgentLlmView> {
+        const row = await ServiceAgentLlmService.row(organizationId);
+        return {
+            provider: 'anthropic',
+            model: row?.model || SERVICE_AGENT_LLM_DEFAULT.model,
+            effort: isServiceAgentLlmEffort(row?.effort) ? row!.effort as ServiceAgentLlmEffort : SERVICE_AGENT_LLM_DEFAULT.effort,
+            hasKey: Boolean(row?.api_key_ciphertext),
+            keyHint: row?.api_key_ciphertext ? row.api_key_hint : null,
+            encryptionReady: isSecretBoxReady(),
+            lastTest: row?.last_test_at ? { at: row.last_test_at, ok: Boolean(row.last_test_ok), message: row.last_test_message || '' } : null,
+        };
+    }
+
+    /** Saves model and effort; a new key replaces the stored one, an empty one keeps it. */
+    static async save(organizationId: string, userId: string, input: { model: string; effort: ServiceAgentLlmEffort; apiKey: string | null }) {
+        const patch: Record<string, unknown> = {
+            organization_id: organizationId, provider: 'anthropic', model: input.model, effort: input.effort,
+            updated_by: userId, updated_at: new Date().toISOString(),
+        };
+        if (input.apiKey) {
+            patch.api_key_ciphertext = sealSecret(input.apiKey);
+            patch.api_key_hint = apiKeyHint(input.apiKey);
+            patch.last_test_at = null; patch.last_test_ok = null; patch.last_test_message = null;
+        }
+        const supabase = createAdminClient();
+        const { error } = await supabase.from('service_agent_llm').upsert(patch, { onConflict: 'organization_id' });
+        if (error) throw new Error('Não foi possível salvar a conexão com a IA.');
+    }
+
+    static async removeKey(organizationId: string, userId: string) {
+        const supabase = createAdminClient();
+        const { error } = await supabase.from('service_agent_llm').update({
+            api_key_ciphertext: null, api_key_hint: null, last_test_at: null, last_test_ok: null, last_test_message: null,
+            updated_by: userId, updated_at: new Date().toISOString(),
+        }).eq('organization_id', organizationId);
+        if (error) throw new Error('Não foi possível remover a chave.');
+    }
+
+    /** One small real request to the provider with the saved key and model. */
+    static async test(organizationId: string): Promise<{ ok: boolean; message: string }> {
+        const row = await ServiceAgentLlmService.row(organizationId);
+        if (!row?.api_key_ciphertext) return { ok: false, message: 'Salve uma chave antes de testar.' };
+        let apiKey: string;
+        try { apiKey = openSecret(row.api_key_ciphertext); } catch {
+            return { ok: false, message: 'Não foi possível abrir a chave salva. Salve a chave de novo.' };
+        }
+        const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 30_000 });
+        let result: { ok: boolean; message: string };
+        try {
+            await client.messages.create({
+                model: row.model,
+                max_tokens: 1024,
+                output_config: { effort: 'low' },
+                messages: [{ role: 'user', content: 'Teste de conexão. Responda apenas: ok' }],
+            });
+            result = { ok: true, message: 'Conexão funcionando.' };
+        } catch (error) {
+            result = { ok: false, message: describeProviderError(error) };
+        }
+        const supabase = createAdminClient();
+        await supabase.from('service_agent_llm').update({
+            last_test_at: new Date().toISOString(), last_test_ok: result.ok, last_test_message: result.message,
+        }).eq('organization_id', organizationId);
+        return result;
+    }
+
+    private static async client(organizationId: string): Promise<{ client: Anthropic; row: Row } | { error: string }> {
+        const row = await ServiceAgentLlmService.row(organizationId);
+        if (!row?.api_key_ciphertext) return { error: 'Salve e teste a chave da IA antes de conversar.' };
+        try {
+            return { client: new Anthropic({ apiKey: openSecret(row.api_key_ciphertext), maxRetries: 1, timeout: 90_000 }), row };
+        } catch {
+            return { error: 'Não foi possível abrir a chave salva. Salve a chave de novo.' };
+        }
+    }
+
+    /**
+     * One reply of the assistant with the organization's saved model, effort
+     * and key. With tools, the model may call them a few times before it
+     * answers; each call runs on the server and its result goes back to the
+     * model. Nothing is stored here.
+     */
+    static async reply(organizationId: string, instructions: string, messages: ServiceAgentTestMessage[], tools?: AgentTools):
+        Promise<{ ok: true; text: string; inputTokens: number; outputTokens: number } | { ok: false; message: string }> {
+        const ready = await ServiceAgentLlmService.client(organizationId);
+        if ('error' in ready) return { ok: false, message: ready.error };
+        const effort = isServiceAgentLlmEffort(ready.row.effort) ? ready.row.effort as ServiceAgentLlmEffort : SERVICE_AGENT_LLM_DEFAULT.effort;
+        const conversation: Anthropic.MessageParam[] = messages.map((message) => ({ role: message.role, content: message.content }));
+        let inputTokens = 0;
+        let outputTokens = 0;
+        try {
+            for (let round = 0; round <= AGENT_TOOL_ROUNDS; round++) {
+                const response = await ready.client.messages.create({
+                    model: ready.row.model,
+                    max_tokens: 4096,
+                    output_config: { effort },
+                    system: instructions,
+                    messages: conversation,
+                    ...(tools?.definitions.length ? { tools: tools.definitions, tool_choice: round < AGENT_TOOL_ROUNDS ? { type: 'auto' as const } : { type: 'none' as const } } : {}),
+                });
+                inputTokens += response.usage.input_tokens;
+                outputTokens += response.usage.output_tokens;
+                if (response.stop_reason === 'refusal') return { ok: false, message: 'O modelo recusou responder a esta mensagem.' };
+                if (response.stop_reason === 'tool_use' && tools) {
+                    const calls = response.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
+                    conversation.push({ role: 'assistant', content: response.content });
+                    const results: Anthropic.ToolResultBlockParam[] = [];
+                    for (const call of calls) {
+                        let output: { text: string; isError?: boolean };
+                        try { output = await tools.run(call.name, call.input); } catch {
+                            output = { text: 'A ferramenta falhou. Avise o contato e passe para a equipe.', isError: true };
+                        }
+                        results.push({ type: 'tool_result', tool_use_id: call.id, content: output.text.slice(0, 4000), is_error: output.isError || undefined });
+                    }
+                    conversation.push({ role: 'user', content: results });
+                    continue;
+                }
+                const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
+                if (!text) return { ok: false, message: 'O modelo não devolveu texto. Tente de novo.' };
+                return { ok: true, text, inputTokens, outputTokens };
+            }
+            return { ok: false, message: 'O assistente não chegou a uma resposta.' };
+        } catch (error) {
+            return { ok: false, message: describeProviderError(error) };
+        }
+    }
+}

@@ -1,0 +1,219 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, CheckCircle2, Clock, Info, Loader2, LogOut, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
+import { getLeadJourneyReport } from '@/app/(dashboard)/leads/actions';
+import { LEAD_REPORT_PERIODS, type LeadJourneyReport as Report, type LeadReportPeriod, type LeadReportRow } from '@/config/lead-journey-report';
+
+const number = (value: number) => value.toLocaleString('pt-BR');
+const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+const days = (value: number | null) => (value === null ? '—' : value < 1 ? 'menos de 1 dia' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${value === 1 ? 'dia' : 'dias'}`);
+
+const th = 'px-4 py-3 text-left text-label-ui font-semibold text-foreground';
+const thNum = 'px-4 py-3 text-right text-label-ui font-semibold text-foreground';
+const td = 'px-4 py-3 ds-type-body text-foreground';
+const tdNum = 'px-4 py-3 text-right ds-type-body tabular-nums text-foreground';
+
+function Panel({ title, description, children, region }: { title: string; description: string; children: ReactNode; region: string }) {
+    return (
+        <section aria-labelledby={`report-${region}`} data-qa-report-section={region} className="min-w-0 space-y-3 rounded-[var(--radius-panel)] border border-border bg-card p-4">
+            <div>
+                <h2 id={`report-${region}`} className="ds-type-body font-semibold text-foreground">{title}</h2>
+                <p className="text-metadata-ui text-muted-foreground">{description}</p>
+            </div>
+            {children}
+        </section>
+    );
+}
+
+/** A horizontal bar inside a table cell; the number beside it carries the value. */
+function Bar({ value, max, label }: { value: number; max: number; label: string }) {
+    const width = max > 0 ? Math.max(value > 0 ? 2 : 0, Math.round((value / max) * 100)) : 0;
+    return (
+        <div className="flex min-w-[8rem] items-center gap-2" title={label}>
+            <div aria-hidden="true" className="h-2 flex-1 rounded-full bg-muted">
+                <div className="h-2 rounded-full bg-primary" style={{ width: `${width}%` }} />
+            </div>
+        </div>
+    );
+}
+
+function Empty({ children }: { children: ReactNode }) {
+    return <p className="rounded-[var(--radius-control)] border border-dashed border-border p-4 text-center text-metadata-ui text-muted-foreground">{children}</p>;
+}
+
+function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[]; label: string; wonLabel: string; caption: string }) {
+    if (!rows.length) return <Empty>Nenhum lead no período.</Empty>;
+    const max = Math.max(...rows.map((row) => row.leads));
+    return (
+        <>
+        {/* Phones get a list: a wide table would scroll and clip its columns. */}
+        <ul aria-label={caption} className="space-y-3 sm:hidden">
+            {rows.map((row) => (
+                <li key={row.key || row.label} className="space-y-1 rounded-[var(--radius-control)] border border-border p-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{row.label}</span>
+                        <span className="ds-type-body tabular-nums text-foreground">{number(row.leads)} {row.leads === 1 ? 'lead' : 'leads'}</span>
+                    </div>
+                    <Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} leads`} />
+                    <p className="text-metadata-ui text-muted-foreground">Chegaram a “{wonLabel}”: {number(row.won)} ({percent(row.rate)})</p>
+                </li>
+            ))}
+        </ul>
+        <div role="region" aria-label={`Tabela: ${caption.toLowerCase()}`} tabIndex={0} className="focus-ring hidden overflow-x-auto rounded-[var(--radius-control)] border border-border sm:block">
+            <table className="w-full min-w-[32rem]">
+                <caption className="sr-only">{caption}</caption>
+                <thead><tr className="border-b border-border bg-muted/30">
+                    <th scope="col" className={th}>{label}</th>
+                    <th scope="col" className={thNum}>Leads</th>
+                    <th scope="col" className={th}><span className="sr-only">Proporção</span></th>
+                    <th scope="col" className={thNum}>Chegaram a “{wonLabel}”</th>
+                    <th scope="col" className={thNum}>Taxa</th>
+                </tr></thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={row.key || row.label} className="border-b border-border/50 last:border-b-0">
+                            <th scope="row" className={`${td} text-left font-medium`}>{row.label}</th>
+                            <td className={tdNum}>{number(row.leads)}</td>
+                            <td className="px-4 py-3"><Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} leads`} /></td>
+                            <td className={tdNum}>{number(row.won)}</td>
+                            <td className={tdNum}>{percent(row.rate)}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+        </>
+    );
+}
+
+/** Leads → Indicadores: where leads come from, how far they go and why they leave. */
+export function LeadJourneyReport({ initial }: { initial: Report }) {
+    const [report, setReport] = useState<Report>(initial);
+    const [loading, setLoading] = useState(false);
+    const wonStage = report.stages.find((stage) => stage.kind === 'won');
+    const lostStage = report.stages.find((stage) => stage.kind === 'lost');
+    const wonLabel = wonStage?.label || 'Convertido';
+
+    const changePeriod = async (period: LeadReportPeriod) => {
+        setLoading(true);
+        try { setReport(await getLeadJourneyReport(period)); }
+        catch { toast.error('Não foi possível carregar os indicadores.'); }
+        finally { setLoading(false); }
+    };
+
+    const stats: StatItem[] = [
+        { label: 'Leads no período', value: number(report.total), description: 'Chegaram no período escolhido', icon: Users, tone: 'primary' },
+        { label: 'Em andamento', value: number(report.open), description: 'Ainda em etapas abertas', icon: Clock, tone: 'info' },
+        { label: `Chegaram a “${wonLabel}”`, value: number(report.won), description: `${percent(report.wonRate)} dos leads do período`, icon: CheckCircle2, tone: 'success' },
+        { label: lostStage ? `Saíram (“${lostStage.label}”)` : 'Saíram', value: number(report.lost), description: `${percent(report.lostRate)} dos leads do período`, icon: LogOut, tone: 'neutral' },
+    ];
+    const maxReached = Math.max(0, ...report.stages.map((stage) => stage.reached));
+    const maxReason = Math.max(0, ...report.reasons.map((reason) => reason.count));
+
+    return (
+        <div className="flex-1 space-y-6 pb-10" data-qa-region="lead-journey-report">
+            <PageHeader title="Indicadores de leads" description="De onde os leads vêm, até onde chegam na jornada e por que saem.">
+                <Button asChild variant="outline" size="lg">
+                    <Link href="/leads"><ArrowLeft /> Voltar ao quadro</Link>
+                </Button>
+            </PageHeader>
+
+            <div className="flex flex-wrap items-center gap-3">
+                <label htmlFor="report-period" className="ds-type-body font-medium text-foreground">Período</label>
+                <ThemeSelect id="report-period" value={report.period} disabled={loading} onChange={(event) => void changePeriod(event.target.value as LeadReportPeriod)} className="h-10 w-auto">
+                    {LEAD_REPORT_PERIODS.map((period) => <option key={period.key} value={period.key}>{period.label}</option>)}
+                </ThemeSelect>
+                {loading && <span role="status" className="flex items-center gap-2 text-metadata-ui text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Atualizando…</span>}
+                <p className="text-metadata-ui text-muted-foreground">Conta os leads pela data de chegada.</p>
+            </div>
+
+            {report.historyMissing && (
+                <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info bg-info-subtle p-3 ds-type-body text-foreground">
+                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                    Estes leads chegaram antes do histórico de etapas existir. A jornada e os tempos mostram só a etapa atual; os próximos leads já entram completos.
+                </p>
+            )}
+
+            <StatsGrid items={stats} />
+
+            <Panel region="stages" title="Jornada por etapa" description="Quantos leads do período passaram por cada etapa, quantos estão nela agora e o tempo típico que ficam ali.">
+                {report.total === 0 ? <Empty>Nenhum lead no período.</Empty> : (<>
+                    <ul aria-label="Leads por etapa da jornada" className="space-y-3 sm:hidden">
+                        {report.stages.map((stage) => (
+                            <li key={stage.key} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{stage.label}</span>
+                                    <span className="ds-type-body tabular-nums text-foreground">{number(stage.reached)} <span className="text-muted-foreground">({percent(stage.share)})</span></span>
+                                </div>
+                                <Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} leads`} />
+                                <dl className="grid grid-cols-2 gap-2 text-metadata-ui">
+                                    <div><dt className="text-muted-foreground">Estão agora</dt><dd className="tabular-nums text-foreground">{number(stage.current)}</dd></div>
+                                    <div><dt className="text-muted-foreground">Tempo típico</dt><dd className="tabular-nums text-foreground">{days(stage.medianDays)}</dd></div>
+                                </dl>
+                            </li>
+                        ))}
+                    </ul>
+                    <div role="region" aria-label="Tabela da jornada por etapa" tabIndex={0} className="focus-ring hidden overflow-x-auto rounded-[var(--radius-control)] border border-border sm:block">
+                        <table className="w-full min-w-[40rem]">
+                            <caption className="sr-only">Leads por etapa da jornada</caption>
+                            <thead><tr className="border-b border-border bg-muted/30">
+                                <th scope="col" className={th}>Etapa</th>
+                                <th scope="col" className={thNum}>Passaram</th>
+                                <th scope="col" className={th}><span className="sr-only">Proporção</span></th>
+                                <th scope="col" className={thNum}>% dos leads</th>
+                                <th scope="col" className={thNum}>Estão agora</th>
+                                <th scope="col" className={thNum}>Tempo típico na etapa</th>
+                            </tr></thead>
+                            <tbody>
+                                {report.stages.map((stage) => (
+                                    <tr key={stage.key} className="border-b border-border/50 last:border-b-0">
+                                        <th scope="row" className={`${td} text-left font-medium`}>{stage.label}</th>
+                                        <td className={tdNum}>{number(stage.reached)}</td>
+                                        <td className="px-4 py-3"><Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} leads`} /></td>
+                                        <td className={tdNum}>{percent(stage.share)}</td>
+                                        <td className={tdNum}>{number(stage.current)}</td>
+                                        <td className={tdNum} title={stage.measured ? `Mediana de ${number(stage.measured)} passagens` : undefined}>{days(stage.medianDays)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </>)}
+                <p className="text-metadata-ui text-muted-foreground">Passaram é quantos leads do período estiveram na etapa em algum momento. Tempo típico é a mediana entre entrar e sair da etapa; só conta passagens já concluídas.</p>
+            </Panel>
+
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <Panel region="sources" title="Origem dos leads" description={`Quantos vieram de cada canal e quantos chegaram a “${wonLabel}”.`}>
+                    <GroupTable rows={report.sources} label="Origem" wonLabel={wonLabel} caption="Leads por origem" />
+                </Panel>
+
+                <Panel region="reasons" title="Motivos de saída" description={lostStage ? `Por que os leads foram para “${lostStage.label}”.` : 'Por que os leads saíram.'}>
+                    {report.reasons.length === 0 ? <Empty>Nenhum lead saiu no período.</Empty> : (
+                        <ul className="space-y-3" aria-label="Motivos de saída">
+                            {report.reasons.map((item) => (
+                                <li key={item.reason} className="space-y-1">
+                                    <div className="flex items-baseline justify-between gap-3">
+                                        <span className="ds-type-body text-foreground [overflow-wrap:anywhere]">{item.reason}</span>
+                                        <span className="ds-type-body tabular-nums text-foreground">{number(item.count)} <span className="text-muted-foreground">({percent(Math.round((item.count / report.lost) * 1000) / 10)})</span></span>
+                                    </div>
+                                    <Bar value={item.count} max={maxReason} label={`${item.reason}: ${number(item.count)}`} />
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Panel>
+            </div>
+
+            <Panel region="owners" title="Por responsável" description="Leads de cada pessoa da equipe e quantos chegaram ao fim da jornada.">
+                <GroupTable rows={report.owners} label="Responsável" wonLabel={wonLabel} caption="Leads por responsável" />
+            </Panel>
+        </div>
+    );
+}

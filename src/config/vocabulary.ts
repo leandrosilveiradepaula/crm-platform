@@ -15,7 +15,7 @@
  * types and the product classification used to split proposal pages.
  */
 
-export const VOCABULARY_PRESETS = ['generic', 'it_reseller'] as const;
+export const VOCABULARY_PRESETS = ['generic', 'it_reseller', 'psychology_clinic'] as const;
 export type VocabularyPresetId = typeof VOCABULARY_PRESETS[number];
 
 /** Internal product line keys. They are data/rule keys, never shown as-is. */
@@ -172,9 +172,55 @@ const IT_RESELLER: VocabularyPreset = Object.freeze({
     dealLineCategories: Object.freeze(['Hardware', 'Software', 'Licenciamento', 'Serviço', 'Produto']),
 });
 
+/**
+ * Clinics that sell psychological care. Sessions are the service line and
+ * packages or monthly plans the recurring line; categories keep the values the
+ * classifier already understands. Commercial wording only: no clinical record.
+ */
+const PSYCHOLOGY_CLINIC: VocabularyPreset = Object.freeze({
+    id: 'psychology_clinic',
+    name: 'Clínica de psicologia',
+    description: 'Sessões, pacotes e planos de atendimento; convênio como parceiro que fatura.',
+    terms: Object.freeze({
+        lineHardware: 'Materiais',
+        lineSoftware: 'Pacotes e planos',
+        lineService: 'Sessões e atendimentos',
+        lineSupport: 'Acompanhamento',
+        lineHardwareGroup: 'Materiais',
+        lineSoftwareGroup: 'Pacotes e Planos',
+        lineHardwareDescription: 'Materiais, testes e itens físicos',
+        lineSoftwareDescription: 'Pacotes de sessões e planos mensais',
+        lineServiceDescription: 'Sessões avulsas, avaliações e orientações',
+        supplier: 'Convênio',
+        supplierPlural: 'Convênios',
+        manufacturer: 'Marca',
+        manufacturerPlural: 'Marcas',
+        productCode: 'Código',
+        productCodeShort: 'Código',
+        asset: 'Plano do paciente',
+        assetPlural: 'Planos do paciente',
+        assetTypeHardware: 'Material',
+        assetTypeSoftware: 'Pacote de sessões',
+        assetTypeSubscription: 'Plano mensal',
+        assetSerial: 'Identificador do plano',
+        billingOwn: 'Particular (pela clínica)',
+        billingSupplier: 'Pelo convênio',
+        proposalTitle: 'Plano de Atendimento',
+        handoverLicenses: 'Agenda e acessos liberados',
+        handoverShipped: 'Materiais entregues',
+    }),
+    catalogCategories: Object.freeze(['Serviço', 'Licenciamento', 'Produto']),
+    catalogSubcategories: Object.freeze({
+        'Serviço': Object.freeze(['Psicoterapia individual', 'Terapia de casal', 'Terapia infantil', 'Avaliação psicológica', 'Orientação']),
+        'Suporte': Object.freeze(['Acompanhamento', 'Retorno']),
+    }),
+    dealLineCategories: Object.freeze(['Serviço', 'Licenciamento', 'Produto']),
+});
+
 export const VOCABULARY_PRESET_DEFINITIONS: Readonly<Record<VocabularyPresetId, VocabularyPreset>> = Object.freeze({
     generic: GENERIC,
     it_reseller: IT_RESELLER,
+    psychology_clinic: PSYCHOLOGY_CLINIC,
 });
 
 export const DEFAULT_VOCABULARY_PRESET: VocabularyPresetId = 'generic';

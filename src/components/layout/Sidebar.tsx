@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { PLATFORM_PRODUCT } from '@/config/brand';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
-import { BarChart3, Bell, Building2, Calendar, CircleDollarSign, FileSpreadsheet, Target, Inbox, Kanban, LayoutDashboard, LogOut, Package, PieChart, Plug, ScrollText, Settings, Users, X, Zap } from 'lucide-react';
+import { BarChart3, Bell, Building2, Calendar, CircleDollarSign, FileSpreadsheet, Target, Inbox, Kanban, LayoutDashboard, LogOut, MessagesSquare, Package, PieChart, Plug, ScrollText, Settings, Users, X, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
@@ -37,7 +37,8 @@ const navigationAreas: NavArea[] = [
         { href: '/price-lists', label: 'Tabelas de preço', icon: FileSpreadsheet },
         { href: '/proposals', label: 'Propostas', icon: FileSpreadsheet },
     ] },
-    { label: 'Operação', href: '/inbox', icon: Inbox, items: [
+    { label: 'Operação', href: '/atendimento', icon: MessagesSquare, items: [
+        { href: '/atendimento', label: 'Atendimento', icon: MessagesSquare },
         { href: '/inbox', label: 'Inbox', icon: Inbox },
         { href: '/automations', label: 'Automações', icon: Zap },
         { href: '/service-desk', label: 'Service Desk', icon: Bell, match: (path) => path.startsWith('/service-desk') },

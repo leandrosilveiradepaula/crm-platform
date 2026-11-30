@@ -1,0 +1,476 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+    CalendarClock, CheckCircle2, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, Phone,
+    Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, X, XCircle,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Lead, LeadTask } from '@/types/lead';
+import { createLeadTask, eraseLeadData, exportLeadData, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { usePermissions } from '@/hooks/usePermissions';
+import { describeLeadEvent, leadEventActorLabel, type LeadEvent, type LeadMember } from '@/config/lead-journey';
+import { leadStageKeyFor, leadStageKind, leadStageLabel, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { whatsappDigits } from '@/utils/whatsapp';
+
+const TONE_DOT: Record<LeadStageTone, string> = {
+    new: 'bg-primary',
+    qualification: 'bg-stage-qualification',
+    proposal: 'bg-stage-proposal',
+    negotiation: 'bg-stage-negotiation',
+    won: 'bg-stage-won',
+    lost: 'bg-stage-lost',
+};
+
+const formatDate = (iso?: string | null, withTime = false) => {
+    if (!iso) return '—';
+    const date = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    return date.toLocaleString('pt-BR', withTime
+        ? { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+        : { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
+
+interface LeadDrawerProps {
+    lead: Lead | null;
+    funnel: LeadFunnel;
+    onClose: () => void;
+    onEdit: (lead: Lead) => void;
+    onMove: (leadId: string, status: string, lostReason?: string | null) => void;
+    onNotesSaved?: (leadId: string, notes: string) => void;
+    /** Members who can own the lead. */
+    members?: LeadMember[];
+    /** Changes when the lead moved, so the history reloads. */
+    historyVersion?: number;
+    onOwnerChanged?: (leadId: string, ownerId: string | null) => void;
+    /** The lead's data was erased on request (LGPD). */
+    onErased?: (leadId: string) => void;
+}
+
+/**
+ * Lead detail as a wide side drawer over the board: stage and quick actions on
+ * top, details on the left, history / tasks / notes on the right.
+ */
+export function LeadDrawer({ lead, ...props }: LeadDrawerProps) {
+    return (
+        <Sheet open={!!lead} onOpenChange={(open) => { if (!open) props.onClose(); }}>
+            <SheetContent
+                side="right"
+                showCloseButton={false}
+                data-qa-region="lead-drawer"
+                className="w-full gap-0 overflow-hidden p-0 sm:max-w-5xl"
+            >
+                {lead && <LeadDrawerBody key={lead.id} lead={lead} {...props} />}
+            </SheetContent>
+        </Sheet>
+    );
+}
+
+function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged, onErased }: LeadDrawerProps & { lead: Lead }) {
+    const { can } = usePermissions();
+    const [ownerVersion, setOwnerVersion] = useState(0);
+    const stageKey = leadStageKeyFor(funnel, lead.status);
+    const stage = funnel.stages.find((item) => item.key === stageKey) || funnel.stages[0];
+    const wonStage = funnel.stages.find((item) => item.kind === 'won');
+    const lostStage = funnel.stages.find((item) => item.kind === 'lost');
+    const isLost = leadStageKind(funnel, stageKey) === 'lost';
+    const name = lead.contact_name || lead.company || 'Lead sem nome';
+    const company = lead.company && lead.company !== lead.contact_name ? lead.company : null;
+    const phone = lead.mobile_phone || lead.phone;
+    const whatsapp = whatsappDigits(phone);
+    const utm: Array<[string, string | null | undefined]> = [
+        ['Campanha', lead.utm_campaign], ['Fonte', lead.utm_source], ['Meio', lead.utm_medium], ['Conteúdo', lead.utm_content],
+    ];
+    const hasUtm = utm.some(([, value]) => !!value);
+
+    return (
+        <div className="flex h-full min-h-0 flex-col">
+            <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+                <label htmlFor="lead-drawer-stage" className="sr-only">Etapa do lead</label>
+                <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1">
+                    <span aria-hidden="true" className={`size-2.5 rounded-full ${TONE_DOT[stage.tone]}`} />
+                    <select
+                        id="lead-drawer-stage"
+                        value={stageKey}
+                        onChange={(event) => onMove(lead.id, event.target.value)}
+                        className="focus-ring bg-transparent ds-type-body font-medium text-foreground"
+                    >
+                        {funnel.stages.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                    </select>
+                </div>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                    {whatsapp && (
+                        <Button asChild variant="outline" size="sm">
+                            <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">
+                                <MessageCircle className="h-4 w-4" /> Ver conversa
+                            </a>
+                        </Button>
+                    )}
+                    {lostStage && stageKey !== lostStage.key && (
+                        <Button variant="outline" size="sm" onClick={() => onMove(lead.id, lostStage.key)}>
+                            <XCircle className="h-4 w-4" /> Marcar como {lostStage.label.toLowerCase()}
+                        </Button>
+                    )}
+                    {wonStage && stageKey !== wonStage.key && (
+                        <Button size="sm" onClick={() => onMove(lead.id, wonStage.key)}>
+                            <Trophy className="h-4 w-4" /> Marcar como {wonStage.label.toLowerCase()}
+                        </Button>
+                    )}
+                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Editar lead" onClick={() => onEdit(lead)}>
+                        <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Fechar ficha do lead" onClick={onClose}>
+                        <X className="h-4 w-4" />
+                    </Button>
+                </div>
+            </header>
+
+            <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_22rem] lg:overflow-hidden">
+                <section aria-label="Dados do lead" className="space-y-6 px-6 py-6 lg:overflow-y-auto">
+                    <div>
+                        <SheetTitle className="ds-type-page-title text-foreground [overflow-wrap:anywhere]">{name}</SheetTitle>
+                        <SheetDescription className="mt-1 flex items-center gap-2">
+                            <span>{stage.label}</span>
+                            {company && <><span aria-hidden="true">·</span><span>{company}</span></>}
+                        </SheetDescription>
+                    </div>
+
+                    {isLost && (
+                        <div className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface-subtle p-3">
+                            <label htmlFor="lead-drawer-reason" className="ds-type-label font-medium text-foreground">Motivo de saída</label>
+                            <select
+                                id="lead-drawer-reason"
+                                value={lead.lost_reason || ''}
+                                onChange={(event) => onMove(lead.id, stageKey, event.target.value || null)}
+                                className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 ds-type-body text-foreground"
+                            >
+                                <option value="">Escolher motivo…</option>
+                                {funnel.lossReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                            </select>
+                        </div>
+                    )}
+
+                    <DetailSection title="Contato">
+                        <DetailRow icon={User} label="Nome" value={name} />
+                        <DetailRow icon={Phone} label="Telefone" value={phone} />
+                        <DetailRow icon={Mail} label="E-mail" value={lead.email} />
+                        <OwnerRow lead={lead} members={members} onChanged={(ownerId) => { onOwnerChanged?.(lead.id, ownerId); setOwnerVersion((v) => v + 1); }} />
+                        <DetailRow icon={CalendarClock} label="Chegou em" value={formatDate(lead.created_at, true)} />
+                    </DetailSection>
+
+                    <DetailSection title="Origem e detalhes">
+                        <DetailRow icon={Link2} label="Origem" value={lead.source || lead.origin} />
+                        {hasUtm && (
+                            <div className="flex gap-3 border-b border-border py-2.5">
+                                <Megaphone aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                                <span className="w-32 shrink-0 ds-type-body text-muted-foreground">Origem do lead</span>
+                                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                                    {utm.filter(([, value]) => !!value).map(([label, value]) => (
+                                        <div key={label} className="contents">
+                                            <dt className="ds-type-label text-muted-foreground">{label}</dt>
+                                            <dd className="ds-type-body text-foreground [overflow-wrap:anywhere]">{value}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
+                            </div>
+                        )}
+                        <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
+                        <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
+                    </DetailSection>
+
+                    {can('leads:delete') && <PrivacySection lead={lead} name={name} onErased={() => onErased?.(lead.id)} />}
+                </section>
+
+                <aside aria-label="Histórico, tarefas e notas" className="flex min-h-0 flex-col border-t border-border bg-surface-subtle lg:border-l lg:border-t-0">
+                    <Tabs defaultValue="history" className="flex min-h-0 flex-1 flex-col p-4">
+                        <TabsList aria-label="Seções da ficha">
+                            <TabsTrigger value="history">Histórico</TabsTrigger>
+                            <TabsTrigger value="tasks">Tarefas</TabsTrigger>
+                            <TabsTrigger value="notes">Notas</TabsTrigger>
+                        </TabsList>
+                        <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} funnel={funnel} version={historyVersion + ownerVersion} /></TabsContent>
+                        <TabsContent value="tasks" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadTasks leadId={lead.id} /></TabsContent>
+                        <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadNotes lead={lead} onSaved={onNotesSaved} /></TabsContent>
+                    </Tabs>
+                </aside>
+            </div>
+        </div>
+    );
+}
+
+function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
+    return (
+        <section>
+            <h3 className="mb-1 ds-type-body font-semibold text-foreground">{title}</h3>
+            <div>{children}</div>
+        </section>
+    );
+}
+
+function DetailRow({ icon: Icon, label, value }: { icon: typeof User; label: string; value?: string | null }) {
+    return (
+        <div className="flex items-start gap-3 border-b border-border py-2.5">
+            <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="w-32 shrink-0 ds-type-body text-muted-foreground">{label}</span>
+            <span className="min-w-0 ds-type-body text-foreground [overflow-wrap:anywhere]">{value || '—'}</span>
+        </div>
+    );
+}
+
+function OwnerRow({ lead, members, onChanged }: { lead: Lead; members: LeadMember[]; onChanged: (ownerId: string | null) => void }) {
+    const [saving, setSaving] = useState(false);
+    const legacy = !lead.owner_id && lead.owner?.trim() ? lead.owner.trim() : null;
+    const change = async (value: string) => {
+        const ownerId = value || null;
+        setSaving(true);
+        try {
+            const result = await setLeadOwner(lead.id, ownerId);
+            if (!result.success) throw new Error(result.error);
+            onChanged(ownerId);
+            toast.success(ownerId ? 'Responsável definido.' : 'Responsável removido.');
+        } catch {
+            toast.error('Não foi possível trocar o responsável.');
+        } finally {
+            setSaving(false);
+        }
+    };
+    return (
+        <div className="flex items-start gap-3 border-b border-border py-2.5">
+            <User aria-hidden="true" className="mt-2 h-4 w-4 shrink-0 text-muted-foreground" />
+            <label htmlFor="lead-drawer-owner" className="w-32 shrink-0 pt-1.5 ds-type-body text-muted-foreground">Responsável</label>
+            <div className="min-w-0 flex-1">
+                <select
+                    id="lead-drawer-owner"
+                    value={lead.owner_id || ''}
+                    disabled={saving}
+                    onChange={(event) => void change(event.target.value)}
+                    className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 ds-type-body text-foreground"
+                >
+                    <option value="">Sem responsável</option>
+                    {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                </select>
+                {legacy && <p className="mt-1 ds-type-label text-muted-foreground">Anotado antes: {legacy}</p>}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * LGPD requests from the contact: export everything the CRM keeps about the
+ * person, or erase it. Admins and managers only; the server audits both.
+ */
+function PrivacySection({ lead, name, onErased }: { lead: Lead; name: string; onErased: () => void }) {
+    const [busy, setBusy] = useState<'export' | 'erase' | null>(null);
+    const [confirming, setConfirming] = useState(false);
+
+    const download = async () => {
+        setBusy('export');
+        try {
+            const data = await exportLeadData(lead.id);
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `dados-do-contato-${new Date().toISOString().slice(0, 10)}.json`;
+            link.click();
+            URL.revokeObjectURL(url);
+            toast.success('Arquivo com os dados do contato baixado.');
+        } catch {
+            toast.error('Não foi possível exportar os dados.');
+        } finally {
+            setBusy(null);
+        }
+    };
+
+    const erase = async () => {
+        setBusy('erase');
+        try {
+            await eraseLeadData(lead.id);
+            toast.success('Dados do contato excluídos.');
+            onErased();
+        } catch {
+            toast.error('Não foi possível excluir os dados.');
+            setBusy(null);
+        }
+    };
+
+    return (
+        <section aria-labelledby="lead-privacy-title" className="space-y-3 rounded-[var(--radius-panel)] border border-border p-4">
+            <div className="flex items-start gap-2">
+                <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                <div>
+                    <h3 id="lead-privacy-title" className="ds-type-body font-semibold text-foreground">Privacidade (LGPD)</h3>
+                    <p className="text-metadata-ui text-muted-foreground">Quando a pessoa pedir, exporte ou exclua tudo o que o CRM guarda dela: cadastro, histórico, tarefas, notas e conversas.</p>
+                </div>
+            </div>
+            {!confirming ? (
+                <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void download()}>
+                        {busy === 'export' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Exportar dados
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={busy !== null} className="text-destructive-readable" onClick={() => setConfirming(true)}>
+                        <Trash2 className="h-4 w-4" /> Excluir dados
+                    </Button>
+                </div>
+            ) : (
+                <div role="group" aria-labelledby="lead-erase-title" className="space-y-3 rounded-[var(--radius-control)] border border-destructive bg-destructive/5 p-3">
+                    <p id="lead-erase-title" className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">Excluir todos os dados de {name}?</p>
+                    <ul className="list-disc space-y-1 pl-5 text-metadata-ui text-foreground">
+                        <li>Apaga o lead, o histórico, as tarefas, as notas e as conversas com as mensagens.</li>
+                        <li>Não dá para desfazer. Se precisar, exporte os dados antes.</li>
+                        <li>Negócios e propostas criados a partir deste lead continuam e perdem o vínculo.</li>
+                    </ul>
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirming(false)}>Cancelar</Button>
+                        <Button variant="destructive" size="sm" disabled={busy !== null} onClick={() => void erase()}>
+                            {busy === 'erase' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />} Excluir definitivamente
+                        </Button>
+                    </div>
+                </div>
+            )}
+        </section>
+    );
+}
+
+const EVENT_ICON: Record<LeadEvent['kind'], typeof Flag> = { created: Flag, stage: Sparkles, owner: User, converted: Trophy };
+
+/** Journey history recorded by the server (creation, stage, owner, conversion). */
+function LeadHistory({ lead, funnel, version }: { lead: Lead; funnel: LeadFunnel; version: number }) {
+    const [events, setEvents] = useState<LeadEvent[] | null>(null);
+    useEffect(() => {
+        let active = true;
+        getLeadEvents(lead.id)
+            .then((rows) => { if (active) setEvents(rows); })
+            .catch(() => { if (active) { setEvents([]); toast.error('Não foi possível carregar o histórico.'); } });
+        return () => { active = false; };
+    }, [lead.id, version]);
+
+    if (events === null) return <p className="ds-type-label text-muted-foreground">Carregando histórico…</p>;
+    const label = (status: string | null) => (status ? leadStageLabel(funnel, status) : '—');
+    const hasCreated = events.some((event) => event.kind === 'created');
+    return (
+        <ol className="space-y-4" aria-label="Histórico do lead">
+            {events.map((event) => {
+                const Icon = EVENT_ICON[event.kind] || Flag;
+                return (
+                    <li key={event.id} className="flex gap-3">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+                            <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{describeLeadEvent(event, label)}</p>
+                            {event.lostReason && <p className="ds-type-label text-foreground">Motivo: {event.lostReason}</p>}
+                            <p className="ds-type-label text-muted-foreground">{leadEventActorLabel(event)} · {formatDate(event.createdAt, true)}</p>
+                        </div>
+                    </li>
+                );
+            })}
+            {!hasCreated && (
+                <li className="flex gap-3">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+                        <Flag aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                    </span>
+                    <div className="min-w-0">
+                        <p className="ds-type-body font-medium text-foreground">Lead criado</p>
+                        <p className="ds-type-label text-muted-foreground">{lead.source ? `Origem: ${lead.source} · ` : ''}{formatDate(lead.created_at, true)}</p>
+                        {events.length === 0 && <p className="ds-type-label text-muted-foreground">As mudanças de etapa passam a aparecer aqui.</p>}
+                    </div>
+                </li>
+            )}
+        </ol>
+    );
+}
+
+function LeadTasks({ leadId }: { leadId: string }) {
+    const [tasks, setTasks] = useState<LeadTask[] | null>(null);
+    const [title, setTitle] = useState('');
+    const [due, setDue] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const load = () => getLeadTasks(leadId).then(setTasks).catch(() => { setTasks([]); toast.error('Não foi possível carregar as tarefas.'); });
+    useEffect(() => { void load(); }, [leadId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const add = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!title.trim()) return;
+        setSaving(true);
+        try {
+            const result = await createLeadTask(leadId, title, due || null);
+            if (!result.success) throw new Error(result.error);
+            setTitle(''); setDue('');
+            await load();
+        } catch {
+            toast.error('Não foi possível criar a tarefa.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const toggle = async (task: LeadTask) => {
+        const done = task.status !== 'completed';
+        setTasks((current) => current?.map((item) => (item.id === task.id ? { ...item, status: done ? 'completed' : 'pending' } : item)) || null);
+        try { await setLeadTaskDone(leadId, task.id, done); } catch { toast.error('Não foi possível atualizar a tarefa.'); void load(); }
+    };
+
+    return (
+        <div className="space-y-4">
+            <form onSubmit={add} className="space-y-2">
+                <label htmlFor="lead-task-title" className="sr-only">Nova tarefa</label>
+                <Input id="lead-task-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="Nova tarefa, ex.: retornar amanhã" />
+                <div className="flex gap-2">
+                    <label htmlFor="lead-task-due" className="sr-only">Prazo</label>
+                    <Input id="lead-task-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} className="flex-1" />
+                    <Button type="submit" size="sm" disabled={saving || !title.trim()}><Plus className="h-4 w-4" /> Adicionar</Button>
+                </div>
+            </form>
+            {tasks === null ? (
+                <p className="ds-type-label text-muted-foreground">Carregando tarefas…</p>
+            ) : tasks.length === 0 ? (
+                <p className="ds-type-label text-muted-foreground">Nenhuma tarefa para este lead.</p>
+            ) : (
+                <ul className="space-y-2">
+                    {tasks.map((task) => {
+                        const done = task.status === 'completed';
+                        return (
+                            <li key={task.id} className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-card p-2">
+                                <button type="button" onClick={() => toggle(task)} aria-pressed={done} aria-label={done ? `Reabrir ${task.title}` : `Concluir ${task.title}`} className="focus-ring mt-0.5 rounded-full text-muted-foreground hover:text-foreground">
+                                    {done ? <CheckCircle2 className="h-4 w-4 text-success-readable" /> : <Circle className="h-4 w-4" />}
+                                </button>
+                                <div className="min-w-0">
+                                    <p className={`ds-type-body text-foreground [overflow-wrap:anywhere] ${done ? 'line-through opacity-70' : ''}`}>{task.title}</p>
+                                    {task.dueDate && <p className="ds-type-label text-muted-foreground">Prazo: {formatDate(task.dueDate)}</p>}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </div>
+    );
+}
+
+function LeadNotes({ lead, onSaved }: { lead: Lead; onSaved?: (leadId: string, notes: string) => void }) {
+    const [notes, setNotes] = useState(lead.notes || '');
+    const [saving, setSaving] = useState(false);
+    const dirty = notes !== (lead.notes || '');
+    const save = async () => {
+        setSaving(true);
+        try { await saveLeadNotes(lead.id, notes); onSaved?.(lead.id, notes); toast.success('Notas salvas.'); }
+        catch { toast.error('Não foi possível salvar as notas.'); }
+        finally { setSaving(false); }
+    };
+    return (
+        <div className="space-y-2">
+            <label htmlFor="lead-notes" className="sr-only">Notas do lead</label>
+            <Textarea id="lead-notes" rows={10} maxLength={5000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Observações administrativas do atendimento. Não registre informações clínicas." />
+            <div className="flex justify-end">
+                <Button size="sm" onClick={save} disabled={saving || !dirty}>Salvar notas</Button>
+            </div>
+        </div>
+    );
+}

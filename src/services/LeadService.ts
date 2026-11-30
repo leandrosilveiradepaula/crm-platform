@@ -1,6 +1,28 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { Lead } from '@/types/lead';
+import { Lead, LeadTask } from '@/types/lead';
 import { normalizeCasing, normalizeTaxId, normalizePhone, normalizeZip } from '@/lib/string-utils';
+import type { LeadEvent, LeadEventActor, LeadEventKind, LeadMember } from '@/config/lead-journey';
+
+type LeadEventInput = {
+    kind: LeadEventKind; fromStatus?: string | null; toStatus?: string | null; lostReason?: string | null;
+    ownerId?: string | null; actorType?: LeadEventActor; actorId?: string | null;
+};
+
+/** Fields the conversion may copy onto the lead; never identity or tenant columns. */
+export interface LeadDataExport {
+    exportedAt: string;
+    lead: Record<string, unknown>;
+    history: unknown[];
+    tasks: unknown[];
+    appointments: unknown[];
+    conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
+    linked: { deals: number; proposals: number };
+}
+
+const CONVERSION_FIELDS = [
+    'company', 'contact_name', 'email', 'phone', 'cnpj', 'ie', 'zip', 'street', 'number', 'complement',
+    'neighborhood', 'city', 'state', 'interest',
+] as const;
 
 export class LeadService {
     static async getLeads(userId: string, organizationId: string) {
@@ -17,6 +39,7 @@ export class LeadService {
 
     static async createLead(userId: string, organizationId: string, lead: Partial<Lead>) {
         const supabase = createAdminClient();
+        if (lead.owner_id) await LeadService.assertMember(organizationId, lead.owner_id);
         const normalizedLead = {
             ...lead,
             company: normalizeCasing(lead.company, 'name'),
@@ -38,12 +61,34 @@ export class LeadService {
             .single();
 
         if (error) throw new Error('Não foi possível salvar o lead.');
+        await LeadService.recordEvent(organizationId, data.id, { kind: 'created', toStatus: data.status, actorId: userId });
         return data;
+    }
+
+    /**
+     * A lead created by an integration (lead ads, WhatsApp). The external
+     * reference makes a repeated delivery a no-op instead of a second lead.
+     */
+    static async createIntegrationLead(organizationId: string, lead: Partial<Lead>, externalRef: string): Promise<'created' | 'duplicate' | 'failed'> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads')
+            .insert([{ ...lead, organization_id: organizationId, external_ref: externalRef }])
+            .select('id,status').single();
+        if (error) return error.code === '23505' ? 'duplicate' : 'failed';
+        await LeadService.recordEvent(organizationId, data.id, { kind: 'created', toStatus: data.status, actorType: 'integration' });
+        return 'created';
     }
 
     static async updateLead(userId: string, id: string, organizationId: string, updates: Partial<Lead>) {
         const supabase = createAdminClient();
-        const normalizedUpdates = { ...updates };
+        // Tenant and identity columns never come from the caller.
+        const { id: _id, organization_id: _org, created_at: _created, ...rest } = updates;
+        void _id; void _org; void _created;
+        const normalizedUpdates: Partial<Lead> = { ...rest };
+        const touchesStage = Object.prototype.hasOwnProperty.call(rest, 'status');
+        const touchesOwner = Object.prototype.hasOwnProperty.call(rest, 'owner_id');
+        if (touchesOwner && rest.owner_id) await LeadService.assertMember(organizationId, rest.owner_id);
+        const before = touchesStage || touchesOwner ? await LeadService.current(organizationId, id) : null;
         if (updates.company) normalizedUpdates.company = normalizeCasing(updates.company, 'name');
         if (updates.contact_name) normalizedUpdates.contact_name = normalizeCasing(updates.contact_name, 'name');
         if (updates.cnpj) normalizedUpdates.cnpj = normalizeTaxId(updates.cnpj);
@@ -61,6 +106,189 @@ export class LeadService {
             .eq('id', id)
             .eq('organization_id', organizationId);
         if (error) throw new Error('Não foi possível atualizar o lead.');
+        if (before && touchesStage && rest.status && rest.status !== before.status) {
+            await LeadService.recordEvent(organizationId, id, {
+                kind: 'stage', fromStatus: before.status, toStatus: rest.status, lostReason: rest.lost_reason ?? null, actorId: userId,
+            });
+        }
+        if (before && touchesOwner && (rest.owner_id || null) !== (before.owner_id || null)) {
+            await LeadService.recordEvent(organizationId, id, { kind: 'owner', ownerId: rest.owner_id || null, actorId: userId });
+        }
+        return true;
+    }
+
+    // ── Journey history and owner ───────────────────────────────────────────
+
+    private static async current(organizationId: string, leadId: string): Promise<{ status: string; owner_id: string | null }> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads').select('status,owner_id')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !data) throw new Error('Lead não encontrado.');
+        return data as { status: string; owner_id: string | null };
+    }
+
+    /** Throws unless the user is an active member of the organization. */
+    private static async assertMember(organizationId: string, memberId: string) {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('profiles').select('id')
+            .eq('id', memberId).eq('organization_id', organizationId).eq('status', 'active').maybeSingle();
+        if (!data) throw new Error('Responsável inválido.');
+    }
+
+    /** History must not block the change itself; a failed write is logged without data. */
+    static async recordEvent(organizationId: string, leadId: string, event: LeadEventInput) {
+        const supabase = createAdminClient();
+        const { error } = await supabase.from('lead_events').insert([{
+            organization_id: organizationId, lead_id: leadId, kind: event.kind,
+            from_status: event.fromStatus ?? null, to_status: event.toStatus ?? null, lost_reason: event.lostReason ?? null,
+            owner_id: event.ownerId ?? null, actor_type: event.actorType ?? 'user', actor_id: event.actorId ?? null,
+        }]);
+        if (error) console.error('[LeadService] lead event not recorded');
+    }
+
+    static async getLeadEvents(organizationId: string, leadId: string): Promise<LeadEvent[]> {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('lead_events')
+            .select('id,kind,from_status,to_status,lost_reason,owner_id,actor_type,actor_id,created_at')
+            .eq('organization_id', organizationId).eq('lead_id', leadId)
+            .order('created_at', { ascending: false }).limit(200);
+        if (error) throw new Error('Não foi possível carregar o histórico do lead.');
+        type Row = { id: string; kind: LeadEventKind; from_status: string | null; to_status: string | null; lost_reason: string | null; owner_id: string | null; actor_type: LeadEventActor; actor_id: string | null; created_at: string };
+        const rows = (data || []) as Row[];
+        const ids = Array.from(new Set(rows.flatMap((row) => [row.owner_id, row.actor_id]).filter((id): id is string => !!id)));
+        const names = new Map<string, string>();
+        if (ids.length) {
+            const { data: people } = await supabase.from('profiles').select('id,full_name').eq('organization_id', organizationId).in('id', ids);
+            for (const person of (people || []) as Array<{ id: string; full_name: string | null }>) names.set(person.id, person.full_name || 'Usuário');
+        }
+        return rows.map((row) => ({
+            id: row.id, kind: row.kind, fromStatus: row.from_status, toStatus: row.to_status, lostReason: row.lost_reason,
+            ownerName: row.owner_id ? names.get(row.owner_id) || 'Usuário removido' : null,
+            actorType: row.actor_type, actorName: row.actor_id ? names.get(row.actor_id) || null : null,
+            createdAt: row.created_at,
+        }));
+    }
+
+    /** Active members who can own leads. */
+    static async getMembers(organizationId: string): Promise<LeadMember[]> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('profiles').select('id,full_name,email')
+            .eq('organization_id', organizationId).eq('status', 'active').order('full_name', { ascending: true }).limit(500);
+        if (error) throw new Error('Não foi possível carregar a equipe.');
+        return ((data || []) as Array<{ id: string; full_name: string | null; email: string | null }>)
+            .map((row) => ({ id: row.id, name: row.full_name?.trim() || row.email?.split('@')[0] || 'Usuário' }));
+    }
+
+    /**
+     * Rows for the journey indicators: leads that arrived since the cutoff,
+     * their history and member names. Paged, because the API returns at most
+     * 1,000 rows per request.
+     */
+    static async getJourneyReportData(organizationId: string, cutoff: string | null) {
+        const supabase = createAdminClient();
+        const page = 1000, cap = 20_000;
+        const leads: Array<{ id: string; status: string; source: string | null; origin: string | null; owner_id: string | null; lost_reason: string | null; created_at: string }> = [];
+        for (let from = 0; from < cap; from += page) {
+            let query = supabase.from('leads').select('id,status,source,origin,owner_id,lost_reason,created_at')
+                .eq('organization_id', organizationId);
+            if (cutoff) query = query.gte('created_at', cutoff);
+            const { data, error } = await query.order('created_at', { ascending: true }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar os indicadores.');
+            leads.push(...((data || []) as typeof leads));
+            if (!data || data.length < page) break;
+        }
+        const events: Array<{ lead_id: string; kind: string; from_status: string | null; to_status: string | null; created_at: string }> = [];
+        for (let from = 0; from < cap * 5; from += page) {
+            let query = supabase.from('lead_events').select('lead_id,kind,from_status,to_status,created_at')
+                .eq('organization_id', organizationId).in('kind', ['created', 'stage']);
+            if (cutoff) query = query.gte('created_at', cutoff);
+            const { data, error } = await query.order('created_at', { ascending: true }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar os indicadores.');
+            events.push(...((data || []) as typeof events));
+            if (!data || data.length < page) break;
+        }
+        const members = await LeadService.getMembers(organizationId);
+        return { leads, events, members };
+    }
+
+    /**
+     * Everything the CRM keeps about one lead, for a data-subject request
+     * (LGPD): the lead record, its history, tasks and conversations. Tenant
+     * columns are left out; nothing from other leads or organizations.
+     */
+    static async exportLeadData(organizationId: string, leadId: string): Promise<LeadDataExport> {
+        const supabase = createAdminClient();
+        const { data: lead, error } = await supabase
+            .from('leads').select('*').eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !lead) throw new Error('Lead não encontrado.');
+        const { organization_id: _tenant, ...record } = lead as Record<string, unknown>;
+
+        const [events, tasks, appointments, conversations, deals, proposals] = await Promise.all([
+            supabase.from('lead_events').select('kind,from_status,to_status,lost_reason,actor_type,created_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
+            supabase.from('activities').select('title,status,"dueDate",created_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
+            supabase.from('appointments').select('service_name,professional_name,starts_at,ends_at,status,provider,created_at,cancelled_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('starts_at', { ascending: true }).limit(5000),
+            supabase.from('omnichannel_conversations').select('id,channel,contact_name,contact_phone,status,created_at,closed_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
+            supabase.from('deals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
+            supabase.from('proposals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
+        ]);
+        if (events.error || tasks.error || appointments.error || conversations.error) throw new Error('Não foi possível reunir os dados do lead.');
+
+        const conversationRows = (conversations.data || []) as Array<Record<string, unknown> & { id: string }>;
+        const messages: Array<Record<string, unknown> & { conversation_id: string }> = [];
+        if (conversationRows.length) {
+            const page = 1000;
+            for (let from = 0; from < 50_000; from += page) {
+                const { data, error: messageError } = await supabase.from('omnichannel_messages')
+                    .select('conversation_id,sender_type,content,created_at')
+                    .eq('organization_id', organizationId).in('conversation_id', conversationRows.map((row) => row.id))
+                    .order('created_at', { ascending: true }).range(from, from + page - 1);
+                if (messageError) throw new Error('Não foi possível reunir as mensagens do lead.');
+                messages.push(...((data || []) as typeof messages));
+                if (!data || data.length < page) break;
+            }
+        }
+
+        return {
+            exportedAt: new Date().toISOString(),
+            lead: record,
+            history: events.data || [],
+            tasks: tasks.data || [],
+            appointments: appointments.data || [],
+            conversations: conversationRows.map(({ id, ...conversation }) => ({
+                ...conversation,
+                messages: messages.filter((message) => message.conversation_id === id)
+                    .map(({ conversation_id: _conversation, ...message }) => message),
+            })),
+            linked: { deals: deals.count || 0, proposals: proposals.count || 0 },
+        };
+    }
+
+    /**
+     * Erases a lead on a data-subject request (LGPD): its conversations and
+     * messages, its tasks, the CRM's record of its appointments (the official
+     * agenda keeps its own) and the lead itself (history goes with it). Deals and
+     * proposals created from the lead are company records and stay, unlinked.
+     */
+    static async eraseLeadData(organizationId: string, leadId: string) {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const conversations = await supabase.from('omnichannel_conversations').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (conversations.error) throw new Error('Não foi possível excluir as conversas do lead.');
+        const tasks = await supabase.from('activities').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (tasks.error) throw new Error('Não foi possível excluir as tarefas do lead.');
+        const appointments = await supabase.from('appointments').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (appointments.error) throw new Error('Não foi possível excluir os agendamentos do lead.');
+        const lead = await supabase.from('leads').delete()
+            .eq('organization_id', organizationId).eq('id', leadId);
+        if (lead.error) throw new Error('Não foi possível excluir o lead.');
         return true;
     }
 
@@ -75,13 +303,68 @@ export class LeadService {
         return true;
     }
 
+    // ── Lead tasks (activities with lead_id) ────────────────────────────────
+
+    /** Throws unless the lead belongs to the organization. */
+    private static async assertLeadInOrganization(organizationId: string, leadId: string) {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('leads').select('id').eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !data) throw new Error('Lead não encontrado.');
+    }
+
+    static async getLeadTasks(organizationId: string, leadId: string): Promise<LeadTask[]> {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('activities')
+            .select('id,title,status,"dueDate",created_at')
+            .eq('organization_id', organizationId)
+            .eq('lead_id', leadId)
+            .order('created_at', { ascending: false })
+            .limit(100);
+        if (error) throw new Error('Não foi possível carregar as tarefas do lead.');
+        return (data || []).map((row: { id: string; title: string; status: LeadTask['status']; dueDate: string | null; created_at: string }) => ({
+            id: row.id, title: row.title, status: row.status, dueDate: row.dueDate, createdAt: row.created_at,
+        }));
+    }
+
+    static async createLeadTask(userId: string, organizationId: string, leadId: string, title: string, dueDate: string | null) {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const now = new Date().toISOString();
+        const { error } = await supabase.from('activities').insert([{
+            title, type: 'task', status: 'pending', priority: 'medium',
+            "dueDate": dueDate, "assignedTo": userId, lead_id: leadId,
+            organization_id: organizationId, source: 'lead', created_at: now, updated_at: now,
+        }]);
+        if (error) throw new Error('Não foi possível criar a tarefa.');
+        return true;
+    }
+
+    static async setLeadTaskDone(organizationId: string, leadId: string, taskId: string, done: boolean) {
+        await LeadService.assertLeadInOrganization(organizationId, leadId);
+        const supabase = createAdminClient();
+        const { error } = await supabase.from('activities')
+            .update({ status: done ? 'completed' : 'pending', updated_at: new Date().toISOString() })
+            .eq('id', taskId).eq('lead_id', leadId).eq('organization_id', organizationId);
+        if (error) throw new Error('Não foi possível atualizar a tarefa.');
+        return true;
+    }
+
     static async convertLeadToDeal(userId: string, organizationId: string, leadId: string, conversionData: Partial<Lead>) {
         const supabase = createAdminClient();
+
+        const before = await LeadService.current(organizationId, leadId);
+        const allowed: Partial<Lead> = {};
+        for (const field of CONVERSION_FIELDS) {
+            if (Object.prototype.hasOwnProperty.call(conversionData, field)) (allowed as Record<string, unknown>)[field] = conversionData[field];
+        }
 
         // 1. Update Lead Status
         const { error: leadError } = await supabase
             .from('leads')
-            .update({ ...conversionData, status: 'Convertido' })
+            .update({ ...allowed, status: 'Convertido' })
             .eq('id', leadId)
             .eq('organization_id', organizationId);
 
@@ -141,6 +424,10 @@ export class LeadService {
         const { error: dealError } = await supabase.from('deals').insert([dealData]);
         if (dealError) throw new Error('Não foi possível converter o lead.');
 
+        if (before.status !== 'Convertido') {
+            await LeadService.recordEvent(organizationId, leadId, { kind: 'stage', fromStatus: before.status, toStatus: 'Convertido', actorId: userId });
+        }
+        await LeadService.recordEvent(organizationId, leadId, { kind: 'converted', actorId: userId });
         return { success: true };
     }
 }

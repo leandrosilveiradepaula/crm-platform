@@ -8,9 +8,9 @@ import { verifyVercelPreview } from './verify-vercel-preview.mjs';
 const require = createRequire(import.meta.url);
 const REQUIRED_ENV = ['CRM_E2E_BASE_URL', 'CRM_E2E_TEST_TARGET'];
 const defaultRoutes = [
-    '/dashboard', '/pipeline', '/leads', '/contacts', '/customers', '/activities',
+    '/dashboard', '/pipeline', '/leads', '/leads/indicadores', '/contacts', '/customers', '/activities',
     '/contracts', '/proposals', '/products', '/sales', '/sales-orders',
-    '/reports', '/goals', '/goals-commissions', '/automations', '/inbox',
+    '/reports', '/goals', '/goals-commissions', '/automations', '/inbox', '/atendimento',
     '/service-desk', '/service-desk/knowledge', '/integrations', '/settings',
     '/price-lists', '/design-preview',
 ];
@@ -1016,7 +1016,7 @@ async function login(page, baseUrl, account, options = {}) {
                     const audit = await runAxe(page, options.source);
                     if (overflow || audit.violationsCount || audit.incompleteCount) {
                         // Keep the strict fail-closed result, but still audit the
-                        // complete 22-route matrix instead of stopping after login.
+                        // complete 23-route matrix instead of stopping after login.
                         a11yFailureCount += 1;
                         a11yFailedRoutes.add('/login');
                         const finding = {
@@ -1184,6 +1184,19 @@ try {
                                 .waitFor({ state: 'visible', timeout: 12_000 });
                         } catch {
                             throw new Error('LOCAL_QA_FIXTURE_NOT_RENDERED: automations');
+                        }
+                    }
+                    if (local && route === '/atendimento' && profileIndex === 0) {
+                        // Service inbox: the seeded conversation of this tenant renders,
+                        // the other tenant's control conversation never does.
+                        try {
+                            await page.locator('[data-qa-region="service-inbox"]').getByText('Lead Fictício A', { exact: true }).first()
+                                .waitFor({ state: 'visible', timeout: 12_000 });
+                        } catch {
+                            throw new Error('LOCAL_QA_FIXTURE_NOT_RENDERED: atendimento');
+                        }
+                        if (await page.getByText('Conversa Controle Segregação').count() !== 0) {
+                            throw new Error('LOCAL_QA_TENANT_LEAK: atendimento');
                         }
                     }
                     phase = 'base-layout';
@@ -1841,7 +1854,7 @@ try {
                             viewport: viewport.name, theme, sectionNavigation: sectionNavigationStatus,
                         });
                         // Record keyboard failures separately, keeping the rest of
-                        // the 4-profile / 22-route synthetic matrix auditable.
+                        // the 4-profile / 23-route synthetic matrix auditable.
                         let keyboardStatus = 'passed';
                         try {
                             await assertOpportunityDialogKeyboard(page, openDetails);

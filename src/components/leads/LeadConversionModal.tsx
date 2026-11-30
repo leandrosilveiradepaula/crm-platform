@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { ThemeInput, ThemeLabel } from '@/components/ui/theme/ThemeComponents';
@@ -37,12 +38,12 @@ export function LeadConversionModal({ isOpen, onClose, lead }: LeadConversionMod
         e.preventDefault();
         setLoading(true);
         try {
-            await convertLeadToDeal(lead.id, formData);
+            const result = await convertLeadToDeal(lead.id, formData);
+            if (!result.success) { toast.error('error' in result && result.error ? result.error : 'Não foi possível converter o lead.'); return; }
+            toast.success('Lead convertido em cliente e oportunidade.');
             onClose();
-            // Optional: trigger toast
-        } catch (error) {
-            console.error(error);
-            alert('Erro na conversão.');
+        } catch {
+            toast.error('Não foi possível converter o lead.');
         } finally {
             setLoading(false);
         }

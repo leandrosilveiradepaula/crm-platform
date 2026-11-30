@@ -1,0 +1,299 @@
+import { randomBytes } from 'node:crypto';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { normalizePhone } from '@/lib/string-utils';
+import { leadCompanyFor, resolveLeadFunnel } from '@/config/lead-funnel';
+import { buildServiceAgentInstructions } from '@/config/service-agent';
+import {
+    WHATSAPP_GRAPH_VERSION, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
+    phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
+} from '@/config/whatsapp';
+import { ChannelConnectionService } from './ChannelConnectionService';
+import { LeadService } from './LeadService';
+import { SchedulingService } from './SchedulingService';
+import { schedulingAgentNote } from '@/config/scheduling';
+import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
+import { ServiceAgentLlmService } from './ServiceAgentLlmService';
+import { SettingsService } from './SettingsService';
+
+/** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
+export interface WhatsAppProvider {
+    sendText(phoneNumberId: string, accessToken: string, to: string, body: string): Promise<{ id: string }>;
+    fetchNumber(phoneNumberId: string, accessToken: string): Promise<{ displayPhone: string; verifiedName: string }>;
+}
+
+class GraphError extends Error {
+    constructor(public status: number) { super('GRAPH_ERROR'); }
+}
+
+async function graph(path: string, accessToken: string, body?: unknown): Promise<Record<string, unknown>> {
+    const response = await fetch(`https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${accessToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(15_000),
+        cache: 'no-store',
+    });
+    if (!response.ok) throw new GraphError(response.status);
+    return await response.json() as Record<string, unknown>;
+}
+
+export const cloudApiProvider: WhatsAppProvider = {
+    async sendText(phoneNumberId, accessToken, to, body) {
+        const data = await graph(`${encodeURIComponent(phoneNumberId)}/messages`, accessToken, {
+            messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { body, preview_url: false },
+        });
+        const id = Array.isArray(data.messages) ? (data.messages[0] as { id?: unknown })?.id : null;
+        if (typeof id !== 'string') throw new GraphError(502);
+        return { id };
+    },
+    async fetchNumber(phoneNumberId, accessToken) {
+        const data = await graph(`${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, accessToken);
+        return {
+            displayPhone: typeof data.display_phone_number === 'string' ? data.display_phone_number.slice(0, 40) : '',
+            verifiedName: typeof data.verified_name === 'string' ? data.verified_name.slice(0, 120) : '',
+        };
+    },
+};
+
+/** Accepts every message without sending anything anywhere. */
+export const simulatedProvider: WhatsAppProvider = {
+    async sendText() { return { id: `sim.${randomBytes(12).toString('hex')}` }; },
+    async fetchNumber() { return { displayPhone: '+55 11 90000-0000', verifiedName: 'Número de teste' }; },
+};
+
+export function describeWhatsAppError(error: unknown): string {
+    if (error instanceof GraphError) {
+        if (error.status === 400) return 'O WhatsApp recusou o envio. Confira o número e se a conversa está dentro da janela de 24 horas.';
+        if (error.status === 401) return 'O WhatsApp recusou o token. Gere um token permanente de usuário do sistema.';
+        if (error.status === 403) return 'O token não tem permissão para este número.';
+        if (error.status === 404) return 'O WhatsApp não encontrou este número. Confira o ID do número de telefone.';
+        if (error.status === 429) return 'Limite de envio do WhatsApp atingido. Tente mais tarde.';
+        return `O WhatsApp respondeu com erro ${error.status}.`;
+    }
+    return 'Não foi possível falar com o WhatsApp agora. Tente de novo.';
+}
+
+type ConversationRow = {
+    id: string; lead_id: string | null; handled_by: string | null; status: string | null; external_id: string | null;
+    unread_count: number | null; is_simulated: boolean; last_inbound_at: string | null; channel: string;
+};
+const CONVERSATION = 'id,lead_id,handled_by,status,external_id,unread_count,is_simulated,last_inbound_at,channel';
+
+export type InboundResult = { conversationId: string; leadCreated: boolean; duplicate: boolean; handledBy: 'agent' | 'human' };
+
+/**
+ * WhatsApp in the service inbox. A contact's first message opens a lead in
+ * the first Kanban column (with the ad it came from) and a conversation;
+ * later messages continue them. Replies go out through the Cloud API, or
+ * through the simulator for conversations it created. Every statement is
+ * keyed by organization: the admin client bypasses RLS.
+ */
+export class WhatsAppService {
+    private static async conversationFor(organizationId: string, externalId: string): Promise<ConversationRow | null> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('omnichannel_conversations').select(CONVERSATION)
+            .eq('organization_id', organizationId).eq('channel', 'whatsapp').eq('external_id', externalId).maybeSingle();
+        return (data as ConversationRow | null) ?? null;
+    }
+
+    /** The lead of this number: the one it opened before, or a new one in the first column. */
+    private static async leadFor(organizationId: string, inbound: WhatsAppInbound, externalRef: string): Promise<{ id: string | null; created: boolean }> {
+        const supabase = createAdminClient();
+        const existing = await supabase.from('leads').select('id').eq('organization_id', organizationId).eq('external_ref', externalRef).maybeSingle();
+        if (existing.data) return { id: (existing.data as { id: string }).id, created: false };
+
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const name = inbound.name || 'Contato do WhatsApp';
+        const origin = whatsappLeadOrigin(inbound.referral);
+        const outcome = await LeadService.createIntegrationLead(organizationId, {
+            contact_name: name,
+            company: leadCompanyFor(funnel.contactModel, { contact_name: name, company: null }) || name,
+            email: '',
+            phone: normalizePhone(phoneFromWaId(inbound.waId)) || phoneFromWaId(inbound.waId),
+            status: funnel.stages[0].key,
+            ...origin,
+        }, externalRef);
+        const lead = await supabase.from('leads').select('id').eq('organization_id', organizationId).eq('external_ref', externalRef).maybeSingle();
+        return { id: (lead.data as { id: string } | null)?.id ?? null, created: outcome === 'created' };
+    }
+
+    /** One incoming message. Delivered twice, it is stored once. */
+    static async receive(organizationId: string, inbound: WhatsAppInbound, options: { simulated?: boolean } = {}): Promise<InboundResult> {
+        const supabase = createAdminClient();
+        const simulated = Boolean(options.simulated);
+        const externalId = simulated ? `sim:${inbound.waId}` : inbound.waId;
+        let conversation = await WhatsAppService.conversationFor(organizationId, externalId);
+        let leadCreated = false;
+
+        if (!conversation) {
+            const lead = await WhatsAppService.leadFor(organizationId, inbound, `whatsapp:${externalId}`);
+            leadCreated = lead.created;
+            const { data, error } = await supabase.from('omnichannel_conversations').insert([{
+                organization_id: organizationId, channel: 'whatsapp', external_id: externalId, lead_id: lead.id,
+                contact_name: inbound.name, contact_phone: normalizePhone(phoneFromWaId(inbound.waId)) || inbound.waId,
+                handled_by: 'agent', status: 'active', unread_count: 0, is_simulated: simulated,
+                last_message_at: inbound.timestamp, last_inbound_at: inbound.timestamp,
+            }]).select(CONVERSATION).single();
+            if (error) {
+                // Two deliveries raced: the other one created it.
+                conversation = await WhatsAppService.conversationFor(organizationId, externalId);
+                if (!conversation) throw new Error('Não foi possível abrir a conversa.');
+            } else {
+                conversation = data as ConversationRow;
+            }
+        }
+
+        const message = await supabase.from('omnichannel_messages').insert([{
+            organization_id: organizationId, conversation_id: conversation.id, direction: 'inbound',
+            sender_type: 'contact', content: inbound.text, external_id: inbound.messageId,
+            metadata: inbound.referral ? { referral: inbound.referral } : {}, created_at: inbound.timestamp,
+        }]);
+        const handledBy = conversation.handled_by === 'human' ? 'human' : 'agent';
+        if (message.error) {
+            if (message.error.code === '23505') return { conversationId: conversation.id, leadCreated, duplicate: true, handledBy };
+            throw new Error('Não foi possível registrar a mensagem.');
+        }
+        await supabase.from('omnichannel_conversations').update({
+            last_message_at: inbound.timestamp, last_inbound_at: inbound.timestamp,
+            unread_count: Math.max(0, conversation.unread_count || 0) + 1,
+            ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
+        }).eq('id', conversation.id).eq('organization_id', organizationId);
+        if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
+        return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy };
+    }
+
+    /** Delivery receipts update the message, never its content. */
+    static async applyStatus(organizationId: string, status: WhatsAppStatus) {
+        const supabase = createAdminClient();
+        await supabase.from('omnichannel_messages').update({
+            metadata: { status: status.status }, ...(status.status === 'read' ? { read_at: new Date().toISOString() } : {}),
+        }).eq('organization_id', organizationId).eq('external_id', status.messageId).eq('direction', 'outbound');
+    }
+
+    private static async conversation(organizationId: string, conversationId: string): Promise<ConversationRow> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('omnichannel_conversations').select(CONVERSATION)
+            .eq('id', conversationId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !data) throw new Error('Conversa não encontrada.');
+        return data as ConversationRow;
+    }
+
+    /** Sends through the simulator or the organization's Cloud API number. */
+    private static async deliver(organizationId: string, conversation: ConversationRow, text: string): Promise<{ id: string }> {
+        if (!conversation.external_id) throw new Error('NO_RECIPIENT');
+        if (conversation.is_simulated) return simulatedProvider.sendText('', '', conversation.external_id, text);
+        const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
+        const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
+        if (!row?.external_id || !row.enabled || !accessToken) throw new Error('NOT_CONNECTED');
+        return cloudApiProvider.sendText(row.external_id, accessToken, conversation.external_id, text);
+    }
+
+    private static async storeOutbound(organizationId: string, conversationId: string, senderType: 'human' | 'agent', senderId: string | null, text: string, externalId: string) {
+        const supabase = createAdminClient();
+        const now = new Date().toISOString();
+        const { data, error } = await supabase.from('omnichannel_messages').insert([{
+            organization_id: organizationId, conversation_id: conversationId, direction: 'outbound', sender_type: senderType,
+            sender_id: senderId, content: text, external_id: externalId, metadata: { status: 'sent' }, created_at: now,
+        }]).select('id,created_at').single();
+        if (error || !data) throw new Error('Mensagem enviada, mas não registrada.');
+        await supabase.from('omnichannel_conversations').update({ last_message_at: now }).eq('id', conversationId).eq('organization_id', organizationId);
+        return data as { id: string; created_at: string };
+    }
+
+    private static async systemLine(organizationId: string, conversationId: string, content: string) {
+        const supabase = createAdminClient();
+        await supabase.from('omnichannel_messages').insert([{
+            organization_id: organizationId, conversation_id: conversationId, direction: 'outbound', sender_type: 'system', content,
+        }]);
+    }
+
+    /** A team member writes to the contact. Outside the 24-hour window WhatsApp only takes templates. */
+    static async sendTeamReply(organizationId: string, conversationId: string, userId: string, body: string):
+        Promise<{ ok: true; id: string; createdAt: string } | { ok: false; message: string }> {
+        const text = cleanOutgoingText(body);
+        if (!text) return { ok: false, message: 'Escreva a mensagem.' };
+        const conversation = await WhatsAppService.conversation(organizationId, conversationId);
+        if (conversation.channel !== 'whatsapp') return { ok: false, message: 'Esta conversa não é do WhatsApp.' };
+        if (!isInsideCustomerWindow(conversation.last_inbound_at)) {
+            return { ok: false, message: 'Já passaram 24 horas da última mensagem do contato. O WhatsApp só aceita modelos aprovados fora dessa janela.' };
+        }
+        let sent: { id: string };
+        try { sent = await WhatsAppService.deliver(organizationId, conversation, text); } catch (error) {
+            if (error instanceof Error && error.message === 'NOT_CONNECTED') return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
+            return { ok: false, message: describeWhatsAppError(error) };
+        }
+        const stored = await WhatsAppService.storeOutbound(organizationId, conversationId, 'human', userId, text, sent.id);
+        return { ok: true, id: stored.id, createdAt: stored.created_at };
+    }
+
+    private static async handToTeam(organizationId: string, conversationId: string, reason: string) {
+        const supabase = createAdminClient();
+        await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'pending' })
+            .eq('id', conversationId).eq('organization_id', organizationId);
+        await WhatsAppService.systemLine(organizationId, conversationId, reason);
+    }
+
+    /**
+     * The assistant answers the latest contact message when it holds the
+     * conversation. It hands over when it decides to, and when it cannot
+     * answer (no AI key, provider error), so the contact is never left alone.
+     */
+    static async agentReply(organizationId: string, conversationId: string): Promise<'replied' | 'handed_over' | 'skipped'> {
+        const conversation = await WhatsAppService.conversation(organizationId, conversationId);
+        if (conversation.handled_by === 'human' || conversation.status === 'closed') return 'skipped';
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('omnichannel_messages').select('sender_type,content,created_at')
+            .eq('organization_id', organizationId).eq('conversation_id', conversationId)
+            .order('created_at', { ascending: false }).limit(40);
+        const history = agentConversation(((data || []) as { sender_type: string; content: string | null }[]).reverse()
+            .map((row) => ({ senderType: row.sender_type, content: row.content || '' })));
+        if (!history) return 'skipped';
+
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const [settings, org, documents, scheduling] = await Promise.all([
+            SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic'),
+            SettingsService.getOrgSettings(organizationId).catch(() => null),
+            ServiceAgentDocumentService.enabledContents(organizationId),
+            SchedulingService.settings(organizationId),
+        ]);
+        const tools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
+        const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
+            + '\n\n' + whatsappAgentNote(tools ? schedulingAgentNote(scheduling) : null);
+        const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
+        if (!answer.ok) {
+            await WhatsAppService.handToTeam(organizationId, conversationId, `O assistente não conseguiu responder (${answer.message}) e passou a conversa para a equipe.`);
+            return 'handed_over';
+        }
+        const { text, handoff } = splitAgentReply(answer.text);
+        if (text) {
+            try {
+                const sent = await WhatsAppService.deliver(organizationId, conversation, cleanOutgoingText(text));
+                await WhatsAppService.storeOutbound(organizationId, conversationId, 'agent', null, cleanOutgoingText(text), sent.id);
+            } catch {
+                await WhatsAppService.handToTeam(organizationId, conversationId, 'A resposta do assistente não pôde ser enviada pelo WhatsApp. A conversa passou para a equipe.');
+                return 'handed_over';
+            }
+        }
+        if (handoff) {
+            await WhatsAppService.handToTeam(organizationId, conversationId, 'O assistente passou a conversa para a equipe.');
+            return 'handed_over';
+        }
+        return 'replied';
+    }
+
+    /** One real request to Meta with the saved token: reads the number's name. */
+    static async testConnection(organizationId: string) {
+        const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
+        const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
+        if (!row?.external_id || !accessToken) return { ok: false, message: 'Salve o ID do número e o token antes de testar.' };
+        let result: { ok: boolean; message: string; displayName?: string | null };
+        try {
+            const number = await cloudApiProvider.fetchNumber(row.external_id, accessToken);
+            result = { ok: true, message: 'Conexão funcionando.', displayName: [number.verifiedName, number.displayPhone].filter(Boolean).join(' · ') || null };
+        } catch (error) {
+            result = { ok: false, message: describeWhatsAppError(error) };
+        }
+        await ChannelConnectionService.recordTest(organizationId, 'whatsapp', result);
+        return result;
+    }
+}

@@ -3,6 +3,8 @@ export const PUBLIC_PATHS = new Set([
     '/auth/callback',
     '/api/auth/logout',
     '/api/proposals/sign',
+    // Provider webhooks authenticate each delivery by signature, not by session.
+    '/api/webhooks/whatsapp',
 ]);
 
 export const PUBLIC_PATTERNS = [

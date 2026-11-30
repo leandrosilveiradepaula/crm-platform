@@ -3,8 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
+import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
+import { ServiceAgentLlmService } from '@/services/ServiceAgentLlmService';
+import { SERVICE_AGENT_TEST_NOTE, isServiceAgentLlmEffort, isServiceAgentLlmModel, looksLikeAnthropicKey, sanitizeServiceAgentTestMessages } from '../../../config/service-agent-llm';
+import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../../../config/service-agent';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
+import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
@@ -89,6 +94,130 @@ export async function saveVocabularySettings(settings: VocabularySettings) {
     const { organizationId } = await requireAuditedAdminAction('vocabulary.save');
     const result = await SettingsService.saveVocabularySettings(organizationId, settings);
     if (result.success) revalidatePath('/', 'layout');
+    return result;
+}
+
+// ─── LEAD FUNNEL ─────────────────────────────────────────────────────────────
+
+export async function getLeadFunnelSettings() {
+    const { organizationId } = await requireSessionContext();
+    return await SettingsService.getLeadFunnelSettings(organizationId);
+}
+
+export async function saveLeadFunnelSettings(settings: LeadFunnelSettings) {
+    const { organizationId } = await requireAuditedAdminAction('lead_funnel.save');
+    const result = await SettingsService.saveLeadFunnelSettings(organizationId, settings);
+    if (result.success) {
+        revalidatePath('/settings');
+        revalidatePath('/leads');
+    }
+    return result;
+}
+
+// ─── VIRTUAL ASSISTANT ───────────────────────────────────────────────────────
+
+/** Health rules start on when the organization uses a health-care lead funnel. */
+export async function getServiceAgentSettings() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    return await SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic');
+}
+
+export async function getServiceAgentDocuments() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return await ServiceAgentDocumentService.list(organizationId);
+}
+
+/** Use or stop using a document; files are added through /api/assistant/documents. */
+export async function setServiceAgentDocumentEnabled(id: string, enabled: boolean) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.documents.manage');
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || typeof enabled !== 'boolean') return { success: false as const, error: 'Pedido inválido.' };
+    try {
+        await ServiceAgentDocumentService.setEnabled(organizationId, id, enabled);
+        return { success: true as const };
+    } catch {
+        return { success: false as const, error: 'Não foi possível atualizar o documento.' };
+    }
+}
+
+export async function deleteServiceAgentDocument(id: string) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.documents.manage');
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return { success: false as const, error: 'Pedido inválido.' };
+    try {
+        await ServiceAgentDocumentService.remove(organizationId, id);
+        return { success: true as const };
+    } catch {
+        return { success: false as const, error: 'Não foi possível remover o documento.' };
+    }
+}
+
+/** AI provider connection; the key itself never comes back to the browser. */
+export async function getServiceAgentLlm() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return await ServiceAgentLlmService.getView(organizationId);
+}
+
+export async function saveServiceAgentLlm(input: { model: string; effort: string; apiKey?: string }) {
+    const { organizationId, userId } = await requireAuditedAdminAction('service_agent.llm.manage');
+    const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
+    if (!isServiceAgentLlmModel('anthropic', input?.model) || !isServiceAgentLlmEffort(input?.effort)) {
+        return { success: false as const, error: 'Modelo ou nível de esforço inválido.' };
+    }
+    if (apiKey && !looksLikeAnthropicKey(apiKey)) {
+        return { success: false as const, error: 'A chave não parece uma chave da Anthropic (começa com sk-ant-).' };
+    }
+    try {
+        await ServiceAgentLlmService.save(organizationId, userId, { model: input.model, effort: input.effort, apiKey: apiKey || null });
+        return { success: true as const, value: await ServiceAgentLlmService.getView(organizationId) };
+    } catch (error) {
+        const notReady = error instanceof Error && error.message === 'SECRET_BOX_NOT_CONFIGURED';
+        return { success: false as const, error: notReady ? 'O servidor ainda não tem a chave de criptografia (CRM_SECRETS_KEY).' : 'Não foi possível salvar a conexão com a IA.' };
+    }
+}
+
+export async function removeServiceAgentLlmKey() {
+    const { organizationId, userId } = await requireAuditedAdminAction('service_agent.llm.manage');
+    try {
+        await ServiceAgentLlmService.removeKey(organizationId, userId);
+        return { success: true as const, value: await ServiceAgentLlmService.getView(organizationId) };
+    } catch {
+        return { success: false as const, error: 'Não foi possível remover a chave.' };
+    }
+}
+
+export async function testServiceAgentLlm() {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.llm.manage');
+    const result = await ServiceAgentLlmService.test(organizationId);
+    return { ...result, value: await ServiceAgentLlmService.getView(organizationId) };
+}
+
+/**
+ * Test conversation: the configuration on screen (saved or not), the
+ * documents in use and the saved key answer one message. Nothing is stored
+ * and the assistant has no access to the agenda yet.
+ */
+export async function testServiceAgentConversation(settings: unknown, messages: unknown) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.test');
+    const conversation = sanitizeServiceAgentTestMessages(messages);
+    if (!conversation) return { ok: false as const, message: 'Conversa inválida. Recomece o teste.' };
+    try {
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const [org, documents] = await Promise.all([
+            SettingsService.getOrgSettings(organizationId).catch(() => null),
+            ServiceAgentDocumentService.enabledContents(organizationId),
+        ]);
+        const config = sanitizeServiceAgentSettings(settings, funnel.preset === 'psychology_clinic');
+        const instructions = buildServiceAgentInstructions(config, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + SERVICE_AGENT_TEST_NOTE;
+        return await ServiceAgentLlmService.reply(organizationId, instructions, conversation);
+    } catch {
+        return { ok: false as const, message: 'Não foi possível testar agora.' };
+    }
+}
+
+export async function saveServiceAgentSettings(settings: unknown) {
+    const { organizationId } = await requireAuditedAdminAction('service_agent.save');
+    const result = await SettingsService.saveServiceAgentSettings(organizationId, settings);
+    if (result.success) revalidatePath('/settings');
     return result;
 }
 

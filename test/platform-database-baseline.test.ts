@@ -18,6 +18,16 @@ const originAlignment = [
     '20261029000000_platform_align_with_origin_schema.sql',
     '20261029000100_platform_restore_origin_routines.sql',
 ];
+// Product changes made in the destination, after the origin alignment.
+const platformProduct = [
+    '20261129000000_platform_lead_journey.sql',
+    '20261129000100_platform_service_inbox.sql',
+    '20261129000200_platform_service_agent_documents.sql',
+    '20261129000300_platform_service_agent_llm.sql',
+    '20261130000000_platform_lead_events.sql',
+    '20261201000000_platform_channel_connections.sql',
+    '20261202000000_platform_appointments.sql',
+];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
     '20261026204000_platform_untracked_email_templates.sql',
@@ -52,7 +62,7 @@ describe('platform database baseline', () => {
             expect(actual, name).toBe(ADAPTED_HISTORICAL[name]?.adapted ?? hash);
             if (ADAPTED_HISTORICAL[name]) expect(hash, name).toBe(ADAPTED_HISTORICAL[name].source);
         }
-        expect(files).toHaveLength(75 + reconstruction.length + 1 + originAlignment.length); // + legacy seed cleanup
+        expect(files).toHaveLength(75 + reconstruction.length + 1 + originAlignment.length + platformProduct.length); // + legacy seed cleanup
     });
 
     it('orders reconstruction migrations before the authoritative tenant RLS', () => {
@@ -81,7 +91,7 @@ describe('platform database baseline', () => {
         const name = '20261028000000_platform_remove_legacy_seed_rows.sql';
         // Runs after every historical/reconstruction migration; only the origin
         // alignment migrations (no seed rows) may follow it.
-        expect(files.slice(files.indexOf(name) + 1)).toEqual(originAlignment);
+        expect(files.slice(files.indexOf(name) + 1)).toEqual([...originAlignment, ...platformProduct]);
         const sql = readFileSync(`${dir}/${name}`, 'utf8');
         expect(sql).toContain('FROM public.profiles WHERE organization_id = legacy');
         expect(sql).not.toMatch(/\b(INSERT|UPDATE|ALTER|GRANT|CREATE POLICY|DROP)\b/);

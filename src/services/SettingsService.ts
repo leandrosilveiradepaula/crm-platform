@@ -1,5 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
+import { sanitizeLeadFunnelSettings, type LeadFunnelSettings, type StoredLeadFunnelSettings } from '../config/lead-funnel';
+import { SERVICE_AGENT_SETTINGS_KEY, sanitizeServiceAgentSettings, type ServiceAgentSettings } from '../config/service-agent';
 
 export interface PipelineStage {
     id: string;
@@ -88,6 +90,63 @@ export class SettingsService {
             }, { onConflict: 'organization_id,key' });
 
         if (error) return { success: false, error: 'Não foi possível salvar o vocabulário da organização.' };
+        return { success: true, value };
+    }
+
+    /** Lead funnel (Kanban columns of Leads), sanitized; never throws. */
+    static async getLeadFunnelSettings(organizationId: string): Promise<StoredLeadFunnelSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', 'lead_funnel')
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+
+        return sanitizeLeadFunnelSettings(error || !data ? null : data.value);
+    }
+
+    /** Virtual assistant configuration; health rules default on for health-care funnels. */
+    static async getServiceAgentSettings(organizationId: string, healthModeDefault = false): Promise<ServiceAgentSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', SERVICE_AGENT_SETTINGS_KEY)
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+        return sanitizeServiceAgentSettings(error || !data ? null : data.value, healthModeDefault);
+    }
+
+    static async saveServiceAgentSettings(organizationId: string, settings: unknown) {
+        const supabase = createAdminClient();
+        const value = sanitizeServiceAgentSettings(settings);
+        const { error } = await supabase
+            .from('app_settings')
+            .upsert({
+                key: SERVICE_AGENT_SETTINGS_KEY,
+                value,
+                organization_id: organizationId,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'organization_id,key' });
+
+        if (error) return { success: false as const, error: 'Não foi possível salvar o assistente virtual.' };
+        return { success: true as const, value };
+    }
+
+    static async saveLeadFunnelSettings(organizationId: string, settings: LeadFunnelSettings) {
+        const supabase = createAdminClient();
+        const value = sanitizeLeadFunnelSettings(settings);
+        const { error } = await supabase
+            .from('app_settings')
+            .upsert({
+                key: 'lead_funnel',
+                value,
+                organization_id: organizationId,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'organization_id,key' });
+
+        if (error) return { success: false, error: 'Não foi possível salvar o funil de leads.' };
         return { success: true, value };
     }
 

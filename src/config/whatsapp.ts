@@ -1,0 +1,200 @@
+/**
+ * WhatsApp Business Platform (Cloud API): pure helpers for the webhook
+ * payload, the lead origin of click-to-WhatsApp ads and the 24-hour customer
+ * service window. The server verifies signatures and talks to Meta; nothing
+ * here touches the network.
+ */
+
+/** Graph API version used for WhatsApp; review when Meta retires it. */
+export const WHATSAPP_GRAPH_VERSION = 'v21.0';
+export const WHATSAPP_WEBHOOK_PATH = '/api/webhooks/whatsapp';
+export const WHATSAPP_LIMITS = { bodyBytes: 512 * 1024, messages: 50, text: 4096, history: 30 } as const;
+/** Free-form replies are allowed for 24 hours after the contact's last message. */
+export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** The assistant ends a reply with this tag to hand the conversation to the team. */
+export const AGENT_HANDOFF_TAG = '[[PASSAR_PARA_EQUIPE]]';
+
+/** Click-to-WhatsApp ad data sent with the first message (Meta's `referral`). */
+export interface WhatsAppReferral {
+    sourceUrl: string | null;
+    sourceId: string | null;
+    sourceType: string | null;
+    headline: string | null;
+    body: string | null;
+    ctwaClid: string | null;
+}
+
+export interface WhatsAppInbound {
+    waId: string;
+    name: string | null;
+    messageId: string;
+    timestamp: string;
+    text: string;
+    referral: WhatsAppReferral | null;
+}
+
+export interface WhatsAppStatus { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed' }
+
+export interface WhatsAppDelivery { phoneNumberId: string; inbound: WhatsAppInbound[]; statuses: WhatsAppStatus[] }
+
+const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const clean = (value: unknown, max: number): string | null => {
+    if (typeof value !== 'string') return null;
+    const text = value.replace(/\u0000/g, '').trim().slice(0, max);
+    return text || null;
+};
+const digits = (value: unknown, max = 20): string | null =>
+    typeof value === 'string' && new RegExp(`^\\d{6,${max}}$`).test(value) ? value : null;
+
+const MEDIA_LABELS: Record<string, string> = {
+    image: '[Imagem]', audio: '[Áudio]', video: '[Vídeo]', document: '[Documento]', sticker: '[Figurinha]',
+    location: '[Localização]', contacts: '[Contato compartilhado]',
+};
+
+/** What the team reads for one incoming message; media is named until attachments exist. */
+function messageText(message: Record<string, unknown>): string {
+    const type = typeof message.type === 'string' ? message.type : '';
+    if (type === 'text') return clean(record(message.text).body, WHATSAPP_LIMITS.text) || '';
+    if (type === 'button') return clean(record(message.button).text, 500) || '[Botão]';
+    if (type === 'interactive') {
+        const interactive = record(message.interactive);
+        return clean(record(interactive.button_reply).title, 500) || clean(record(interactive.list_reply).title, 500) || '[Resposta]';
+    }
+    if (MEDIA_LABELS[type]) {
+        const caption = clean(record(message[type]).caption, 1000);
+        return caption ? `${MEDIA_LABELS[type]} ${caption}` : MEDIA_LABELS[type];
+    }
+    return '[Mensagem não suportada]';
+}
+
+function referralOf(value: unknown): WhatsAppReferral | null {
+    const raw = record(value);
+    if (!Object.keys(raw).length) return null;
+    return {
+        sourceUrl: clean(raw.source_url, 500),
+        sourceId: clean(raw.source_id, 64),
+        sourceType: clean(raw.source_type, 20),
+        headline: clean(raw.headline, 200),
+        body: clean(raw.body, 500),
+        ctwaClid: clean(raw.ctwa_clid, 200),
+    };
+}
+
+/** Messages and delivery statuses of one webhook delivery, grouped by business number. */
+export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
+    const body = record(payload);
+    if (body.object !== 'whatsapp_business_account' || !Array.isArray(body.entry)) return [];
+    const deliveries = new Map<string, WhatsAppDelivery>();
+    let count = 0;
+    for (const entry of body.entry) {
+        const changes = record(entry).changes;
+        if (!Array.isArray(changes)) continue;
+        for (const change of changes) {
+            const row = record(change);
+            if (row.field !== 'messages') continue;
+            const value = record(row.value);
+            const phoneNumberId = digits(record(value.metadata).phone_number_id, 32);
+            if (!phoneNumberId) continue;
+            const delivery = deliveries.get(phoneNumberId) || { phoneNumberId, inbound: [], statuses: [] };
+            deliveries.set(phoneNumberId, delivery);
+            const names = new Map<string, string>();
+            for (const contact of Array.isArray(value.contacts) ? value.contacts : []) {
+                const waId = digits(record(contact).wa_id);
+                const name = clean(record(record(contact).profile).name, 120);
+                if (waId && name) names.set(waId, name);
+            }
+            for (const item of Array.isArray(value.messages) ? value.messages : []) {
+                const message = record(item);
+                const waId = digits(message.from);
+                const messageId = clean(message.id, 200);
+                if (!waId || !messageId || count >= WHATSAPP_LIMITS.messages) continue;
+                count++;
+                const seconds = Number(message.timestamp);
+                delivery.inbound.push({
+                    waId, name: names.get(waId) || null, messageId,
+                    timestamp: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : new Date().toISOString(),
+                    text: messageText(message),
+                    referral: referralOf(message.referral),
+                });
+            }
+            for (const item of Array.isArray(value.statuses) ? value.statuses : []) {
+                const status = record(item);
+                const messageId = clean(status.id, 200);
+                const state = status.status;
+                if (messageId && (state === 'sent' || state === 'delivered' || state === 'read' || state === 'failed')) {
+                    delivery.statuses.push({ messageId, status: state });
+                }
+            }
+        }
+    }
+    return [...deliveries.values()];
+}
+
+/** Lead fields for the origin: the ad the person clicked, or plain WhatsApp. */
+export function whatsappLeadOrigin(referral: WhatsAppReferral | null) {
+    if (!referral) return { source: 'WhatsApp', utm_source: 'whatsapp', utm_medium: null, utm_campaign: null, utm_content: null };
+    const url = referral.sourceUrl?.toLowerCase() || '';
+    const network = url.includes('instagram.com') ? 'Instagram' : url.includes('facebook.com') || url.includes('fb.me') ? 'Facebook' : 'Anúncio';
+    return {
+        source: network,
+        utm_source: network === 'Anúncio' ? 'meta' : network.toLowerCase(),
+        utm_medium: referral.sourceType === 'post' ? 'post_to_whatsapp' : 'click_to_whatsapp',
+        utm_campaign: referral.headline,
+        utm_content: referral.sourceId ? `${referral.sourceType === 'post' ? 'post' : 'ad'}:${referral.sourceId}` : null,
+    };
+}
+
+/** Brazilian numbers arrive as 55 + DDD + number; keep the national part. */
+export function phoneFromWaId(waId: string): string {
+    return /^55\d{10,11}$/.test(waId) ? waId.slice(2) : waId;
+}
+
+/** Inside the 24-hour window the team may write freely; outside, only approved templates. */
+export function isInsideCustomerWindow(lastInboundAt: string | null, now = Date.now()): boolean {
+    if (!lastInboundAt) return false;
+    const at = Date.parse(lastInboundAt);
+    return Number.isFinite(at) && now - at < WHATSAPP_WINDOW_MS;
+}
+
+export function cleanOutgoingText(value: unknown): string {
+    return typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, WHATSAPP_LIMITS.text) : '';
+}
+
+/** Splits the assistant's answer into the text to send and whether it hands over. */
+export function splitAgentReply(text: string): { text: string; handoff: boolean } {
+    const handoff = text.includes(AGENT_HANDOFF_TAG);
+    return { text: text.split(AGENT_HANDOFF_TAG).join('').trim(), handoff };
+}
+
+/**
+ * Rules added to the assistant's instructions when it answers on WhatsApp.
+ * With a scheduling note the assistant books through its tools; without one
+ * it collects the request and hands it to the team.
+ */
+export function whatsappAgentNote(schedulingNote: string | null = null): string {
+    return [
+        'Você está respondendo no WhatsApp. Escreva mensagens curtas, em texto simples, sem títulos nem tabelas.',
+        schedulingNote || 'Você ainda não consulta nem altera a agenda: para marcar, remarcar ou cancelar, colete o pedido e passe para a equipe.',
+        `Quando precisar passar a conversa para a equipe (pedido do contato, assunto fora do que sabe, ${schedulingNote ? 'remarcação, cancelamento' : 'agendamento'}, reclamação ou sinal de risco), escreva a sua última mensagem ao contato e termine com ${AGENT_HANDOFF_TAG}.`,
+    ].join('\n');
+}
+
+/**
+ * Conversation history for the assistant: contact messages are the user
+ * turns; assistant and team replies are the assistant turns. Notes and
+ * system lines are left out. Starts and ends with the contact, alternating.
+ */
+export function agentConversation(messages: { senderType: string; content: string }[]): { role: 'user' | 'assistant'; content: string }[] | null {
+    const turns: { role: 'user' | 'assistant'; content: string }[] = [];
+    for (const message of messages.slice(-WHATSAPP_LIMITS.history)) {
+        const role = message.senderType === 'contact' ? 'user' : message.senderType === 'agent' || message.senderType === 'human' ? 'assistant' : null;
+        const content = message.content.trim();
+        if (!role || !content) continue;
+        const last = turns[turns.length - 1];
+        if (last?.role === role) last.content = `${last.content}\n${content}`;
+        else turns.push({ role, content });
+    }
+    while (turns[0]?.role === 'assistant') turns.shift();
+    return turns.length && turns[turns.length - 1].role === 'user' ? turns : null;
+}
