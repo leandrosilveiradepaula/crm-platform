@@ -15,6 +15,7 @@ export interface LeadDataExport {
     history: unknown[];
     tasks: unknown[];
     appointments: unknown[];
+    teamMessages: unknown[];
     conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
     linked: { deals: number; proposals: number };
 }
@@ -253,12 +254,22 @@ export class LeadService {
             }
         }
 
+        let teamMessages: unknown[] = [];
+        if (conversationRows.length) {
+            const { data, error: teamError } = await supabase.from('team_messages').select('content,created_at')
+                .eq('organization_id', organizationId).in('conversation_id', conversationRows.map((row) => row.id))
+                .order('created_at', { ascending: true }).limit(5000);
+            if (teamError) throw new Error('Não foi possível reunir as mensagens da equipe sobre o lead.');
+            teamMessages = data || [];
+        }
+
         return {
             exportedAt: new Date().toISOString(),
             lead: record,
             history: events.data || [],
             tasks: tasks.data || [],
             appointments: appointments.data || [],
+            teamMessages,
             conversations: conversationRows.map(({ id, ...conversation }) => ({
                 ...conversation,
                 messages: messages.filter((message) => message.conversation_id === id)
@@ -270,13 +281,21 @@ export class LeadService {
 
     /**
      * Erases a lead on a data-subject request (LGPD): its conversations and
-     * messages, its tasks, the CRM's record of its appointments (the official
+     * messages (and team chat messages about them), its tasks, the CRM's record of its appointments (the official
      * agenda keeps its own) and the lead itself (history goes with it). Deals and
      * proposals created from the lead are company records and stay, unlinked.
      */
     static async eraseLeadData(organizationId: string, leadId: string) {
         await LeadService.assertLeadInOrganization(organizationId, leadId);
         const supabase = createAdminClient();
+        const { data: owned } = await supabase.from('omnichannel_conversations').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        const ownedIds = ((owned || []) as { id: string }[]).map((row) => row.id);
+        if (ownedIds.length) {
+            const team = await supabase.from('team_messages').delete()
+                .eq('organization_id', organizationId).in('conversation_id', ownedIds);
+            if (team.error) throw new Error('Não foi possível excluir as mensagens da equipe sobre o lead.');
+        }
         const conversations = await supabase.from('omnichannel_conversations').delete()
             .eq('organization_id', organizationId).eq('lead_id', leadId);
         if (conversations.error) throw new Error('Não foi possível excluir as conversas do lead.');

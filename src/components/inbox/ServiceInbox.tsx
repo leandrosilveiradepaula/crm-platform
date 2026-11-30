@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, Bot, CalendarPlus, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, Inbox, Layers, MessageCircle, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowLeft, Bot, CalendarPlus, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, Inbox, Layers, MessageCircle, MessagesSquare, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -12,9 +12,10 @@ import {
 } from '@/app/(dashboard)/atendimento/actions';
 import { isInsideCustomerWindow } from '@/config/whatsapp';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { TeamChat } from '@/components/inbox/TeamChat';
 import {
     INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
-    countInboxViews, filterInboxConversations, inboxQueues,
+    DEFAULT_INBOX_SLA_MINUTES, countInboxViews, filterInboxConversations, formatWaiting, inboxQueues, inboxSlaState,
     type InboxConversation, type InboxMessage, type InboxView,
 } from '@/config/service-inbox';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
@@ -48,9 +49,15 @@ interface ServiceInboxProps {
     userId: string;
     userName?: string | null;
     funnel: LeadFunnel;
+    /** Minutes a contact may wait for the team before the conversation is late. */
+    slaMinutes?: number;
+    /** Server time of the first render; the clock ticks on from it. */
+    serverNow?: string;
 }
 
-export function ServiceInbox({ initialConversations, userId, userName, funnel }: ServiceInboxProps) {
+type SlaState = { minutes: number; late: boolean } | null;
+
+export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow }: ServiceInboxProps) {
     const [conversations, setConversations] = useState(initialConversations);
     const [view, setView] = useState<InboxView>('all');
     const [queue, setQueue] = useState<string | null>(null);
@@ -58,11 +65,35 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [messages, setMessages] = useState<Record<string, InboxMessage[]>>({});
     const [loadingId, setLoadingId] = useState<string | null>(null);
+    const [now, setNow] = useState(() => (serverNow ? Date.parse(serverNow) : 0));
+    const [onlyLate, setOnlyLate] = useState(false);
+    const [chatOpen, setChatOpen] = useState(false);
+    const [chatAttached, setChatAttached] = useState<{ id: string; contactName: string } | null>(null);
+
+    // Waiting times tick every 30 seconds; the list itself refreshes every minute.
+    useEffect(() => {
+        let ticks = 0;
+        const timer = window.setInterval(() => {
+            setNow(Date.now());
+            ticks++;
+            if (ticks % 2 === 0) {
+                getInboxConversations().then((list) => {
+                    setConversations(list.conversations.map((item) => (item.id === selectedRef.current ? { ...item, unreadCount: 0 } : item)));
+                }).catch(() => undefined);
+            }
+        }, 30_000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     const counts = useMemo(() => countInboxViews(conversations, userId), [conversations, userId]);
     const queues = useMemo(() => inboxQueues(conversations), [conversations]);
-    const visible = useMemo(() => filterInboxConversations(conversations, { view, queue, search, userId }), [conversations, view, queue, search, userId]);
+    const sla = useMemo(() => new Map(conversations.map((conversation) => [conversation.id, now ? inboxSlaState(conversation, now, slaMinutes) : null])), [conversations, now, slaMinutes]);
+    const lateCount = useMemo(() => [...sla.values()].filter((state) => state?.late).length, [sla]);
+    const visible = useMemo(() => filterInboxConversations(conversations, { view, queue, search, userId })
+        .filter((conversation) => !onlyLate || sla.get(conversation.id)?.late), [conversations, view, queue, search, userId, onlyLate, sla]);
     const selected = selectedId ? conversations.find((conversation) => conversation.id === selectedId) || null : null;
+    const selectedRef = useRef<string | null>(null);
+    useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
 
     const patch = (id: string, changes: Partial<InboxConversation>) =>
         setConversations((current) => current.map((conversation) => (conversation.id === id ? { ...conversation, ...changes } : conversation)));
@@ -162,8 +193,25 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
         if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
     };
 
+    const toolbar = (
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+            <TeamChat
+                userId={userId}
+                userName={userName ?? null}
+                open={chatOpen}
+                onOpenChange={setChatOpen}
+                attached={chatAttached}
+                onClearAttached={() => setChatAttached(null)}
+                onOpenConversation={(id) => { const target = conversations.find((item) => item.id === id); if (target) void openConversation(target); else toast.error('Esta conversa não está mais na lista.'); }}
+            />
+        </div>
+    );
+    const askTeam = (conversation: InboxConversation) => { setChatAttached({ id: conversation.id, contactName: conversation.contactName }); setChatOpen(true); };
+
     if (conversations.length === 0) {
         return (
+            <>
+            {toolbar}
             <section data-qa-region="service-inbox" aria-label="Central de atendimento" className="flex min-h-[var(--ds-inbox-min-height)] flex-col items-center justify-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
                 <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><MessageCircle aria-hidden="true" className="h-6 w-6" /></span>
                 <h2 className="ds-type-section-title font-semibold text-foreground">Nenhuma conversa ainda</h2>
@@ -174,10 +222,13 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                     Para testar antes de conectar, use o simulador em <Link href="/settings?tab=channels" className="font-medium text-primary underline-offset-4 hover:underline">Configurações, Canais</Link>.
                 </p>
             </section>
+            </>
         );
     }
 
     return (
+        <>
+        {toolbar}
         <section
             data-qa-region="service-inbox"
             aria-label="Central de atendimento"
@@ -245,6 +296,21 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                             {queues.map((item) => <option key={item} value={item}>{item}</option>)}
                         </ThemeSelect>
                     </div>
+                    {(lateCount > 0 || onlyLate) && (
+                        <button
+                            type="button"
+                            aria-pressed={onlyLate}
+                            onClick={() => setOnlyLate((value) => !value)}
+                            className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] border px-3 py-2 text-left ds-type-label ${onlyLate ? 'border-destructive bg-destructive-subtle text-destructive-readable' : 'border-border bg-destructive-subtle text-destructive-readable hover:border-destructive'}`}
+                        >
+                            <AlarmClock aria-hidden="true" className="h-4 w-4 shrink-0" />
+                            <span className="min-w-0 flex-1">
+                                <strong className="font-semibold">{lateCount === 1 ? '1 conversa atrasada' : `${lateCount} conversas atrasadas`}</strong>
+                                {` · mais de ${slaMinutes} min esperando a equipe`}
+                            </span>
+                            <span className="shrink-0 font-medium underline underline-offset-4">{onlyLate ? 'Ver todas' : 'Ver só estas'}</span>
+                        </button>
+                    )}
                     <div className="relative">
                         <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <ThemeInput aria-label="Buscar conversas" placeholder="Buscar por nome, telefone ou mensagem" value={search} onChange={(event) => setSearch(event.target.value)} className="h-10 w-full pl-9" />
@@ -253,7 +319,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                 <ul aria-label={`${INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
                     {visible.map((conversation) => (
                         <li key={conversation.id}>
-                            <ConversationRow conversation={conversation} active={conversation.id === selectedId} onOpen={openConversation} />
+                            <ConversationRow conversation={conversation} active={conversation.id === selectedId} onOpen={openConversation} sla={sla.get(conversation.id) ?? null} />
                         </li>
                     ))}
                     {visible.length === 0 && <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">Nenhuma conversa nesta caixa.</li>}
@@ -278,6 +344,8 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                         onReply={sendReply}
                         onSimulate={simulateContact}
                         onScheduled={refresh}
+                        onAskTeam={askTeam}
+                        sla={sla.get(selected.id) ?? null}
                     />
                 ) : (
                     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -288,10 +356,21 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel }:
                 )}
             </div>
         </section>
+        </>
     );
 }
 
-function ConversationRow({ conversation, active, onOpen }: { conversation: InboxConversation; active: boolean; onOpen: (conversation: InboxConversation) => void }) {
+function WaitingBadge({ state }: { state: SlaState }) {
+    if (!state) return null;
+    return (
+        <span className={`flex items-center gap-1 rounded-full px-1.5 ${state.late ? 'bg-destructive-subtle font-semibold text-destructive-readable' : 'bg-warning-subtle text-warning-readable'}`}>
+            <AlarmClock aria-hidden="true" className="h-3 w-3" />
+            {state.late ? `Atrasada · ${formatWaiting(state.minutes)}` : `Esperando ${formatWaiting(state.minutes)}`}
+        </span>
+    );
+}
+
+function ConversationRow({ conversation, active, onOpen, sla }: { conversation: InboxConversation; active: boolean; onOpen: (conversation: InboxConversation) => void; sla: SlaState }) {
     const channel = INBOX_CHANNEL_LABELS[conversation.channel];
     return (
         <button
@@ -315,7 +394,7 @@ function ConversationRow({ conversation, active, onOpen }: { conversation: Inbox
                         {conversation.handledBy === 'agent' ? <Bot aria-hidden="true" className="h-3 w-3" /> : <Users aria-hidden="true" className="h-3 w-3" />}
                         {conversation.handledBy === 'agent' ? 'Assistente' : 'Equipe'}
                     </span>
-                    {conversation.status === 'pending' && <span className="rounded-full bg-warning-subtle px-1.5 text-warning-readable">Aguardando</span>}
+                    {sla ? <WaitingBadge state={sla} /> : conversation.status === 'pending' && <span className="rounded-full bg-warning-subtle px-1.5 text-warning-readable">Aguardando</span>}
                     {conversation.assignedName && <span className="truncate text-muted-foreground">{conversation.assignedName}</span>}
                     {conversation.unreadCount > 0 && (
                         <span className="ml-auto rounded-full bg-primary px-1.5 font-semibold text-primary-foreground">
@@ -342,11 +421,13 @@ interface ConversationPaneProps {
     onReply: (conversation: InboxConversation, text: string) => Promise<boolean>;
     onSimulate: (conversation: InboxConversation, text: string) => Promise<boolean>;
     onScheduled: (conversation: InboxConversation) => void;
+    onAskTeam: (conversation: InboxConversation) => void;
+    sla: SlaState;
 }
 
 type ComposerMode = 'reply' | 'note' | 'contact';
 
-function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onScheduled }: ConversationPaneProps) {
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onScheduled, onAskTeam, sla }: ConversationPaneProps) {
     const [scheduling, setScheduling] = useState(false);
     const canReply = conversation.channel === 'whatsapp';
     const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
@@ -414,6 +495,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             <span>Responde agora: <strong className="font-semibold text-foreground">{INBOX_HANDLER_LABELS[conversation.handledBy]}</strong></span>
                             <span>Responsável: <strong className="font-semibold text-foreground">{conversation.assignedName || 'ninguém'}</strong></span>
                             <span>{INBOX_STATUS_LABELS[conversation.status]}</span>
+                            <WaitingBadge state={sla} />
                             {conversation.lead && (
                                 <Link href={`/leads?lead=${conversation.lead.id}`} className="focus-ring rounded-[var(--radius-control)] font-medium text-primary underline-offset-4 hover:underline">
                                     Lead: {leadStageLabel(funnel, conversation.lead.status)}
@@ -441,6 +523,9 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             <CalendarPlus className="h-4 w-4" /> Agendar
                         </Button>
                     )}
+                    <Button type="button" size="sm" variant="outline" onClick={() => onAskTeam(conversation)}>
+                        <MessagesSquare className="h-4 w-4" /> Pedir ajuda
+                    </Button>
                     <Button type="button" size="sm" variant="outline" onClick={() => onStatus(conversation, closed ? 'active' : 'closed')}>
                         {closed ? <RotateCcw className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
                         {closed ? 'Reabrir' : 'Encerrar'}

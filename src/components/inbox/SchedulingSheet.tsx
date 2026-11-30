@@ -144,6 +144,7 @@ function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, o
                                             {item.serviceName} · {item.professionalName}
                                             {item.status === 'cancelled' ? ' · Cancelado' : Date.parse(item.end) <= loadedAt ? ' · Passou' : ''}
                                             {item.bookedBy === 'agent' ? ' · pelo assistente' : ''}
+                                            {item.contactConfirmed ? ' · Contato confirmou' : item.reminder === 'sent' ? ' · Lembrete enviado' : item.reminder === 'failed' ? ' · Lembrete não enviado' : ''}
                                         </p>
                                         {upcoming.includes(item) && (confirmCancel === item.id ? (
                                             <div className="mt-2 flex flex-wrap items-center gap-2">

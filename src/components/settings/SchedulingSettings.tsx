@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { CalendarClock, Clock, Loader2, Plus, Save, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { BellRing, CalendarClock, Clock, Loader2, Plus, Save, Send, Stethoscope, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -9,9 +9,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
-import { saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
+import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
-    DEFAULT_SCHEDULING_SETTINGS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
+    DEFAULT_SCHEDULING_SETTINGS, REMINDER_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
     schedulingIssues, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
@@ -43,6 +43,8 @@ function Block({ id, icon: Icon, title, description, children }: { id: string; i
 export function SchedulingSettings({ initial, canManage }: { initial: Settings | null; canManage: boolean }) {
     const [settings, setSettings] = useState<Settings>(initial ?? DEFAULT_SCHEDULING_SETTINGS);
     const [saving, setSaving] = useState(false);
+    const [running, setRunning] = useState(false);
+    const [saved, setSaved] = useState(initial ?? DEFAULT_SCHEDULING_SETTINGS);
     const issues = useMemo(() => schedulingIssues(settings), [settings]);
     const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
@@ -83,7 +85,19 @@ export function SchedulingSettings({ initial, canManage }: { initial: Settings |
         setSaving(false);
         if (!result.success) { toast.error(result.error); return; }
         setSettings(result.value);
+        setSaved(result.value);
         toast.success('Agenda salva.');
+    };
+    const setReminder = (patch: Partial<Settings['reminder']>) => update({ reminder: { ...settings.reminder, ...patch } });
+    const runReminders = async () => {
+        setRunning(true);
+        const result = await runSchedulingReminders();
+        setRunning(false);
+        if (!result.success) { toast.error(result.error); return; }
+        const { sent, failed } = result.value;
+        if (!sent && !failed) toast.info('Nenhum lembrete pendente agora.');
+        else if (failed) toast.error(`${sent} lembrete(s) enviado(s), ${failed} não enviado(s). O motivo aparece na conversa.`);
+        else toast.success(`${sent} lembrete(s) enviado(s).`);
     };
 
     return (
@@ -228,6 +242,48 @@ export function SchedulingSettings({ initial, canManage }: { initial: Settings |
                         </p>
                     </div>
                     <Switch id="scheduling-agent-book" aria-describedby="scheduling-agent-book-help" checked={settings.agentCanBook} onCheckedChange={(checked) => update({ agentCanBook: checked })} />
+                </div>
+            </Block>
+
+            <Block id="scheduling-reminder" icon={BellRing} title="Lembrete antes do horário" description="Mensagem automática pelo WhatsApp. O contato confirma respondendo CONFIRMO, e a confirmação aparece na conversa.">
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="scheduling-reminder-on" className="ds-type-body font-medium text-foreground">Enviar lembrete</Label>
+                        <p id="scheduling-reminder-help" className="text-metadata-ui text-muted-foreground">
+                            Dentro das 24 horas da última mensagem do contato vai como texto. Fora delas, o WhatsApp só aceita um modelo aprovado pela Meta.
+                        </p>
+                    </div>
+                    <Switch id="scheduling-reminder-on" aria-describedby="scheduling-reminder-help" checked={settings.reminder.enabled} onCheckedChange={(checked) => setReminder({ enabled: checked })} />
+                </div>
+                {settings.reminder.enabled && (
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="scheduling-reminder-hours" className={labelClass}>Quando</Label>
+                            <ThemeSelect id="scheduling-reminder-hours" value={String(settings.reminder.hoursBefore)} onChange={(event) => setReminder({ hoursBefore: Number(event.target.value) })} className="h-10 w-full">
+                                {REMINDER_HOURS.map((hours) => <option key={hours} value={hours}>{`${hours} horas antes`}</option>)}
+                            </ThemeSelect>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="scheduling-reminder-template" className={labelClass}>Modelo aprovado (opcional)</Label>
+                            <Input id="scheduling-reminder-template" value={settings.reminder.templateName || ''} placeholder="lembrete_consulta" aria-describedby="scheduling-reminder-template-help"
+                                onChange={(event) => setReminder({ templateName: event.target.value.trim().toLowerCase() || null })} />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="scheduling-reminder-language" className={labelClass}>Idioma do modelo</Label>
+                            <Input id="scheduling-reminder-language" value={settings.reminder.templateLanguage} placeholder="pt_BR" onChange={(event) => setReminder({ templateLanguage: event.target.value.trim() })} />
+                        </div>
+                        <p id="scheduling-reminder-template-help" className="text-metadata-ui text-muted-foreground sm:col-span-3">
+                            Nome do modelo criado no WhatsApp Manager, com três valores no corpo: serviço, profissional, data e hora. Sem modelo, o lembrete só sai para quem escreveu nas últimas 24 horas.
+                        </p>
+                    </div>
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="outline" size="sm" onClick={runReminders} disabled={running || !saved.reminder.enabled}>
+                        {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar lembretes pendentes agora
+                    </Button>
+                    <span className="text-metadata-ui text-muted-foreground">
+                        {saved.reminder.enabled ? 'Com o agendador do servidor ligado, o envio é automático.' : 'Ligue e salve o lembrete para enviar.'}
+                    </span>
                 </div>
             </Block>
 

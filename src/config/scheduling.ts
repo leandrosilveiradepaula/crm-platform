@@ -36,6 +36,21 @@ export interface SchedulingSettings {
     horizonDays: number;
     /** The assistant may search and book on its own; otherwise it hands scheduling to the team. */
     agentCanBook: boolean;
+    /** Reminder sent to the contact before the appointment. */
+    reminder: ReminderSettings;
+}
+
+export const REMINDER_HOURS = [2, 12, 24, 48] as const;
+export interface ReminderSettings {
+    enabled: boolean;
+    hoursBefore: number;
+    /**
+     * Approved WhatsApp message template used when the contact's 24-hour
+     * window is closed. Its body takes three values: service, professional
+     * and date/time, in that order.
+     */
+    templateName: string | null;
+    templateLanguage: string;
 }
 
 const WORKDAY: TimeInterval[] = [{ start: '08:00', end: '12:00' }, { start: '13:00', end: '18:00' }];
@@ -48,6 +63,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     minNoticeHours: 2,
     horizonDays: 14,
     agentCanBook: false,
+    reminder: { enabled: false, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' },
 }) as SchedulingSettings;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -81,6 +97,18 @@ function cleanIntervals(value: unknown): TimeInterval[] {
         if (out.length < SCHEDULING_LIMITS.intervalsPerDay) out.push(item);
     }
     return out;
+}
+
+function sanitizeReminder(input: unknown): ReminderSettings {
+    const raw = record(input);
+    const template = typeof raw.templateName === 'string' ? raw.templateName.trim().toLowerCase() : '';
+    const language = typeof raw.templateLanguage === 'string' ? raw.templateLanguage.trim() : '';
+    return {
+        enabled: raw.enabled === true,
+        hoursBefore: REMINDER_HOURS.includes(raw.hoursBefore as typeof REMINDER_HOURS[number]) ? raw.hoursBefore as number : 24,
+        templateName: /^[a-z0-9_]{1,512}$/.test(template) ? template : null,
+        templateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : 'pt_BR',
+    };
 }
 
 export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
@@ -117,6 +145,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         minNoticeHours: int(raw.minNoticeHours, 0, SCHEDULING_LIMITS.maxNoticeHours, DEFAULT_SCHEDULING_SETTINGS.minNoticeHours),
         horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
         agentCanBook: raw.agentCanBook === true,
+        reminder: sanitizeReminder(raw.reminder),
     };
 }
 
@@ -296,6 +325,26 @@ export interface AppointmentView {
     status: AppointmentStatus;
     isSimulated: boolean;
     bookedBy: 'user' | 'agent';
+    reminder: 'sent' | 'failed' | null;
+    contactConfirmed: boolean;
+}
+
+/** Reminder text, also used inside the 24-hour window instead of the template. */
+export function reminderMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
+    return `Olá! Lembrete do seu horário: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}. Responda CONFIRMO para confirmar ou escreva aqui se precisar remarcar.`;
+}
+
+/** Values of the approved template body, in order: service, professional, date/time. */
+export function reminderTemplateValues(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string[] {
+    return [item.serviceName, item.professionalName, formatSlotTime(item.start, timeZone)];
+}
+
+/** A short contact answer that confirms attendance ("Confirmo", "sim, confirmado"). */
+export function isAttendanceConfirmation(text: string): boolean {
+    const value = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!value || value.length > 40) return false;
+    if (/\b(nao|cancel|remarc|desmarc)/.test(value)) return false;
+    return /^(sim )?(confirmo|confirmado|confirmada|confirmar|confirmando|confirmadissimo|ok confirmo|sim)( sim)?( obrigad[oa])?$/.test(value);
 }
 
 /** System line written in the conversation when a booking is confirmed or cancelled. */

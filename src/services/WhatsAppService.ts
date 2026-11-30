@@ -19,6 +19,8 @@ import { SettingsService } from './SettingsService';
 export interface WhatsAppProvider {
     sendText(phoneNumberId: string, accessToken: string, to: string, body: string): Promise<{ id: string }>;
     fetchNumber(phoneNumberId: string, accessToken: string): Promise<{ displayPhone: string; verifiedName: string }>;
+    /** Approved template, the only kind of message WhatsApp takes outside the 24-hour window. */
+    sendTemplate(phoneNumberId: string, accessToken: string, to: string, template: { name: string; language: string; values: string[] }): Promise<{ id: string }>;
 }
 
 class GraphError extends Error {
@@ -46,6 +48,18 @@ export const cloudApiProvider: WhatsAppProvider = {
         if (typeof id !== 'string') throw new GraphError(502);
         return { id };
     },
+    async sendTemplate(phoneNumberId, accessToken, to, template) {
+        const data = await graph(`${encodeURIComponent(phoneNumberId)}/messages`, accessToken, {
+            messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template',
+            template: {
+                name: template.name, language: { code: template.language },
+                components: [{ type: 'body', parameters: template.values.map((text) => ({ type: 'text', text: text.slice(0, 1000) })) }],
+            },
+        });
+        const id = Array.isArray(data.messages) ? (data.messages[0] as { id?: unknown })?.id : null;
+        if (typeof id !== 'string') throw new GraphError(502);
+        return { id };
+    },
     async fetchNumber(phoneNumberId, accessToken) {
         const data = await graph(`${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, accessToken);
         return {
@@ -58,6 +72,7 @@ export const cloudApiProvider: WhatsAppProvider = {
 /** Accepts every message without sending anything anywhere. */
 export const simulatedProvider: WhatsAppProvider = {
     async sendText() { return { id: `sim.${randomBytes(12).toString('hex')}` }; },
+    async sendTemplate() { return { id: `sim.${randomBytes(12).toString('hex')}` }; },
     async fetchNumber() { return { displayPhone: '+55 11 90000-0000', verifiedName: 'Número de teste' }; },
 };
 
@@ -159,6 +174,7 @@ export class WhatsAppService {
             ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
         }).eq('id', conversation.id).eq('organization_id', organizationId);
         if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
+        await SchedulingService.noteContactReply(organizationId, conversation.id, inbound.text).catch(() => false);
         return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy };
     }
 
@@ -188,12 +204,12 @@ export class WhatsAppService {
         return cloudApiProvider.sendText(row.external_id, accessToken, conversation.external_id, text);
     }
 
-    private static async storeOutbound(organizationId: string, conversationId: string, senderType: 'human' | 'agent', senderId: string | null, text: string, externalId: string) {
+    private static async storeOutbound(organizationId: string, conversationId: string, senderType: 'human' | 'agent', senderId: string | null, text: string, externalId: string, extra: Record<string, unknown> = {}) {
         const supabase = createAdminClient();
         const now = new Date().toISOString();
         const { data, error } = await supabase.from('omnichannel_messages').insert([{
             organization_id: organizationId, conversation_id: conversationId, direction: 'outbound', sender_type: senderType,
-            sender_id: senderId, content: text, external_id: externalId, metadata: { status: 'sent' }, created_at: now,
+            sender_id: senderId, content: text, external_id: externalId, metadata: { status: 'sent', ...extra }, created_at: now,
         }]).select('id,created_at').single();
         if (error || !data) throw new Error('Mensagem enviada, mas não registrada.');
         await supabase.from('omnichannel_conversations').update({ last_message_at: now }).eq('id', conversationId).eq('organization_id', organizationId);
@@ -224,6 +240,39 @@ export class WhatsAppService {
         }
         const stored = await WhatsAppService.storeOutbound(organizationId, conversationId, 'human', userId, text, sent.id);
         return { ok: true, id: stored.id, createdAt: stored.created_at };
+    }
+
+    /**
+     * A message the CRM sends on its own (appointment reminder). Inside the
+     * 24-hour window it goes as text; outside, only as the approved template,
+     * and without one it is not sent. Simulated conversations never leave.
+     */
+    static async sendAutomated(organizationId: string, conversationId: string,
+        message: { text: string; template: { name: string; language: string; values: string[] } | null; kind: 'reminder' }):
+        Promise<{ ok: true } | { ok: false; message: string }> {
+        const text = cleanOutgoingText(message.text);
+        if (!text) return { ok: false, message: 'Mensagem vazia.' };
+        const conversation = await WhatsAppService.conversation(organizationId, conversationId);
+        if (conversation.channel !== 'whatsapp' || !conversation.external_id) return { ok: false, message: 'A conversa não é do WhatsApp.' };
+        const inside = isInsideCustomerWindow(conversation.last_inbound_at);
+        let sent: { id: string };
+        try {
+            if (conversation.is_simulated) sent = await simulatedProvider.sendText('', '', conversation.external_id, text);
+            else {
+                const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
+                const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
+                if (!row?.external_id || !row.enabled || !accessToken) return { ok: false, message: 'O WhatsApp da organização não está conectado.' };
+                if (inside) sent = await cloudApiProvider.sendText(row.external_id, accessToken, conversation.external_id, text);
+                else if (message.template) sent = await cloudApiProvider.sendTemplate(row.external_id, accessToken, conversation.external_id, message.template);
+                else return { ok: false, message: 'Já passaram 24 horas da última mensagem do contato e não há modelo aprovado configurado.' };
+            }
+        } catch (error) {
+            return { ok: false, message: describeWhatsAppError(error) };
+        }
+        await WhatsAppService.storeOutbound(organizationId, conversationId, 'agent', null, text, sent.id, {
+            automation: message.kind, ...(!conversation.is_simulated && !inside ? { template: message.template?.name } : {}),
+        });
+        return { ok: true };
     }
 
     private static async handToTeam(organizationId: string, conversationId: string, reason: string) {

@@ -121,6 +121,8 @@ describe('Assistant scheduling', () => {
         expect(tools).toMatch(/!settings\.agentCanBook/);
         // Every statement is keyed by organization.
         for (const match of service.matchAll(/from\('(appointments|leads|omnichannel_conversations|app_settings)'\)[\s\S]*?;/g)) {
+            // The scheduler reads every organization's agenda settings, then works per organization.
+            if (match[0].includes("select('organization_id,value')")) continue;
             if (match[0].includes('.insert(') || match[0].includes('.upsert(')) expect(match[0]).toMatch(/organization_id/);
             else expect(match[0]).toMatch(/\.eq\('organization_id', organizationId\)/);
         }
@@ -144,5 +146,49 @@ describe('Assistant scheduling', () => {
         const settingsActions = read('src/app/(dashboard)/settings/scheduling-actions.ts');
         expect(settingsActions).toMatch(/requireAuditedAdminAction\('scheduling\.save'\)/);
         expect(read('src/lib/admin-audit.ts')).toMatch(/'scheduling\.save': 'settings:manage_organization'/);
+    });
+});
+
+describe('Appointment reminders', () => {
+    it('keeps reminder settings in safe values', async () => {
+        const { sanitizeSchedulingSettings: clean } = await import('../src/config/scheduling');
+        expect(clean({ reminder: { enabled: true, hoursBefore: 24, templateName: ' Lembrete_Consulta ', templateLanguage: 'pt_BR' } }).reminder)
+            .toEqual({ enabled: true, hoursBefore: 24, templateName: 'lembrete_consulta', templateLanguage: 'pt_BR' });
+        expect(clean({ reminder: { enabled: 'yes', hoursBefore: 7, templateName: 'bad name!', templateLanguage: 'portuguese' } }).reminder)
+            .toEqual({ enabled: false, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' });
+    });
+
+    it('recognizes a short confirmation and nothing that asks to change', async () => {
+        const { isAttendanceConfirmation } = await import('../src/config/scheduling');
+        for (const text of ['Confirmo', 'confirmo!', 'Sim', 'sim, confirmado', 'CONFIRMADA', 'Confirmo, obrigada']) expect(isAttendanceConfirmation(text), text).toBe(true);
+        for (const text of ['Não confirmo', 'quero remarcar', 'preciso cancelar', 'confirmo que não vou', 'Oi', '']) expect(isAttendanceConfirmation(text), text).toBe(false);
+    });
+
+    it('writes the reminder and the template values in the organization time zone', async () => {
+        const { reminderMessage, reminderTemplateValues } = await import('../src/config/scheduling');
+        const item = { start: '2025-12-01T12:00:00.000Z', serviceName: 'Avaliação inicial', professionalName: 'Ana Lima' };
+        expect(reminderMessage(item, 'America/Sao_Paulo')).toMatch(/Avaliação inicial com Ana Lima, seg\. 1 de dez\. às 09:00\. Responda CONFIRMO/);
+        expect(reminderTemplateValues(item, 'America/Sao_Paulo')).toEqual(['Avaliação inicial', 'Ana Lima', 'seg. 1 de dez. às 09:00']);
+    });
+
+    it('claims each reminder before sending and uses the template only outside the window', () => {
+        const service = read('src/services/SchedulingService.ts');
+        const send = service.slice(service.indexOf('static async sendReminders('), service.indexOf('static async sendAllReminders('));
+        expect(send).toMatch(/\.is\('reminder_sent_at', null\)\.select\('id'\)/);
+        expect(send.indexOf("reminder_status: 'sending'")).toBeLessThan(send.indexOf('WhatsAppService.sendAutomated('));
+        const whatsapp = read('src/services/WhatsAppService.ts');
+        const automated = whatsapp.slice(whatsapp.indexOf('static async sendAutomated('), whatsapp.indexOf('private static async handToTeam('));
+        expect(automated).toMatch(/if \(conversation\.is_simulated\) sent = await simulatedProvider/);
+        expect(automated).toMatch(/if \(inside\) sent = await cloudApiProvider\.sendText[\s\S]*else if \(message\.template\) sent = await cloudApiProvider\.sendTemplate/);
+        expect(whatsapp).toMatch(/SchedulingService\.noteContactReply\(organizationId, conversation\.id, inbound\.text\)/);
+    });
+
+    it('opens the scheduler route only with its secret, compared in constant time', () => {
+        const route = read('src/app/api/cron/appointment-reminders/route.ts');
+        expect(route).toMatch(/process\.env\.CRON_SECRET/);
+        expect(route).toMatch(/secret\.length < 16/);
+        expect(route).toMatch(/timingSafeEqual/);
+        expect(read('.env.example')).toMatch(/^CRON_SECRET=$/m);
+        expect(read('supabase/migrations/20261203000000_platform_appointment_reminders.sql')).toMatch(/idx_appointments_reminder_due/);
     });
 });
