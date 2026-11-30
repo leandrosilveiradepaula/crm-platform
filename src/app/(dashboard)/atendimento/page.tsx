@@ -21,7 +21,7 @@ export default async function ServiceInboxPage() {
                 description="Conversas dos leads em um só lugar: o assistente virtual responde primeiro e a equipe assume quando precisar."
             />
             {typeof inbox === 'object' ? (
-                <ServiceInbox initialConversations={inbox.conversations} userId={inbox.userId} userName={inbox.userName} funnel={funnel} />
+                <ServiceInbox initialConversations={inbox.conversations} userId={inbox.userId} userName={inbox.userName} funnel={funnel} slaMinutes={inbox.slaMinutes} serverNow={inbox.serverNow} />
             ) : (
                 <p role="status" className="rounded-[var(--radius-panel)] border border-border bg-card p-6 ds-type-body text-muted-foreground">
                     {inbox === 'forbidden'

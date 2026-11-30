@@ -54,6 +54,8 @@ export interface InboxConversation {
     lastInboundAt: string | null;
     /** Created by the WhatsApp simulator: replies are never sent out. */
     isSimulated: boolean;
+    /** Since when the contact waits for the team; null when the team answered or does not hold it. */
+    waitingSince: string | null;
 }
 
 export interface InboxMessage {
@@ -140,4 +142,62 @@ export function cleanInboxNote(value: unknown): string | null {
     if (typeof value !== 'string') return null;
     const text = value.trim();
     return text.length > 0 && text.length <= 2000 ? text : null;
+}
+
+// ── Response time (SLA) ─────────────────────────────────────────────────────
+
+export const INBOX_SLA_SETTINGS_KEY = 'service_inbox';
+export const INBOX_SLA_OPTIONS = [5, 10, 15, 30, 60, 120] as const;
+export const DEFAULT_INBOX_SLA_MINUTES = 15;
+
+export interface InboxSlaSettings { responseMinutes: number }
+
+export function sanitizeInboxSla(input: unknown): InboxSlaSettings {
+    const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+    const minutes = raw.responseMinutes;
+    return { responseMinutes: INBOX_SLA_OPTIONS.includes(minutes as typeof INBOX_SLA_OPTIONS[number]) ? minutes as number : DEFAULT_INBOX_SLA_MINUTES };
+}
+
+/**
+ * Since when the contact waits for the team, from the latest messages
+ * (newest first, notes left out). The clock starts at the contact's first
+ * message after the team's last reply, or later, at the handover line that
+ * gave the conversation to the team. A team reply stops it.
+ */
+export function waitingSinceFrom(
+    messages: { senderType: string; createdAt: string }[], conversation: { handledBy: InboxHandler; status: InboxStatus },
+): string | null {
+    if (conversation.handledBy !== 'human' || conversation.status === 'closed') return null;
+    let oldestContact: string | null = null;
+    let handover: string | null = null;
+    for (const message of messages) {
+        if (message.senderType === 'human') break;
+        if (message.senderType === 'system' && !handover) {
+            // Contact messages after the latest handover line start the clock themselves.
+            if (oldestContact) return oldestContact;
+            handover = message.createdAt;
+        }
+        if (message.senderType === 'contact') {
+            if (handover) return handover;
+            oldestContact = message.createdAt;
+        }
+    }
+    return oldestContact;
+}
+
+/** Minutes the contact has waited and whether that passed the organization's limit. */
+export function inboxSlaState(conversation: { waitingSince: string | null }, now: number, limitMinutes: number): { minutes: number; late: boolean } | null {
+    if (!conversation.waitingSince) return null;
+    const at = Date.parse(conversation.waitingSince);
+    if (!Number.isFinite(at)) return null;
+    const minutes = Math.max(0, Math.floor((now - at) / 60_000));
+    return { minutes, late: minutes >= limitMinutes };
+}
+
+export function formatWaiting(minutes: number): string {
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+    const days = Math.floor(hours / 24);
+    return `${days} ${days === 1 ? 'dia' : 'dias'}`;
 }

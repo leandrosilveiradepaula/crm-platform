@@ -15,13 +15,14 @@ type Result<T = undefined> = { success: true; data?: T } | { success: false; err
 
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
 
-export async function getInboxConversations(): Promise<{ conversations: InboxConversation[]; userId: string; userName: string | null }> {
+export async function getInboxConversations(): Promise<{ conversations: InboxConversation[]; userId: string; userName: string | null; slaMinutes: number; serverNow: string }> {
     const { userId, organizationId } = await requirePermission('leads:edit');
-    const [conversations, userName] = await Promise.all([
+    const [conversations, userName, sla] = await Promise.all([
         InboxService.listConversations(organizationId),
         InboxService.memberName(organizationId, userId),
+        InboxService.slaSettings(organizationId),
     ]);
-    return { conversations, userId, userName };
+    return { conversations, userId, userName, slaMinutes: sla.responseMinutes, serverNow: new Date().toISOString() };
 }
 
 export async function getInboxMessages(conversationId: string): Promise<Result<InboxMessage[]>> {

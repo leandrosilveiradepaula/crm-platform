@@ -3,8 +3,10 @@ export const PUBLIC_PATHS = new Set([
     '/auth/callback',
     '/api/auth/logout',
     '/api/proposals/sign',
-    // Provider webhooks authenticate each delivery by signature, not by session.
+    // Provider webhooks authenticate each delivery by signature, and the
+    // scheduler by its secret, not by session.
     '/api/webhooks/whatsapp',
+    '/api/cron/appointment-reminders',
 ]);
 
 export const PUBLIC_PATTERNS = [

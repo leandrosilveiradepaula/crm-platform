@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentTools } from '@/services/ServiceAgentLlmService';
+import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
-    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, SCHEDULING_SETTINGS_KEY, appointmentLine, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings,
+    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings,
     type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
@@ -47,12 +48,15 @@ function providerFor(settings: SchedulingSettings): SchedulingProvider | null {
 type AppointmentRow = {
     id: string; lead_id: string | null; conversation_id: string | null; provider: string; external_id: string;
     service_name: string; professional_name: string; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
+    reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_name,professional_name,starts_at,ends_at,status,booked_by_type';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_name,professional_name,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at';
 
 const view = (row: AppointmentRow): AppointmentView => ({
     id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name,
     status: row.status, isSimulated: row.provider === 'simulated', bookedBy: row.booked_by_type,
+    reminder: row.reminder_status === 'sent' || row.reminder_status === 'failed' ? row.reminder_status : null,
+    contactConfirmed: Boolean(row.contact_confirmed_at),
 });
 
 export type BookingActor = { type: 'user'; userId: string } | { type: 'agent' };
@@ -278,5 +282,99 @@ export class SchedulingService {
         if (!conversation.leadId) return 'Esta conversa não tem lead ligado.';
         if (providerFor(settings)?.simulated && !conversation.isSimulated) return 'A agenda simulada só agenda em conversas simuladas. Contatos reais dependem da agenda oficial.';
         return null;
+    }
+
+    // ── Reminders ───────────────────────────────────────────────────────────
+
+    /**
+     * Sends the reminder of every confirmed appointment that starts within the
+     * reminder period and has none yet. Each one is claimed before it is sent,
+     * so two runs never send the same reminder; a failure is kept with its
+     * reason and shown in the conversation.
+     */
+    static async sendReminders(organizationId: string, settings: SchedulingSettings, now = Date.now()): Promise<{ sent: number; failed: number }> {
+        const counts = { sent: 0, failed: 0 };
+        if (!settings.reminder.enabled || !providerFor(settings)) return counts;
+        const supabase = createAdminClient();
+        const nowIso = new Date(now).toISOString();
+        const { data, error } = await supabase.from('appointments').select(COLUMNS)
+            .eq('organization_id', organizationId).eq('status', 'confirmed').is('reminder_sent_at', null)
+            .gt('starts_at', nowIso).lte('starts_at', new Date(now + settings.reminder.hoursBefore * 3_600_000).toISOString())
+            .order('starts_at', { ascending: true }).limit(200);
+        if (error) throw new Error('Não foi possível carregar os agendamentos.');
+        for (const row of (data || []) as AppointmentRow[]) {
+            const claimed = await supabase.from('appointments').update({ reminder_sent_at: nowIso, reminder_status: 'sending', updated_at: nowIso })
+                .eq('id', row.id).eq('organization_id', organizationId).is('reminder_sent_at', null).select('id');
+            if (claimed.error || !claimed.data?.length) continue;
+            const item = view(row);
+            let outcome: { ok: true } | { ok: false; message: string };
+            if (!row.conversation_id) outcome = { ok: false, message: 'Sem conversa de WhatsApp ligada ao agendamento.' };
+            else {
+                outcome = await WhatsAppService.sendAutomated(organizationId, row.conversation_id, {
+                    text: reminderMessage(item, settings.timeZone),
+                    template: settings.reminder.templateName
+                        ? { name: settings.reminder.templateName, language: settings.reminder.templateLanguage, values: reminderTemplateValues(item, settings.timeZone) }
+                        : null,
+                    kind: 'reminder',
+                }).catch(() => ({ ok: false as const, message: 'Falha inesperada ao enviar.' }));
+            }
+            await supabase.from('appointments').update({
+                reminder_status: outcome.ok ? 'sent' : 'failed', reminder_note: outcome.ok ? null : outcome.message.slice(0, 300), updated_at: new Date().toISOString(),
+            }).eq('id', row.id).eq('organization_id', organizationId);
+            if (outcome.ok) counts.sent++;
+            else {
+                counts.failed++;
+                if (row.conversation_id) {
+                    await supabase.from('omnichannel_messages').insert([{
+                        organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
+                        content: `O lembrete do horário não foi enviado: ${outcome.message}`,
+                    }]);
+                }
+            }
+        }
+        return counts;
+    }
+
+    /** Scheduler entry: reminders of every organization that turned them on. */
+    static async sendAllReminders(now = Date.now()): Promise<{ organizations: number; sent: number; failed: number }> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('app_settings').select('organization_id,value').eq('key', SCHEDULING_SETTINGS_KEY).limit(5000);
+        if (error) throw new Error('Não foi possível carregar as agendas.');
+        const total = { organizations: 0, sent: 0, failed: 0 };
+        for (const row of (data || []) as { organization_id: string; value: unknown }[]) {
+            const settings = sanitizeSchedulingSettings(row.value);
+            if (!settings.reminder.enabled || !providerFor(settings)) continue;
+            total.organizations++;
+            try {
+                const result = await SchedulingService.sendReminders(row.organization_id, settings, now);
+                total.sent += result.sent;
+                total.failed += result.failed;
+            } catch {
+                console.error('[SchedulingService] reminders failed for one organization');
+            }
+        }
+        return total;
+    }
+
+    /** A short "Confirmo" after a reminder marks the next appointment as confirmed by the contact. */
+    static async noteContactReply(organizationId: string, conversationId: string, text: string): Promise<boolean> {
+        if (!isAttendanceConfirmation(text)) return false;
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointments').select(COLUMNS)
+            .eq('organization_id', organizationId).eq('conversation_id', conversationId).eq('status', 'confirmed')
+            .eq('reminder_status', 'sent').is('contact_confirmed_at', null).gt('starts_at', new Date().toISOString())
+            .order('starts_at', { ascending: true }).limit(1);
+        const row = ((data || []) as AppointmentRow[])[0];
+        if (!row) return false;
+        const now = new Date().toISOString();
+        const { error } = await supabase.from('appointments').update({ contact_confirmed_at: now, updated_at: now })
+            .eq('id', row.id).eq('organization_id', organizationId).is('contact_confirmed_at', null);
+        if (error) return false;
+        const settings = await SchedulingService.settings(organizationId);
+        await supabase.from('omnichannel_messages').insert([{
+            organization_id: organizationId, conversation_id: conversationId, direction: 'outbound', sender_type: 'system',
+            content: `O contato confirmou presença: ${row.service_name} com ${row.professional_name}, ${formatSlotTime(row.starts_at, settings.timeZone)}.`,
+        }]);
+        return true;
     }
 }

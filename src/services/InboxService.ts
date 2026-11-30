@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    normalizeInboxChannel, normalizeInboxStatus,
-    type InboxConversation, type InboxHandler, type InboxMessage, type InboxSenderType, type InboxStatus,
+    INBOX_SLA_SETTINGS_KEY, normalizeInboxChannel, normalizeInboxStatus, sanitizeInboxSla, waitingSinceFrom,
+    type InboxConversation, type InboxHandler, type InboxSlaSettings, type InboxMessage, type InboxSenderType, type InboxStatus,
 } from '@/config/service-inbox';
 
 const CONVERSATION_COLUMNS =
@@ -41,7 +41,7 @@ export class InboxService {
             ownerIds.length
                 ? supabase.from('profiles').select('id,full_name').eq('organization_id', organizationId).in('id', ownerIds)
                 : Promise.resolve({ data: [], error: null }),
-            supabase.from('omnichannel_messages').select('conversation_id,content,created_at')
+            supabase.from('omnichannel_messages').select('conversation_id,content,created_at,sender_type')
                 .eq('organization_id', organizationId)
                 .in('conversation_id', rows.map((row) => row.id))
                 .neq('sender_type', 'note')
@@ -52,17 +52,23 @@ export class InboxService {
             [lead.id, { id: lead.id, name: lead.contact_name || lead.company || 'Lead', status: lead.status }]));
         const ownerMap = new Map((owners.data || []).map((owner: { id: string; full_name: string | null }) => [owner.id, owner.full_name]));
         const previewMap = new Map<string, string>();
-        for (const message of (previews.data || []) as { conversation_id: string; content: string | null }[]) {
+        const recentMap = new Map<string, { senderType: string; createdAt: string }[]>();
+        for (const message of (previews.data || []) as { conversation_id: string; content: string | null; created_at: string; sender_type: string }[]) {
             if (!previewMap.has(message.conversation_id)) previewMap.set(message.conversation_id, message.content || '');
+            const recent = recentMap.get(message.conversation_id) || [];
+            recent.push({ senderType: message.sender_type, createdAt: message.created_at });
+            recentMap.set(message.conversation_id, recent);
         }
 
         return rows.map((row) => {
             const lead = row.lead_id ? leadMap.get(row.lead_id) || null : null;
+            const handledBy = row.handled_by === 'human' ? 'human' as const : 'agent' as const;
+            const status = normalizeInboxStatus(row.status);
             return {
                 id: row.id,
                 channel: normalizeInboxChannel(row.channel),
-                status: normalizeInboxStatus(row.status),
-                handledBy: row.handled_by === 'human' ? 'human' : 'agent',
+                status,
+                handledBy,
                 queue: row.queue,
                 assignedTo: row.assigned_to,
                 assignedName: row.assigned_to ? ownerMap.get(row.assigned_to) || null : null,
@@ -74,6 +80,7 @@ export class InboxService {
                 lead,
                 lastInboundAt: row.last_inbound_at,
                 isSimulated: Boolean(row.is_simulated),
+                waitingSince: waitingSinceFrom(recentMap.get(row.id) || [], { handledBy, status }),
             };
         });
     }
@@ -192,5 +199,13 @@ export class InboxService {
         await InboxService.assertConversation(organizationId, conversationId);
         const row = await InboxService.insertMessage(organizationId, conversationId, 'note', content, userId);
         return { id: row.id, createdAt: row.created_at };
+    }
+
+    /** How long a contact may wait for the team; never throws. */
+    static async slaSettings(organizationId: string): Promise<InboxSlaSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('app_settings').select('value')
+            .eq('key', INBOX_SLA_SETTINGS_KEY).eq('organization_id', organizationId).maybeSingle();
+        return sanitizeInboxSla(error || !data ? null : (data as { value: unknown }).value);
     }
 }
