@@ -33,3 +33,12 @@ PostgreSQL 16.15 descartável com stub do Supabase: 80/80 migrations aplicadas, 
 - É uma **reconstrução**, não um dump. Tipos, defaults, índices e constraints das tabelas reconstruídas podem divergir do banco hospedado da origem. A ferramenta `scripts/schema-compare/` (ver o README dela) compara a estrutura real da origem, exportada pelo proprietário sem dados, com o banco migrado do destino. Em 29/11/2026 a comparação rodou com a exportação real da origem; as correções e as diferenças mantidas de propósito estão em `SCHEMA_COMPARISON.md` (migrations `20261029000000` e `20261029000100`).
 - Tabelas reconstruídas sem política de tenant (por exemplo `email_templates`, módulos novos) ficam acessíveis só por `service_role`, que é o caminho usado pelas server actions. Políticas por organização para elas são trabalho futuro deliberado.
 - Migrations históricas incluem correções de dados da origem (e-mail do proprietário, fallback de e-mail da empresa). Num banco novo elas não fazem nada; foram mantidas por fidelidade e hash.
+
+## Instalação em Supabase hospedado
+
+Validado em 30/11/2026 num projeto novo (sa-east-1, Supabase CLI 3.4.0), com as opções de criação "Enable Data API" e "Grant API access to new tables automatically" marcadas e "Enable RLS on new tables automatically" desmarcada (o mesmo comportamento do Supabase local usado no CI).
+
+1. `npx supabase login` e `npx supabase link --project-ref <ref>`.
+2. **Antes do primeiro push**, no SQL Editor do projeto: `alter database postgres set search_path to "$user", public, extensions;`. No Supabase hospedado o `pgcrypto` fica no schema `extensions`, e o papel temporário que a CLI usa no push não o tem no `search_path`. Sem isso, `20240129000030_client_portal_and_proposals.sql` falha com `function gen_random_bytes(integer) does not exist`. Os papéis do Supabase (`postgres`, `authenticated`, `anon`, `service_role`) têm `search_path` próprio, que prevalece sobre o padrão do banco. As migrations históricas não foram alteradas porque o hash delas é verificado.
+3. `npx supabase db push --remote` (na CLI 3.x, sem `--remote` o alvo é o banco local).
+4. Rodar `scripts/verify_platform_bootstrap.sql` no SQL Editor. O resultado esperado é "Success. No rows returned"; o editor não mostra o `NOTICE` de PASS.
