@@ -5,6 +5,7 @@ import { organizationBrandDefaults } from '@/design-system/domain-visual-default
 import { useState, useEffect } from 'react';
 import { PipelineSettings } from '@/components/settings/PipelineSettings';
 import { OrganizationThemeSettings } from '@/components/settings/OrganizationThemeSettings';
+import { OrganizationLogoUpload } from '@/components/settings/OrganizationLogoUpload';
 import { ProfileSettings } from '@/components/settings/ProfileSettings';
 import { UsersSettings } from '@/components/settings/UsersSettings';
 import { SecurityTab } from '@/components/settings/SecurityTab';
@@ -68,21 +69,7 @@ function BrandingSettings({ initial }: { initial: OrgSettings }) {
                 {/* Logo Upload */}
                 <div className="space-y-3">
                     <Label className=" tracking-normal text-metadata-ui font-black text-muted-foreground">Logo da Empresa</Label>
-                    <div className="flex items-center gap-6 p-5 bg-muted/20 border-2 border-dashed border-border rounded-[var(--radius-panel)] group hover:border-primary/50 transition-all">
-                        <div className="h-20 w-20 bg-card rounded-[var(--radius-panel)] border border-border flex items-center justify-center overflow-hidden shadow-inner group-hover:scale-105 transition-transform">
-                            {form.logo_url ? (
-                                <img src={form.logo_url} alt="Logo" className="w-full h-full object-contain" />
-                            ) : (
-                                <Building2 className="h-7 w-7 text-muted-foreground opacity-30" />
-                            )}
-                        </div>
-                        <div className="space-y-2">
-                            <Button variant="outline" size="sm" className="font-bold text-metadata-ui tracking-normal border-border hover:bg-muted">
-                                Alterar Logo
-                            </Button>
-                            <p className="text-metadata-ui text-muted-foreground font-medium tracking-normal">PNG ou SVG. Máx 2MB.</p>
-                        </div>
-                    </div>
+                    <OrganizationLogoUpload initialUrl={form.logo_url || null} initialTone={form.logo_tone ?? null} onChange={(logo_url) => setForm((current) => ({ ...current, logo_url: logo_url || undefined }))} />
                 </div>
 
                 {/* Brand Colors */}

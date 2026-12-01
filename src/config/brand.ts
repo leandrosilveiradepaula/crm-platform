@@ -89,3 +89,37 @@ export function documentFooter(brand: OrganizationBrand, suffix: string): string
  */
 export const OWN_BILLING_ENTITY_VALUE = 'infodive' as const;
 export const OWN_BILLING_LABEL = 'Próprio';
+
+// ─── Organization logo upload ────────────────────────────────────────────────
+
+/** Largest logo file accepted from Settings (decoded bytes). */
+export const LOGO_MAX_BYTES = 256 * 1024;
+/** Light logos sit straight on the dark navigation; dark ones get a white plate. */
+export const LOGO_TONES = ['light', 'dark'] as const;
+export type LogoTone = typeof LOGO_TONES[number];
+export const isLogoTone = (value: unknown): value is LogoTone =>
+    typeof value === 'string' && (LOGO_TONES as readonly string[]).includes(value);
+
+const LOGO_SIGNATURES: Readonly<Record<string, (bytes: Uint8Array) => boolean>> = {
+    png: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+    jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+    webp: (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50,
+};
+
+/**
+ * A logo uploaded in Settings is stored as a data URL. Only PNG, JPEG and
+ * WebP whose bytes match the declared type, up to LOGO_MAX_BYTES; SVG is
+ * refused because it can carry scripts.
+ */
+export function isAcceptedLogoDataUrl(value: unknown): value is string {
+    if (typeof value !== 'string' || value.length > Math.ceil(LOGO_MAX_BYTES / 3) * 4 + 40) return false;
+    const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (!match) return false;
+    let bytes: Uint8Array;
+    try {
+        bytes = Uint8Array.from(atob(match[2]), (char) => char.charCodeAt(0));
+    } catch {
+        return false;
+    }
+    return bytes.length > 12 && bytes.length <= LOGO_MAX_BYTES && LOGO_SIGNATURES[match[1]](bytes);
+}

@@ -32,6 +32,8 @@ export interface OrgSettings {
     state?: string;
     zip?: string;
     logo_url?: string;
+    /** Whether the logo is light (shown straight on the dark menu) or dark (on a white plate). */
+    logo_tone?: 'light' | 'dark';
     primary_color?: string;
     secondary_color?: string;
 }

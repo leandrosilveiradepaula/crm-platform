@@ -45,6 +45,7 @@ const directWrites: Array<[string,()=>Promise<unknown>]> = [
   ['updateUserProfile',()=>settings.updateUserProfile(ID,{role:'admin'})],
   ['createInvitationAction',()=>settings.createInvitationAction('example@invalid.test','admin')],
   ['saveOrgSettings',()=>settings.saveOrgSettings({name:'x'})],
+  ['saveOrganizationLogo',()=>settings.saveOrganizationLogo({dataUrl:null})],
   ['savePipelineStages',()=>settings.savePipelineStages([])],
   ['updateUserAction alternate',()=>users.updateUserAction(ID,{role:'admin'})],
   ['archiveUserAction alternate',()=>users.archiveUserAction(ID)],

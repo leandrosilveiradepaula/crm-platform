@@ -7,10 +7,10 @@ import { DEFAULT_WORKSPACE, resolveWorkspace, type Workspace } from '@/config/wo
 export interface WorkspaceShell {
     workspace: Workspace;
     /** Organization name and logo for the navigation header. */
-    brand: { name: string; logoUrl: string | null };
+    brand: { name: string; logoUrl: string | null; logoTone: 'light' | 'dark' };
 }
 
-const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null } };
+const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' } };
 
 /**
  * Shell settings for the signed-in user's organization. Read-only and never
@@ -28,7 +28,11 @@ export const loadWorkspaceShell = cache(async (): Promise<WorkspaceShell> => {
         const brand = resolveOrganizationBrand(org);
         return {
             workspace: resolveWorkspace(stored, funnel.preset),
-            brand: { name: org?.name?.trim() ? brand.displayName : FALLBACK.brand.name, logoUrl: brand.usesDefaultLogo ? null : brand.logoUrl },
+            brand: {
+                name: org?.name?.trim() ? brand.displayName : FALLBACK.brand.name,
+                logoUrl: brand.usesDefaultLogo ? null : brand.logoUrl,
+                logoTone: org?.logo_tone === 'light' ? 'light' : 'dark',
+            },
         };
     } catch {
         return FALLBACK;

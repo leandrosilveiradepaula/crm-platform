@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { LOGO_MAX_BYTES, isAcceptedLogoDataUrl, isLogoTone } from '../../../config/brand';
 import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
@@ -74,8 +75,40 @@ export async function getOrgSettings() {
 
 export async function saveOrgSettings(settings: any) {
     const { organizationId } = await requireAuditedAdminAction('organization.save');
-    const result = await SettingsService.saveOrgSettings(organizationId, settings);
+    // The logo changes only through saveOrganizationLogo; a form loaded
+    // before an upload must not bring the old logo back.
+    const current = await SettingsService.getOrgSettings(organizationId);
+    const next = { ...(settings && typeof settings === 'object' ? settings : {}) };
+    delete next.logo_url;
+    delete next.logo_tone;
+    if (current.logo_url) next.logo_url = current.logo_url;
+    if (current.logo_tone) next.logo_tone = current.logo_tone;
+    const result = await SettingsService.saveOrgSettings(organizationId, next);
     if (result.success) revalidatePath('/settings');
+    return result;
+}
+
+/**
+ * Sets or removes the organization logo shown in the menu, login and
+ * documents. Admin only and audited, like the other identity settings.
+ */
+export async function saveOrganizationLogo(input: { dataUrl: string | null; tone?: string | null }): Promise<{ success: boolean; error?: string }> {
+    const { organizationId } = await requireAuditedAdminAction('organization.save');
+    const dataUrl = input?.dataUrl ?? null;
+    if (dataUrl !== null && !isAcceptedLogoDataUrl(dataUrl)) {
+        return { success: false, error: `Use uma imagem PNG, JPEG ou WebP de até ${Math.round(LOGO_MAX_BYTES / 1024)} KB.` };
+    }
+    const current = await SettingsService.getOrgSettings(organizationId);
+    const next = { ...current };
+    if (dataUrl) {
+        next.logo_url = dataUrl;
+        next.logo_tone = isLogoTone(input.tone) ? input.tone : 'dark';
+    } else {
+        delete next.logo_url;
+        delete next.logo_tone;
+    }
+    const result = await SettingsService.saveOrgSettings(organizationId, next);
+    if (result.success) revalidatePath('/', 'layout');
     return result;
 }
 

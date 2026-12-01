@@ -42,6 +42,8 @@ export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
 export interface ShellBrand {
     name: string;
     logoUrl: string | null;
+    /** Light logos sit on the dark menu as they are; dark ones on a white plate. */
+    logoTone: 'light' | 'dark';
 }
 
 interface SidebarProps {
@@ -94,13 +96,17 @@ export function Sidebar({ layout, brand, isMobileMenuOpen, setIsMobileMenuOpen, 
             <div className={cn('flex min-h-[var(--ds-header-height)] items-center gap-3 px-4 py-3', compact && 'lg:justify-center lg:px-2')}>
                 <Link href={navigation.home} aria-label={`${brand.name}: início`} onClick={() => setIsMobileMenuOpen(false)}
                     className="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-control)]">
-                    <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-control)] bg-sidebar-foreground text-sidebar ds-type-section-title font-bold" aria-hidden="true">
-                        {brand.logoUrl
-                            // eslint-disable-next-line @next/next/no-img-element
-                            ? <img src={brand.logoUrl} alt="" className="size-full bg-white object-contain p-0.5" />
-                            : brandInitials(brand.name)}
+                    {brand.logoUrl && (
+                        <span data-slot="crm-brand-logo" aria-hidden="true"
+                            className={cn('flex h-11 min-w-0 max-w-full items-center', brand.logoTone === 'dark' && 'rounded-[var(--radius-control)] bg-white px-2 py-1', compact && 'lg:hidden')}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={brand.logoUrl} alt="" className="h-full w-auto max-w-[11rem] object-contain object-left" />
+                        </span>
+                    )}
+                    <span className={cn('flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-control)] bg-sidebar-foreground text-sidebar ds-type-section-title font-bold', brand.logoUrl && !compact && 'hidden', brand.logoUrl && compact && 'hidden lg:flex')} aria-hidden="true">
+                        {brandInitials(brand.name)}
                     </span>
-                    <span className={cn('min-w-0', compact && 'lg:hidden')}>
+                    <span className={cn('min-w-0', (compact || brand.logoUrl) && 'sr-only', compact && !brand.logoUrl && 'lg:sr-only')}>
                         <span className="block truncate ds-type-body font-semibold">{brand.name}</span>
                     </span>
                 </Link>

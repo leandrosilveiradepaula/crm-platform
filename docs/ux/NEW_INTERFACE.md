@@ -48,3 +48,12 @@ Testes, tipos e build no destino; aplicação real com Supabase local (migration
 - Aviso de onde vem a agenda: com a agenda simulada, a tela diz que os horários ficam no CRM até a agenda oficial ser conectada. Sem agenda ligada, a tela leva a Configurações → Agenda. Nada é marcado nesta tela: o agendamento continua na conversa, com a pessoa.
 - Os registros de agendamento passam a trazer `professional_id` (coluna já existente) para casar com o profissional; registros antigos casam pelo nome.
 - O teste completo de navegador passa a visitar `/hoje` e `/agenda` com o perfil administrador.
+
+## Logo da organização no menu
+
+- Configurações → Identidade → Logo da Empresa envia o arquivo (PNG, JPEG ou WebP, até 256 KB). SVG é recusado porque pode carregar scripts. O servidor confere tipo e bytes (`isAcceptedLogoDataUrl` em `src/config/brand.ts`), exige `organization.save` com auditoria e grava em `app_settings.organization` (`logo_url` como data URL e `logo_tone`).
+- O navegador mede a luminância dos pixels visíveis: logo claro com fundo transparente fica direto no menu escuro; logo escuro ou com fundo próprio ganha uma placa branca.
+- Com logo, o menu mostra só a imagem (o nome fica para leitores de tela); no menu compacto volta a inicial.
+- Salvar o formulário de identidade não troca o logo: ele muda só pelo envio ou pelo botão Remover.
+- Nenhum logo de cliente fica no repositório; cada organização envia o seu.
+- Verificação: testes em `test/organization-logo.test.ts`, RBAC em `test/server-admin-actions-rbac.test.ts`, build e prints locais do menu claro, escuro e no celular com um logo real enviado pela tela.
