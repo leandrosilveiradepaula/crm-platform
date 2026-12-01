@@ -46,7 +46,8 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
   - Instagram sem anúncio: o botão do perfil e o link da bio não mandam dados de anúncio. Se a primeira mensagem citar "Instagram" ou "insta", a origem fica Instagram (`utm_medium = profile_to_whatsapp`). Para isso, o link da bio deve ser `https://wa.me/55DDDNUMERO?text=Olá!%20Vim%20pelo%20Instagram`.
   - A primeira resposta do assistente ou da equipe move o lead de Novo contato para Em atendimento (histórico registra quem). Lembretes automáticos não movem.
   - "Ver conversa" na ficha abre a conversa da central; sem conversa, o botão vira "Abrir no WhatsApp" (`wa.me`).
-  - Em aberto, para decisão do proprietário: primeira mensagem pelo CRM para quem foi cadastrado à mão (exige modelo aprovado pela Meta); agendar pela ficha sem conversa; o que fazer quando alguém em Não agendou ou Encerrado volta a escrever (hoje fica na mesma coluna). A rede do anúncio vem da URL enviada pela Meta (`instagram.com` → Instagram; `facebook.com`/`fb.me` → Facebook) e precisa ser conferida no primeiro anúncio real.
+  - Quem está numa saída (Não agendou) ou em Encerrado / alta e volta a escrever volta para Novo contato (decisão do proprietário, 01/12/2026): o motivo de saída é limpo (fica no histórico), o histórico registra a volta pelo sistema e a conversa ganha uma linha explicando. Hoje essas colunas só são alcançadas à mão pela equipe; nada move um lead para elas automaticamente.
+  - Em aberto, para decisão do proprietário: primeira mensagem pelo CRM para quem foi cadastrado à mão (exige modelo aprovado pela Meta); agendar pela ficha sem conversa. A rede do anúncio vem da URL enviada pela Meta (`instagram.com` → Instagram; `facebook.com`/`fb.me` → Facebook) e precisa ser conferida no primeiro anúncio real.
 
 Pendências conhecidas deste bloco: movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 

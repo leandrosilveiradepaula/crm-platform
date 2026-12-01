@@ -83,4 +83,14 @@ describe('one person, one lead', () => {
         expect(drawer).toContain('/atendimento?conversa=${conversationId}');
         expect(read('src/app/(dashboard)/leads/actions.ts')).toMatch(/getLeadConversationId[\s\S]*?requirePermission\('leads:edit'\)/);
     });
+
+    it('brings back to the first column a lead that had left the journey and writes again', () => {
+        const reopen = service.slice(service.indexOf('private static async reopenOnReturn('), service.indexOf('static async receive('));
+        expect(reopen).toContain("if (kind !== 'lost' && kind !== 'closed') return;");
+        expect(reopen).toContain('const target = funnel.stages[0].key;');
+        expect(reopen).toContain(".eq('status', status).select('id')");
+        expect(reopen).toContain("actorType: 'system'");
+        const receive = service.slice(service.indexOf('static async receive('), service.indexOf('static async applyStatus('));
+        expect(receive.indexOf('reopenOnReturn')).toBeGreaterThan(receive.indexOf("message.error.code === '23505'"));
+    });
 });

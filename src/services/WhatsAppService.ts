@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { normalizePhone } from '@/lib/string-utils';
-import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, resolveLeadFunnel } from '@/config/lead-funnel';
+import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, leadStageKeyFor, leadStageKind, leadStageLabel, resolveLeadFunnel } from '@/config/lead-funnel';
 import { buildServiceAgentInstructions } from '@/config/service-agent';
 import {
     WHATSAPP_GRAPH_VERSION, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
@@ -169,6 +169,31 @@ export class WhatsAppService {
         });
     }
 
+    /**
+     * A person who had left the journey (exit such as "Não agendou", or
+     * ended care) writes again: the lead goes back to the first column, the
+     * old exit reason is cleared (the history keeps it) and the conversation
+     * says so. Leads in any other stage stay where they are.
+     */
+    private static async reopenOnReturn(organizationId: string, leadId: string | null, conversationId: string) {
+        if (!leadId) return;
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('leads').select('status')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        const status = (data as { status: string | null } | null)?.status ?? null;
+        if (!status) return;
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const kind = leadStageKind(funnel, leadStageKeyFor(funnel, status));
+        if (kind !== 'lost' && kind !== 'closed') return;
+        const target = funnel.stages[0].key;
+        const moved = await supabase.from('leads').update({ status: target, lost_reason: null })
+            .eq('id', leadId).eq('organization_id', organizationId).eq('status', status).select('id');
+        if (moved.error || !moved.data?.length) return;
+        await LeadService.recordEvent(organizationId, leadId, { kind: 'stage', fromStatus: status, toStatus: target, actorType: 'system' });
+        await WhatsAppService.systemLine(organizationId, conversationId,
+            `O contato voltou a escrever. O lead saiu de ${leadStageLabel(funnel, status)} e voltou para ${leadStageLabel(funnel, target)}.`);
+    }
+
     /** One incoming message. Delivered twice, it is stored once. */
     static async receive(organizationId: string, inbound: WhatsAppInbound, options: { simulated?: boolean } = {}): Promise<InboundResult> {
         const supabase = createAdminClient();
@@ -216,6 +241,7 @@ export class WhatsAppService {
             unread_count: Math.max(0, conversation.unread_count || 0) + 1,
             ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
         }).eq('id', conversation.id).eq('organization_id', organizationId);
+        await WhatsAppService.reopenOnReturn(organizationId, conversation.lead_id, conversation.id).catch(() => undefined);
         if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
         await SchedulingService.noteContactReply(organizationId, conversation.id, inbound.text).catch(() => false);
         return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy };

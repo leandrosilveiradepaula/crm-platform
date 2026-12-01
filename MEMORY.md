@@ -60,7 +60,7 @@ Proprietário achou a interface "parecida com a antiga" e aprovou a proposta vis
 
 ## 01/12/2026 — revisão do fluxo de entrada de leads da clínica (Claude Code)
 
-Leads chegam pelo Instagram (anúncio ou perfil) que abre o WhatsApp Business, ou por cadastro manual. Correções na branch `claude/project-thread-26q7gy`: deduplicação por telefone (DDD + 8 últimos dígitos) ligando a primeira mensagem do WhatsApp ao lead já cadastrado, aviso de telefone repetido no formulário (não bloqueia), origem Instagram pela frase da bio, Novo contato → Em atendimento na primeira resposta, "Ver conversa" abre a central. Pendências de decisão em `docs/verticals/PSYCHOLOGY_CLINIC.md`.
+Leads chegam pelo Instagram (anúncio ou perfil) que abre o WhatsApp Business, ou por cadastro manual. Correções na branch `claude/project-thread-26q7gy`: deduplicação por telefone (DDD + 8 últimos dígitos) ligando a primeira mensagem do WhatsApp ao lead já cadastrado, aviso de telefone repetido no formulário (não bloqueia), origem Instagram pela frase da bio, Novo contato → Em atendimento na primeira resposta, quem está em Não agendou/Encerrado volta para Novo contato ao escrever de novo (decisão do proprietário), "Ver conversa" abre a central. Pendências de decisão em `docs/verticals/PSYCHOLOGY_CLINIC.md`.
 
 ## Next action
 
