@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { LOGO_MAX_BYTES, isAcceptedLogoDataUrl, isLogoTone } from '../../../config/brand';
 import { UserService } from '@/services/UserService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
+import { LeadInactivityService } from '@/services/LeadInactivityService';
 import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from '@/services/ServiceAgentLlmService';
 import { SERVICE_AGENT_TEST_NOTE, isServiceAgentLlmEffort, isServiceAgentLlmModel, looksLikeAnthropicKey, sanitizeServiceAgentTestMessages } from '../../../config/service-agent-llm';
@@ -164,6 +165,21 @@ export async function saveLeadFunnelSettings(settings: LeadFunnelSettings) {
         revalidatePath('/leads');
     }
     return result;
+}
+
+/** Runs the "no answer" rule of the funnel now, for the caller's organization. Audited. */
+export async function runLeadInactivityRule(): Promise<{ success: true; moved: number } | { success: false; error: string }> {
+    const { organizationId } = await requireAuditedAdminAction('lead_inactivity.run');
+    try {
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        if (!funnel.inactivityDays) return { success: false, error: 'Ligue e salve a regra antes.' };
+        const { moved } = await LeadInactivityService.run(organizationId, funnel);
+        revalidatePath('/leads');
+        revalidatePath('/atendimento');
+        return { success: true, moved };
+    } catch {
+        return { success: false, error: 'Não foi possível aplicar a regra agora.' };
+    }
 }
 
 // ─── VIRTUAL ASSISTANT ───────────────────────────────────────────────────────

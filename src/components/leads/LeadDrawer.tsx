@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
-import { createLeadTask, eraseLeadData, exportLeadData, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import { describeLeadEvent, leadEventActorLabel, type LeadEvent, type LeadMember } from '@/config/lead-journey';
 import { leadStageKeyFor, leadStageKind, leadStageLabel, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { whatsappDigits } from '@/utils/whatsapp';
+import Link from 'next/link';
 
 const TONE_DOT: Record<LeadStageTone, string> = {
     new: 'bg-primary',
@@ -83,6 +84,13 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
     const company = lead.company && lead.company !== lead.contact_name ? lead.company : null;
     const phone = lead.mobile_phone || lead.phone;
     const whatsapp = whatsappDigits(phone);
+    // The conversation in the service inbox, when there is one; otherwise WhatsApp itself.
+    const [conversationId, setConversationId] = useState<string | null>(null);
+    useEffect(() => {
+        let active = true;
+        getLeadConversationId(lead.id).then((id) => { if (active) setConversationId(id); }).catch(() => undefined);
+        return () => { active = false; };
+    }, [lead.id]);
     const utm: Array<[string, string | null | undefined]> = [
         ['Campanha', lead.utm_campaign], ['Fonte', lead.utm_source], ['Meio', lead.utm_medium], ['Conteúdo', lead.utm_content],
     ];
@@ -104,10 +112,16 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     </select>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                    {whatsapp && (
+                    {conversationId ? (
+                        <Button asChild variant="outline" size="sm">
+                            <Link href={`/atendimento?conversa=${conversationId}`}>
+                                <MessageCircle className="h-4 w-4" /> Ver conversa
+                            </Link>
+                        </Button>
+                    ) : whatsapp && (
                         <Button asChild variant="outline" size="sm">
                             <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">
-                                <MessageCircle className="h-4 w-4" /> Ver conversa
+                                <MessageCircle className="h-4 w-4" /> Abrir no WhatsApp
                             </a>
                         </Button>
                     )}

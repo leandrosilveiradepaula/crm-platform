@@ -15,6 +15,7 @@ vi.mock('@/services/UserService', () => ({ UserService: {} }));
 vi.mock('@/services/SettingsService', () => ({ SettingsService: mocked.settingsService }));
 vi.mock('@/services/ServiceAgentDocumentService', () => ({ ServiceAgentDocumentService: {} }));
 vi.mock('@/services/ServiceAgentLlmService', () => ({ ServiceAgentLlmService: {} }));
+vi.mock('@/services/LeadInactivityService', () => ({ LeadInactivityService: {} }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { saveOrgSettings, saveOrganizationLogo } from '../src/app/(dashboard)/settings/actions';

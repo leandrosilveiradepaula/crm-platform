@@ -13,6 +13,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'workspace.save': 'settings:manage_organization',
   'pipeline.save': 'settings:configure_pipeline',
   'lead_funnel.save': 'settings:configure_pipeline',
+  'lead_inactivity.run': 'settings:configure_pipeline',
   'service_agent.save': 'settings:manage_organization',
   'service_agent.documents.manage': 'settings:manage_organization',
   'service_agent.llm.manage': 'settings:manage_organization',
