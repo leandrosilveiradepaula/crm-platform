@@ -285,12 +285,31 @@ export class SchedulingService {
     }
 
     /** The conversation facts that decide where booking is allowed. */
-    static async conversation(organizationId: string, conversationId: string): Promise<{ id: string; leadId: string | null; isSimulated: boolean; channel: string } | null> {
+    static async conversation(organizationId: string, conversationId: string):
+        Promise<{ id: string; leadId: string | null; isSimulated: boolean; channel: string; lastInboundAt: string | null } | null> {
         const supabase = createAdminClient();
-        const { data } = await supabase.from('omnichannel_conversations').select('id,lead_id,is_simulated,channel')
+        const { data } = await supabase.from('omnichannel_conversations').select('id,lead_id,is_simulated,channel,last_inbound_at')
             .eq('id', conversationId).eq('organization_id', organizationId).maybeSingle();
-        const row = data as { id: string; lead_id: string | null; is_simulated: boolean; channel: string } | null;
-        return row ? { id: row.id, leadId: row.lead_id, isSimulated: Boolean(row.is_simulated), channel: row.channel } : null;
+        const row = data as { id: string; lead_id: string | null; is_simulated: boolean; channel: string; last_inbound_at: string | null } | null;
+        return row ? { id: row.id, leadId: row.lead_id, isSimulated: Boolean(row.is_simulated), channel: row.channel, lastInboundAt: row.last_inbound_at } : null;
+    }
+
+    /**
+     * Booking from the lead sheet: the lead of the organization and its latest
+     * conversation, if any. A lead without conversation is a real person, so
+     * the simulated agenda does not book it.
+     */
+    static async leadContext(organizationId: string, leadId: string):
+        Promise<{ id: string | null; leadId: string; isSimulated: boolean; channel: string | null; lastInboundAt: string | null } | null> {
+        const supabase = createAdminClient();
+        const { data: lead } = await supabase.from('leads').select('id')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (!lead) return null;
+        const { data } = await supabase.from('omnichannel_conversations').select('id,lead_id,is_simulated,channel,last_inbound_at')
+            .eq('organization_id', organizationId).eq('lead_id', leadId)
+            .order('last_message_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+        const row = data as { id: string; is_simulated: boolean; channel: string; last_inbound_at: string | null } | null;
+        return { id: row?.id ?? null, leadId, isSimulated: Boolean(row?.is_simulated), channel: row?.channel ?? null, lastInboundAt: row?.last_inbound_at ?? null };
     }
 
     /** Why booking is not possible in a conversation, or null when it is. */
@@ -299,7 +318,7 @@ export class SchedulingService {
         const issues = schedulingIssues(settings);
         if (issues.length) return `A agenda ainda não está pronta: ${issues.join(' ')}`;
         if (!conversation.leadId) return 'Esta conversa não tem lead ligado.';
-        if (providerFor(settings)?.simulated && !conversation.isSimulated) return 'A agenda simulada só agenda em conversas simuladas. Contatos reais dependem da agenda oficial.';
+        if (providerFor(settings)?.simulated && !conversation.isSimulated) return 'A agenda simulada só agenda contatos do simulador. Pessoas reais dependem da agenda oficial, conectada em Configurações, Agenda.';
         return null;
     }
 

@@ -12,6 +12,7 @@ import { isLeadStageKey, leadCompanyFor, lossReasonFor, missingLeadFields, resol
 
 import { LeadService, type LeadDataExport } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
+import { WhatsAppService } from '@/services/WhatsAppService';
 import { lastStageMoves, nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 
 export interface JourneyBoardContext {
@@ -78,6 +79,17 @@ export async function getLeadConversationId(leadId: string): Promise<string | nu
     if (!isId(leadId)) return null;
     const { organizationId } = await requirePermission('leads:edit');
     return LeadService.latestConversationId(organizationId, leadId);
+}
+
+/** First WhatsApp message to a lead who never wrote, through the approved template. */
+export async function startLeadConversation(leadId: string): Promise<{ success: true; conversationId: string } | { success: false; error: string; conversationId?: string }> {
+    if (!isId(leadId)) return { success: false, error: 'Lead inválido.' };
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    const result = await WhatsAppService.startConversation(organizationId, leadId, userId);
+    if (!result.ok) return { success: false, error: result.message, conversationId: result.conversationId };
+    revalidatePath('/atendimento');
+    revalidatePath('/leads');
+    return { success: true, conversationId: result.conversationId };
 }
 
 export async function createLead(lead: Partial<Lead>) {
