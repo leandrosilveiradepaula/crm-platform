@@ -3,7 +3,8 @@
 import { requirePermission } from '@/lib/server-authorization';
 import { SchedulingService } from '@/services/SchedulingService';
 import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment } from '../../../config/agenda';
-import type { SchedulingSettings } from '../../../config/scheduling';
+import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings } from '../../../config/scheduling';
+import { revalidatePath } from 'next/cache';
 
 export interface AgendaWeek {
     weekStart: string;
@@ -33,4 +34,22 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals },
         appointments,
     };
+}
+
+/**
+ * The team marks whether the person came to an appointment (or clears the
+ * mark). Needs `leads:edit`; the appointment must belong to the caller's
+ * organization and have started.
+ */
+export async function markAppointmentAttendance(appointmentId: string, attendance: AppointmentAttendance | null):
+    Promise<{ success: true; leadMoved: boolean } | { success: false; error: string }> {
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
+    if (attendance !== null && !(APPOINTMENT_ATTENDANCE as readonly string[]).includes(attendance)) return { success: false, error: 'Opção inválida.' };
+    const result = await SchedulingService.markAttendance(organizationId, appointmentId, attendance, userId);
+    if (!result.ok) return { success: false, error: result.message };
+    revalidatePath('/agenda');
+    revalidatePath('/leads');
+    revalidatePath('/hoje');
+    return { success: true, leadMoved: result.leadMoved };
 }

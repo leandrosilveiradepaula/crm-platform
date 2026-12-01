@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarCheck, CalendarX, FlaskConical, Loader2, Search } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CalendarX, FlaskConical, Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    bookSlot, cancelAppointment, getScheduling, searchSlots,
+    bookSlot, cancelAppointment, getScheduling, rescheduleSlot, searchSlots,
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { formatSlotHour, formatSlotTime, groupSlotsByDay, type AppointmentView, type Slot } from '@/config/scheduling';
@@ -19,6 +19,8 @@ interface SchedulingSheetProps {
     /** A conversation (inbox) or a lead (lead sheet, with or without conversation). */
     target: SchedulingTarget;
     contactName: string;
+    /** Opens already moving this appointment to another time. */
+    rescheduleId?: string | null;
     /** Called after a booking or cancellation so the conversation reloads. */
     onChanged: (result: { leadMoved: boolean }) => void;
 }
@@ -38,7 +40,7 @@ export function SchedulingSheet({ open, onOpenChange, ...props }: SchedulingShee
     );
 }
 
-function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
+function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
     const [data, setData] = useState<ConversationScheduling | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [serviceId, setServiceId] = useState('');
@@ -49,6 +51,8 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
     const [notify, setNotify] = useState(true);
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+    /** Appointment being moved to another time; null books a new one. */
+    const [rescheduling, setRescheduling] = useState<string | null>(rescheduleId);
     /** When the agenda was loaded; decides which appointments are still ahead. */
     const [loadedAt, setLoadedAt] = useState(0);
 
@@ -62,7 +66,9 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
             if (!result.success) { setError(result.error); return; }
             setData(result.data);
             setLoadedAt(Date.parse(result.data.loadedAt));
-            setServiceId((current) => result.data.services.some((service) => service.id === current) ? current : result.data.services[0]?.id || '');
+            const moving = rescheduleId ? result.data.appointments.find((item) => item.id === rescheduleId) : null;
+            const sameService = moving ? result.data.services.find((service) => service.name === moving.serviceName)?.id : undefined;
+            setServiceId((current) => sameService || (result.data.services.some((service) => service.id === current) ? current : result.data.services[0]?.id || ''));
         });
         return () => { alive = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the target changes
@@ -88,21 +94,34 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
         if (result.success) { setData(result.data); setLoadedAt(Date.parse(result.data.loadedAt)); }
     };
 
+    const movingItem = useMemo(() => (rescheduling ? upcoming.find((item) => item.id === rescheduling) ?? null : null), [rescheduling, upcoming]);
+
+    const startRescheduling = (item: AppointmentView) => {
+        setRescheduling(item.id);
+        const sameService = data?.services.find((service) => service.name === item.serviceName)?.id;
+        if (sameService) setServiceId(sameService);
+        setSlots(null); setSelected(null);
+    };
+
     const book = async () => {
         if (!selected || busy) return;
         setBusy(true);
-        const result = await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact: notify && canNotify });
+        const notifyContact = notify && canNotify;
+        const result = movingItem
+            ? await rescheduleSlot(target, movingItem.id, { serviceId, slotRef: selected.ref, notifyContact })
+            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
             await search();
             return;
         }
-        toast.success(result.data.leadMoved ? 'Agendado. O lead foi para Avaliação agendada.' : 'Agendado.');
+        const leadMoved = 'leadMoved' in result.data ? Boolean(result.data.leadMoved) : false;
+        toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : leadMoved ? 'Agendado. O lead foi para Avaliação agendada.' : 'Agendado.');
         if (result.data.notifyError) toast.error(`O aviso ao contato não foi enviado: ${result.data.notifyError}`);
-        setSelected(null); setSlots(null);
+        setSelected(null); setSlots(null); setRescheduling(null);
         await reload();
-        onChanged({ leadMoved: result.data.leadMoved });
+        onChanged({ leadMoved });
     };
 
     const cancel = async (appointment: AppointmentView) => {
@@ -119,7 +138,7 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
     return (
         <>
                 <SheetHeader className="border-b border-border p-4">
-                    <SheetTitle>Agendar</SheetTitle>
+                    <SheetTitle>{movingItem ? 'Remarcar' : 'Agendar'}</SheetTitle>
                     <SheetDescription>{contactName}{data ? ` · ${data.providerLabel}` : ''}</SheetDescription>
                 </SheetHeader>
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
@@ -144,6 +163,7 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
                                             {item.serviceName} · {item.professionalName}
                                             {item.status === 'cancelled' ? ' · Cancelado' : Date.parse(item.end) <= loadedAt ? ' · Passou' : ''}
                                             {item.bookedBy === 'agent' ? ' · pelo assistente' : ''}
+                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' ? ' · Faltou' : ''}
                                             {item.contactConfirmed ? ' · Contato confirmou' : item.reminder === 'sent' ? ' · Lembrete enviado' : item.reminder === 'failed' ? ' · Lembrete não enviado' : ''}
                                         </p>
                                         {upcoming.includes(item) && (confirmCancel === item.id ? (
@@ -153,9 +173,16 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(null)}>Manter</Button>
                                             </div>
                                         ) : (
-                                            <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2" onClick={() => setConfirmCancel(item.id)}>
-                                                <CalendarX className="h-4 w-4" /> Cancelar
-                                            </Button>
+                                            <div className="mt-1 -ml-2 flex flex-wrap gap-1">
+                                                {!data.blocked && (
+                                                    <Button type="button" size="sm" variant={rescheduling === item.id ? 'secondary' : 'ghost'} onClick={() => startRescheduling(item)} aria-pressed={rescheduling === item.id}>
+                                                        <CalendarClock className="h-4 w-4" /> Remarcar
+                                                    </Button>
+                                                )}
+                                                <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(item.id)}>
+                                                    <CalendarX className="h-4 w-4" /> Cancelar
+                                                </Button>
+                                            </div>
                                         ))}
                                     </li>
                                 ))}
@@ -174,7 +201,15 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
 
                     {data && !data.blocked && (
                         <section aria-labelledby="scheduling-new" className="space-y-3">
-                            <h3 id="scheduling-new" className="ds-type-label font-semibold text-foreground">Novo horário</h3>
+                            <h3 id="scheduling-new" className="ds-type-label font-semibold text-foreground">{movingItem ? 'Remarcar para' : 'Novo horário'}</h3>
+                            {movingItem && (
+                                <p className="flex flex-wrap items-center gap-x-2 rounded-[var(--radius-control)] border border-border bg-muted/40 p-2 ds-type-label text-foreground">
+                                    <span>Horário atual: {formatSlotTime(movingItem.start, data.timeZone)}. Ele é cancelado quando o novo for confirmado.</span>
+                                    <button type="button" className="focus-ring rounded-[var(--radius-control)] font-medium text-primary underline-offset-4 hover:underline" onClick={() => { setRescheduling(null); setSelected(null); }}>
+                                        Marcar um novo em vez disso
+                                    </button>
+                                </p>
+                            )}
                             <div className="grid gap-3">
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Serviço</span>
@@ -239,7 +274,7 @@ function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheet
                             </span>
                         </label>
                         <Button type="button" className="w-full" onClick={book} disabled={busy}>
-                            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck className="h-4 w-4" />} Confirmar agendamento
+                            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck className="h-4 w-4" />} {movingItem ? 'Confirmar remarcação' : 'Confirmar agendamento'}
                         </Button>
                     </footer>
                 )}

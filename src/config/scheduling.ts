@@ -329,6 +329,18 @@ export interface AppointmentView {
     bookedBy: 'user' | 'agent';
     reminder: 'sent' | 'failed' | null;
     contactConfirmed: boolean;
+    /** Marked by the team after the start time: the person came or missed. */
+    attendance: AppointmentAttendance | null;
+}
+
+export const APPOINTMENT_ATTENDANCE = ['attended', 'no_show'] as const;
+export type AppointmentAttendance = typeof APPOINTMENT_ATTENDANCE[number];
+export const APPOINTMENT_ATTENDANCE_LABELS: Record<AppointmentAttendance, string> = { attended: 'Veio', no_show: 'Faltou' };
+
+/** Attendance can be marked once the appointment has started, on confirmed appointments only. */
+export function canMarkAttendance(item: { status: AppointmentStatus; start: string }, now: number): boolean {
+    const at = Date.parse(item.start);
+    return item.status === 'confirmed' && Number.isFinite(at) && at <= now;
 }
 
 /** Reminder text, also used inside the 24-hour window instead of the template. */
@@ -350,12 +362,24 @@ export function isAttendanceConfirmation(text: string): boolean {
 }
 
 /** System line written in the conversation when a booking is confirmed or cancelled. */
+export function attendanceLine(attendance: AppointmentAttendance | null, item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
+    const what = `${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}`;
+    if (attendance === 'attended') return `Presença registrada: veio a ${what}.`;
+    if (attendance === 'no_show') return `Falta registrada: não veio a ${what}.`;
+    return `Presença desmarcada: ${what}.`;
+}
+
 export function appointmentLine(kind: 'booked' | 'cancelled', item: { start: string; serviceName: string; professionalName: string }, timeZone: string, simulated: boolean, byAgent = false): string {
     const what = `${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}`;
     const suffix = simulated ? ' (agenda simulada)' : '';
     return kind === 'booked'
         ? `${byAgent ? 'O assistente agendou' : 'Agendado'}: ${what}${suffix}.`
         : `Agendamento cancelado: ${what}${suffix}.`;
+}
+
+/** Message the team may send to the contact after rescheduling. */
+export function rescheduleMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
+    return `Seu horário foi remarcado: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}.`;
 }
 
 /** Message the team may send to the contact after booking. */

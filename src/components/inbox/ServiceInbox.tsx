@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { AlarmClock, AlertTriangle, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, IdCard, MessageCircle, MessagesSquare, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,6 +36,10 @@ function formatListTime(iso: string | null) {
     if (date.toDateString() === yesterday.toDateString()) return 'Ontem';
     return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
+
+/** False while rendering on the server: times follow the viewer's clock and time zone, which the server does not know. */
+const noopSubscribe = () => () => {};
+const useOnClient = () => useSyncExternalStore(noopSubscribe, () => true, () => false);
 
 const formatMessageTime = (iso: string) => {
     const date = new Date(iso);
@@ -184,6 +188,10 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             content: text.trim(), createdAt: result.data?.createdAt || new Date().toISOString(), delivery: 'sent',
         });
         patch(conversation.id, { lastMessage: text.trim(), lastMessageAt: new Date().toISOString() });
+        // The first reply moves the lead on and stops the waiting clock: reload both.
+        void getInboxConversations().then((list) => {
+            if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
+        }).catch(() => undefined);
         return true;
     };
 
@@ -368,6 +376,7 @@ function WaitingBadge({ state }: { state: SlaState }) {
 
 function ConversationRow({ conversation, active, onOpen, sla }: { conversation: InboxConversation; active: boolean; onOpen: (conversation: InboxConversation) => void; sla: SlaState }) {
     const channel = INBOX_CHANNEL_LABELS[conversation.channel];
+    const onClient = useOnClient();
     return (
         <button
             type="button"
@@ -380,7 +389,7 @@ function ConversationRow({ conversation, active, onOpen, sla }: { conversation: 
             <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
                     <span className={`min-w-0 truncate ds-type-body text-foreground ${conversation.unreadCount ? 'font-semibold' : 'font-medium'}`}>{conversation.contactName}</span>
-                    <span className="shrink-0 ds-type-label text-muted-foreground">{formatListTime(conversation.lastMessageAt)}</span>
+                    <span className="shrink-0 ds-type-label text-muted-foreground">{onClient ? formatListTime(conversation.lastMessageAt) : ''}</span>
                 </span>
                 <span className="mt-0.5 block truncate ds-type-label text-muted-foreground">{conversation.lastMessage || 'Sem mensagens'}</span>
                 <span className="mt-1.5 flex flex-wrap items-center gap-1.5 ds-type-label">

@@ -5,10 +5,10 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
-    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings,
-    type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
+    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings,
+    type AppointmentAttendance, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
 } from '@/config/scheduling';
-import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
+import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
 
 /**
  * Where bookings really happen. A provider answers which periods are taken
@@ -49,14 +49,16 @@ type AppointmentRow = {
     id: string; lead_id: string | null; conversation_id: string | null; provider: string; external_id: string;
     service_name: string; professional_name: string; professional_id?: string | null; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
     reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
+    service_id?: string | null; attendance?: 'attended' | 'no_show' | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance';
 
 const view = (row: AppointmentRow): AppointmentView => ({
     id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name, professionalId: row.professional_id ?? null,
     status: row.status, isSimulated: row.provider === 'simulated', bookedBy: row.booked_by_type,
     reminder: row.reminder_status === 'sent' || row.reminder_status === 'failed' ? row.reminder_status : null,
     contactConfirmed: Boolean(row.contact_confirmed_at),
+    attendance: row.attendance === 'attended' || row.attendance === 'no_show' ? row.attendance : null,
 });
 
 export type BookingActor = { type: 'user'; userId: string } | { type: 'agent' };
@@ -222,6 +224,76 @@ export class SchedulingService {
             }]);
         }
         return { ok: true };
+    }
+
+    /**
+     * The team marks whether the person came (or clears the mark). Only
+     * confirmed appointments that already started. When the person came to
+     * the scheduled evaluation, the lead moves on to the funnel's final step
+     * ("Em acompanhamento" at clinics); a no-show stays put, recorded.
+     */
+    static async markAttendance(organizationId: string, appointmentId: string, attendance: AppointmentAttendance | null, userId: string, now = Date.now()):
+        Promise<{ ok: true; leadMoved: boolean } | { ok: false; message: string }> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointments').select(COLUMNS)
+            .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
+        const row = data as AppointmentRow | null;
+        if (!row) return { ok: false, message: 'Agendamento não encontrado.' };
+        if (!canMarkAttendance({ status: row.status, start: row.starts_at }, now)) return { ok: false, message: 'Só dá para marcar presença depois do início de um horário confirmado.' };
+        const at = new Date(now).toISOString();
+        const { error } = await supabase.from('appointments').update({
+            attendance, attendance_at: attendance ? at : null, attendance_by: attendance ? userId : null, updated_at: at,
+        }).eq('id', appointmentId).eq('organization_id', organizationId);
+        if (error) return { ok: false, message: 'Não foi possível registrar a presença.' };
+
+        let leadMoved = false;
+        if (attendance === 'attended' && row.lead_id) {
+            const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+            const won = funnel.stages.find((stage) => stage.kind === 'won');
+            const { data: lead } = await supabase.from('leads').select('status')
+                .eq('id', row.lead_id).eq('organization_id', organizationId).maybeSingle();
+            const status = (lead as { status: string | null } | null)?.status ?? null;
+            if (won && status && leadStageKeyFor(funnel, status) === LEAD_STATUS_EVALUATION_SCHEDULED) {
+                const moved = await supabase.from('leads').update({ status: won.key })
+                    .eq('id', row.lead_id).eq('organization_id', organizationId).eq('status', status).select('id');
+                if (!moved.error && moved.data?.length) {
+                    leadMoved = true;
+                    await LeadService.recordEvent(organizationId, row.lead_id, { kind: 'stage', fromStatus: status, toStatus: won.key, actorId: userId });
+                }
+            }
+        }
+        if (row.conversation_id) {
+            const settings = await SchedulingService.settings(organizationId);
+            await supabase.from('omnichannel_messages').insert([{
+                organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
+                content: attendanceLine(attendance, view(row), settings.timeZone),
+            }]);
+        }
+        return { ok: true, leadMoved };
+    }
+
+    /**
+     * Moves a confirmed appointment to another free slot: the new one is
+     * booked first (so the person never ends up without a time), linked to
+     * the old one, and the old one is cancelled.
+     */
+    static async reschedule(organizationId: string, appointmentId: string, input: { serviceId: string; slotRef: string; actor: BookingActor }):
+        Promise<BookingResult> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointments').select(COLUMNS)
+            .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
+        const old = data as AppointmentRow | null;
+        if (!old || !old.lead_id) return { ok: false, message: 'Agendamento não encontrado.' };
+        if (old.status !== 'confirmed') return { ok: false, message: 'Este horário já foi cancelado.' };
+        const booked = await SchedulingService.book(organizationId, {
+            serviceId: input.serviceId, slotRef: input.slotRef, leadId: old.lead_id, conversationId: old.conversation_id, actor: input.actor,
+        });
+        if (!booked.ok) return booked;
+        await supabase.from('appointments').update({ rescheduled_from: old.id })
+            .eq('id', booked.appointment.id).eq('organization_id', organizationId);
+        const cancelled = await SchedulingService.cancel(organizationId, old.id);
+        if (!cancelled.ok) return { ok: false, message: `O novo horário foi marcado, mas o anterior não foi cancelado: ${cancelled.message}` };
+        return booked;
     }
 
     /**
