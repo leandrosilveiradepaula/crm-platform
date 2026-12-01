@@ -7,7 +7,7 @@ import { MobileTabBar } from './MobileTabBar';
 import type { ShellBrand } from './Sidebar';
 import type { WorkspaceLayout } from '@/config/workspace';
 
-export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null } }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand }) {
+export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' } }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand }) {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 

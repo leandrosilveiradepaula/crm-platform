@@ -1,6 +1,6 @@
 # UX1 — Nova interface (etapas 1 a 3)
 
-Status: etapa 1 (menu, cor e tela Hoje) integrada na PR #8; etapa 2 (Conversas com ficha fixa e Jornada em três fases) na PR #9. Etapa 3 (tela Agenda) na branch `claude/project-thread-xswspz`, PR para revisão humana. Ver `docs/ux/NEW_INTERFACE.md`. Depois: revisão de temas e tamanhos, logo da organização.
+Status: etapa 1 (menu, cor e tela Hoje) integrada na PR #8; etapa 2 (Conversas com ficha fixa e Jornada em três fases) na PR #9. Etapa 3 (tela Agenda) integrada na PR #10. Logo da organização no menu (envio em Configurações → Identidade) na branch `claude/project-thread-xswspz`, PR para revisão humana. Ver `docs/ux/NEW_INTERFACE.md`. Depois: revisão de temas e tamanhos.
 
 # P0 — Importação limpa e certificação da base independente
 
