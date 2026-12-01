@@ -417,7 +417,7 @@ async function assertMobileNavigation(page, baseUrl) {
     await sidebar.waitFor({ state: 'visible' });
     const openTranslate = await sidebar.evaluate((element) => getComputedStyle(element).translate);
     if (openTranslate !== '0px') throw new Error('Mobile menu did not open.');
-    await page.getByRole('link', { name: 'Pipeline' }).click();
+    await sidebar.getByRole('link', { name: 'Pipeline' }).click();
     await page.waitForURL((url) => url.pathname === '/pipeline', { timeout: 20_000 });
     const closedTranslate = await sidebar.evaluate((element) => getComputedStyle(element).translate);
     if (closedTranslate !== '-100%') throw new Error('Mobile menu did not close after navigation.');
