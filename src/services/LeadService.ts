@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { Lead, LeadTask } from '@/types/lead';
 import { normalizeCasing, normalizeTaxId, normalizePhone, normalizeZip } from '@/lib/string-utils';
+import { phoneSearchFragment, samePhone } from '@/lib/phone-match';
 import type { LeadEvent, LeadEventActor, LeadEventKind, LeadMember } from '@/config/lead-journey';
 
 type LeadEventInput = {
@@ -19,6 +20,8 @@ export interface LeadDataExport {
     conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
     linked: { deals: number; proposals: number };
 }
+
+export type PhoneMatch = Pick<Lead, 'id' | 'contact_name' | 'company' | 'phone' | 'status' | 'source' | 'created_at'>;
 
 const CONVERSION_FIELDS = [
     'company', 'contact_name', 'email', 'phone', 'cnpj', 'ie', 'zip', 'street', 'number', 'complement',
@@ -78,6 +81,34 @@ export class LeadService {
         if (error) return error.code === '23505' ? 'duplicate' : 'failed';
         await LeadService.recordEvent(organizationId, data.id, { kind: 'created', toStatus: data.status, actorType: 'integration' });
         return 'created';
+    }
+
+    /**
+     * Leads of the organization with the same phone, newest first. Two people
+     * may share a number (a parent booking for a child), so callers warn or
+     * link; nothing here blocks a second lead.
+     */
+    static async findByPhone(organizationId: string, phone: string | null | undefined, excludeId: string | null = null): Promise<PhoneMatch[]> {
+        const fragment = phoneSearchFragment(phone);
+        if (!fragment) return [];
+        const supabase = createAdminClient();
+        let query = supabase.from('leads').select('id,contact_name,company,phone,status,source,created_at')
+            .eq('organization_id', organizationId).ilike('phone', `%${fragment}%`)
+            .order('created_at', { ascending: false }).limit(200);
+        if (excludeId) query = query.neq('id', excludeId);
+        const { data, error } = await query;
+        if (error) throw new Error('Não foi possível conferir o telefone.');
+        return ((data || []) as PhoneMatch[]).filter((row) => samePhone(row.phone, phone));
+    }
+
+    /** The lead's most recent conversation in the service inbox, if any. */
+    static async latestConversationId(organizationId: string, leadId: string): Promise<string | null> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('omnichannel_conversations').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId)
+            .order('last_message_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+        if (error) return null;
+        return (data as { id: string } | null)?.id ?? null;
     }
 
     static async updateLead(userId: string, id: string, organizationId: string, updates: Partial<Lead>) {

@@ -131,9 +131,25 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
     return [...deliveries.values()];
 }
 
-/** Lead fields for the origin: the ad the person clicked, or plain WhatsApp. */
-export function whatsappLeadOrigin(referral: WhatsAppReferral | null) {
-    if (!referral) return { source: 'WhatsApp', utm_source: 'whatsapp', utm_medium: null, utm_campaign: null, utm_content: null };
+/**
+ * The first message mentions Instagram: the person came from the profile's
+ * WhatsApp button or the link in the bio. Those clicks carry no ad data, so
+ * the clinic's link should prefill a sentence such as "Olá! Vim pelo
+ * Instagram" (wa.me/<número>?text=...).
+ */
+const INSTAGRAM_MENTION = /\b(instagram|insta)\b/i;
+
+/**
+ * Lead fields for the origin: the ad the person clicked, the Instagram
+ * profile when the first message says so, or plain WhatsApp.
+ */
+export function whatsappLeadOrigin(referral: WhatsAppReferral | null, firstText: string | null = null) {
+    if (!referral) {
+        if (firstText && INSTAGRAM_MENTION.test(firstText)) {
+            return { source: 'Instagram', utm_source: 'instagram', utm_medium: 'profile_to_whatsapp', utm_campaign: null, utm_content: null };
+        }
+        return { source: 'WhatsApp', utm_source: 'whatsapp', utm_medium: null, utm_campaign: null, utm_content: null };
+    }
     const url = referral.sourceUrl?.toLowerCase() || '';
     const network = url.includes('instagram.com') ? 'Instagram' : url.includes('facebook.com') || url.includes('fb.me') ? 'Facebook' : 'Anúncio';
     return {

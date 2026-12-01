@@ -3,11 +3,11 @@
 import { useState, useEffect, useId } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { User, Mail, Phone, Building, Loader2 } from 'lucide-react';
+import { User, Mail, Phone, Building, Loader2, AlertTriangle } from 'lucide-react';
 import { Lead } from '@/types/lead';
 import { ThemeInput, ThemeLabel, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { useDialogBackgroundInert } from '@/components/ui/useDialogBackgroundInert';
-import { createLead, updateLead } from '@/app/(dashboard)/leads/actions';
+import { createLead, findLeadsWithPhone, updateLead } from '@/app/(dashboard)/leads/actions';
 import { useVocabulary } from '@/components/providers/VocabularyProvider';
 import type { LeadContactModel } from '@/config/lead-funnel';
 
@@ -28,6 +28,9 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
     const isPerson = contactModel === 'person';
     const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
+    // Leads that already use the typed phone; the second submit saves anyway.
+    const [phoneMatches, setPhoneMatches] = useState<Array<{ id: string; name: string }>>([]);
+    const [confirmedPhone, setConfirmedPhone] = useState<string | null>(null);
     const formId = useId();
     useDialogBackgroundInert(isOpen);
 
@@ -78,7 +81,24 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                 status: defaultStatus || 'Novo'
             });
         }
+        setPhoneMatches([]);
+        setConfirmedPhone(null);
     }, [lead, isOpen, isPerson, defaultStatus]);
+
+    /** True when the phone is new here and another lead already has it. */
+    const phoneAlreadyUsed = async (): Promise<boolean> => {
+        const phone = (formData.phone || '').trim();
+        if (!phone || phone === confirmedPhone || (lead && phone === (lead.phone || '').trim())) return false;
+        try {
+            const matches = await findLeadsWithPhone(phone, lead?.id ?? null);
+            if (!matches.length) return false;
+            setPhoneMatches(matches);
+            setConfirmedPhone(phone);
+            return true;
+        } catch {
+            return false;
+        }
+    };
 
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -86,6 +106,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
         setLoading(true);
 
         try {
+            if (await phoneAlreadyUsed()) return;
             if (lead) {
                 await updateLead(lead.id, formData);
             } else {
@@ -167,12 +188,27 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                                 required={isPerson}
                                 type="tel"
                                 value={formData.phone}
-                                onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                                onChange={e => { setFormData({ ...formData, phone: e.target.value }); setPhoneMatches([]); }}
                                 className="pl-10"
                                 placeholder="(00) 00000-0000"
+                                aria-describedby={phoneMatches.length ? `${formId}-phone-matches` : undefined}
                             />
                         </div>
                     </div>
+
+                    {phoneMatches.length > 0 && (
+                        <div id={`${formId}-phone-matches`} role="status" className="col-span-2 flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-body text-foreground">
+                            <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                            <div className="space-y-1">
+                                <p>Já existe {phoneMatches.length === 1 ? 'um lead' : 'leads'} com este telefone:{' '}
+                                    {phoneMatches.map((match, index) => (
+                                        <span key={match.id}>{index > 0 && ', '}<a href={`/leads?lead=${match.id}`} className="font-medium underline underline-offset-4">{match.name}</a></span>
+                                    ))}.
+                                </p>
+                                <p className="text-muted-foreground">Se for outra pessoa com o mesmo número (por exemplo, um responsável), salve de novo para continuar.</p>
+                            </div>
+                        </div>
+                    )}
 
                     <div className="col-span-2 space-y-1">
                         <ThemeLabel htmlFor={`${formId}-interest`}>Interesse Principal</ThemeLabel>

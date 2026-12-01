@@ -61,6 +61,25 @@ async function applyContactModel(organizationId: string, lead: Partial<Lead>, pa
     return { ...lead, company: leadCompanyFor(funnel.contactModel, lead) ?? lead.company };
 }
 
+/**
+ * Other leads of the organization with this phone, for the warning in the
+ * lead form. It warns and never blocks: a parent may book for a child with
+ * the same number.
+ */
+export async function findLeadsWithPhone(phone: string, excludeId?: string | null): Promise<Array<{ id: string; name: string; status: string | null }>> {
+    const { organizationId } = await requireSessionContext();
+    if (typeof phone !== 'string' || phone.length > 40) return [];
+    const matches = await LeadService.findByPhone(organizationId, phone, isId(excludeId) ? excludeId : null);
+    return matches.slice(0, 5).map((row) => ({ id: row.id, name: row.contact_name || row.company || 'Sem nome', status: row.status ?? null }));
+}
+
+/** Conversation of the lead in the service inbox, for "Ver conversa" in the lead sheet. */
+export async function getLeadConversationId(leadId: string): Promise<string | null> {
+    if (!isId(leadId)) return null;
+    const { organizationId } = await requirePermission('leads:edit');
+    return LeadService.latestConversationId(organizationId, leadId);
+}
+
 export async function createLead(lead: Partial<Lead>) {
     const { userId, organizationId } = await requireSessionContext();
     const data = await LeadService.createLead(userId, organizationId, await applyContactModel(organizationId, lead, false));

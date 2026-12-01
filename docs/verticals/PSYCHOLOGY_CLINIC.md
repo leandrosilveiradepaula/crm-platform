@@ -40,6 +40,14 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
 
 - Jornada completa (migration `20261130000000_platform_lead_events`): `lead_events` grava criação, cada mudança de etapa (de, para, motivo), troca de responsável e conversão, com quem fez (pessoa, assistente, integração ou sistema); a aba Histórico da ficha mostra isso. `leads.owner_id` liga o lead a um usuário ativo da organização, escolhido na ficha (`setLeadOwner`, `leads:edit`); o texto antigo `leads.owner` só aparece quando não há usuário. Conversão: organizações de pessoas físicas não criam empresa nem oportunidade, o botão move o lead para a etapa final do funil; a conversão B2B passou a exigir `leads:edit` e só copia campos permitidos (antes aceitava qualquer coluna vinda do navegador). Filtros do Kanban por origem, unidade, responsável e data de chegada (`src/config/lead-journey.ts`).
 
+- Revisão do fluxo de entrada (01/12/2026). Os leads chegam por duas portas: clique no Instagram (anúncio ou perfil) que abre o WhatsApp Business, ou cadastro manual da equipe.
+  - Uma pessoa, um lead: a primeira mensagem de um número procura antes um lead da organização com o mesmo telefone (`src/lib/phone-match.ts`: DDD + 8 últimos dígitos, aceita +55, zero, pontuação e o número sem o 9 que o WhatsApp manda para alguns celulares). Achando, a conversa se liga ao lead mais recente, a origem vazia é preenchida e a conversa recebe a linha "Este número já estava cadastrado". Mensagens simuladas nunca se ligam a leads reais.
+  - Cadastro manual: se o telefone já existe, o formulário avisa com o nome e o link da ficha; salvar de novo confirma, porque um responsável pode cadastrar outra pessoa com o mesmo número.
+  - Instagram sem anúncio: o botão do perfil e o link da bio não mandam dados de anúncio. Se a primeira mensagem citar "Instagram" ou "insta", a origem fica Instagram (`utm_medium = profile_to_whatsapp`). Para isso, o link da bio deve ser `https://wa.me/55DDDNUMERO?text=Olá!%20Vim%20pelo%20Instagram`.
+  - A primeira resposta do assistente ou da equipe move o lead de Novo contato para Em atendimento (histórico registra quem). Lembretes automáticos não movem.
+  - "Ver conversa" na ficha abre a conversa da central; sem conversa, o botão vira "Abrir no WhatsApp" (`wa.me`).
+  - Em aberto, para decisão do proprietário: primeira mensagem pelo CRM para quem foi cadastrado à mão (exige modelo aprovado pela Meta); agendar pela ficha sem conversa; o que fazer quando alguém em Não agendou ou Encerrado volta a escrever (hoje fica na mesma coluna). A rede do anúncio vem da URL enviada pela Meta (`instagram.com` → Instagram; `facebook.com`/`fb.me` → Facebook) e precisa ser conferida no primeiro anúncio real.
+
 Pendências conhecidas deste bloco: movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
 ## Bloco 2 — origem e campanha dos contatos (precisa de contas)

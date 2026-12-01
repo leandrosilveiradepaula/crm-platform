@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { normalizePhone } from '@/lib/string-utils';
-import { leadCompanyFor, resolveLeadFunnel } from '@/config/lead-funnel';
+import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, resolveLeadFunnel } from '@/config/lead-funnel';
 import { buildServiceAgentInstructions } from '@/config/service-agent';
 import {
     WHATSAPP_GRAPH_VERSION, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
@@ -111,25 +111,62 @@ export class WhatsAppService {
         return (data as ConversationRow | null) ?? null;
     }
 
-    /** The lead of this number: the one it opened before, or a new one in the first column. */
-    private static async leadFor(organizationId: string, inbound: WhatsAppInbound, externalRef: string): Promise<{ id: string | null; created: boolean }> {
+    /**
+     * The lead of this number: the one it opened before; otherwise a lead the
+     * team already registered with the same phone (its empty origin is filled
+     * from this contact); otherwise a new one in the first column. Simulated
+     * messages never link to real leads.
+     */
+    private static async leadFor(organizationId: string, inbound: WhatsAppInbound, externalRef: string, simulated: boolean):
+        Promise<{ id: string | null; created: boolean; linked: boolean }> {
         const supabase = createAdminClient();
         const existing = await supabase.from('leads').select('id').eq('organization_id', organizationId).eq('external_ref', externalRef).maybeSingle();
-        if (existing.data) return { id: (existing.data as { id: string }).id, created: false };
+        if (existing.data) return { id: (existing.data as { id: string }).id, created: false, linked: false };
+
+        const origin = whatsappLeadOrigin(inbound.referral, inbound.text);
+        const phone = phoneFromWaId(inbound.waId);
+        if (!simulated) {
+            const [match] = await LeadService.findByPhone(organizationId, phone).catch(() => []);
+            if (match) {
+                if (!match.source?.trim()) {
+                    await supabase.from('leads').update(origin)
+                        .eq('id', match.id).eq('organization_id', organizationId).or('source.is.null,source.eq.');
+                }
+                return { id: match.id, created: false, linked: true };
+            }
+        }
 
         const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
         const name = inbound.name || 'Contato do WhatsApp';
-        const origin = whatsappLeadOrigin(inbound.referral);
         const outcome = await LeadService.createIntegrationLead(organizationId, {
             contact_name: name,
             company: leadCompanyFor(funnel.contactModel, { contact_name: name, company: null }) || name,
             email: '',
-            phone: normalizePhone(phoneFromWaId(inbound.waId)) || phoneFromWaId(inbound.waId),
+            phone: normalizePhone(phone) || phone,
             status: funnel.stages[0].key,
             ...origin,
         }, externalRef);
         const lead = await supabase.from('leads').select('id').eq('organization_id', organizationId).eq('external_ref', externalRef).maybeSingle();
-        return { id: (lead.data as { id: string } | null)?.id ?? null, created: outcome === 'created' };
+        return { id: (lead.data as { id: string } | null)?.id ?? null, created: outcome === 'created', linked: false };
+    }
+
+    /**
+     * The first reply (assistant or team) answers the new contact: a lead
+     * still in "Novo" moves to "Em contato" ("Em atendimento" at clinics).
+     * Leads in any other stage, and funnels without that step, stay put.
+     */
+    private static async markAnswered(organizationId: string, leadId: string | null, actor: { type: 'agent' } | { type: 'user'; userId: string }) {
+        if (!leadId) return;
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        if (!isLeadStageKey(funnel, LEAD_STATUS_NEW) || !isLeadStageKey(funnel, LEAD_STATUS_CONTACTED)) return;
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads').update({ status: LEAD_STATUS_CONTACTED })
+            .eq('id', leadId).eq('organization_id', organizationId).eq('status', LEAD_STATUS_NEW).select('id');
+        if (error || !data?.length) return;
+        await LeadService.recordEvent(organizationId, leadId, {
+            kind: 'stage', fromStatus: LEAD_STATUS_NEW, toStatus: LEAD_STATUS_CONTACTED,
+            actorType: actor.type === 'agent' ? 'agent' : 'user', actorId: actor.type === 'user' ? actor.userId : null,
+        });
     }
 
     /** One incoming message. Delivered twice, it is stored once. */
@@ -139,10 +176,12 @@ export class WhatsAppService {
         const externalId = simulated ? `sim:${inbound.waId}` : inbound.waId;
         let conversation = await WhatsAppService.conversationFor(organizationId, externalId);
         let leadCreated = false;
+        let linkedLead = false;
 
         if (!conversation) {
-            const lead = await WhatsAppService.leadFor(organizationId, inbound, `whatsapp:${externalId}`);
+            const lead = await WhatsAppService.leadFor(organizationId, inbound, `whatsapp:${externalId}`, simulated);
             leadCreated = lead.created;
+            linkedLead = lead.linked;
             const { data, error } = await supabase.from('omnichannel_conversations').insert([{
                 organization_id: organizationId, channel: 'whatsapp', external_id: externalId, lead_id: lead.id,
                 contact_name: inbound.name, contact_phone: normalizePhone(phoneFromWaId(inbound.waId)) || inbound.waId,
@@ -155,6 +194,10 @@ export class WhatsAppService {
                 if (!conversation) throw new Error('Não foi possível abrir a conversa.');
             } else {
                 conversation = data as ConversationRow;
+                if (linkedLead) {
+                    await WhatsAppService.systemLine(organizationId, conversation.id,
+                        'Este número já estava cadastrado. A conversa foi ligada ao lead existente.');
+                }
             }
         }
 
@@ -239,6 +282,7 @@ export class WhatsAppService {
             return { ok: false, message: describeWhatsAppError(error) };
         }
         const stored = await WhatsAppService.storeOutbound(organizationId, conversationId, 'human', userId, text, sent.id);
+        await WhatsAppService.markAnswered(organizationId, conversation.lead_id, { type: 'user', userId }).catch(() => undefined);
         return { ok: true, id: stored.id, createdAt: stored.created_at };
     }
 
@@ -323,6 +367,7 @@ export class WhatsAppService {
                 return 'handed_over';
             }
         }
+        if (text) await WhatsAppService.markAnswered(organizationId, conversation.lead_id, { type: 'agent' }).catch(() => undefined);
         if (handoff) {
             await WhatsAppService.handToTeam(organizationId, conversationId, 'O assistente passou a conversa para a equipe.');
             return 'handed_over';
