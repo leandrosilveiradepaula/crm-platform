@@ -170,7 +170,9 @@ async function assertKeyboardFocus(page) {
     // Theme toggling may leave focus on the last enabled control. Start at a
     // visible navigation anchor, then use actual forward and reverse Tab.
     const desktopAnchor = page.locator('#crm-sidebar a').first();
-    const mobileAnchor = page.locator('[data-slot="crm-mobile-menu-trigger"]');
+    // On phones the first shortcut of the bottom bar is the anchor; the menu
+    // button is the bar's last control, so Tab from it would leave the page.
+    const mobileAnchor = page.locator('[data-slot="crm-mobile-tabbar"] a').first();
     const anchor = await desktopAnchor.isVisible() ? desktopAnchor : mobileAnchor;
     await anchor.focus();
     const start = await anchor.elementHandle();
@@ -333,7 +335,7 @@ async function assertWorkspaceTokenCoverage(page) {
             ['background', '--ds-base-background', 'oklch(0.71 0.08 220)', header, 'backgroundColor'],
             ['body-font', '--ds-font-family-body', 'Georgia, serif', document.body, 'fontFamily'],
             ['control-radius', '--ds-base-radius-control', '1.875rem', nav, 'borderTopLeftRadius'],
-            ['navigation-target', '--ds-nav-target-size', '3.25rem', nav, 'width'],
+            ['navigation-target', '--ds-nav-target-size', '3.25rem', nav, 'minHeight'],
             ['control-height', '--ds-control-height-default', '3.125rem', button, 'height'],
             ['spacing-scale', '--ds-spacing-unit', '0.375rem', headerGroup, 'columnGap'],
         ];
