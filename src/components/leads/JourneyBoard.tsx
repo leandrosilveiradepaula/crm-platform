@@ -82,7 +82,7 @@ function StageColumn({ stage, leads, members, cardState, timeZone, now, onOpen }
             <Droppable droppableId={stage.key}>
                 {(provided, snapshot) => (
                     <div ref={provided.innerRef} {...provided.droppableProps}
-                        className={`min-h-[var(--ds-kanban-column-min-height)] flex-1 space-y-2 rounded-[var(--radius-control)] transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/30' : ''}`}>
+                        className={`min-h-[var(--ds-journey-column-min-height-compact)] flex-1 xl:min-h-[var(--ds-kanban-column-min-height)] space-y-2 rounded-[var(--radius-control)] transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/30' : ''}`}>
                         {leads.map((lead, index) => (
                             <JourneyCard key={lead.id} lead={lead} index={index} ownerName={leadOwnerName(lead, members)} state={cardState(lead)} timeZone={timeZone} now={now} onOpen={onOpen} />
                         ))}

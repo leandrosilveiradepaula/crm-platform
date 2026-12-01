@@ -57,3 +57,12 @@ Testes, tipos e build no destino; aplicação real com Supabase local (migration
 - Salvar o formulário de identidade não troca o logo: ele muda só pelo envio ou pelo botão Remover.
 - Nenhum logo de cliente fica no repositório; cada organização envia o seu.
 - Verificação: testes em `test/organization-logo.test.ts`, RBAC em `test/server-admin-actions-rbac.test.ts`, build e prints locais do menu claro, escuro e no celular com um logo real enviado pela tela.
+
+## Revisão final de cores e tamanhos
+
+Hoje, Conversas, Jornada e Agenda conferidas em celular (390 px), tablet (768 px) e computador (1440 px), claro e escuro, com axe-core 4.14 (WCAG 2.2 AA): sem violações e sem rolagem lateral da página. Ajustes:
+
+- Agenda: cor de cada profissional vem de uma paleta própria (`--person-1..5`) com o mesmo tom nos dois temas. Antes, no escuro, o segundo profissional ficava vermelho, a cor de alerta.
+- Agenda no tablet: um dia sem horários não estica até a altura do dia vizinho.
+- Jornada no celular e tablet: etapas vazias não deixam mais uma caixa alta em branco (`--ds-journey-column-min-height-compact`); no computador mantém a altura para arrastar.
+- Ficam como estão, de propósito: a fase "Depois" da Jornada aparece rolando o quadro para o lado em telas de 1440 px, e os filtros de Conversas rolam para o lado no celular.

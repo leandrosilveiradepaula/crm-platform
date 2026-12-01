@@ -21,6 +21,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-person-1: var(--person-1);
+  --color-person-2: var(--person-2);
+  --color-person-3: var(--person-3);
+  --color-person-4: var(--person-4);
+  --color-person-5: var(--person-5);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -240,6 +245,16 @@
   --chart-4: var(--ds-base-chart-4);
   --ds-base-chart-5: oklch(0.769 0.188 70.08);
   --chart-5: var(--ds-base-chart-5);
+  /* One colour per professional in the Agenda: same hue in both themes, none reads as an alert. */
+  --person-1: var(--chart-1);
+  --ds-base-person-2: oklch(0.66 0.15 62);
+  --person-2: var(--ds-base-person-2);
+  --ds-base-person-3: oklch(0.5 0.12 250);
+  --person-3: var(--ds-base-person-3);
+  --ds-base-person-4: oklch(0.52 0.15 310);
+  --person-4: var(--ds-base-person-4);
+  --ds-base-person-5: oklch(0.56 0.12 135);
+  --person-5: var(--ds-base-person-5);
   --ds-base-sidebar: oklch(0.31 0.045 175);
   --sidebar: var(--ds-base-sidebar);
   --ds-base-sidebar-foreground: oklch(0.96 0.012 170);
@@ -301,6 +316,8 @@
   --ds-kanban-column-min-width: 12.5rem;
   --ds-kanban-board-min-height: 34rem;
   --ds-kanban-column-min-height: 12.5rem;
+  /* Stacked journey stages (phone, tablet): room to drop a card, no tall empty box. */
+  --ds-journey-column-min-height-compact: 3.5rem;
   /* Service inbox (central de atendimento): filters, list and open conversation. */
   --ds-inbox-filters-width: 13.5rem;
   --ds-inbox-list-width: 21rem;
@@ -518,6 +535,15 @@
   --chart-4: var(--ds-base-chart-4);
   --ds-base-chart-5: oklch(0.645 0.246 16.439);
   --chart-5: var(--ds-base-chart-5);
+  --person-1: var(--chart-1);
+  --ds-base-person-2: oklch(0.8 0.14 70);
+  --person-2: var(--ds-base-person-2);
+  --ds-base-person-3: oklch(0.74 0.11 245);
+  --person-3: var(--ds-base-person-3);
+  --ds-base-person-4: oklch(0.74 0.13 310);
+  --person-4: var(--ds-base-person-4);
+  --ds-base-person-5: oklch(0.78 0.13 135);
+  --person-5: var(--ds-base-person-5);
   --ds-base-sidebar: oklch(0.14 0.02 175);
   --sidebar: var(--ds-base-sidebar);
   --ds-base-sidebar-foreground: oklch(0.95 0.01 170);
