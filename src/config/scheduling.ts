@@ -322,6 +322,8 @@ export interface AppointmentView {
     end: string;
     serviceName: string;
     professionalName: string;
+    /** Professional id from the settings, when the record carries it. */
+    professionalId?: string | null;
     status: AppointmentStatus;
     isSimulated: boolean;
     bookedBy: 'user' | 'agent';

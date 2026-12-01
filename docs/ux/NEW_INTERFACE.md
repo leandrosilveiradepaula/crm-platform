@@ -17,7 +17,6 @@ Testes, tipos e build no destino; aplicação real com Supabase local (migration
 
 ## Pendências
 
-- Etapa 3: Agenda como tela própria.
 - Logo: o botão "Alterar Logo" de Identidade ainda não envia arquivo (herdado); o menu usa a inicial até existir envio de logo.
 - O cabeçalho ainda mostra "Olá, nome" também na tela Hoje.
 
@@ -39,3 +38,13 @@ Testes, tipos e build no destino; aplicação real com Supabase local (migration
 ## Verificação da etapa 2
 
 687 testes, tipos e build. Teste completo de navegador do CI rodado localmente em banco recém-criado (4 perfis, 474 checagens, axe com a versão do CI). Telas da clínica de exemplo conferidas em computador e celular.
+
+# Etapa 3 — Agenda
+
+- Tela própria em `/agenda` (no menu do modelo `care` e na barra do celular, que passa a ter Hoje, Conversas, Jornada, Agenda e Menu). Exige `leads:edit`.
+- Uma semana por vez (segunda a domingo; `?semana=AAAA-MM-DD` aceita qualquer dia da semana), com navegação anterior / esta semana / próxima. Só aparecem os dias com atendimento, e um dia fechado aparece se tiver algo marcado.
+- Por dia: horários marcados (pessoa com link para a ficha, serviço, profissional, "confirmou", "pelo assistente") e **horários livres** em blocos contínuos por profissional, tracejados, a partir de agora, só quando cabem o serviço mais curto do profissional (`src/config/agenda.ts`).
+- Uma cor por profissional (paleta de gráficos do design system, claro e escuro); botões para esconder profissionais e chave para mostrar ou esconder os livres.
+- Aviso de onde vem a agenda: com a agenda simulada, a tela diz que os horários ficam no CRM até a agenda oficial ser conectada. Sem agenda ligada, a tela leva a Configurações → Agenda. Nada é marcado nesta tela: o agendamento continua na conversa, com a pessoa.
+- Os registros de agendamento passam a trazer `professional_id` (coluna já existente) para casar com o profissional; registros antigos casam pelo nome.
+- O teste completo de navegador passa a visitar `/hoje` e `/agenda` com o perfil administrador.
