@@ -180,6 +180,25 @@ export class SchedulingService {
         return ((data || []) as AppointmentRow[]).map(view);
     }
 
+    /** Appointments that start inside [from, to), with the lead's name, for the day overview. */
+    static async between(organizationId: string, from: string, to: string): Promise<Array<AppointmentView & { leadId: string | null; leadName: string | null }>> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments').select(COLUMNS)
+            .eq('organization_id', organizationId).gte('starts_at', from).lt('starts_at', to).order('starts_at', { ascending: true }).limit(300);
+        if (error) throw new Error('Não foi possível carregar os agendamentos.');
+        const rows = (data || []) as AppointmentRow[];
+        const leadIds = Array.from(new Set(rows.map((row) => row.lead_id).filter(Boolean))) as string[];
+        const names = new Map<string, string>();
+        if (leadIds.length) {
+            const { data: leads } = await supabase.from('leads').select('id,contact_name,company')
+                .eq('organization_id', organizationId).in('id', leadIds);
+            for (const lead of (leads || []) as { id: string; contact_name: string | null; company: string | null }[]) {
+                names.set(lead.id, lead.contact_name?.trim() || lead.company?.trim() || 'Contato');
+            }
+        }
+        return rows.map((row) => ({ ...view(row), leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null }));
+    }
+
     static async cancel(organizationId: string, appointmentId: string): Promise<{ ok: true } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)

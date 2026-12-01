@@ -53,11 +53,13 @@ interface ServiceInboxProps {
     slaMinutes?: number;
     /** Server time of the first render; the clock ticks on from it. */
     serverNow?: string;
+    /** Conversation to open on arrival, from a link such as /atendimento?conversa=<id>. */
+    initialConversationId?: string | null;
 }
 
 type SlaState = { minutes: number; late: boolean } | null;
 
-export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow }: ServiceInboxProps) {
+export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow, initialConversationId = null }: ServiceInboxProps) {
     const [conversations, setConversations] = useState(initialConversations);
     const [view, setView] = useState<InboxView>('all');
     const [queue, setQueue] = useState<string | null>(null);
@@ -108,6 +110,16 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
         if (result.success) setMessages((current) => ({ ...current, [conversation.id]: result.data || [] }));
         else toast.error(result.error);
     };
+
+    // Opened from a link (e.g. the day overview): show that conversation once.
+    const openedFromLink = useRef(false);
+    useEffect(() => {
+        if (openedFromLink.current || !initialConversationId) return;
+        openedFromLink.current = true;
+        const target = initialConversations.find((conversation) => conversation.id === initialConversationId);
+        if (target) void openConversation(target);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialConversationId]);
 
     const appendMessage = (conversationId: string, message: InboxMessage) =>
         setMessages((current) => ({ ...current, [conversationId]: [...(current[conversationId] || []), message] }));

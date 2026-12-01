@@ -158,42 +158,41 @@
   --shadow-float: var(--ds-base-shadow-float);
   --ds-base-content-max-width: 110rem;
   --content-max-width: var(--ds-base-content-max-width);
-  --ds-base-background: oklch(0.985 0.002 247.839);
+  --ds-base-background: oklch(0.975 0.004 165);
   --background: var(--ds-base-background);
-  /* Soft Gray/White, not harsh white */
-  --ds-base-foreground: oklch(0.129 0.042 264.695);
+  /* Neutral with a slight green bias toward the default brand color */
+  --ds-base-foreground: oklch(0.22 0.02 170);
   --foreground: var(--ds-base-foreground);
-  /* Deep Navy Blue for text */
   --ds-base-card: oklch(1 0 0);
   --card: var(--ds-base-card);
   --ds-base-surface: oklch(1 0 0);
   --surface: var(--ds-base-surface);
   --ds-base-surface-raised: oklch(1 0 0);
   --surface-raised: var(--ds-base-surface-raised);
-  --ds-base-surface-subtle: oklch(0.97 0.004 247.839);
+  --ds-base-surface-subtle: oklch(0.955 0.006 165);
   --surface-subtle: var(--ds-base-surface-subtle);
-  --ds-base-card-foreground: oklch(0.129 0.042 264.695);
+  --ds-base-card-foreground: oklch(0.22 0.02 170);
   --card-foreground: var(--ds-base-card-foreground);
   --ds-base-popover: oklch(1 0 0);
   --popover: var(--ds-base-popover);
-  --ds-base-popover-foreground: oklch(0.129 0.042 264.695);
+  --ds-base-popover-foreground: oklch(0.22 0.02 170);
   --popover-foreground: var(--ds-base-popover-foreground);
-  --ds-base-primary: oklch(0.488 0.243 264.376);
+  --ds-base-primary: oklch(0.47 0.075 175);
   --primary: var(--ds-base-primary);
-  /* IBM Blue */
+  /* Brand color: preset per organization, see [data-brand-color] below */
   --ds-base-primary-foreground: oklch(0.985 0 0);
   --primary-foreground: var(--ds-base-primary-foreground);
-  --ds-base-secondary: oklch(0.95 0.01 240);
+  --ds-base-secondary: oklch(0.945 0.012 170);
   --secondary: var(--ds-base-secondary);
-  --ds-base-secondary-foreground: oklch(0.205 0 0);
+  --ds-base-secondary-foreground: oklch(0.25 0.02 170);
   --secondary-foreground: var(--ds-base-secondary-foreground);
-  --ds-base-muted: oklch(0.95 0.01 240);
+  --ds-base-muted: oklch(0.945 0.012 170);
   --muted: var(--ds-base-muted);
-  --ds-base-muted-foreground: oklch(0.45 0.02 260);
+  --ds-base-muted-foreground: oklch(0.46 0.02 170);
   --muted-foreground: var(--ds-base-muted-foreground);
-  --ds-base-accent: oklch(0.95 0.01 240);
+  --ds-base-accent: oklch(0.945 0.012 170);
   --accent: var(--ds-base-accent);
-  --ds-base-accent-foreground: oklch(0.205 0 0);
+  --ds-base-accent-foreground: oklch(0.25 0.02 170);
   --accent-foreground: var(--ds-base-accent-foreground);
   --ds-base-destructive: oklch(0.577 0.245 27.325);
   --destructive: var(--ds-base-destructive);
@@ -225,13 +224,13 @@
   --destructive-subtle: var(--ds-base-destructive-subtle);
   --ds-base-info-foreground: oklch(0.985 0 0);
   --info-foreground: var(--ds-base-info-foreground);
-  --ds-base-border: oklch(0.9 0.01 260);
+  --ds-base-border: oklch(0.9 0.01 165);
   --border: var(--ds-base-border);
-  --ds-base-input: oklch(0.9 0.01 260);
+  --ds-base-input: oklch(0.88 0.012 165);
   --input: var(--ds-base-input);
-  --ds-base-ring: oklch(0.488 0.243 264.376);
+  --ds-base-ring: oklch(0.47 0.075 175);
   --ring: var(--ds-base-ring);
-  --ds-base-chart-1: oklch(0.488 0.243 264.376);
+  --ds-base-chart-1: oklch(0.47 0.075 175);
   --chart-1: var(--ds-base-chart-1);
   --ds-base-chart-2: oklch(0.6 0.118 184.704);
   --chart-2: var(--ds-base-chart-2);
@@ -241,21 +240,21 @@
   --chart-4: var(--ds-base-chart-4);
   --ds-base-chart-5: oklch(0.769 0.188 70.08);
   --chart-5: var(--ds-base-chart-5);
-  --ds-base-sidebar: oklch(0.985 0.002 247.839);
+  --ds-base-sidebar: oklch(0.31 0.045 175);
   --sidebar: var(--ds-base-sidebar);
-  --ds-base-sidebar-foreground: oklch(0.129 0.042 264.695);
+  --ds-base-sidebar-foreground: oklch(0.96 0.012 170);
   --sidebar-foreground: var(--ds-base-sidebar-foreground);
-  --ds-base-sidebar-primary: oklch(0.488 0.243 264.376);
+  --ds-base-sidebar-primary: oklch(0.86 0.07 170);
   --sidebar-primary: var(--ds-base-sidebar-primary);
-  --ds-base-sidebar-primary-foreground: oklch(0.985 0 0);
+  --ds-base-sidebar-primary-foreground: oklch(0.22 0.04 175);
   --sidebar-primary-foreground: var(--ds-base-sidebar-primary-foreground);
-  --ds-base-sidebar-accent: oklch(0.95 0.01 240);
+  --ds-base-sidebar-accent: oklch(0.385 0.05 175);
   --sidebar-accent: var(--ds-base-sidebar-accent);
-  --ds-base-sidebar-accent-foreground: oklch(0.205 0 0);
+  --ds-base-sidebar-accent-foreground: oklch(0.985 0.005 170);
   --sidebar-accent-foreground: var(--ds-base-sidebar-accent-foreground);
-  --ds-base-sidebar-border: oklch(0.9 0.01 260);
+  --ds-base-sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-border: var(--ds-base-sidebar-border);
-  --ds-base-sidebar-ring: oklch(0.488 0.243 264.376);
+  --ds-base-sidebar-ring: oklch(0.86 0.07 170);
   --sidebar-ring: var(--ds-base-sidebar-ring);
   --ds-base-stage-qualification: oklch(0.6 0.18 190); /* Teal 600-ish */
   --stage-qualification: var(--ds-base-stage-qualification);
@@ -275,7 +274,7 @@
   --ds-root-font-size: 16px;
   /* Shared shell and operating workspace geometry. */
   --ds-nav-rail-width: 4.5rem;
-  --ds-nav-expanded-width: 19.5rem;
+  --ds-nav-expanded-width: 15.5rem;
   --ds-nav-target-size: 2.5rem;
   --ds-nav-icon-size: 1.25rem;
   --ds-header-height: 4rem;
@@ -437,37 +436,37 @@
 }
 
 .dark {
-  --ds-base-background: oklch(0.145 0 0);
+  --ds-base-background: oklch(0.17 0.008 170);
   --background: var(--ds-base-background);
-  --ds-base-foreground: oklch(0.985 0 0);
+  --ds-base-foreground: oklch(0.95 0.008 170);
   --foreground: var(--ds-base-foreground);
-  --ds-base-card: oklch(0.205 0 0);
+  --ds-base-card: oklch(0.21 0.01 170);
   --card: var(--ds-base-card);
-  --ds-base-surface: oklch(0.205 0 0);
+  --ds-base-surface: oklch(0.21 0.01 170);
   --surface: var(--ds-base-surface);
-  --ds-base-surface-raised: oklch(0.235 0.005 260);
+  --ds-base-surface-raised: oklch(0.24 0.012 170);
   --surface-raised: var(--ds-base-surface-raised);
-  --ds-base-surface-subtle: oklch(0.175 0.004 260);
+  --ds-base-surface-subtle: oklch(0.19 0.009 170);
   --surface-subtle: var(--ds-base-surface-subtle);
-  --ds-base-card-foreground: oklch(0.985 0 0);
+  --ds-base-card-foreground: oklch(0.95 0.008 170);
   --card-foreground: var(--ds-base-card-foreground);
-  --ds-base-popover: oklch(0.205 0 0);
+  --ds-base-popover: oklch(0.21 0.01 170);
   --popover: var(--ds-base-popover);
-  --ds-base-popover-foreground: oklch(0.985 0 0);
+  --ds-base-popover-foreground: oklch(0.95 0.008 170);
   --popover-foreground: var(--ds-base-popover-foreground);
-  --ds-base-primary: oklch(0.922 0 0);
+  --ds-base-primary: oklch(0.76 0.1 172);
   --primary: var(--ds-base-primary);
-  --ds-base-primary-foreground: oklch(0.205 0 0);
+  --ds-base-primary-foreground: oklch(0.2 0.03 175);
   --primary-foreground: var(--ds-base-primary-foreground);
-  --ds-base-secondary: oklch(0.269 0 0);
+  --ds-base-secondary: oklch(0.27 0.012 170);
   --secondary: var(--ds-base-secondary);
   --ds-base-secondary-foreground: oklch(0.985 0 0);
   --secondary-foreground: var(--ds-base-secondary-foreground);
-  --ds-base-muted: oklch(0.269 0 0);
+  --ds-base-muted: oklch(0.27 0.012 170);
   --muted: var(--ds-base-muted);
-  --ds-base-muted-foreground: oklch(0.708 0 0);
+  --ds-base-muted-foreground: oklch(0.72 0.015 170);
   --muted-foreground: var(--ds-base-muted-foreground);
-  --ds-base-accent: oklch(0.269 0 0);
+  --ds-base-accent: oklch(0.27 0.012 170);
   --accent: var(--ds-base-accent);
   --ds-base-accent-foreground: oklch(0.985 0 0);
   --accent-foreground: var(--ds-base-accent-foreground);
@@ -505,9 +504,9 @@
   --border: var(--ds-base-border);
   --ds-base-input: oklch(1 0 0 / 15%);
   --input: var(--ds-base-input);
-  --ds-base-ring: oklch(0.556 0 0);
+  --ds-base-ring: oklch(0.7 0.09 172);
   --ring: var(--ds-base-ring);
-  --ds-base-chart-1: oklch(0.488 0.243 264.376);
+  --ds-base-chart-1: oklch(0.76 0.1 172);
   --chart-1: var(--ds-base-chart-1);
   --ds-base-chart-2: oklch(0.696 0.17 162.48);
   --chart-2: var(--ds-base-chart-2);
@@ -517,21 +516,21 @@
   --chart-4: var(--ds-base-chart-4);
   --ds-base-chart-5: oklch(0.645 0.246 16.439);
   --chart-5: var(--ds-base-chart-5);
-  --ds-base-sidebar: oklch(0.205 0 0);
+  --ds-base-sidebar: oklch(0.14 0.02 175);
   --sidebar: var(--ds-base-sidebar);
-  --ds-base-sidebar-foreground: oklch(0.985 0 0);
+  --ds-base-sidebar-foreground: oklch(0.95 0.01 170);
   --sidebar-foreground: var(--ds-base-sidebar-foreground);
-  --ds-base-sidebar-primary: oklch(0.488 0.243 264.376);
+  --ds-base-sidebar-primary: oklch(0.76 0.1 172);
   --sidebar-primary: var(--ds-base-sidebar-primary);
-  --ds-base-sidebar-primary-foreground: oklch(0.985 0 0);
+  --ds-base-sidebar-primary-foreground: oklch(0.2 0.03 175);
   --sidebar-primary-foreground: var(--ds-base-sidebar-primary-foreground);
-  --ds-base-sidebar-accent: oklch(0.269 0 0);
+  --ds-base-sidebar-accent: oklch(0.25 0.035 175);
   --sidebar-accent: var(--ds-base-sidebar-accent);
-  --ds-base-sidebar-accent-foreground: oklch(0.985 0 0);
+  --ds-base-sidebar-accent-foreground: oklch(0.985 0.005 170);
   --sidebar-accent-foreground: var(--ds-base-sidebar-accent-foreground);
-  --ds-base-sidebar-border: oklch(1 0 0 / 10%);
+  --ds-base-sidebar-border: oklch(1 0 0 / 8%);
   --sidebar-border: var(--ds-base-sidebar-border);
-  --ds-base-sidebar-ring: oklch(0.556 0 0);
+  --ds-base-sidebar-ring: oklch(0.76 0.1 172);
   --sidebar-ring: var(--ds-base-sidebar-ring);
   --ds-base-stage-qualification: oklch(0.6 0.18 190);
   --stage-qualification: var(--ds-base-stage-qualification);
@@ -873,4 +872,43 @@
     height: min(66dvh, 38rem);
     min-height: 24rem;
   }
+}
+
+/* Organization brand color presets (src/config/workspace.ts BRAND_COLORS).
+ * The default "verde" lives in :root/.dark above. Each preset only swaps the
+ * brand-bearing primitives; both themes are declared so a light preset never
+ * leaks into dark mode. Values were picked for >= 4.5:1 text contrast on the
+ * matching surfaces. */
+:root[data-brand-color="petroleo"] {
+  --ds-base-primary: oklch(0.45 0.09 240); --ds-base-ring: oklch(0.45 0.09 240); --ds-base-chart-1: oklch(0.45 0.09 240);
+  --ds-base-sidebar: oklch(0.29 0.05 240); --ds-base-sidebar-accent: oklch(0.37 0.06 240);
+  --ds-base-sidebar-primary: oklch(0.86 0.06 235); --ds-base-sidebar-ring: oklch(0.86 0.06 235);
+}
+:root.dark[data-brand-color="petroleo"] {
+  --ds-base-primary: oklch(0.75 0.09 235); --ds-base-ring: oklch(0.68 0.09 235); --ds-base-chart-1: oklch(0.75 0.09 235);
+  --ds-base-primary-foreground: oklch(0.2 0.03 240);
+  --ds-base-sidebar: oklch(0.15 0.025 240); --ds-base-sidebar-accent: oklch(0.26 0.04 240);
+  --ds-base-sidebar-primary: oklch(0.75 0.09 235); --ds-base-sidebar-ring: oklch(0.75 0.09 235);
+}
+:root[data-brand-color="ameixa"] {
+  --ds-base-primary: oklch(0.43 0.09 330); --ds-base-ring: oklch(0.43 0.09 330); --ds-base-chart-1: oklch(0.43 0.09 330);
+  --ds-base-sidebar: oklch(0.28 0.05 330); --ds-base-sidebar-accent: oklch(0.37 0.06 330);
+  --ds-base-sidebar-primary: oklch(0.86 0.06 330); --ds-base-sidebar-ring: oklch(0.86 0.06 330);
+}
+:root.dark[data-brand-color="ameixa"] {
+  --ds-base-primary: oklch(0.77 0.09 330); --ds-base-ring: oklch(0.68 0.09 330); --ds-base-chart-1: oklch(0.77 0.09 330);
+  --ds-base-primary-foreground: oklch(0.2 0.03 330);
+  --ds-base-sidebar: oklch(0.15 0.025 330); --ds-base-sidebar-accent: oklch(0.26 0.04 330);
+  --ds-base-sidebar-primary: oklch(0.77 0.09 330); --ds-base-sidebar-ring: oklch(0.77 0.09 330);
+}
+:root[data-brand-color="azul"] {
+  --ds-base-primary: oklch(0.488 0.2 264); --ds-base-ring: oklch(0.488 0.2 264); --ds-base-chart-1: oklch(0.488 0.2 264);
+  --ds-base-sidebar: oklch(0.27 0.07 264); --ds-base-sidebar-accent: oklch(0.36 0.09 264);
+  --ds-base-sidebar-primary: oklch(0.85 0.07 264); --ds-base-sidebar-ring: oklch(0.85 0.07 264);
+}
+:root.dark[data-brand-color="azul"] {
+  --ds-base-primary: oklch(0.74 0.12 264); --ds-base-ring: oklch(0.66 0.12 264); --ds-base-chart-1: oklch(0.74 0.12 264);
+  --ds-base-primary-foreground: oklch(0.2 0.04 264);
+  --ds-base-sidebar: oklch(0.15 0.03 264); --ds-base-sidebar-accent: oklch(0.26 0.05 264);
+  --ds-base-sidebar-primary: oklch(0.74 0.12 264); --ds-base-sidebar-ring: oklch(0.74 0.12 264);
 }

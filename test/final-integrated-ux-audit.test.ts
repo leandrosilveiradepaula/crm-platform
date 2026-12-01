@@ -57,7 +57,7 @@ describe('integrated UX audit contract', () => {
         expect(shell).toContain("event.key === 'Escape'");
         expect(shell).toContain('opener?.focus()');
         const header = read('src/components/layout/Header.tsx');
-        expect(header).toContain('aria-expanded={isMobileMenuOpen}');
+        expect(read('src/components/layout/MobileTabBar.tsx')).toContain('aria-expanded={isMenuOpen}');
         expect(header).toContain('disabled aria-label="Notificações indisponíveis"');
     });
 });

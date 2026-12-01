@@ -10,6 +10,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'users.invite': 'settings:manage_users',
   'organization.save': 'settings:manage_organization',
   'vocabulary.save': 'settings:manage_organization',
+  'workspace.save': 'settings:manage_organization',
   'pipeline.save': 'settings:configure_pipeline',
   'lead_funnel.save': 'settings:configure_pipeline',
   'service_agent.save': 'settings:manage_organization',

@@ -3,8 +3,11 @@
 import { useEffect, useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
+import { MobileTabBar } from './MobileTabBar';
+import type { ShellBrand } from './Sidebar';
+import type { WorkspaceLayout } from '@/config/workspace';
 
-export default function DashboardShell({ children }: { children: React.ReactNode }) {
+export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null } }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand }) {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
@@ -58,6 +61,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     return (
         <div data-slot="crm-dashboard-shell" className="flex h-dvh overflow-hidden bg-surface-subtle transition-colors">
             <Sidebar
+                layout={layout}
+                brand={brand}
                 isMobileMenuOpen={isMobileMenuOpen}
                 setIsMobileMenuOpen={setIsMobileMenuOpen}
                 isCollapsed={isSidebarCollapsed}
@@ -75,15 +80,15 @@ export default function DashboardShell({ children }: { children: React.ReactNode
             {/* Inert prevents interaction, not painting. While the mobile drawer
                 is open, confine all workspace z-index layers below it. */}
             <main inert={isMobileMenuOpen} className={`flex-1 flex min-w-0 flex-col overflow-hidden w-full relative ${isMobileMenuOpen ? 'isolate' : ''}`}>
-                <Header 
+                <Header
                     isMobileMenuOpen={isMobileMenuOpen}
-                    onMenuClick={() => setIsMobileMenuOpen(true)} 
                     isSidebarCollapsed={isSidebarCollapsed}
                     onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
                 />
-                <div className="flex-1 overflow-auto px-3 pb-3 sm:px-4 lg:px-6 lg:pb-6 w-full">
+                <div className="flex-1 overflow-auto px-3 pb-24 sm:px-4 lg:px-6 lg:pb-6 w-full">
                     <div className="app-content">{children}</div>
                 </div>
+                <MobileTabBar layout={layout} isMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />
             </main>
         </div>
     );

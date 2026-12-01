@@ -10,6 +10,7 @@ import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
 import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
+import { resolveWorkspace } from '../../../config/workspace';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
@@ -93,6 +94,24 @@ export async function getOrganizationVocabulary(): Promise<BusinessVocabulary> {
 export async function saveVocabularySettings(settings: VocabularySettings) {
     const { organizationId } = await requireAuditedAdminAction('vocabulary.save');
     const result = await SettingsService.saveVocabularySettings(organizationId, settings);
+    if (result.success) revalidatePath('/', 'layout');
+    return result;
+}
+
+// ─── WORKSPACE (layout and brand color) ──────────────────────────────────────
+
+export async function getWorkspaceSettings() {
+    const { organizationId } = await requireSessionContext();
+    const [stored, funnel] = await Promise.all([
+        SettingsService.getWorkspaceSettings(organizationId),
+        SettingsService.getLeadFunnelSettings(organizationId),
+    ]);
+    return resolveWorkspace(stored, funnel.preset);
+}
+
+export async function saveWorkspaceSettings(settings: unknown) {
+    const { organizationId } = await requireAuditedAdminAction('workspace.save');
+    const result = await SettingsService.saveWorkspaceSettings(organizationId, settings);
     if (result.success) revalidatePath('/', 'layout');
     return result;
 }

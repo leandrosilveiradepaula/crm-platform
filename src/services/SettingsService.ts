@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { WORKSPACE_SETTINGS_KEY, sanitizeWorkspaceSettings, type StoredWorkspaceSettings } from '../config/workspace';
 import { sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
 import { sanitizeLeadFunnelSettings, type LeadFunnelSettings, type StoredLeadFunnelSettings } from '../config/lead-funnel';
 import { SERVICE_AGENT_SETTINGS_KEY, sanitizeServiceAgentSettings, type ServiceAgentSettings } from '../config/service-agent';
@@ -104,6 +105,33 @@ export class SettingsService {
             .maybeSingle();
 
         return sanitizeLeadFunnelSettings(error || !data ? null : data.value);
+    }
+
+    /** Shell layout and brand color, sanitized; never throws. */
+    static async getWorkspaceSettings(organizationId: string): Promise<StoredWorkspaceSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', WORKSPACE_SETTINGS_KEY)
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+        return sanitizeWorkspaceSettings(error || !data ? null : data.value);
+    }
+
+    static async saveWorkspaceSettings(organizationId: string, settings: unknown) {
+        const supabase = createAdminClient();
+        const value = sanitizeWorkspaceSettings(settings);
+        const { error } = await supabase
+            .from('app_settings')
+            .upsert({
+                key: WORKSPACE_SETTINGS_KEY,
+                value,
+                organization_id: organizationId,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'organization_id,key' });
+        if (error) return { success: false as const, error: 'Não foi possível salvar a aparência do sistema.' };
+        return { success: true as const, value };
     }
 
     /** Virtual assistant configuration; health rules default on for health-care funnels. */

@@ -1,3 +1,7 @@
+# UX1 — Nova interface (etapa 1: menu, cor e tela Hoje)
+
+Status: implementada na branch `claude/project-thread-xswspz`, PR para revisão humana. Ver `docs/ux/NEW_INTERFACE.md`. Próximas: etapa 2 (Conversas e Jornada), etapa 3 (Agenda).
+
 # P0 — Importação limpa e certificação da base independente
 
 Status: PR #1 merged into main. Next block in progress: configurable business vocabulary per organization (see "P1" below and `docs/handoff/VOCABULARY.md`).

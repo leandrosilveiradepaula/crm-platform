@@ -14,12 +14,12 @@ describe('CRM centrally themed shell and commercial workspace', () => {
     expect(css).toContain('.ds-progress-success');
   });
 
-  it('uses contextual accessible navigation without restoring the developer catalog to primary routes', () => {
+  it('uses named accessible navigation without restoring the developer catalog to primary routes', () => {
     const sidebar = source('src/components/layout/Sidebar.tsx');
     const header = source('src/components/layout/Header.tsx');
-    expect(sidebar).toContain('aria-label="Áreas principais"');
-    expect(sidebar).toContain('Navegação de ${activeArea.label}');
-    expect(sidebar).not.toContain("href: '/design-preview'");
+    expect(sidebar).toContain('aria-label="Navegação principal"');
+    expect(sidebar).toContain('WORKSPACE_NAVIGATION[layout]');
+    expect(source('src/config/workspace.ts')).not.toContain("href: '/design-preview'");
     expect(sidebar).toContain('w-[var(--ds-nav-rail-width)]');
     expect(sidebar).toContain('w-[var(--ds-nav-expanded-width)]');
     expect(header).toContain('min-h-[var(--ds-header-height)]');
