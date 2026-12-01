@@ -107,6 +107,8 @@ export function Sidebar({ layout, brand, isMobileMenuOpen, setIsMobileMenuOpen, 
                     className="focus-ring rounded-[var(--radius-control)] p-2 text-sidebar-foreground/75 hover:bg-sidebar-accent lg:hidden"><X className="size-5" /></button>
             </div>
 
+            {/* With the drawer open the page behind is inert; this heading keeps the dialog navigable by headings. */}
+            {isMobileMenuOpen && <h2 className="sr-only">Menu de navegação</h2>}
             <nav aria-label="Navegação principal" className={cn('flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2', compact && 'lg:px-2')}>
                 {navigation.sections.map((section, index) => (
                     <div key={section.label || index} className="space-y-1">

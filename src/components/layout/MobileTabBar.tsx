@@ -19,7 +19,9 @@ export function MobileTabBar({ layout, onMenuClick, isMenuOpen }: { layout: Work
 
     return (
         <nav aria-label="Atalhos" data-slot="crm-mobile-tabbar"
-            className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1 lg:hidden">
+            // While the drawer is open the bar sits under it, inert: take it out
+            // of the page so it neither peeks beside the drawer nor muddles it.
+            className={cn('fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1 lg:hidden', isMenuOpen && 'hidden')}>
             {navigation.tabs.map((item) => {
                 const Icon = NAV_ICONS[item.icon];
                 const isActive = item.href === activeHref;
