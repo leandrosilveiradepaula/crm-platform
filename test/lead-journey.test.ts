@@ -88,7 +88,7 @@ describe('lead journey boundaries', () => {
 
     it('scopes every history and owner query by organization', () => {
         const statements = service.match(/\.from\('lead_events'\)/g) || [];
-        expect(statements.length).toBe(5);
+        expect(statements.length).toBe(6);
         // The day overview reads stage changes of the caller's organization only.
         expect(service).toMatch(/from\('lead_events'\)\.select\('lead_id,created_at'\)\s*\.eq\('organization_id', organizationId\)/);
         expect(service).toMatch(/from\('lead_events'\)\.insert\(\[\{\s*organization_id: organizationId/);

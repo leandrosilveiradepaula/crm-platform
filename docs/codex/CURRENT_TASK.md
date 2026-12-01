@@ -1,6 +1,6 @@
-# UX1 — Nova interface (etapa 1: menu, cor e tela Hoje)
+# UX1 — Nova interface (etapas 1 e 2)
 
-Status: implementada na branch `claude/project-thread-xswspz`, PR para revisão humana. Ver `docs/ux/NEW_INTERFACE.md`. Próximas: etapa 2 (Conversas e Jornada), etapa 3 (Agenda).
+Status: etapa 1 (menu, cor e tela Hoje) integrada na PR #8. Etapa 2 (Conversas com ficha fixa e Jornada em três fases) na branch `claude/project-thread-xswspz`, PR para revisão humana. Ver `docs/ux/NEW_INTERFACE.md`. Próxima: etapa 3 (Agenda).
 
 # P0 — Importação limpa e certificação da base independente
 
