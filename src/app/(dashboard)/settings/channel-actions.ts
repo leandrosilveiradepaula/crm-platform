@@ -7,7 +7,10 @@ import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { ChannelConnectionService } from '@/services/ChannelConnectionService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import type { ChannelView } from '../../../config/channels';
-import { cleanOutgoingText } from '../../../config/whatsapp';
+import {
+    WHATSAPP_FIRST_CONTACT_KEY, cleanOutgoingText, sanitizeFirstContactSettings, type FirstContactSettings,
+} from '../../../config/whatsapp';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 type Result<T> = { success: true; value: T } | { success: false; error: string };
 
@@ -91,4 +94,23 @@ export async function simulateWhatsAppMessage(input: { name: string; message: st
     } catch {
         return { success: false, error: 'Não foi possível simular a mensagem.' };
     }
+}
+
+/** Settings → Canais: the approved template for the first message to a lead registered by hand. */
+export async function getFirstContactSettings(): Promise<FirstContactSettings> {
+    const { organizationId } = await requirePermission('integrations:manage');
+    return WhatsAppService.firstContactSettings(organizationId);
+}
+
+export async function saveFirstContactSettings(input: unknown): Promise<Result<FirstContactSettings>> {
+    const { organizationId } = await requireAuditedAdminAction('channels.whatsapp.manage');
+    const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+    const value = sanitizeFirstContactSettings(input);
+    if (text(raw.templateName) && !value.templateName) return { success: false, error: 'O nome do modelo usa só letras minúsculas, números e _ (como aparece no WhatsApp Manager).' };
+    const supabase = createAdminClient();
+    const { error } = await supabase.from('app_settings').upsert({
+        key: WHATSAPP_FIRST_CONTACT_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
+    }, { onConflict: 'organization_id,key' });
+    if (error) return { success: false, error: 'Não foi possível salvar o modelo.' };
+    return { success: true, value };
 }

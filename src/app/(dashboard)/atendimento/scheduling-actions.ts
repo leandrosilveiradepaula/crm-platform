@@ -4,20 +4,26 @@ import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
     SCHEDULING_PROVIDER_LABELS, bookingMessage,
     type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
 /**
- * Booking from the service inbox. Requires `leads:edit`, like the rest of
- * the inbox, and always works through a conversation of the caller's
- * organization and the lead linked to it.
+ * Booking from the service inbox and from the lead sheet. Requires
+ * `leads:edit`, like the rest of the inbox. The target is a conversation of
+ * the caller's organization (and its lead) or a lead of the organization;
+ * a lead's latest conversation, when it has one, decides the simulator rule
+ * and whether the contact can be told on WhatsApp.
  */
 
 type Result<T = undefined> = { success: true; data: T } | { success: false; error: string };
 
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
+
+/** Where booking starts: a conversation, or a lead (which may have none). */
+export type SchedulingTarget = { conversationId: string } | { leadId: string };
 
 export interface ConversationScheduling {
     providerLabel: string;
@@ -27,23 +33,33 @@ export interface ConversationScheduling {
     professionals: SchedulingProfessional[];
     appointments: AppointmentView[];
     blocked: string | null;
+    /** The contact can be told on WhatsApp now (conversation inside the 24-hour window). */
+    canNotify: boolean;
     /** Server time of this answer; decides which appointments are still ahead. */
     loadedAt: string;
 }
 
-async function context(conversationId: string) {
+type TargetConversation = { id: string | null; leadId: string | null; isSimulated: boolean; channel: string | null; lastInboundAt: string | null };
+
+async function context(target: SchedulingTarget) {
     const { organizationId, userId } = await requirePermission('leads:edit');
-    if (!isId(conversationId)) return null;
-    const [conversation, settings] = await Promise.all([
-        SchedulingService.conversation(organizationId, conversationId),
-        SchedulingService.settings(organizationId),
-    ]);
-    return conversation ? { organizationId, userId, conversation, settings } : null;
+    const settings = await SchedulingService.settings(organizationId);
+    if (target && 'conversationId' in target) {
+        if (!isId(target.conversationId)) return null;
+        const conversation = await SchedulingService.conversation(organizationId, target.conversationId);
+        return conversation ? { organizationId, userId, settings, conversation: conversation as TargetConversation } : null;
+    }
+    if (!target || !('leadId' in target) || !isId(target.leadId)) return null;
+    const conversation = await SchedulingService.leadContext(organizationId, target.leadId);
+    return conversation ? { organizationId, userId, settings, conversation: conversation as TargetConversation } : null;
 }
 
-export async function getConversationScheduling(conversationId: string): Promise<Result<ConversationScheduling>> {
-    const ready = await context(conversationId);
-    if (!ready) return { success: false, error: 'Conversa não encontrada.' };
+const notFound = (target: SchedulingTarget) => target && 'leadId' in target ? 'Lead não encontrado.' : 'Conversa não encontrada.';
+const canNotifyOn = (conversation: TargetConversation) => Boolean(conversation.id) && conversation.channel === 'whatsapp' && isInsideCustomerWindow(conversation.lastInboundAt);
+
+export async function getScheduling(target: SchedulingTarget): Promise<Result<ConversationScheduling>> {
+    const ready = await context(target);
+    if (!ready) return { success: false, error: notFound(target) };
     const { organizationId, conversation, settings } = ready;
     try {
         return {
@@ -56,6 +72,7 @@ export async function getConversationScheduling(conversationId: string): Promise
                 professionals: settings.professionals.filter((professional) => professional.serviceIds.length),
                 appointments: conversation.leadId ? await SchedulingService.forLead(organizationId, conversation.leadId) : [],
                 blocked: SchedulingService.blockedReason(settings, conversation),
+                canNotify: canNotifyOn(conversation),
                 loadedAt: new Date().toISOString(),
             },
         };
@@ -64,9 +81,9 @@ export async function getConversationScheduling(conversationId: string): Promise
     }
 }
 
-export async function searchConversationSlots(conversationId: string, serviceId: string, professionalId: string | null): Promise<Result<Slot[]>> {
-    const ready = await context(conversationId);
-    if (!ready) return { success: false, error: 'Conversa não encontrada.' };
+export async function searchSlots(target: SchedulingTarget, serviceId: string, professionalId: string | null): Promise<Result<Slot[]>> {
+    const ready = await context(target);
+    if (!ready) return { success: false, error: notFound(target) };
     const blocked = SchedulingService.blockedReason(ready.settings, ready.conversation);
     if (blocked) return { success: false, error: blocked };
     const found = await SchedulingService.search(ready.organizationId, {
@@ -76,10 +93,10 @@ export async function searchConversationSlots(conversationId: string, serviceId:
     return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
 }
 
-export async function bookConversationSlot(conversationId: string, input: { serviceId: string; slotRef: string; notifyContact: boolean }):
+export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean }):
     Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null }>> {
-    const ready = await context(conversationId);
-    if (!ready) return { success: false, error: 'Conversa não encontrada.' };
+    const ready = await context(target);
+    if (!ready) return { success: false, error: notFound(target) };
     const { organizationId, userId, conversation, settings } = ready;
     const blocked = SchedulingService.blockedReason(settings, conversation);
     if (blocked || !conversation.leadId) return { success: false, error: blocked || 'Esta conversa não tem lead ligado.' };
@@ -91,21 +108,23 @@ export async function bookConversationSlot(conversationId: string, input: { serv
     if (!result.ok) return { success: false, error: result.message };
     let notified = false;
     let notifyError: string | null = null;
-    if (input?.notifyContact === true && conversation.channel === 'whatsapp') {
+    if (input?.notifyContact === true && conversation.id && conversation.channel === 'whatsapp') {
         const sent = await WhatsAppService.sendTeamReply(organizationId, conversation.id, userId, bookingMessage(result.slot, result.timeZone));
         notified = sent.ok;
         notifyError = sent.ok ? null : sent.message;
     }
     revalidatePath('/atendimento');
     revalidatePath('/leads');
+    revalidatePath('/agenda');
     return { success: true, data: { appointment: result.appointment, leadMoved: result.leadMoved, notified, notifyError } };
 }
 
-export async function cancelConversationAppointment(conversationId: string, appointmentId: string): Promise<Result> {
-    const ready = await context(conversationId);
+export async function cancelAppointment(target: SchedulingTarget, appointmentId: string): Promise<Result> {
+    const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
     const own = await SchedulingService.forLead(ready.organizationId, ready.conversation.leadId).catch(() => []);
     if (!own.some((item) => item.id === appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
     const result = await SchedulingService.cancel(ready.organizationId, appointmentId);
+    revalidatePath('/agenda');
     return result.ok ? { success: true, data: undefined } : { success: false, error: result.message };
 }

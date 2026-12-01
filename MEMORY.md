@@ -62,6 +62,8 @@ Proprietário achou a interface "parecida com a antiga" e aprovou a proposta vis
 
 Leads chegam pelo Instagram (anúncio ou perfil) que abre o WhatsApp Business, ou por cadastro manual. Correções na branch `claude/project-thread-26q7gy`: deduplicação por telefone (DDD + 8 últimos dígitos) ligando a primeira mensagem do WhatsApp ao lead já cadastrado, aviso de telefone repetido no formulário (não bloqueia), origem Instagram pela frase da bio, Novo contato → Em atendimento na primeira resposta, quem está em Não agendou/Encerrado volta para Novo contato ao escrever de novo (decisão do proprietário), regra configurável que tira da jornada quem não responde em X dias (Configurações → Funil, cron `/api/cron/lead-inactivity`), "Ver conversa" abre a central. Pendências de decisão em `docs/verticals/PSYCHOLOGY_CLINIC.md`.
 
+Bloco seguinte (aprovado 01/12/2026): "Enviar WhatsApp" na ficha com modelo aprovado (Configurações → Canais), "Agendar" na ficha sem conversa, `vercel.json` com cron diário da regra de sem resposta (11:00 UTC). Lembretes de hora em hora não entraram no cron (plano gratuito da Vercel só aceita diário).
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

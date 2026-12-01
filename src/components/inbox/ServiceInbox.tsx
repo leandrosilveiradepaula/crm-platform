@@ -347,10 +347,8 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             <SchedulingSheet
                 open={schedulingId === selected.id}
                 onOpenChange={(open) => setSchedulingId(open ? selected.id : null)}
-                conversationId={selected.id}
+                target={{ conversationId: selected.id }}
                 contactName={selected.contactName}
-                channel={selected.channel}
-                lastInboundAt={selected.lastInboundAt}
                 onChanged={() => void refresh(selected)}
             />
         )}

@@ -214,3 +214,49 @@ export function agentConversation(messages: { senderType: string; content: strin
     while (turns[0]?.role === 'assistant') turns.shift();
     return turns.length && turns[turns.length - 1].role === 'user' ? turns : null;
 }
+
+// ── First message to a lead the team registered ────────────────────────────
+
+/** `app_settings` key of the approved template used to start a conversation. */
+export const WHATSAPP_FIRST_CONTACT_KEY = 'whatsapp_first_contact';
+
+/**
+ * The template the team sends to a lead who never wrote. Outside the 24-hour
+ * window WhatsApp only takes templates approved by Meta, so a first message
+ * always goes as one. `withName` fills the template's single variable ({{1}})
+ * with the person's first name; `text` is the approved wording, kept only to
+ * show the message in the conversation.
+ */
+export interface FirstContactSettings {
+    templateName: string | null;
+    templateLanguage: string;
+    withName: boolean;
+    text: string | null;
+}
+
+export const DEFAULT_FIRST_CONTACT: FirstContactSettings = { templateName: null, templateLanguage: 'pt_BR', withName: true, text: null };
+
+export function sanitizeFirstContactSettings(input: unknown): FirstContactSettings {
+    const raw = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+    const name = typeof raw.templateName === 'string' ? raw.templateName.trim().toLowerCase() : '';
+    const language = typeof raw.templateLanguage === 'string' ? raw.templateLanguage.trim() : '';
+    const text = typeof raw.text === 'string' ? raw.text.replace(/\u0000/g, '').trim().slice(0, 1024) : '';
+    return {
+        templateName: /^[a-z0-9_]{1,512}$/.test(name) ? name : null,
+        templateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : 'pt_BR',
+        withName: raw.withName !== false,
+        text: text || null,
+    };
+}
+
+/** First name for the template variable; a generic greeting word when unknown. */
+export function firstNameOf(name: string | null | undefined): string {
+    const first = (name || '').trim().split(/\s+/)[0] || '';
+    return first.slice(0, 60) || 'tudo bem';
+}
+
+/** What the conversation shows for the template that was sent. */
+export function firstContactText(settings: FirstContactSettings, name: string | null | undefined): string {
+    if (!settings.text) return `[Modelo enviado: ${settings.templateName ?? ''}]`;
+    return settings.withName ? settings.text.split('{{1}}').join(firstNameOf(name)) : settings.text;
+}

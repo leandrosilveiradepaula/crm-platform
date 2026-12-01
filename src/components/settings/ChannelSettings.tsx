@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Copy, FlaskConical, KeyRound, Loader2, MessageCircle, PlugZap, Save, Send, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, FlaskConical, KeyRound, MessageSquareText, Loader2, MessageCircle, PlugZap, Save, Send, Trash2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,9 +10,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-    removeWhatsAppConnection, saveWhatsAppConnection, simulateWhatsAppMessage, testWhatsAppConnection,
+    getFirstContactSettings, removeWhatsAppConnection, saveFirstContactSettings, saveWhatsAppConnection, simulateWhatsAppMessage, testWhatsAppConnection,
 } from '@/app/(dashboard)/settings/channel-actions';
-import { WHATSAPP_WEBHOOK_PATH } from '@/config/whatsapp';
+import { DEFAULT_FIRST_CONTACT, WHATSAPP_WEBHOOK_PATH, firstContactText, type FirstContactSettings } from '@/config/whatsapp';
 import type { ChannelView } from '@/config/channels';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -231,6 +231,66 @@ function WhatsAppSimulator() {
     );
 }
 
+/** The approved template the team sends to a lead registered by hand. */
+function FirstContactTemplate() {
+    const [form, setForm] = useState<FirstContactSettings>(DEFAULT_FIRST_CONTACT);
+    const [loaded, setLoaded] = useState(false);
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        let alive = true;
+        getFirstContactSettings().then((value) => { if (alive) { setForm(value); setLoaded(true); } }).catch(() => setLoaded(true));
+        return () => { alive = false; };
+    }, []);
+
+    const save = async () => {
+        setBusy(true);
+        try {
+            const result = await saveFirstContactSettings(form);
+            if (!result.success) { toast.error(result.error); return; }
+            setForm(result.value);
+            toast.success('Modelo de primeira mensagem salvo.');
+        } catch {
+            toast.error('Você não tem permissão para alterar os canais.');
+        } finally { setBusy(false); }
+    };
+
+    return (
+        <Panel id="first-contact" icon={MessageSquareText} title="Primeira mensagem para quem foi cadastrado à mão"
+            description="Fora da conversa iniciada pelo contato, o WhatsApp só aceita modelos aprovados pela Meta. Crie o modelo no WhatsApp Manager (categoria Utilidade ou Marketing) e informe aqui o nome exato. A ficha do lead ganha o botão Enviar WhatsApp."
+            status={form.templateName ? <span className="ds-type-label text-success-readable">Configurado</span> : <span className="ds-type-label text-muted-foreground">Não configurado</span>}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                    <Label htmlFor="first-contact-name" className={labelClass}>Nome do modelo</Label>
+                    <Input id="first-contact-name" value={form.templateName ?? ''} maxLength={512} placeholder="Ex.: primeiro_contato" disabled={!loaded}
+                        onChange={(event) => setForm({ ...form, templateName: event.target.value })} />
+                </div>
+                <div className="space-y-2">
+                    <Label htmlFor="first-contact-language" className={labelClass}>Idioma do modelo</Label>
+                    <Input id="first-contact-language" value={form.templateLanguage} maxLength={6} placeholder="pt_BR" disabled={!loaded}
+                        onChange={(event) => setForm({ ...form, templateLanguage: event.target.value })} />
+                </div>
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="first-contact-text" className={labelClass}>Texto aprovado (para mostrar na conversa)</Label>
+                <Textarea id="first-contact-text" rows={3} maxLength={1024} disabled={!loaded} value={form.text ?? ''}
+                    placeholder="Ex.: Olá, {{1}}! Aqui é da recepção. Podemos ajudar a marcar o seu primeiro atendimento?"
+                    onChange={(event) => setForm({ ...form, text: event.target.value })} />
+            </div>
+            <div className="flex items-center gap-2">
+                <Checkbox id="first-contact-with-name" checked={form.withName} disabled={!loaded} onCheckedChange={(checked) => setForm({ ...form, withName: checked === true })} />
+                <Label htmlFor="first-contact-with-name" className="ds-type-body text-foreground">O modelo tem uma variável {'{{1}}'} com o primeiro nome da pessoa</Label>
+            </div>
+            <div className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="ds-type-body text-foreground"><span className="text-muted-foreground">Prévia: </span>{form.templateName ? firstContactText({ ...form, text: form.text || null }, 'Ana Souza') : 'informe o nome do modelo.'}</p>
+                <Button type="button" disabled={busy || !loaded} onClick={() => void save()}>
+                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar modelo
+                </Button>
+            </div>
+        </Panel>
+    );
+}
+
 /** Settings → Canais: where contacts arrive from. */
 export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsApp: ChannelView | null; canManage: boolean }) {
     return (
@@ -242,6 +302,7 @@ export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsAp
             {canManage ? (
                 <>
                     <WhatsAppConnection initial={initialWhatsApp} />
+                    <FirstContactTemplate />
                     <WhatsAppSimulator />
                 </>
             ) : (

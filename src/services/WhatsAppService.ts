@@ -4,7 +4,7 @@ import { normalizePhone } from '@/lib/string-utils';
 import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, leadStageKeyFor, leadStageKind, leadStageLabel, resolveLeadFunnel } from '@/config/lead-funnel';
 import { buildServiceAgentInstructions } from '@/config/service-agent';
 import {
-    WHATSAPP_GRAPH_VERSION, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
+    WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
     phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
 } from '@/config/whatsapp';
 import { ChannelConnectionService } from './ChannelConnectionService';
@@ -14,13 +14,14 @@ import { schedulingAgentNote } from '@/config/scheduling';
 import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
+import { whatsappDigits } from '@/utils/whatsapp';
 
 /** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
 export interface WhatsAppProvider {
     sendText(phoneNumberId: string, accessToken: string, to: string, body: string): Promise<{ id: string }>;
     fetchNumber(phoneNumberId: string, accessToken: string): Promise<{ displayPhone: string; verifiedName: string }>;
     /** Approved template, the only kind of message WhatsApp takes outside the 24-hour window. */
-    sendTemplate(phoneNumberId: string, accessToken: string, to: string, template: { name: string; language: string; values: string[] }): Promise<{ id: string }>;
+    sendTemplate(phoneNumberId: string, accessToken: string, to: string, template: { name: string; language: string; values: string[] }): Promise<{ id: string; waId?: string | null }>;
 }
 
 class GraphError extends Error {
@@ -53,12 +54,18 @@ export const cloudApiProvider: WhatsAppProvider = {
             messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template',
             template: {
                 name: template.name, language: { code: template.language },
-                components: [{ type: 'body', parameters: template.values.map((text) => ({ type: 'text', text: text.slice(0, 1000) })) }],
+                // A template without variables takes no body parameters.
+                ...(template.values.length
+                    ? { components: [{ type: 'body', parameters: template.values.map((text) => ({ type: 'text', text: text.slice(0, 1000) })) }] }
+                    : {}),
             },
         });
         const id = Array.isArray(data.messages) ? (data.messages[0] as { id?: unknown })?.id : null;
         if (typeof id !== 'string') throw new GraphError(502);
-        return { id };
+        // WhatsApp answers with the contact's WhatsApp id, which can differ from
+        // the number typed (Brazilian mobiles without the 9); replies use it.
+        const waId = Array.isArray(data.contacts) ? (data.contacts[0] as { wa_id?: unknown })?.wa_id : null;
+        return { id, waId: typeof waId === 'string' && /^\d{6,20}$/.test(waId) ? waId : null };
     },
     async fetchNumber(phoneNumberId, accessToken) {
         const data = await graph(`${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, accessToken);
@@ -399,6 +406,72 @@ export class WhatsAppService {
             return 'handed_over';
         }
         return 'replied';
+    }
+
+    static async firstContactSettings(organizationId: string) {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('app_settings').select('value')
+            .eq('key', WHATSAPP_FIRST_CONTACT_KEY).eq('organization_id', organizationId).maybeSingle();
+        return sanitizeFirstContactSettings((data as { value: unknown } | null)?.value ?? null);
+    }
+
+    /**
+     * The team writes first to a lead who never wrote (registered by hand).
+     * WhatsApp only takes an approved template here, so the organization's
+     * first-contact template goes out; the conversation opens with the team
+     * (the assistant stays quiet) and the contact's answer lands in it.
+     */
+    static async startConversation(organizationId: string, leadId: string, userId: string):
+        Promise<{ ok: true; conversationId: string } | { ok: false; message: string; conversationId?: string }> {
+        const supabase = createAdminClient();
+        const { data: lead } = await supabase.from('leads').select('id,contact_name,company,phone,mobile_phone')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        const row = lead as { id: string; contact_name: string | null; company: string | null; phone: string | null; mobile_phone: string | null } | null;
+        if (!row) return { ok: false, message: 'Lead não encontrado.' };
+        const { data: existing } = await supabase.from('omnichannel_conversations').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).limit(1).maybeSingle();
+        if (existing) return { ok: true, conversationId: (existing as { id: string }).id };
+
+        const to = whatsappDigits(row.mobile_phone || row.phone);
+        if (!to) return { ok: false, message: 'O lead não tem um telefone válido para o WhatsApp.' };
+        const taken = await WhatsAppService.conversationFor(organizationId, to);
+        if (taken) return { ok: false, message: 'Este número já tem uma conversa na central, ligada a outro lead.', conversationId: taken.id };
+
+        const settings = await WhatsAppService.firstContactSettings(organizationId);
+        if (!settings.templateName) return { ok: false, message: 'Falta o modelo de primeira mensagem. Um administrador configura em Configurações, Canais.' };
+        const connection = await ChannelConnectionService.row(organizationId, 'whatsapp');
+        const { accessToken } = connection ? ChannelConnectionService.secrets(connection) : { accessToken: null };
+        if (!connection?.external_id || !connection.enabled || !accessToken) {
+            return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
+        }
+
+        const name = row.contact_name || row.company;
+        let sent: { id: string; waId?: string | null };
+        try {
+            sent = await cloudApiProvider.sendTemplate(connection.external_id, accessToken, to, {
+                name: settings.templateName, language: settings.templateLanguage, values: settings.withName ? [firstNameOf(name)] : [],
+            });
+        } catch (error) {
+            return { ok: false, message: describeWhatsAppError(error) };
+        }
+
+        const externalId = sent.waId || to;
+        const now = new Date().toISOString();
+        const { data: created, error } = await supabase.from('omnichannel_conversations').insert([{
+            organization_id: organizationId, channel: 'whatsapp', external_id: externalId, lead_id: leadId,
+            contact_name: name, contact_phone: normalizePhone(phoneFromWaId(externalId)) || row.phone,
+            handled_by: 'human', assigned_to: userId, status: 'active', unread_count: 0, is_simulated: false,
+            last_message_at: now, last_inbound_at: null,
+        }]).select('id').single();
+        let conversationId = (created as { id: string } | null)?.id ?? null;
+        if (error || !conversationId) {
+            // The contact wrote at the same moment and opened it.
+            conversationId = (await WhatsAppService.conversationFor(organizationId, externalId))?.id ?? null;
+            if (!conversationId) return { ok: false, message: 'A mensagem foi enviada, mas a conversa não foi registrada.' };
+        }
+        await WhatsAppService.storeOutbound(organizationId, conversationId, 'human', userId, firstContactText(settings, name), sent.id, { template: settings.templateName });
+        await WhatsAppService.markAnswered(organizationId, leadId, { type: 'user', userId }).catch(() => undefined);
+        return { ok: true, conversationId };
     }
 
     /** One real request to Meta with the saved token: reads the number's name. */

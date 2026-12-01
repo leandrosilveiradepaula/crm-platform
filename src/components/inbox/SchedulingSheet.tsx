@@ -8,19 +8,17 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    bookConversationSlot, cancelConversationAppointment, getConversationScheduling, searchConversationSlots,
-    type ConversationScheduling,
+    bookSlot, cancelAppointment, getScheduling, searchSlots,
+    type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { formatSlotHour, formatSlotTime, groupSlotsByDay, type AppointmentView, type Slot } from '@/config/scheduling';
-import { isInsideCustomerWindow } from '@/config/whatsapp';
 
 interface SchedulingSheetProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    conversationId: string;
+    /** A conversation (inbox) or a lead (lead sheet, with or without conversation). */
+    target: SchedulingTarget;
     contactName: string;
-    channel: string;
-    lastInboundAt: string | null;
     /** Called after a booking or cancellation so the conversation reloads. */
     onChanged: (result: { leadMoved: boolean }) => void;
 }
@@ -40,7 +38,7 @@ export function SchedulingSheet({ open, onOpenChange, ...props }: SchedulingShee
     );
 }
 
-function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
+function SchedulingBody({ target, contactName, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
     const [data, setData] = useState<ConversationScheduling | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [serviceId, setServiceId] = useState('');
@@ -54,11 +52,12 @@ function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, o
     /** When the agenda was loaded; decides which appointments are still ahead. */
     const [loadedAt, setLoadedAt] = useState(0);
 
-    const canNotify = channel === 'whatsapp' && isInsideCustomerWindow(lastInboundAt);
+    const canNotify = Boolean(data?.canNotify);
+    const targetKey = 'conversationId' in target ? `c:${target.conversationId}` : `l:${target.leadId}`;
 
     useEffect(() => {
         let alive = true;
-        getConversationScheduling(conversationId).then((result) => {
+        getScheduling(target).then((result) => {
             if (!alive) return;
             if (!result.success) { setError(result.error); return; }
             setData(result.data);
@@ -66,7 +65,8 @@ function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, o
             setServiceId((current) => result.data.services.some((service) => service.id === current) ? current : result.data.services[0]?.id || '');
         });
         return () => { alive = false; };
-    }, [conversationId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the target changes
+    }, [targetKey]);
 
     const professionals = useMemo(() => (data?.professionals || []).filter((item) => item.serviceIds.includes(serviceId)), [data, serviceId]);
     const upcoming = useMemo(() => (data?.appointments || []).filter((item) => item.status === 'confirmed' && Date.parse(item.end) > loadedAt)
@@ -77,21 +77,21 @@ function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, o
     const search = async () => {
         if (!serviceId || searching) return;
         setSearching(true); setSelected(null);
-        const result = await searchConversationSlots(conversationId, serviceId, professionalId || null);
+        const result = await searchSlots(target, serviceId, professionalId || null);
         setSearching(false);
         if (result.success) setSlots(result.data);
         else { setSlots(null); toast.error(result.error); }
     };
 
     const reload = async () => {
-        const result = await getConversationScheduling(conversationId);
+        const result = await getScheduling(target);
         if (result.success) { setData(result.data); setLoadedAt(Date.parse(result.data.loadedAt)); }
     };
 
     const book = async () => {
         if (!selected || busy) return;
         setBusy(true);
-        const result = await bookConversationSlot(conversationId, { serviceId, slotRef: selected.ref, notifyContact: notify && canNotify });
+        const result = await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact: notify && canNotify });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
@@ -107,7 +107,7 @@ function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, o
 
     const cancel = async (appointment: AppointmentView) => {
         setBusy(true);
-        const result = await cancelConversationAppointment(conversationId, appointment.id);
+        const result = await cancelAppointment(target, appointment.id);
         setBusy(false);
         setConfirmCancel(null);
         if (!result.success) { toast.error(result.error); return; }
@@ -235,7 +235,7 @@ function SchedulingBody({ conversationId, contactName, channel, lastInboundAt, o
                             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={notify && canNotify} disabled={!canNotify} onChange={(event) => setNotify(event.target.checked)} />
                             <span>
                                 Avisar o contato pelo WhatsApp
-                                {!canNotify && <span className="block">Fora da janela de 24 horas; avise por um modelo aprovado.</span>}
+                                {!canNotify && <span className="block">Só dá para avisar até 24 horas depois da última mensagem do contato no WhatsApp.</span>}
                             </span>
                         </label>
                         <Button type="button" className="w-full" onClick={book} disabled={busy}>

@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import {
-    CalendarClock, CheckCircle2, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, Phone,
+    CalendarCheck, CalendarClock, CheckCircle2, ExternalLink, Send, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, Phone,
     Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, X, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
-import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadEvents, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadEvents, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import { describeLeadEvent, leadEventActorLabel, type LeadEvent, type LeadMember } from '@/config/lead-journey';
 import { leadStageKeyFor, leadStageKind, leadStageLabel, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
@@ -18,6 +18,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { whatsappDigits } from '@/utils/whatsapp';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 
 const TONE_DOT: Record<LeadStageTone, string> = {
     new: 'bg-primary',
@@ -86,6 +88,28 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
     const whatsapp = whatsappDigits(phone);
     // The conversation in the service inbox, when there is one; otherwise WhatsApp itself.
     const [conversationId, setConversationId] = useState<string | null>(null);
+    const router = useRouter();
+    const [confirmSend, setConfirmSend] = useState(false);
+    const [sending, setSending] = useState(false);
+    const [scheduling, setScheduling] = useState(false);
+    const sendFirstMessage = async () => {
+        setSending(true);
+        try {
+            const result = await startLeadConversation(lead.id);
+            if (result.success) {
+                toast.success('Mensagem enviada. A conversa abriu na central.');
+                router.push(`/atendimento?conversa=${result.conversationId}`);
+                return;
+            }
+            toast.error(result.error);
+            if (result.conversationId) setConversationId(result.conversationId);
+        } catch {
+            toast.error('Não foi possível enviar a mensagem.');
+        } finally {
+            setSending(false);
+            setConfirmSend(false);
+        }
+    };
     useEffect(() => {
         let active = true;
         getLeadConversationId(lead.id).then((id) => { if (active) setConversationId(id); }).catch(() => undefined);
@@ -119,10 +143,22 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                             </Link>
                         </Button>
                     ) : whatsapp && (
-                        <Button asChild variant="outline" size="sm">
-                            <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">
-                                <MessageCircle className="h-4 w-4" /> Abrir no WhatsApp
-                            </a>
+                        <>
+                            {can('leads:edit') && (
+                                <Button variant="outline" size="sm" onClick={() => setConfirmSend(true)} disabled={sending}>
+                                    <Send className="h-4 w-4" /> Enviar WhatsApp
+                                </Button>
+                            )}
+                            <Button asChild variant="ghost" size="icon" className="h-8 w-8">
+                                <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label="Abrir no WhatsApp do aparelho">
+                                    <ExternalLink className="h-4 w-4" />
+                                </a>
+                            </Button>
+                        </>
+                    )}
+                    {can('leads:edit') && (
+                        <Button variant="outline" size="sm" onClick={() => setScheduling(true)}>
+                            <CalendarCheck className="h-4 w-4" /> Agendar
                         </Button>
                     )}
                     {lostStage && stageKey !== lostStage.key && (
@@ -143,6 +179,24 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     </Button>
                 </div>
             </header>
+            {confirmSend && (
+                <div role="alertdialog" aria-labelledby="lead-first-message" className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-subtle px-4 py-3">
+                    <p id="lead-first-message" className="ds-type-body text-foreground">Enviar o modelo de primeira mensagem para {phone}? A conversa abre na central com você.</p>
+                    <div className="ml-auto flex gap-2">
+                        <Button size="sm" onClick={() => void sendFirstMessage()} disabled={sending}>
+                            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmSend(false)} disabled={sending}>Cancelar</Button>
+                    </div>
+                </div>
+            )}
+            <SchedulingSheet
+                open={scheduling}
+                onOpenChange={setScheduling}
+                target={conversationId ? { conversationId } : { leadId: lead.id }}
+                contactName={name}
+                onChanged={() => router.refresh()}
+            />
 
             <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_22rem] lg:overflow-hidden">
                 <section aria-label="Dados do lead" className="space-y-6 px-6 py-6 lg:overflow-y-auto">
