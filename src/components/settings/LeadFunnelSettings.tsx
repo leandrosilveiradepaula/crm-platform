@@ -2,19 +2,20 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Kanban, Loader2, RotateCcw, Save } from 'lucide-react';
+import { Kanban, Loader2, Play, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
-import { saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
+import { runLeadInactivityRule, saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     LEAD_CONTACT_MODELS,
     LEAD_CONTACT_MODEL_LABELS,
     LEAD_FUNNEL_PRESETS,
+    LEAD_INACTIVITY_DAY_OPTIONS,
     LEAD_FUNNEL_PRESET_DEFINITIONS,
     LEAD_STAGE_LABEL_MAX_LENGTH,
     sanitizeLeadFunnelSettings,
@@ -34,6 +35,9 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
         initial.contactModel || LEAD_FUNNEL_PRESET_DEFINITIONS[initial.preset].contactModel
     );
     const [saving, setSaving] = useState(false);
+    // "No answer" rule: '' = off.
+    const [inactivityDays, setInactivityDays] = useState<string>(initial.inactivityDays ? String(initial.inactivityDays) : '');
+    const [running, setRunning] = useState(false);
 
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
     const customized = useMemo(() => sanitizeLeadFunnelSettings({ preset, labels }).labels, [preset, labels]);
@@ -41,7 +45,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     const handleSave = async () => {
         setSaving(true);
         try {
-            const result = await saveLeadFunnelSettings({ preset, labels, contactModel });
+            const result = await saveLeadFunnelSettings({ preset, labels, contactModel, inactivityDays: inactivityDays ? Number(inactivityDays) : null });
             if (result.success) {
                 toast.success('Funil de leads atualizado!');
                 router.refresh();
@@ -54,6 +58,27 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
             setSaving(false);
         }
     };
+
+    const handleRunRule = async () => {
+        setRunning(true);
+        try {
+            const result = await runLeadInactivityRule();
+            if (result.success) {
+                toast.success(result.moved === 0 ? 'Nenhum lead estava sem resposta há tempo suficiente.'
+                    : result.moved === 1 ? '1 lead saiu da jornada por falta de resposta.' : `${result.moved} leads saíram da jornada por falta de resposta.`);
+                router.refresh();
+            } else {
+                toast.error(result.error);
+            }
+        } catch {
+            toast.error('Você não tem permissão para aplicar a regra.');
+        } finally {
+            setRunning(false);
+        }
+    };
+
+    const exitStage = definition.stages.find((stage) => stage.kind === 'lost');
+    const exitLabel = exitStage ? (labels[exitStage.key] || exitStage.label) : 'a saída';
 
     return (
         <div className="space-y-6" data-qa-region="settings-lead-funnel">
@@ -140,6 +165,30 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                     );
                 })}
             </ol>
+
+            <Separator className="bg-border/50" />
+            <div className="space-y-2 md:max-w-xl">
+                <Label htmlFor="lead-inactivity-days" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Tirar da jornada quem não responde</Label>
+                <ThemeSelect
+                    id="lead-inactivity-days"
+                    value={inactivityDays}
+                    disabled={!canEdit}
+                    onChange={(e) => setInactivityDays(e.target.value)}
+                    aria-describedby="lead-inactivity-help"
+                >
+                    <option value="">Desligado</option>
+                    {LEAD_INACTIVITY_DAY_OPTIONS.map((days) => (
+                        <option key={days} value={String(days)}>Depois de {days} dias sem resposta</option>
+                    ))}
+                </ThemeSelect>
+                <p id="lead-inactivity-help" className="text-metadata-ui text-muted-foreground">
+                    Vale para quem ainda está nas etapas de chegada, antes de agendar. Se a equipe ou o assistente escreveu por último e o contato não respondeu nesse prazo, o lead vai para {exitLabel} com o motivo &quot;Sem resposta&quot;. Se a pessoa voltar a escrever, volta para o início. Leads sem conversa no WhatsApp não são movidos.
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={handleRunRule} disabled={running || !canEdit || !initial.inactivityDays}>
+                    {running ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Play className="h-4 w-4 mr-2" />}
+                    Aplicar a regra agora
+                </Button>
+            </div>
 
             <div className="flex justify-end pt-2">
                 <Button onClick={handleSave} disabled={saving || !canEdit} size="lg">

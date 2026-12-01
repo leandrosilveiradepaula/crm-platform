@@ -7,6 +7,7 @@ export const PUBLIC_PATHS = new Set([
     // scheduler by its secret, not by session.
     '/api/webhooks/whatsapp',
     '/api/cron/appointment-reminders',
+    '/api/cron/lead-inactivity',
 ]);
 
 export const PUBLIC_PATTERNS = [

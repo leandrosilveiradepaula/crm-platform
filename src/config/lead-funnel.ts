@@ -146,19 +146,29 @@ export interface LeadFunnelSettings {
     labels?: Record<string, string | null> | null;
     /** Overrides the preset's contact model; omitted when equal to it. */
     contactModel?: LeadContactModel | string | null;
+    /** Days without an answer from the contact before the lead leaves the journey; absent = rule off. */
+    inactivityDays?: number | string | null;
 }
 
 export interface StoredLeadFunnelSettings {
     preset: LeadFunnelPresetId;
     labels: Record<string, string>;
     contactModel?: LeadContactModel;
+    inactivityDays?: number;
 }
+
+/** Choices for the "no answer" rule, in days. */
+export const LEAD_INACTIVITY_DAY_OPTIONS = [2, 3, 5, 7, 10, 14, 21, 30] as const;
+/** Exit reason the "no answer" rule records, when the funnel offers it. */
+export const LEAD_LOSS_REASON_NO_ANSWER = 'Sem resposta' as const;
 
 export interface LeadFunnel {
     preset: LeadFunnelPresetId;
     contactModel: LeadContactModel;
     stages: readonly LeadStage[];
     lossReasons: readonly string[];
+    /** Days without an answer before the lead leaves the journey; null = rule off. */
+    inactivityDays: number | null;
 }
 
 const isPresetId = (value: unknown): value is LeadFunnelPresetId =>
@@ -189,15 +199,17 @@ export function sanitizeLeadFunnelSettings(input: unknown): StoredLeadFunnelSett
         && model !== LEAD_FUNNEL_PRESET_DEFINITIONS[preset].contactModel) {
         stored.contactModel = model as LeadContactModel;
     }
+    const days = Number(raw.inactivityDays);
+    if ((LEAD_INACTIVITY_DAY_OPTIONS as readonly number[]).includes(days)) stored.inactivityDays = days;
     return stored;
 }
 
 export function resolveLeadFunnel(settings?: unknown): LeadFunnel {
-    const { preset, labels, contactModel } = sanitizeLeadFunnelSettings(settings);
+    const { preset, labels, contactModel, inactivityDays } = sanitizeLeadFunnelSettings(settings);
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
     const stages = definition.stages.map((stage) =>
         Object.freeze({ ...stage, label: labels[stage.key] || stage.label }));
-    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons });
+    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons, inactivityDays: inactivityDays ?? null });
 }
 
 export const DEFAULT_LEAD_FUNNEL: LeadFunnel = resolveLeadFunnel(null);
@@ -278,4 +290,31 @@ export function lossReasonFor(funnel: LeadFunnel, status: string, reason: unknow
     if (leadStageKind(funnel, status) !== 'lost' || typeof reason !== 'string') return null;
     const clean = reason.trim();
     return funnel.lossReasons.includes(clean) ? clean : null;
+}
+
+/**
+ * The "no answer" rule: which stages it watches and where it sends people.
+ * It watches open stages of the arrival phase (before anything is booked)
+ * and moves to the funnel's exit with "Sem resposta" (or "Outro" when the
+ * funnel has no such reason). Null when the rule is off or the funnel has
+ * no exit stage.
+ */
+export function leadInactivityRule(funnel: LeadFunnel): { days: number; watched: string[]; exitKey: string; reason: string } | null {
+    if (!funnel.inactivityDays) return null;
+    const exit = funnel.stages.find((stage) => stage.kind === 'lost');
+    if (!exit) return null;
+    const watched = funnel.stages.filter((stage) => stage.kind === 'open' && (stage.phase ?? 'arrival') === 'arrival').map((stage) => stage.key);
+    const reason = funnel.lossReasons.includes(LEAD_LOSS_REASON_NO_ANSWER) ? LEAD_LOSS_REASON_NO_ANSWER : LEAD_LOSS_REASON_OTHER;
+    return { days: funnel.inactivityDays, watched, exitKey: exit.key, reason };
+}
+
+/**
+ * True when the team (person or assistant) wrote last and the contact has
+ * not answered for the rule's days. A conversation whose contact wrote last
+ * is waiting on the team, never on the contact.
+ */
+export function isWaitingTooLongForContact(last: { senderType: string; createdAt: string } | null, days: number, now = Date.now()): boolean {
+    if (!last || (last.senderType !== 'human' && last.senderType !== 'agent')) return false;
+    const at = Date.parse(last.createdAt);
+    return Number.isFinite(at) && now - at >= days * 86_400_000;
 }
