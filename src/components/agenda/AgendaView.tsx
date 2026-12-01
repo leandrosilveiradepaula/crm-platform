@@ -13,13 +13,13 @@ import {
 } from '@/config/agenda';
 import { DEFAULT_SCHEDULING_SETTINGS, formatSlotHour, type SchedulingSettings } from '@/config/scheduling';
 
-/** One colour per professional, from the chart palette (both themes). */
+/** One colour per professional, from the person palette (same hue in both themes). */
 const PROFESSIONAL_TONES = [
-    { border: 'border-l-chart-1', dot: 'bg-chart-1' },
-    { border: 'border-l-chart-5', dot: 'bg-chart-5' },
-    { border: 'border-l-chart-3', dot: 'bg-chart-3' },
-    { border: 'border-l-chart-4', dot: 'bg-chart-4' },
-    { border: 'border-l-chart-2', dot: 'bg-chart-2' },
+    { border: 'border-l-person-1', dot: 'bg-person-1' },
+    { border: 'border-l-person-2', dot: 'bg-person-2' },
+    { border: 'border-l-person-3', dot: 'bg-person-3' },
+    { border: 'border-l-person-4', dot: 'bg-person-4' },
+    { border: 'border-l-person-5', dot: 'bg-person-5' },
 ] as const;
 
 const agendaHref = (weekStart: string) => `/agenda?semana=${weekStart}`;
@@ -114,7 +114,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                 </p>
             )}
 
-            <div data-qa-region="agenda-week" className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none">
+            <div data-qa-region="agenda-week" className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:auto-cols-fr xl:items-stretch xl:grid-flow-col xl:grid-cols-none">
                 {shown.map((day) => {
                     const items = agendaItems(settings, day, appointments, { now, showFree, professionals: visibleKeys });
                     const dayNumber = Number(day.date.slice(8));
