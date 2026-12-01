@@ -182,6 +182,33 @@ export class LeadService {
     }
 
     /**
+     * Rows for the day overview: every lead of the organization (paged up to
+     * 5,000) and the latest stage changes, to tell how long each one has
+     * been in its stage.
+     */
+    static async getTodayJourneyRows(organizationId: string) {
+        const supabase = createAdminClient();
+        const page = 1000, cap = 5000;
+        const leads: Array<{ id: string; status: string; source: string | null; created_at: string }> = [];
+        for (let from = 0; from < cap; from += page) {
+            const { data, error } = await supabase.from('leads').select('id,status,source,created_at')
+                .eq('organization_id', organizationId).order('created_at', { ascending: false }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar a jornada.');
+            leads.push(...((data || []) as typeof leads));
+            if (!data || data.length < page) break;
+        }
+        const events: Array<{ lead_id: string; created_at: string }> = [];
+        for (let from = 0; from < cap; from += page) {
+            const { data, error } = await supabase.from('lead_events').select('lead_id,created_at')
+                .eq('organization_id', organizationId).eq('kind', 'stage').order('created_at', { ascending: false }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar a jornada.');
+            events.push(...((data || []) as typeof events));
+            if (!data || data.length < page) break;
+        }
+        return { leads, events };
+    }
+
+    /**
      * Rows for the journey indicators: leads that arrived since the cutoff,
      * their history and member names. Paged, because the API returns at most
      * 1,000 rows per request.

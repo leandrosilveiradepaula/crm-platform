@@ -1,0 +1,200 @@
+/**
+ * How the application shell looks for an organization: which navigation it
+ * gets, where "home" is and which brand color the interface uses.
+ *
+ * Two layouts exist. `sales` is the commercial CRM (pipeline, proposals,
+ * revenue). `care` puts service first: the day's overview, conversations,
+ * the lead journey and the agenda. A layout only changes navigation and the
+ * home screen; every route keeps its own permission checks and stays
+ * reachable by address. No client name appears here: an organization picks a
+ * layout in Settings, and organizations that never chose one get `care` when
+ * their lead funnel is a health-care preset.
+ */
+
+import type { LeadFunnelPresetId } from './lead-funnel';
+
+export const WORKSPACE_SETTINGS_KEY = 'workspace';
+
+export const WORKSPACE_LAYOUTS = ['sales', 'care'] as const;
+export type WorkspaceLayout = typeof WORKSPACE_LAYOUTS[number];
+
+export const WORKSPACE_LAYOUT_LABELS: Readonly<Record<WorkspaceLayout, { name: string; description: string }>> = Object.freeze({
+    sales: { name: 'Comercial', description: 'Painel de vendas, pipeline, propostas, pedidos e metas.' },
+    care: { name: 'Atendimento', description: 'Tela Hoje, conversas, jornada das pessoas e agenda. Os módulos de vendas ficam fora do menu.' },
+});
+
+/** Brand colors are vetted presets (contrast checked in both themes), never free CSS. */
+export const BRAND_COLORS = ['verde', 'petroleo', 'ameixa', 'azul'] as const;
+export type BrandColor = typeof BRAND_COLORS[number];
+export const DEFAULT_BRAND_COLOR: BrandColor = 'verde';
+
+export const BRAND_COLOR_OPTIONS: Readonly<Record<BrandColor, { name: string; swatch: string }>> = Object.freeze({
+    verde: { name: 'Verde', swatch: '#1f6b5c' },
+    petroleo: { name: 'Petróleo', swatch: '#1b5d85' },
+    ameixa: { name: 'Ameixa', swatch: '#76406f' },
+    azul: { name: 'Azul', swatch: '#2a4fd6' },
+});
+
+export interface WorkspaceSettings {
+    layout?: WorkspaceLayout | string | null;
+    color?: BrandColor | string | null;
+}
+
+export interface StoredWorkspaceSettings {
+    layout?: WorkspaceLayout;
+    color?: BrandColor;
+}
+
+export interface Workspace {
+    layout: WorkspaceLayout;
+    color: BrandColor;
+    /** True when the organization chose the layout; false when it was inferred. */
+    layoutChosen: boolean;
+}
+
+const isLayout = (value: unknown): value is WorkspaceLayout =>
+    typeof value === 'string' && (WORKSPACE_LAYOUTS as readonly string[]).includes(value);
+export const isBrandColor = (value: unknown): value is BrandColor =>
+    typeof value === 'string' && (BRAND_COLORS as readonly string[]).includes(value);
+
+/** Keep only known values; anything else is dropped, never stored. */
+export function sanitizeWorkspaceSettings(input: unknown): StoredWorkspaceSettings {
+    const raw = (input && typeof input === 'object' && !Array.isArray(input) ? input : {}) as WorkspaceSettings;
+    const stored: StoredWorkspaceSettings = {};
+    if (isLayout(raw.layout)) stored.layout = raw.layout;
+    if (isBrandColor(raw.color)) stored.color = raw.color;
+    return stored;
+}
+
+/** Health-care funnels start in the service layout until the organization chooses. */
+export function defaultLayoutFor(funnelPreset: LeadFunnelPresetId | null | undefined): WorkspaceLayout {
+    return funnelPreset === 'psychology_clinic' ? 'care' : 'sales';
+}
+
+export function resolveWorkspace(settings: unknown, funnelPreset?: LeadFunnelPresetId | null): Workspace {
+    const stored = sanitizeWorkspaceSettings(settings);
+    return Object.freeze({
+        layout: stored.layout ?? defaultLayoutFor(funnelPreset),
+        color: stored.color ?? DEFAULT_BRAND_COLOR,
+        layoutChosen: Boolean(stored.layout),
+    });
+}
+
+export const DEFAULT_WORKSPACE: Workspace = resolveWorkspace(null, null);
+
+// ─── Navigation ──────────────────────────────────────────────────────────────
+
+/** Icon names map to icons in the Sidebar; config stays free of UI imports. */
+export type NavIcon =
+    | 'today' | 'dashboard' | 'conversations' | 'journey' | 'tasks' | 'indicators' | 'settings'
+    | 'pipeline' | 'leads' | 'companies' | 'contacts' | 'contracts' | 'sales' | 'orders' | 'products'
+    | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations';
+
+export interface NavItem {
+    href: string;
+    label: string;
+    icon: NavIcon;
+    /** Extra path prefixes that belong to this item (e.g. a detail route). */
+    also?: readonly string[];
+}
+
+export interface NavSection {
+    /** Section heading; the first section of a layout has none. */
+    label?: string;
+    items: readonly NavItem[];
+}
+
+export interface WorkspaceNavigation {
+    home: string;
+    sections: readonly NavSection[];
+    /** Phone bottom bar: three destinations; a fourth "Menu" button opens the drawer. */
+    tabs: readonly NavItem[];
+}
+
+const SALES_SECTIONS: readonly NavSection[] = [
+    { items: [{ href: '/dashboard', label: 'Início', icon: 'dashboard' }] },
+    { label: 'Comercial', items: [
+        { href: '/pipeline', label: 'Pipeline', icon: 'pipeline' },
+        { href: '/leads', label: 'Leads', icon: 'leads' },
+        { href: '/customers', label: 'Empresas', icon: 'companies' },
+        { href: '/contacts', label: 'Contatos', icon: 'contacts' },
+    ] },
+    { label: 'Relacionamento', items: [
+        { href: '/activities', label: 'Atividades', icon: 'tasks' },
+        { href: '/contracts', label: 'Contratos', icon: 'contracts' },
+    ] },
+    { label: 'Receita', items: [
+        { href: '/sales', label: 'Vendas', icon: 'sales' },
+        { href: '/sales-orders', label: 'Pedidos', icon: 'orders' },
+        { href: '/products', label: 'Produtos', icon: 'products' },
+        { href: '/price-lists', label: 'Tabelas de preço', icon: 'price-lists' },
+        { href: '/proposals', label: 'Propostas', icon: 'proposals' },
+    ] },
+    { label: 'Operação', items: [
+        { href: '/atendimento', label: 'Atendimento', icon: 'conversations' },
+        { href: '/inbox', label: 'Inbox', icon: 'inbox' },
+        { href: '/automations', label: 'Automações', icon: 'automations' },
+        { href: '/service-desk', label: 'Service Desk', icon: 'service-desk' },
+    ] },
+    { label: 'Análises', items: [
+        { href: '/reports', label: 'Relatórios', icon: 'reports' },
+        { href: '/goals', label: 'Metas', icon: 'goals', also: ['/goals-commissions'] },
+    ] },
+    { label: 'Administração', items: [
+        { href: '/settings', label: 'Configurações', icon: 'settings' },
+        { href: '/integrations', label: 'Integrações', icon: 'integrations' },
+    ] },
+];
+
+const CARE_SECTIONS: readonly NavSection[] = [
+    { items: [
+        { href: '/hoje', label: 'Hoje', icon: 'today' },
+        { href: '/atendimento', label: 'Conversas', icon: 'conversations' },
+        { href: '/leads', label: 'Jornada', icon: 'journey' },
+        { href: '/activities', label: 'Tarefas', icon: 'tasks' },
+    ] },
+    { label: 'Gestão', items: [
+        { href: '/leads/indicadores', label: 'Indicadores', icon: 'indicators' },
+        { href: '/settings', label: 'Configurações', icon: 'settings' },
+    ] },
+];
+
+export const WORKSPACE_NAVIGATION: Readonly<Record<WorkspaceLayout, WorkspaceNavigation>> = Object.freeze({
+    sales: {
+        home: '/dashboard',
+        sections: SALES_SECTIONS,
+        tabs: [SALES_SECTIONS[0].items[0], SALES_SECTIONS[1].items[0], SALES_SECTIONS[1].items[1]],
+    },
+    care: {
+        home: '/hoje',
+        sections: CARE_SECTIONS,
+        tabs: [CARE_SECTIONS[0].items[0], CARE_SECTIONS[0].items[1], CARE_SECTIONS[0].items[2]],
+    },
+});
+
+const belongs = (prefix: string, pathname: string) => pathname === prefix || pathname.startsWith(prefix + '/');
+
+/**
+ * The item that owns `pathname`: the longest matching prefix wins, so
+ * /leads/indicadores selects "Indicadores" and not "Jornada".
+ */
+export function activeNavHref(navigation: WorkspaceNavigation, pathname: string): string | null {
+    let best: { href: string; length: number } | null = null;
+    for (const section of navigation.sections) {
+        for (const item of section.items) {
+            for (const prefix of [item.href, ...(item.also || [])]) {
+                if (belongs(prefix, pathname) && (!best || prefix.length > best.length)) best = { href: item.href, length: prefix.length };
+            }
+        }
+    }
+    return best?.href ?? null;
+}
+
+/** One or two letters for the brand tile when the organization has no logo. */
+export function brandInitials(name: string): string {
+    const words = name.trim().split(/\s+/).filter(Boolean)
+        .filter((word) => !/^(da|de|do|das|dos|e|clínica|clinica)$/i.test(word));
+    const pick = words.length ? words : name.trim().split(/\s+/).filter(Boolean);
+    if (!pick.length) return '•';
+    return pick[0].charAt(0).toUpperCase();
+}

@@ -12,7 +12,7 @@ const defaultRoutes = [
     '/contracts', '/proposals', '/products', '/sales', '/sales-orders',
     '/reports', '/goals', '/goals-commissions', '/automations', '/inbox', '/atendimento',
     '/service-desk', '/service-desk/knowledge', '/integrations', '/settings',
-    '/price-lists', '/design-preview',
+    '/price-lists', '/design-preview', '/hoje',
 ];
 const viewports = [
     { name: 'desktop', width: 1440, height: 960 },
@@ -170,7 +170,9 @@ async function assertKeyboardFocus(page) {
     // Theme toggling may leave focus on the last enabled control. Start at a
     // visible navigation anchor, then use actual forward and reverse Tab.
     const desktopAnchor = page.locator('#crm-sidebar a').first();
-    const mobileAnchor = page.locator('[data-slot="crm-mobile-menu-trigger"]');
+    // On phones the first shortcut of the bottom bar is the anchor; the menu
+    // button is the bar's last control, so Tab from it would leave the page.
+    const mobileAnchor = page.locator('[data-slot="crm-mobile-tabbar"] a').first();
     const anchor = await desktopAnchor.isVisible() ? desktopAnchor : mobileAnchor;
     await anchor.focus();
     const start = await anchor.elementHandle();
@@ -241,8 +243,7 @@ async function assertLayout(page) {
         scrollWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
         main: Boolean(document.querySelector('main')),
-        navigation: Boolean(document.querySelector('nav[aria-label="Áreas principais"]')) &&
-            Boolean(document.querySelector('nav[aria-label^="Navegação de "]')),
+        navigation: Boolean(document.querySelector('#crm-sidebar nav[aria-label="Navegação principal"] a')),
     }));
     if (!layout.main || !layout.navigation) throw new Error('Dashboard shell is incomplete.');
     if (layout.scrollWidth > layout.viewportWidth) throw new Error(`Document overflows viewport (${layout.scrollWidth}px > ${layout.viewportWidth}px).`);
@@ -324,7 +325,7 @@ async function assertWorkspaceTokenCoverage(page) {
     return page.evaluate(async () => {
         const root = document.documentElement;
         const header = document.querySelector('main > header');
-        const nav = document.querySelector('#crm-sidebar nav[aria-label="Áreas principais"] a');
+        const nav = document.querySelector('#crm-sidebar nav[aria-label="Navegação principal"] a');
         const button = header?.querySelector('[data-slot="button"][data-size="icon"]');
         const headerGroup = header?.firstElementChild;
         if (!header || !nav || !button || !headerGroup) {
@@ -334,7 +335,7 @@ async function assertWorkspaceTokenCoverage(page) {
             ['background', '--ds-base-background', 'oklch(0.71 0.08 220)', header, 'backgroundColor'],
             ['body-font', '--ds-font-family-body', 'Georgia, serif', document.body, 'fontFamily'],
             ['control-radius', '--ds-base-radius-control', '1.875rem', nav, 'borderTopLeftRadius'],
-            ['navigation-target', '--ds-nav-target-size', '3.25rem', nav, 'width'],
+            ['navigation-target', '--ds-nav-target-size', '3.25rem', nav, 'minHeight'],
             ['control-height', '--ds-control-height-default', '3.125rem', button, 'height'],
             ['spacing-scale', '--ds-spacing-unit', '0.375rem', headerGroup, 'columnGap'],
         ];
@@ -418,10 +419,7 @@ async function assertMobileNavigation(page, baseUrl) {
     await sidebar.waitFor({ state: 'visible' });
     const openTranslate = await sidebar.evaluate((element) => getComputedStyle(element).translate);
     if (openTranslate !== '0px') throw new Error('Mobile menu did not open.');
-    await page.getByRole('link', { name: 'Comercial' }).click();
-    await page.getByRole('button', { name: 'Abrir menu' }).click();
-    await sidebar.waitFor({ state: 'visible' });
-    await page.getByRole('link', { name: 'Pipeline' }).click();
+    await sidebar.getByRole('link', { name: 'Pipeline' }).click();
     await page.waitForURL((url) => url.pathname === '/pipeline', { timeout: 20_000 });
     const closedTranslate = await sidebar.evaluate((element) => getComputedStyle(element).translate);
     if (closedTranslate !== '-100%') throw new Error('Mobile menu did not close after navigation.');

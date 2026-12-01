@@ -36,8 +36,9 @@ describe('Platform design-system foundation', () => {
         expect(() => source('src/app/design-preview/page.tsx')).toThrow();
     });
 
-    it('uses the central platform identity and accessible mobile-menu dismissal', () => {
-        expect(source('src/components/layout/Sidebar.tsx')).toContain('{PLATFORM_PRODUCT.name}');
+    it('shows the organization identity in the shell and keeps accessible mobile-menu dismissal', () => {
+        expect(source('src/components/layout/Sidebar.tsx')).toContain('{brand.name}');
+        expect(source('src/lib/workspace-shell.ts')).toContain('resolveOrganizationBrand(org)');
         expect(source('src/components/layout/DashboardShell.tsx')).toContain('aria-label="Fechar menu"');
     });
 

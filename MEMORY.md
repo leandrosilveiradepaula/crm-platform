@@ -54,6 +54,10 @@ Proprietário pediu foco na Winnicott (clínica de psicologia) mantendo a plataf
 
 Central de atendimento (`/atendimento`, 29/11): três colunas, conversas ligadas ao lead, atribuição, assistente/equipe, filas e notas internas (migration `20261129000100_platform_service_inbox`, `InboxService`). Responder ao contato depende do WhatsApp oficial (Bloco 3). Proprietário aprovou as telas do Kanban e da ficha antes deste passo.
 
+## 01/12/2026 — nova interface, etapa 1 (Claude Code)
+
+Proprietário achou a interface "parecida com a antiga" e aprovou a proposta visual (artifact privado `https://claude.ai/artifact/UrVqEjKRN3fBzwyGdfMxGn`) com "gostei, prossiga", sem escolher cor nem enviar logo (padrão verde; logo pela inicial). Etapa 1 na branch `claude/project-thread-xswspz`: menu de uma coluna com nomes e marca da organização, modelos `sales`/`care` por organização (`app_settings.workspace`, inferido do funil quando não escolhido), cores predefinidas (`data-brand-color`), tela `/hoje`, barra inferior no celular. Detalhes e pendências em `docs/ux/NEW_INTERFACE.md`. Próximas etapas: Conversas e Jornada no novo desenho; Agenda como tela própria. Prints reais exigem Docker iniciado à mão no ambiente do agente (`dockerd &`), Supabase CLI via npx e `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

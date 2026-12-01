@@ -1,0 +1,200 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Bot, CalendarDays, Check, Clock, MessagesSquare, Route } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
+import { TODAY_LIMITS } from '@/config/today';
+import type { TodayOverview } from '@/app/(dashboard)/hoje/actions';
+
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('') || '?';
+
+function useClock(serverNow: string) {
+    const [now, setNow] = useState(() => Date.parse(serverNow));
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+        return () => window.clearInterval(timer);
+    }, []);
+    return now;
+}
+
+function Panel({ title, meta, href, linkLabel, children, region }: { title: string; meta?: string; href?: string; linkLabel?: string; children: React.ReactNode; region: string }) {
+    return (
+        <section aria-labelledby={`today-${region}`} data-qa-region={`today-${region}`} className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-card shadow-card-ui">
+            <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pb-3 pt-4">
+                <h2 id={`today-${region}`} className="ds-type-section-title font-semibold text-foreground">{title}</h2>
+                {meta && <span className="ds-type-label text-muted-foreground">{meta}</span>}
+                {href && linkLabel && (
+                    <Link href={href} className="focus-ring ml-auto inline-flex items-center gap-1 rounded-[var(--radius-control)] ds-type-label font-semibold text-primary hover:underline">
+                        {linkLabel}<ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                )}
+            </header>
+            <div className="flex-1">{children}</div>
+        </section>
+    );
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+    return <p className="border-t border-border px-4 py-6 text-center ds-type-body text-muted-foreground">{children}</p>;
+}
+
+/**
+ * Service layout home: who waits for the team, who comes today and where the
+ * journey stalled. Every block links to the screen where the work happens.
+ */
+export function TodayView({ overview }: { overview: TodayOverview }) {
+    const now = useClock(overview.serverNow);
+    const rawDate = new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(now));
+    const dateLabel = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
+    const time = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    const conversations = overview.conversations;
+    const appointments = overview.appointments;
+    const firstUpcoming = appointments?.findIndex((item) => Date.parse(item.end) > now) ?? -1;
+
+    const pulse = [
+        { label: 'esperando a equipe', value: conversations?.waitingCount, tone: conversations && conversations.lateCount > 0 ? 'late' : 'plain' },
+        { label: 'com o assistente', value: conversations?.withAssistant, tone: 'plain' },
+        { label: 'horários hoje', value: overview.agendaConfigured ? appointments?.length : undefined, tone: 'plain' },
+        { label: `novos em ${TODAY_LIMITS.sourceDays} dias`, value: overview.newLeads, tone: 'plain' },
+    ].filter((item) => typeof item.value === 'number');
+
+    return (
+        <div className="space-y-5 pb-6 pt-5" data-qa-region="today">
+            <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+                <div className="space-y-1">
+                    <p className="ds-type-label font-medium text-muted-foreground">{dateLabel}</p>
+                    <h1 className="ds-type-page-title font-semibold text-foreground">{overview.greeting}{overview.userName ? `, ${overview.userName}` : ''}</h1>
+                </div>
+                <ul aria-label="Resumo do dia" className="flex flex-wrap gap-2">
+                    {pulse.map((item) => (
+                        <li key={item.label} className={cn('flex items-baseline gap-2 rounded-[var(--radius-control)] border px-3 py-1.5',
+                            item.tone === 'late' ? 'border-destructive/30 bg-destructive-subtle' : 'border-border bg-card')}>
+                            <span className={cn('ds-type-section-title font-bold tabular-nums', item.tone === 'late' ? 'text-destructive-readable' : 'text-foreground')}>{item.value}</span>
+                            <span className="ds-type-label text-muted-foreground">{item.label}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-[1.15fr_1fr_0.9fr]">
+                <Panel region="waiting" title="Precisam de você" meta={conversations ? `prazo da equipe: ${overview.slaMinutes} min` : undefined} href="/atendimento" linkLabel="Abrir conversas">
+                    {!conversations ? <Empty>Não foi possível carregar as conversas agora.</Empty>
+                        : conversations.waiting.length === 0 ? (
+                            <Empty>Ninguém esperando resposta da equipe. {conversations.withAssistant > 0 && `O assistente cuida de ${conversations.withAssistant} ${conversations.withAssistant === 1 ? 'conversa' : 'conversas'}.`}</Empty>
+                        ) : (
+                            <ul>
+                                {conversations.waiting.map((item) => (
+                                    <li key={item.id} className="border-t border-border">
+                                        <Link href={`/atendimento?conversa=${item.id}`} className="focus-ring grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 hover:bg-surface-subtle">
+                                            <span className="flex size-8 items-center justify-center rounded-full bg-muted ds-type-label font-semibold text-muted-foreground" aria-hidden="true">{initials(item.contactName)}</span>
+                                            <span className="min-w-0">
+                                                <span className="flex items-center gap-2">
+                                                    <span className="truncate ds-type-body font-semibold text-foreground">{item.contactName}</span>
+                                                    <span className="shrink-0 rounded-full bg-muted px-2 ds-type-metadata text-muted-foreground">{INBOX_CHANNEL_LABELS[item.channel]}</span>
+                                                </span>
+                                                <span className="block truncate ds-type-label text-muted-foreground">{item.lastMessage || (item.assignedName ? `Com ${item.assignedName}` : 'Sem responsável')}</span>
+                                            </span>
+                                            <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 ds-type-label font-semibold tabular-nums',
+                                                item.late ? 'bg-destructive-subtle text-destructive-readable' : 'bg-warning-subtle text-warning-readable')}>
+                                                <Clock className="size-3.5" aria-hidden="true" />
+                                                <span><span className="sr-only">{item.late ? 'Atrasada, esperando há ' : 'Esperando há '}</span>{formatWaiting(item.minutes)}</span>
+                                            </span>
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                </Panel>
+
+                <Panel region="agenda" title="Agenda de hoje" meta={appointments && overview.agendaConfigured ? `${appointments.length} ${appointments.length === 1 ? 'horário' : 'horários'}` : undefined}>
+                    {!overview.agendaConfigured ? (
+                        <Empty>A agenda ainda não está ligada. Um administrador liga em <Link className="font-semibold text-primary hover:underline" href="/settings">Configurações, Agenda</Link>.</Empty>
+                    ) : !appointments ? <Empty>Não foi possível carregar a agenda agora.</Empty>
+                        : appointments.length === 0 ? <Empty>Nenhum horário marcado para hoje.</Empty> : (
+                            <ol className="space-y-2 px-4 pb-4">
+                                {appointments.map((item, index) => {
+                                    const past = Date.parse(item.end) <= now;
+                                    return (
+                                        <li key={item.id}>
+                                            {index === firstUpcoming && index > 0 && (
+                                                <p className="mb-2 flex items-center gap-2 ds-type-metadata font-bold text-destructive-readable" aria-hidden="true">
+                                                    AGORA {time(new Date(now).toISOString())}<span className="h-px flex-1 bg-destructive/60" />
+                                                </p>
+                                            )}
+                                            <div className="grid grid-cols-[3rem_minmax(0,1fr)] gap-3" data-past={past || undefined}>
+                                                <span className="pt-2 ds-type-body font-semibold tabular-nums text-muted-foreground">{time(item.start)}</span>
+                                                <div className={cn('rounded-r-[var(--radius-control)] border-l-[3px] bg-surface-subtle px-3 py-2', past ? 'border-border' : 'border-primary')}>
+                                                    {past && <span className="sr-only">Já passou. </span>}
+                                                    <p className="truncate ds-type-body font-semibold text-foreground">
+                                                        {item.leadId ? <Link className="hover:underline" href={`/leads?lead=${item.leadId}`}>{item.leadName || 'Contato'}</Link> : (item.leadName || 'Contato')} · {item.serviceName}
+                                                    </p>
+                                                    <p className="truncate ds-type-label text-muted-foreground">{item.professionalName}{item.isSimulated ? ' · agenda simulada' : ''}</p>
+                                                    <p className="mt-1">
+                                                        {item.contactConfirmed ? (
+                                                            <span className="inline-flex items-center gap-1 rounded-full bg-success-subtle px-2 ds-type-metadata font-semibold text-success-readable"><Check className="size-3" aria-hidden="true" />Confirmou</span>
+                                                        ) : item.reminder === 'sent' ? (
+                                                            <span className="rounded-full bg-muted px-2 ds-type-metadata text-muted-foreground">Lembrete enviado</span>
+                                                        ) : item.reminder === 'failed' ? (
+                                                            <span className="rounded-full bg-warning-subtle px-2 ds-type-metadata font-semibold text-warning-readable">Lembrete não enviado</span>
+                                                        ) : null}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ol>
+                        )}
+                </Panel>
+
+                <Panel region="journey" title="Parados na jornada" meta={`${TODAY_LIMITS.stalledDays} dias ou mais na mesma etapa`} href="/leads" linkLabel="Ver jornada">
+                    {!overview.stages ? <Empty>Não foi possível carregar a jornada agora.</Empty> : (
+                        <ul>
+                            {overview.stages.map((stage) => {
+                                const share = stage.total ? stage.stalled / stage.total : 0;
+                                return (
+                                    <li key={stage.key} className="space-y-1.5 border-t border-border px-4 py-2.5">
+                                        <div className="flex items-baseline justify-between gap-3">
+                                            <span className="truncate ds-type-body font-semibold text-foreground">{stage.label}</span>
+                                            <span className="shrink-0 ds-type-label text-muted-foreground">
+                                                {stage.total === 0 ? 'ninguém' : stage.stalled === 0 ? `${stage.total} em dia` : `${stage.stalled} de ${stage.total} parados`}
+                                            </span>
+                                        </div>
+                                        <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                                            <div className={cn('h-full rounded-full', stage.stalled ? 'bg-warning' : 'bg-success')} style={{ width: `${stage.total ? Math.max(4, Math.round(share * 100)) : 0}%` }} />
+                                        </div>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                    <div className="border-t border-border px-4 pb-4 pt-3">
+                        <h3 className="mb-2 ds-type-label font-semibold text-foreground">De onde vieram ({TODAY_LIMITS.sourceDays} dias)</h3>
+                        {overview.sources.length === 0 ? <p className="ds-type-label text-muted-foreground">Nenhum contato novo.</p> : (
+                            <ul className="flex flex-wrap gap-2">
+                                {overview.sources.map((item) => (
+                                    <li key={item.source} className="rounded-full bg-muted px-2.5 py-0.5 ds-type-label text-muted-foreground">{item.source} <span className="font-semibold tabular-nums text-foreground">{item.count}</span></li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </Panel>
+            </div>
+
+            <nav aria-label="Atalhos do dia" className="grid gap-3 sm:grid-cols-3">
+                {[
+                    { href: '/atendimento', icon: MessagesSquare, title: 'Conversas', text: 'Responder e passar para o assistente' },
+                    { href: '/leads', icon: Route, title: 'Jornada', text: 'Mover pessoas entre as etapas' },
+                    { href: '/settings', icon: overview.agendaConfigured ? CalendarDays : Bot, title: overview.agendaConfigured ? 'Agenda e assistente' : 'Assistente', text: 'Horários, regras e respostas' },
+                ].map((item) => (
+                    <Link key={item.href + item.title} href={item.href} className="focus-ring flex items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card px-4 py-3 hover:border-primary/40">
+                        <span className="flex size-9 items-center justify-center rounded-[var(--radius-control)] bg-primary/10 text-primary"><item.icon className="size-5" aria-hidden="true" /></span>
+                        <span className="min-w-0"><span className="block ds-type-body font-semibold text-foreground">{item.title}</span><span className="block truncate ds-type-label text-muted-foreground">{item.text}</span></span>
+                    </Link>
+                ))}
+            </nav>
+        </div>
+    );
+}

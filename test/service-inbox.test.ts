@@ -81,8 +81,9 @@ describe('service inbox server boundaries', () => {
         expect(ui).toContain('Não registre informações clínicas.');
     });
 
-    it('is reachable from the Operação area and audited in the authenticated matrix', () => {
-        expect(read('src/components/layout/Sidebar.tsx')).toContain("href: '/atendimento'");
+    it('is reachable from both navigation layouts and audited in the authenticated matrix', () => {
+        expect(read('src/config/workspace.ts')).toContain("{ href: '/atendimento', label: 'Atendimento', icon: 'conversations' }");
+        expect(read('src/config/workspace.ts')).toContain("{ href: '/atendimento', label: 'Conversas', icon: 'conversations' }");
         expect(read('test/e2e/run-authenticated-smoke.mjs')).toContain("LOCAL_QA_TENANT_LEAK: atendimento");
     });
 });

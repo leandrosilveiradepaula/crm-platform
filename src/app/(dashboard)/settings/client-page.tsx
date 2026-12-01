@@ -18,6 +18,8 @@ import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import { ChannelSettings } from '@/components/settings/ChannelSettings';
 import { SchedulingSettings } from '@/components/settings/SchedulingSettings';
 import { InboxSlaSettings } from '@/components/settings/InboxSlaSettings';
+import { WorkspaceAppearanceSettings } from '@/components/settings/WorkspaceAppearanceSettings';
+import { DEFAULT_WORKSPACE, type Workspace } from '@/config/workspace';
 import type { InboxSlaSettings as InboxSlaValue } from '@/config/service-inbox';
 import type { SchedulingSettings as SchedulingSettingsValue } from '@/config/scheduling';
 import type { ChannelView } from '@/config/channels';
@@ -320,7 +322,7 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
 
 const SETTINGS_TABS = ['general', 'branding', 'vocabulary', 'profile', 'pipeline', 'assistant', 'channels', 'scheduling', 'users', 'security', 'audit'];
 
-export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null }) {
+export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialWorkspace = DEFAULT_WORKSPACE }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null; initialWorkspace?: Workspace }) {
     const { can } = usePermissions();
 
     return (
@@ -369,7 +371,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
 
                 <div className="min-h-[600px] rounded-[var(--radius-panel)] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
                     <TabsContent value="general" className="mt-0 outline-none"><GeneralSettings initial={initialOrgSettings} /></TabsContent>
-                    <TabsContent value="branding" className="mt-0 outline-none"><BrandingSettings initial={initialOrgSettings} /></TabsContent>
+                    <TabsContent value="branding" className="mt-0 outline-none space-y-8"><WorkspaceAppearanceSettings initial={initialWorkspace} canManage={can('settings:manage_organization')} /><BrandingSettings initial={initialOrgSettings} /></TabsContent>
                     <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
                     <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} /><PipelineSettings /></TabsContent>
