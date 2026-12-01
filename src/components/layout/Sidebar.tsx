@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-    Bell, Building2, CircleDollarSign, Contact, FileText, Gauge, Inbox, Kanban, LayoutDashboard,
+    Bell, Building2, CalendarDays, CircleDollarSign, Contact, FileText, Gauge, Inbox, Kanban, LayoutDashboard,
     ListChecks, LogOut, MessagesSquare, Package, PieChart, Plug, Receipt, Route, ScrollText, Settings, Sun, Tags, Target, Users, X, Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -17,6 +17,7 @@ export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
     dashboard: LayoutDashboard,
     conversations: MessagesSquare,
     journey: Route,
+    agenda: CalendarDays,
     tasks: ListChecks,
     indicators: Gauge,
     settings: Settings,

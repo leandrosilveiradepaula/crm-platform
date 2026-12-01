@@ -12,7 +12,7 @@ const defaultRoutes = [
     '/contracts', '/proposals', '/products', '/sales', '/sales-orders',
     '/reports', '/goals', '/goals-commissions', '/automations', '/inbox', '/atendimento',
     '/service-desk', '/service-desk/knowledge', '/integrations', '/settings',
-    '/price-lists', '/design-preview', '/hoje',
+    '/price-lists', '/design-preview', '/hoje', '/agenda',
 ];
 const viewports = [
     { name: 'desktop', width: 1440, height: 960 },

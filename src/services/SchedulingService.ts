@@ -47,13 +47,13 @@ function providerFor(settings: SchedulingSettings): SchedulingProvider | null {
 
 type AppointmentRow = {
     id: string; lead_id: string | null; conversation_id: string | null; provider: string; external_id: string;
-    service_name: string; professional_name: string; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
+    service_name: string; professional_name: string; professional_id?: string | null; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
     reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_name,professional_name,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at';
 
 const view = (row: AppointmentRow): AppointmentView => ({
-    id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name,
+    id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name, professionalId: row.professional_id ?? null,
     status: row.status, isSimulated: row.provider === 'simulated', bookedBy: row.booked_by_type,
     reminder: row.reminder_status === 'sent' || row.reminder_status === 'failed' ? row.reminder_status : null,
     contactConfirmed: Boolean(row.contact_confirmed_at),

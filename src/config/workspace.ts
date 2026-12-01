@@ -20,7 +20,7 @@ export type WorkspaceLayout = typeof WORKSPACE_LAYOUTS[number];
 
 export const WORKSPACE_LAYOUT_LABELS: Readonly<Record<WorkspaceLayout, { name: string; description: string }>> = Object.freeze({
     sales: { name: 'Comercial', description: 'Painel de vendas, pipeline, propostas, pedidos e metas.' },
-    care: { name: 'Atendimento', description: 'Tela Hoje, conversas, jornada das pessoas e agenda. Os módulos de vendas ficam fora do menu.' },
+    care: { name: 'Atendimento', description: 'Tela Hoje, conversas, jornada das pessoas e agenda da semana. Os módulos de vendas ficam fora do menu.' },
 });
 
 /** Brand colors are vetted presets (contrast checked in both themes), never free CSS. */
@@ -86,7 +86,7 @@ export const DEFAULT_WORKSPACE: Workspace = resolveWorkspace(null, null);
 
 /** Icon names map to icons in the Sidebar; config stays free of UI imports. */
 export type NavIcon =
-    | 'today' | 'dashboard' | 'conversations' | 'journey' | 'tasks' | 'indicators' | 'settings'
+    | 'today' | 'dashboard' | 'conversations' | 'journey' | 'agenda' | 'tasks' | 'indicators' | 'settings'
     | 'pipeline' | 'leads' | 'companies' | 'contacts' | 'contracts' | 'sales' | 'orders' | 'products'
     | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations';
 
@@ -107,7 +107,7 @@ export interface NavSection {
 export interface WorkspaceNavigation {
     home: string;
     sections: readonly NavSection[];
-    /** Phone bottom bar: three destinations; a fourth "Menu" button opens the drawer. */
+    /** Phone bottom bar: three or four destinations; a last "Menu" button opens the drawer. */
     tabs: readonly NavItem[];
 }
 
@@ -151,6 +151,7 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/hoje', label: 'Hoje', icon: 'today' },
         { href: '/atendimento', label: 'Conversas', icon: 'conversations' },
         { href: '/leads', label: 'Jornada', icon: 'journey' },
+        { href: '/agenda', label: 'Agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
     ] },
     { label: 'Gestão', items: [
@@ -168,7 +169,7 @@ export const WORKSPACE_NAVIGATION: Readonly<Record<WorkspaceLayout, WorkspaceNav
     care: {
         home: '/hoje',
         sections: CARE_SECTIONS,
-        tabs: [CARE_SECTIONS[0].items[0], CARE_SECTIONS[0].items[1], CARE_SECTIONS[0].items[2]],
+        tabs: [CARE_SECTIONS[0].items[0], CARE_SECTIONS[0].items[1], CARE_SECTIONS[0].items[2], CARE_SECTIONS[0].items[3]],
     },
 });
 
