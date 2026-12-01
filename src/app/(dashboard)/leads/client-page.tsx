@@ -15,8 +15,12 @@ import {
     type LeadJourneyFilters, type LeadMember, type LeadPeriodKey,
 } from '@/config/lead-journey';
 import { toast } from 'sonner';
-import { deleteLead } from '@/app/(dashboard)/leads/actions';
-import { BarChart3, Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
+import { deleteLead, type JourneyBoardContext } from '@/app/(dashboard)/leads/actions';
+import { JourneyBoard, JourneyExits } from '@/components/leads/JourneyBoard';
+import {
+    JOURNEY_QUICK_FILTERS, JOURNEY_QUICK_FILTER_LABELS, journeyCardState, matchesJourneyQuickFilter, type JourneyQuickFilter,
+} from '@/config/journey-board';
+import { BarChart3, DoorOpen, Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -34,9 +38,11 @@ interface LeadsClientPageProps {
     members?: LeadMember[];
     /** Opens this lead's drawer on arrival (link from the service inbox). */
     initialLeadId?: string;
+    /** Care layout: show the journey board with this context. */
+    board?: JourneyBoardContext | null;
 }
 
-export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId }: LeadsClientPageProps) {
+export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId, board = null }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
     // Local changes (Kanban moves, notes) applied on top of the loaded leads.
     const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
@@ -62,6 +68,12 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     const setJourneyFilter = (patch: Partial<LeadJourneyFilters>) => setJourney(current => ({ ...current, ...patch }));
     const personModel = funnel.contactModel === 'person';
     const [view, setView] = useState<BoardViewMode>('board');
+    const [quick, setQuick] = useState<JourneyQuickFilter>('all');
+    const [exitsOpen, setExitsOpen] = useState(false);
+    const boardNow = useMemo(() => (board ? Date.parse(board.serverNow) : 0), [board]);
+    const cardState = (lead: Lead) => journeyCardState(funnel, lead, {
+        lastMoves: board?.lastMoves || {}, appointments: board?.appointments || {}, now: boardNow,
+    });
 
     // Modal States
     const [isFormOpen, setIsFormOpen] = useState(false);
@@ -213,6 +225,122 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     const hasFilters = searchTerm !== '' || filterStatus !== 'all' || filterInterest !== 'all'
         || journey.source !== 'all' || journey.unit !== 'all' || journey.owner !== 'all' || journey.period !== 'all';
 
+    const dialogs = (
+        <>
+            <LeadFormModal
+                isOpen={isFormOpen}
+                onClose={handleCloseForm}
+                lead={selectedLead}
+                contactModel={funnel.contactModel}
+                defaultStatus={newLeadStatus}
+            />
+
+            <LeadDrawer
+                lead={drawerLead}
+                funnel={funnel}
+                onClose={() => setDrawerLeadId(null)}
+                onEdit={lead => { setDrawerLeadId(null); handleEdit(lead); }}
+                onMove={moveLead}
+                members={members}
+                historyVersion={historyVersion}
+                onOwnerChanged={(leadId, ownerId) => patchLead(leadId, { owner_id: ownerId })}
+                onNotesSaved={(leadId, notes) => patchLead(leadId, { notes })}
+                onErased={(leadId) => { setDrawerLeadId(null); removeLead(leadId); }}
+            />
+
+            {selectedLead && (
+                <LeadConversionModal
+                    isOpen={isConversionOpen}
+                    onClose={handleCloseConversion}
+                    lead={selectedLead}
+                />
+            )}
+
+            {selectedLead && isEnrichOpen && (
+                <LeadEnrichmentModal
+                    key={selectedLead.id}
+                    isOpen={isEnrichOpen}
+                    onClose={handleCloseEnrich}
+                    onEnrich={onEnrichSubmit}
+                    initialCompany={selectedLead.company}
+                    initialWebsite={''} // Add website if avail on lead
+                />
+            )}
+        </>
+    );
+
+    if (board) {
+        const lostKeys = new Set(funnel.stages.filter(stage => stage.kind === 'lost').map(stage => stage.key));
+        const boardLeads = filteredLeads.filter(lead => !lostKeys.has(leadStageKeyFor(funnel, lead.status))
+            && matchesJourneyQuickFilter(quick, lead, cardState(lead), board.userId));
+        const exits = filteredLeads.filter(lead => lostKeys.has(leadStageKeyFor(funnel, lead.status)));
+        const inJourney = currentLeads.filter(lead => !lostKeys.has(leadStageKeyFor(funnel, lead.status))).length;
+        const exitLabel = funnel.stages.find(stage => stage.kind === 'lost')?.label || 'Saíram';
+        const quickActive = quick !== 'all';
+        return (
+            <div className="flex-1 space-y-4 pb-10">
+                <PageHeader title="Jornada" description={inJourney === 1 ? '1 pessoa na jornada' : `${inJourney} pessoas na jornada`}>
+                    <Button onClick={() => { setSelectedLead(undefined); setIsFormOpen(true); }} size="lg">
+                        <Plus />
+                        Novo contato
+                    </Button>
+                </PageHeader>
+
+                <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+                    <div className="relative w-full xl:max-w-xs">
+                        <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <ThemeInput aria-label="Buscar pessoa" placeholder="Buscar pessoa" className="h-10 w-full pl-9" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+                    </div>
+                    <div role="group" aria-label="Mostrar" className="flex flex-wrap gap-1.5">
+                        {JOURNEY_QUICK_FILTERS.map(item => (
+                            <button key={item} type="button" aria-pressed={quick === item} onClick={() => setQuick(item)}
+                                className={`focus-ring rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${quick === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+                                {JOURNEY_QUICK_FILTER_LABELS[item]}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
+                        {sourceOptions.length > 0 && (
+                            <ThemeSelect aria-label="Filtrar por origem" value={journey.source} onChange={e => setJourneyFilter({ source: e.target.value })} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
+                                <option value="all">Origem: todas</option>
+                                {sourceOptions.map(source => <option key={source} value={source}>{source}</option>)}
+                            </ThemeSelect>
+                        )}
+                        {unitOptions.length > 0 && (
+                            <ThemeSelect aria-label="Filtrar por unidade" value={journey.unit} onChange={e => setJourneyFilter({ unit: e.target.value })} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
+                                <option value="all">Unidade: todas</option>
+                                {unitOptions.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                            </ThemeSelect>
+                        )}
+                        <ThemeSelect aria-label="Filtrar por responsável" value={journey.owner} onChange={e => setJourneyFilter({ owner: e.target.value })} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
+                            <option value="all">Responsável: todos</option>
+                            <option value={LEAD_NO_OWNER}>Sem responsável</option>
+                            {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                        </ThemeSelect>
+                    </div>
+                    <Button type="button" variant="outline" className="xl:ml-auto" onClick={() => setExitsOpen(true)}>
+                        <DoorOpen /> {exitLabel} · {exits.length}
+                    </Button>
+                </div>
+
+                {(hasFilters || quickActive) && (
+                    <DirectoryResults shown={boardLeads.length} total={inJourney} hasFilters onReset={() => { clearFilters(); setQuick('all'); }} resetLabel="Limpar filtros" />
+                )}
+
+                {currentLeads.length === 0 ? (
+                    <PremiumEmptyState icon={Users} title="Ninguém na jornada ainda" description="Os contatos chegam aqui pelo WhatsApp, pelo site ou cadastrados pela equipe." actionLabel="Novo contato" onAction={() => setIsFormOpen(true)} />
+                ) : (
+                    <JourneyBoard funnel={funnel} leads={boardLeads} members={members} cardState={cardState} timeZone={board.timeZone} now={boardNow}
+                        onOpen={lead => setDrawerLeadId(lead.id)} onMove={(leadId, status) => void moveLead(leadId, status)} />
+                )}
+
+                <JourneyExits funnel={funnel} leads={exits} open={exitsOpen} onOpenChange={setExitsOpen}
+                    onOpenLead={lead => { setExitsOpen(false); setDrawerLeadId(lead.id); }} />
+                {dialogs}
+            </div>
+        );
+    }
+
     return (
         <div className="flex-1 space-y-6 pb-10">
             <PageHeader
@@ -342,45 +470,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 />
             )}
 
-            <LeadFormModal
-                isOpen={isFormOpen}
-                onClose={handleCloseForm}
-                lead={selectedLead}
-                contactModel={funnel.contactModel}
-                defaultStatus={newLeadStatus}
-            />
-
-            <LeadDrawer
-                lead={drawerLead}
-                funnel={funnel}
-                onClose={() => setDrawerLeadId(null)}
-                onEdit={lead => { setDrawerLeadId(null); handleEdit(lead); }}
-                onMove={moveLead}
-                members={members}
-                historyVersion={historyVersion}
-                onOwnerChanged={(leadId, ownerId) => patchLead(leadId, { owner_id: ownerId })}
-                onNotesSaved={(leadId, notes) => patchLead(leadId, { notes })}
-                onErased={(leadId) => { setDrawerLeadId(null); removeLead(leadId); }}
-            />
-
-            {selectedLead && (
-                <LeadConversionModal
-                    isOpen={isConversionOpen}
-                    onClose={handleCloseConversion}
-                    lead={selectedLead}
-                />
-            )}
-
-            {selectedLead && isEnrichOpen && (
-                <LeadEnrichmentModal
-                    key={selectedLead.id}
-                    isOpen={isEnrichOpen}
-                    onClose={handleCloseEnrich}
-                    onEnrich={onEnrichSubmit}
-                    initialCompany={selectedLead.company}
-                    initialWebsite={''} // Add website if avail on lead
-                />
-            )}
+            {dialogs}
         </div>
     );
 }

@@ -201,3 +201,18 @@ export function formatWaiting(minutes: number): string {
     const days = Math.floor(hours / 24);
     return `${days} ${days === 1 ? 'dia' : 'dias'}`;
 }
+
+/** Why the assistant handed the conversation to the team: its latest hand-over line, with the time. */
+export function latestHandoffNote(messages: readonly InboxMessage[] | undefined): string | null {
+    if (!messages) return null;
+    for (let index = messages.length - 1; index >= 0; index--) {
+        const message = messages[index];
+        if (message.senderType !== 'system') continue;
+        if (/passou (a conversa )?para a equipe/i.test(message.content)) {
+            const date = new Date(message.createdAt);
+            const time = Number.isNaN(date.getTime()) ? '' : ` (${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })})`;
+            return message.content.trim() + time;
+        }
+    }
+    return null;
+}

@@ -17,10 +17,10 @@ export default async function ServiceInboxPage({ searchParams }: { searchParams:
     ]);
 
     return (
-        <div className="flex-1 space-y-6 pb-10">
+        <div className="flex-1 space-y-4 pb-10">
             <PageHeader
-                title="Atendimento"
-                description="Conversas dos leads em um só lugar: o assistente virtual responde primeiro e a equipe assume quando precisar."
+                title="Conversas"
+                description="O assistente virtual responde primeiro; a equipe assume quando precisar."
             />
             {typeof inbox === 'object' ? (
                 <ServiceInbox initialConversations={inbox.conversations} userId={inbox.userId} userName={inbox.userName} funnel={funnel} slaMinutes={inbox.slaMinutes} serverNow={inbox.serverNow} initialConversationId={initialConversationId} />

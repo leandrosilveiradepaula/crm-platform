@@ -297,12 +297,14 @@
   --ds-deal-stage-select-width: 10.5rem;
   /* Shared opportunity board geometry, configured here for every rendered stage. */
   --ds-kanban-column-width: 18rem;
+  --ds-journey-column-width: 14.5rem;
   --ds-kanban-column-min-width: 12.5rem;
   --ds-kanban-board-min-height: 34rem;
   --ds-kanban-column-min-height: 12.5rem;
   /* Service inbox (central de atendimento): filters, list and open conversation. */
   --ds-inbox-filters-width: 13.5rem;
   --ds-inbox-list-width: 21rem;
+  --ds-inbox-panel-width: 18.5rem;
   --ds-inbox-height: calc(100dvh - 11rem);
   --ds-inbox-min-height: 34rem;
   --ds-inbox-bubble-max-width: 36rem;

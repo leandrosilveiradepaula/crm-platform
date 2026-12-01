@@ -2,6 +2,10 @@
 
 import { requirePermission } from '@/lib/server-authorization';
 import { InboxService } from '@/services/InboxService';
+import { LeadService } from '@/services/LeadService';
+import { SchedulingService } from '@/services/SchedulingService';
+import { leadOwnerName, leadSourceOf } from '../../../config/lead-journey';
+import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { cleanOutgoingText } from '../../../config/whatsapp';
 import { cleanInboxNote, isInboxStatus, type InboxConversation, type InboxHandler, type InboxMessage } from '../../../config/service-inbox';
@@ -111,5 +115,46 @@ export async function simulateContactMessage(conversationId: string, text: strin
         return { success: true, data: { agent } };
     } catch {
         return { success: false, error: 'Não foi possível simular a mensagem.' };
+    }
+}
+
+export interface InboxLeadProfile {
+    source: string | null;
+    campaign: string | null;
+    unit: string | null;
+    interest: string | null;
+    ownerName: string | null;
+    nextAppointment: UpcomingAppointment | null;
+    timeZone: string;
+}
+
+/** The side panel of a conversation: where the person came from, who owns them and what is booked. */
+export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxLeadProfile>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
+    try {
+        const [lead, members, scheduling] = await Promise.all([
+            LeadService.getLeadProfile(organizationId, leadId),
+            LeadService.getMembers(organizationId).catch(() => []),
+            SchedulingService.settings(organizationId).catch(() => null),
+        ]);
+        if (!lead) return { success: false, error: 'Ficha não encontrada.' };
+        const appointments = scheduling && scheduling.provider !== 'none'
+            ? await SchedulingService.forLead(organizationId, leadId).catch(() => []) : [];
+        const next = nextAppointments(appointments.map((item) => ({ ...item, leadId })), Date.now());
+        return {
+            success: true,
+            data: {
+                source: leadSourceOf(lead) || null,
+                campaign: lead.utm_campaign?.trim() || null,
+                unit: lead.unit?.trim() || null,
+                interest: lead.interest?.trim() || null,
+                ownerName: leadOwnerName(lead, members),
+                nextAppointment: next[leadId] ?? null,
+                timeZone: scheduling?.timeZone || 'America/Sao_Paulo',
+            },
+        };
+    } catch {
+        return { success: false, error: 'Não foi possível carregar a ficha.' };
     }
 }

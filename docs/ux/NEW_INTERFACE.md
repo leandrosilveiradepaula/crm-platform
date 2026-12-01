@@ -17,6 +17,25 @@ Testes, tipos e build no destino; aplicação real com Supabase local (migration
 
 ## Pendências
 
-- Etapa 2: Conversas e Jornada no novo desenho (ficha fixa, fases, saídas à parte). Etapa 3: Agenda como tela própria.
+- Etapa 3: Agenda como tela própria.
 - Logo: o botão "Alterar Logo" de Identidade ainda não envia arquivo (herdado); o menu usa a inicial até existir envio de logo.
 - O cabeçalho ainda mostra "Olá, nome" também na tela Hoje.
+
+# Etapa 2 — Conversas e Jornada
+
+## Jornada (`/leads` no modelo `care`)
+
+- Etapas agrupadas em três fases: **Chegada**, **Cuidado** e **Depois** (`src/config/journey-board.ts`). A fase vem do campo opcional `phase` da etapa no preset do funil; sem ele, sai do tipo da etapa (aberta → Chegada, ganha → Cuidado, encerrada → Depois). Etapas de saída (`lost`) não viram coluna: ficam no painel "Não agendou · N", com o motivo.
+- Cartão com o próximo passo da etapa (`nextStep` do preset), o próximo horário confirmado (agenda, até 60 dias) e aviso **Parada há N dias** quando uma etapa aberta passa de 3 dias sem mudança e sem horário marcado. O relógio parte da última mudança de etapa (`lead_events` tipo `stage`) ou da chegada.
+- Filtros Todas / Minhas / Paradas, busca, origem, unidade e responsável. Os números do topo saíram desta tela (ficam em Indicadores). O botão "Novo lead" repetido em cada coluna saiu; há um "Novo contato" no topo.
+- O modelo `sales` continua com a tela anterior (números, filtros, quadro/lista/cartões).
+
+## Conversas (`/atendimento`, os dois modelos)
+
+- A coluna de caixas e filas virou botões em cima da lista; fila em seleção quando existe.
+- Cabeçalho da conversa com uma ação principal (Assumir ou Devolver ao assistente) e ícones para atribuir, pedir ajuda, encerrar e ver a ficha. Quando o assistente passou a conversa, a linha com o motivo aparece embaixo do nome.
+- **Ficha fixa** à direita em telas largas (em telas menores, pelo ícone de ficha): responsável, próximo passo com botão Agendar (ou o horário marcado), etapas da jornada com a atual marcada, origem, unidade, interesse e link para a ficha completa. Dados lidos por `getInboxLeadProfile` (`leads:edit`, só da organização).
+
+## Verificação da etapa 2
+
+687 testes, tipos e build. Teste completo de navegador do CI rodado localmente em banco recém-criado (4 perfis, 474 checagens, axe com a versão do CI). Telas da clínica de exemplo conferidas em computador e celular.

@@ -11,6 +11,41 @@ import { SettingsService } from '@/services/SettingsService';
 import { isLeadStageKey, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
 import { LeadService, type LeadDataExport } from '@/services/LeadService';
+import { SchedulingService } from '@/services/SchedulingService';
+import { lastStageMoves, nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
+
+export interface JourneyBoardContext {
+    userId: string;
+    serverNow: string;
+    timeZone: string;
+    /** Latest stage change per lead id. */
+    lastMoves: Record<string, string>;
+    /** Next confirmed appointment per lead id (next 60 days). */
+    appointments: Record<string, UpcomingAppointment>;
+}
+
+/**
+ * What the journey board adds to the lead list: when each person last moved
+ * and their next appointment. Each part fails on its own and comes back empty.
+ */
+export async function getJourneyBoardContext(): Promise<JourneyBoardContext> {
+    const { userId, organizationId } = await requireSessionContext();
+    const now = Date.now();
+    const scheduling = await SchedulingService.settings(organizationId).catch(() => null);
+    const [events, appointments] = await Promise.all([
+        LeadService.getStageMoves(organizationId).catch(() => []),
+        scheduling && scheduling.provider !== 'none'
+            ? SchedulingService.between(organizationId, new Date(now).toISOString(), new Date(now + 60 * 86_400_000).toISOString()).catch(() => [])
+            : Promise.resolve([]),
+    ]);
+    return {
+        userId,
+        serverNow: new Date(now).toISOString(),
+        timeZone: scheduling?.timeZone || 'America/Sao_Paulo',
+        lastMoves: lastStageMoves(events),
+        appointments: nextAppointments(appointments, now),
+    };
+}
 
 export async function getLeads() {
     const { userId, organizationId } = await requireSessionContext();

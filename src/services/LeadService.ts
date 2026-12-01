@@ -186,6 +186,31 @@ export class LeadService {
      * 5,000) and the latest stage changes, to tell how long each one has
      * been in its stage.
      */
+    /** The few lead fields the conversation side panel shows, inside the organization. */
+    static async getLeadProfile(organizationId: string, leadId: string) {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads')
+            .select('id,status,source,origin,utm_campaign,unit,interest,owner,owner_id')
+            .eq('organization_id', organizationId).eq('id', leadId).maybeSingle();
+        if (error) throw new Error('Não foi possível carregar a ficha.');
+        return data as Pick<Lead, 'id' | 'status' | 'source' | 'origin' | 'utm_campaign' | 'unit' | 'interest' | 'owner' | 'owner_id'> | null;
+    }
+
+    /** Stage changes (lead and time) of the organization, newest first, for the journey board. */
+    static async getStageMoves(organizationId: string) {
+        const supabase = createAdminClient();
+        const page = 1000, cap = 5000;
+        const events: Array<{ lead_id: string; created_at: string }> = [];
+        for (let from = 0; from < cap; from += page) {
+            const { data, error } = await supabase.from('lead_events').select('lead_id,created_at')
+                .eq('organization_id', organizationId).eq('kind', 'stage').order('created_at', { ascending: false }).range(from, from + page - 1);
+            if (error) throw new Error('Não foi possível carregar a jornada.');
+            events.push(...((data || []) as typeof events));
+            if (!data || data.length < page) break;
+        }
+        return events;
+    }
+
     static async getTodayJourneyRows(organizationId: string) {
         const supabase = createAdminClient();
         const page = 1000, cap = 5000;

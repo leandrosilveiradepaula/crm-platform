@@ -31,7 +31,14 @@ export interface LeadStage {
     description: string;
     tone: LeadStageTone;
     kind: LeadStageKind;
+    /** Phase of the journey board (care layout); derived from `kind` when absent. */
+    phase?: LeadJourneyPhase;
+    /** What the team usually does next for someone in this stage. */
+    nextStep?: string;
 }
+
+/** The journey board groups stages in three phases; lost stages sit apart as exits. */
+export type LeadJourneyPhase = 'arrival' | 'care' | 'after';
 
 /**
  * Who a lead is. `company`: a business with a contact person (B2B; company,
@@ -109,13 +116,13 @@ const PSYCHOLOGY_CLINIC: LeadFunnelPreset = Object.freeze({
     description: 'Do primeiro contato à avaliação agendada, acompanhamento, encerramento e reativação autorizada.',
     contactModel: 'person',
     stages: freezeStages([
-        { key: LEAD_STATUS_NEW, label: 'Novo contato', description: 'Chegou (campanha, site, WhatsApp) e ainda não foi atendido.', tone: 'new', kind: 'open' },
-        { key: LEAD_STATUS_CONTACTED, label: 'Em atendimento', description: 'Conversa em andamento com o agente ou a recepção.', tone: 'qualification', kind: 'open' },
-        { key: LEAD_STATUS_TRIAGE, label: 'Triagem', description: 'Triagem administrativa: serviço, unidade, modalidade e convênio.', tone: 'qualification', kind: 'open' },
-        { key: LEAD_STATUS_EVALUATION_SCHEDULED, label: 'Avaliação agendada', description: 'Avaliação marcada na agenda oficial da clínica.', tone: 'proposal', kind: 'open' },
-        { key: LEAD_STATUS_CONVERTED, label: 'Em acompanhamento', description: 'Paciente em atendimento contínuo.', tone: 'won', kind: 'won' },
-        { key: LEAD_STATUS_ENDED, label: 'Encerrado / alta', description: 'Acompanhamento encerrado.', tone: 'negotiation', kind: 'closed' },
-        { key: LEAD_STATUS_REACTIVATION, label: 'Reativação autorizada', description: 'Ex-paciente que autorizou novo contato.', tone: 'proposal', kind: 'open' },
+        { key: LEAD_STATUS_NEW, label: 'Novo contato', description: 'Chegou (campanha, site, WhatsApp) e ainda não foi atendido.', tone: 'new', kind: 'open', phase: 'arrival', nextStep: 'Responder o primeiro contato' },
+        { key: LEAD_STATUS_CONTACTED, label: 'Em atendimento', description: 'Conversa em andamento com o agente ou a recepção.', tone: 'qualification', kind: 'open', phase: 'arrival', nextStep: 'Levar para a triagem' },
+        { key: LEAD_STATUS_TRIAGE, label: 'Triagem', description: 'Triagem administrativa: serviço, unidade, modalidade e convênio.', tone: 'qualification', kind: 'open', phase: 'arrival', nextStep: 'Agendar avaliação' },
+        { key: LEAD_STATUS_EVALUATION_SCHEDULED, label: 'Avaliação agendada', description: 'Avaliação marcada na agenda oficial da clínica.', tone: 'proposal', kind: 'open', phase: 'care', nextStep: 'Confirmar a avaliação' },
+        { key: LEAD_STATUS_CONVERTED, label: 'Em acompanhamento', description: 'Paciente em atendimento contínuo.', tone: 'won', kind: 'won', phase: 'care' },
+        { key: LEAD_STATUS_ENDED, label: 'Encerrado / alta', description: 'Acompanhamento encerrado.', tone: 'negotiation', kind: 'closed', phase: 'after' },
+        { key: LEAD_STATUS_REACTIVATION, label: 'Reativação autorizada', description: 'Ex-paciente que autorizou novo contato.', tone: 'proposal', kind: 'open', phase: 'after', nextStep: 'Retomar o contato' },
         { key: LEAD_STATUS_LOST, label: 'Não agendou', description: 'Saiu antes de agendar; registre o motivo.', tone: 'lost', kind: 'lost' },
     ]),
     lossReasons: Object.freeze([
