@@ -7,7 +7,10 @@ import { SettingsService, type PipelineStage } from '@/services/SettingsService'
 import { LeadInactivityService } from '@/services/LeadInactivityService';
 import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from '@/services/ServiceAgentLlmService';
-import { SERVICE_AGENT_TEST_NOTE, isServiceAgentLlmEffort, isServiceAgentLlmModel, looksLikeAnthropicKey, sanitizeServiceAgentTestMessages } from '../../../config/service-agent-llm';
+import {
+    SERVICE_AGENT_LLM_KEY_ERRORS, SERVICE_AGENT_TEST_NOTE, isServiceAgentLlmEffort, isServiceAgentLlmModel, isServiceAgentLlmProvider, looksLikeProviderKey,
+    sanitizeServiceAgentTestMessages,
+} from '../../../config/service-agent-llm';
 import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../../../config/service-agent';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
@@ -225,20 +228,24 @@ export async function getServiceAgentLlm() {
     return await ServiceAgentLlmService.getView(organizationId);
 }
 
-export async function saveServiceAgentLlm(input: { model: string; effort: string; apiKey?: string }) {
+export async function saveServiceAgentLlm(input: { provider?: string; model: string; effort: string; apiKey?: string }) {
     const { organizationId, userId } = await requireAuditedAdminAction('service_agent.llm.manage');
     const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
-    if (!isServiceAgentLlmModel('anthropic', input?.model) || !isServiceAgentLlmEffort(input?.effort)) {
+    const provider = input?.provider === undefined ? 'anthropic' : input.provider;
+    if (!isServiceAgentLlmProvider(provider)) return { success: false as const, error: 'Provedor inválido.' };
+    if (!isServiceAgentLlmModel(provider, input?.model) || !isServiceAgentLlmEffort(input?.effort)) {
         return { success: false as const, error: 'Modelo ou nível de esforço inválido.' };
     }
-    if (apiKey && !looksLikeAnthropicKey(apiKey)) {
-        return { success: false as const, error: 'A chave não parece uma chave da Anthropic (começa com sk-ant-).' };
+    if (apiKey && !looksLikeProviderKey(provider, apiKey)) {
+        return { success: false as const, error: SERVICE_AGENT_LLM_KEY_ERRORS[provider] };
     }
     try {
-        await ServiceAgentLlmService.save(organizationId, userId, { model: input.model, effort: input.effort, apiKey: apiKey || null });
+        await ServiceAgentLlmService.save(organizationId, userId, { provider, model: input.model, effort: input.effort, apiKey: apiKey || null });
         return { success: true as const, value: await ServiceAgentLlmService.getView(organizationId) };
     } catch (error) {
-        const notReady = error instanceof Error && error.message === 'SECRET_BOX_NOT_CONFIGURED';
+        const reason = error instanceof Error ? error.message : '';
+        if (reason === 'PROVIDER_KEY_REQUIRED') return { success: false as const, error: 'Para trocar de provedor, cole a chave do novo provedor.' };
+        const notReady = reason === 'SECRET_BOX_NOT_CONFIGURED';
         return { success: false as const, error: notReady ? 'O servidor ainda não tem a chave de criptografia (CRM_SECRETS_KEY).' : 'Não foi possível salvar a conexão com a IA.' };
     }
 }

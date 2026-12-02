@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { isSecretBoxReady, openSecret, sealSecret } from '../src/lib/secret-box';
-import { SERVICE_AGENT_LLM_DEFAULT, SERVICE_AGENT_LLM_MODELS, apiKeyHint, isServiceAgentLlmModel, looksLikeAnthropicKey } from '../src/config/service-agent-llm';
+import {
+    SERVICE_AGENT_LLM_DEFAULT, SERVICE_AGENT_LLM_DEFAULT_MODELS, SERVICE_AGENT_LLM_MODELS, SERVICE_AGENT_LLM_PROVIDERS, apiKeyHint, isServiceAgentLlmModel,
+    isServiceAgentLlmProvider, looksLikeAnthropicKey, looksLikeOpenAiKey, looksLikeProviderKey,
+} from '../src/config/service-agent-llm';
+import { OpenAiError, openAiChat, toOpenAiTools } from '../src/services/OpenAiChat';
 
 const read = (f: string) => readFileSync(f, 'utf8');
 const previous = process.env.CRM_SECRETS_KEY;
@@ -69,8 +73,70 @@ describe('AI connection settings', () => {
     it('tests the connection with one small real request and readable errors', () => {
         const service = read('src/services/ServiceAgentLlmService.ts');
         expect(service).toContain("new Anthropic({ apiKey, maxRetries: 0, timeout: 30_000 })");
+        expect(service).toContain('await openAiChat(apiKey, {');
+        expect(service).toContain("error.code === 'insufficient_quota'");
         expect(service).toContain('error instanceof Anthropic.AuthenticationError');
         expect(service).toContain('error instanceof Anthropic.NotFoundError');
+    });
+});
+
+describe('AI provider choice', () => {
+    it('offers Anthropic and OpenAI, each with its own models, default and key shape', () => {
+        expect(SERVICE_AGENT_LLM_PROVIDERS).toEqual(['anthropic', 'openai']);
+        expect(isServiceAgentLlmProvider('openai')).toBe(true);
+        expect(isServiceAgentLlmProvider('gemini')).toBe(false);
+        for (const provider of SERVICE_AGENT_LLM_PROVIDERS) expect(isServiceAgentLlmModel(provider, SERVICE_AGENT_LLM_DEFAULT_MODELS[provider])).toBe(true);
+        expect(isServiceAgentLlmModel('openai', 'claude-opus-5-5')).toBe(false);
+        expect(SERVICE_AGENT_LLM_MODELS.openai.length).toBeGreaterThan(1);
+        expect(looksLikeOpenAiKey('sk-proj-abcdefghijklmnopqrstuvwxyz0123')).toBe(true);
+        expect(looksLikeOpenAiKey('sk-abcdefghijklmnopqrstuvwxyz')).toBe(true);
+        expect(looksLikeOpenAiKey('sk-ant-api03-abcdefghijklmnopqrstuv')).toBe(false);
+        expect(looksLikeOpenAiKey('sk-proj- with spaces')).toBe(false);
+        expect(looksLikeProviderKey('anthropic', 'sk-proj-abcdefghijklmnopqrstuvwxyz0123')).toBe(false);
+        expect(looksLikeProviderKey('openai', 'sk-proj-abcdefghijklmnopqrstuvwxyz0123')).toBe(true);
+    });
+
+    it('validates the provider and asks for a new key when it changes', () => {
+        const actions = read('src/app/(dashboard)/settings/actions.ts');
+        const service = read('src/services/ServiceAgentLlmService.ts');
+        expect(actions).toContain('if (!isServiceAgentLlmProvider(provider))');
+        expect(actions).toContain('looksLikeProviderKey(provider, apiKey)');
+        expect(service).toContain("throw new Error('PROVIDER_KEY_REQUIRED')");
+        const sql = read('supabase/migrations/20261210000000_platform_service_agent_llm_openai.sql');
+        expect(sql).toContain("ARRAY['anthropic'::text, 'openai'::text]");
+        expect(sql).not.toMatch(/DROP TABLE|DELETE FROM|GRANT/);
+    });
+
+    it('turns the assistant tools into OpenAI functions', () => {
+        expect(toOpenAiTools([{ name: 'buscar_horarios', description: 'Lista', input_schema: { type: 'object', properties: {} } }])).toEqual([
+            { type: 'function', function: { name: 'buscar_horarios', description: 'Lista', parameters: { type: 'object', properties: {} } } },
+        ]);
+    });
+
+    it('calls OpenAI with the key only in the header and keeps status and code on errors', async () => {
+        const original = globalThis.fetch;
+        const calls: { url: string; init: RequestInit }[] = [];
+        try {
+            globalThis.fetch = (async (url: string, init: RequestInit) => {
+                calls.push({ url, init });
+                return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'ok' } }], usage: { prompt_tokens: 3, completion_tokens: 1 } }), { status: 200 });
+            }) as typeof fetch;
+            const response = await openAiChat('sk-proj-test', { model: 'gpt-5.4-mini', max_completion_tokens: 10, messages: [{ role: 'user', content: 'oi' }] }, 1000);
+            expect(response.choices[0].message.content).toBe('ok');
+            expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions');
+            expect((calls[0].init.headers as Record<string, string>).Authorization).toBe('Bearer sk-proj-test');
+            expect(String(calls[0].init.body)).not.toContain('sk-proj-test');
+
+            globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 'insufficient_quota' } }), { status: 429 })) as typeof fetch;
+            await expect(openAiChat('sk-proj-test', { model: 'x', max_completion_tokens: 1, messages: [] }, 1000)).rejects.toMatchObject({ status: 429, code: 'insufficient_quota' });
+
+            globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+            const failure = await openAiChat('sk-proj-test', { model: 'x', max_completion_tokens: 1, messages: [] }, 1000).catch((error: unknown) => error);
+            expect(failure).toBeInstanceOf(OpenAiError);
+            expect((failure as OpenAiError).status).toBeNull();
+        } finally {
+            globalThis.fetch = original;
+        }
     });
 });
 
@@ -104,6 +170,7 @@ describe('assistant test conversation', () => {
         const service = readFileSync('src/services/ServiceAgentLlmService.ts', 'utf8');
         const reply = service.slice(service.indexOf('static async reply('));
         expect(reply).toContain('model: ready.row.model');
+        expect(reply).toContain("providerOf(ready.row) === 'openai'");
         expect(reply).toContain('output_config: { effort }');
         expect(reply).toContain('system: instructions');
         expect(reply).not.toMatch(/\.insert\(|\.update\(|\.upsert\(/);
