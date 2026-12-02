@@ -1,6 +1,16 @@
 /** Internal team chat: limits and the shape the browser receives. */
 
-export const TEAM_CHAT_LIMITS = { content: 2000, page: 80 } as const;
+export const TEAM_CHAT_LIMITS = { content: 2000, page: 80, channels: 30, channelName: 40, channelDescription: 140 } as const;
+
+/** A service conversation a message points to, with what the card needs to offer Assumir/Transferir. */
+export interface TeamChatConversation {
+    id: string;
+    contactName: string;
+    status?: string | null;
+    handledBy?: 'agent' | 'human' | null;
+    assignedTo?: string | null;
+    assignedName?: string | null;
+}
 
 export interface TeamChatMessage {
     id: string;
@@ -8,7 +18,65 @@ export interface TeamChatMessage {
     authorName: string;
     content: string;
     createdAt: string;
-    conversation: { id: string; contactName: string } | null;
+    conversation: TeamChatConversation | null;
+    /** Channel of the message; null with recipientId null means the general room. */
+    channelId?: string | null;
+    /** Direct message: only the author and this member see it. */
+    recipientId?: string | null;
+}
+
+export interface TeamChatChannel { id: string; name: string; description: string | null }
+export interface TeamChatMember { id: string; name: string }
+
+/**
+ * Where a message goes, as a short key the browser keeps:
+ * 'geral', 'c:<channel id>' or 'd:<member id>'.
+ */
+export type TeamChatRoom = 'geral' | `c:${string}` | `d:${string}`;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseTeamChatRoom(value: unknown): { kind: 'general' } | { kind: 'channel'; id: string } | { kind: 'direct'; memberId: string } | null {
+    if (value === undefined || value === null || value === 'geral') return { kind: 'general' };
+    if (typeof value !== 'string') return null;
+    const id = value.slice(2);
+    if (value.startsWith('c:') && UUID.test(id)) return { kind: 'channel', id };
+    if (value.startsWith('d:') && UUID.test(id)) return { kind: 'direct', memberId: id };
+    return null;
+}
+
+/** The room a message belongs to, seen by `userId` (a direct message is filed under the other person). */
+export function teamChatRoomOf(message: Pick<TeamChatMessage, 'authorId' | 'channelId' | 'recipientId'>, userId: string): TeamChatRoom {
+    if (message.channelId) return `c:${message.channelId}`;
+    if (message.recipientId) {
+        const other = message.authorId === userId ? message.recipientId : message.authorId;
+        return other ? `d:${other}` : 'geral';
+    }
+    return 'geral';
+}
+
+/** A channel name: 2 to 40 characters, no line breaks, no leading '#'. */
+export function cleanChannelName(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const name = value.replace(/[\u0000-\u001f]/g, ' ').trim().replace(/^#+/, '').replace(/\s+/g, ' ').trim();
+    return name.length >= 2 && name.length <= TEAM_CHAT_LIMITS.channelName ? name : null;
+}
+
+export function cleanChannelDescription(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const text = value.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+    return text ? text.slice(0, TEAM_CHAT_LIMITS.channelDescription) : null;
+}
+
+/** Unread messages per room for `userId`, given the last time each room was seen. */
+export function unreadByRoom(messages: TeamChatMessage[], userId: string, seen: Record<string, string>): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const message of messages) {
+        if (message.authorId === userId) continue;
+        const room = teamChatRoomOf(message, userId);
+        if (message.createdAt > (seen[room] || '')) counts[room] = (counts[room] || 0) + 1;
+    }
+    return counts;
 }
 
 export function cleanTeamMessage(value: unknown): string | null {

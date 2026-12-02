@@ -177,6 +177,34 @@ export class InboxService {
         return { assignedTo: (patch.assigned_to as string | undefined) ?? current.assigned_to };
     }
 
+    /**
+     * "Assumir" from the team chat: the caller becomes responsible and the
+     * assistant is paused, in one step.
+     */
+    static async takeOver(organizationId: string, conversationId: string, userId: string) {
+        const current = await InboxService.assertConversation(organizationId, conversationId);
+        await InboxService.update(organizationId, conversationId, { assigned_to: userId, handled_by: 'human' });
+        if (current.handled_by !== 'human') {
+            await InboxService.insertMessage(organizationId, conversationId, 'system', 'A equipe assumiu a conversa. O assistente virtual está pausado.', userId);
+        }
+    }
+
+    /**
+     * "Transferir": hands the conversation to another active member of the
+     * organization, who becomes responsible; the assistant stays paused.
+     */
+    static async transfer(organizationId: string, conversationId: string, assigneeId: string, userId: string): Promise<{ assigneeName: string }> {
+        await InboxService.assertConversation(organizationId, conversationId);
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('profiles').select('id,full_name')
+            .eq('id', assigneeId).eq('organization_id', organizationId).eq('status', 'active').maybeSingle();
+        if (!data) throw new Error('Responsável inválido.');
+        const assigneeName = (data as { full_name: string | null }).full_name || 'outro membro da equipe';
+        await InboxService.update(organizationId, conversationId, { assigned_to: assigneeId, handled_by: 'human' });
+        await InboxService.insertMessage(organizationId, conversationId, 'system', `Conversa transferida para ${assigneeName}.`, userId);
+        return { assigneeName };
+    }
+
     static async setStatus(organizationId: string, conversationId: string, status: InboxStatus) {
         await InboxService.assertConversation(organizationId, conversationId);
         await InboxService.update(organizationId, conversationId, {

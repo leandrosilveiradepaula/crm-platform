@@ -241,6 +241,11 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             attached={chatAttached}
             onClearAttached={() => setChatAttached(null)}
             onOpenConversation={(id) => { const target = conversations.find((item) => item.id === id); if (target) void openConversation(target); else toast.error('Esta conversa não está mais na lista.'); }}
+            onConversationChanged={() => {
+                void getInboxConversations().then((list) => {
+                    setConversations(list.conversations.map((item) => (item.id === selectedRef.current ? { ...item, unreadCount: 0 } : item)));
+                }).catch(() => undefined);
+            }}
         />
     );
     const askTeam = (conversation: InboxConversation) => { setChatAttached({ id: conversation.id, contactName: conversation.contactName }); setChatOpen(true); };
