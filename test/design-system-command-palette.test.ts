@@ -29,7 +29,9 @@ describe('Live CommandBar uses centrally configurable Design System styling', ()
     const command = read('src/components/layout/CommandBar.tsx');
     const qa = read('test/e2e/run-authenticated-smoke.mjs');
     expect(header).toContain('<CommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />');
-    expect(header).toContain('aria-label="Buscar no CRM"');
+    expect(header).toContain('aria-label={care ? "Buscar pessoa" : "Buscar no CRM"}');
+    // The care layout mounts its own people search instead of the sales palette.
+    expect(header).toContain('<CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />');
     expect(header).toContain("event.key.toLowerCase() === 'k'");
     expect(command).toContain('<DialogTitle className="sr-only">Pesquisa e comandos do CRM</DialogTitle>');
     expect(command).toContain('aria-label="Pesquisar oportunidades, empresas e comandos"');

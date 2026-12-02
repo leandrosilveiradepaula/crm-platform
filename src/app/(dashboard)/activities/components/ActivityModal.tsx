@@ -3,6 +3,7 @@ import { X, Calendar, Clock, MapPin, Users, FileText, ChevronDown, Trash2 } from
 import type { Activity, ActivityType, ActivityPriority } from '@/types/activity';
 import { getAccountsDropdown, getDealsDropdown } from '../actions';
 import { ThemeInput, ThemeSelect, ThemeLabel } from '@/components/ui/theme/ThemeComponents';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 
 interface ActivityModalProps {
     isOpen: boolean;
@@ -28,14 +29,16 @@ export const ActivityModal = ({ isOpen, onClose, onSave, onDelete, activity }: A
     const [deals, setDeals] = useState<any[]>([]);
     const [formData, setFormData] = useState<Partial<Activity>>(INITIAL_ACTIVITY);
     const [isSaving, setIsSaving] = useState(false);
+    // Companies and deals are sales records; clinic tasks are linked from the person's card.
+    const care = useWorkspaceLayout() === 'care';
 
     // Fetch dropdown data
     useEffect(() => {
-        if (isOpen) {
+        if (isOpen && !care) {
             getAccountsDropdown().then(data => setAccounts(data));
             getDealsDropdown().then(data => setDeals(data));
         }
-    }, [isOpen]);
+    }, [isOpen, care]);
 
     useEffect(() => {
         if (activity) {
@@ -67,10 +70,10 @@ export const ActivityModal = ({ isOpen, onClose, onSave, onDelete, activity }: A
                 <div className="bg-primary text-primary-foreground px-8 py-6 flex items-center justify-between border-b border-border/10">
                     <div>
                         <h2 className="text-page-title font-black text-primary-foreground tracking-tight">
-                            {activity ? 'Editar Atividade' : 'Nova Atividade'}
+                            {activity ? (care ? 'Editar tarefa' : 'Editar Atividade') : (care ? 'Nova tarefa' : 'Nova Atividade')}
                         </h2>
                         <p className="text-primary-foreground text-body-ui mt-1 font-medium">
-                            {activity ? 'Visualizar e editar detalhes' : 'Agendar nova tarefa ou reunião'}
+                            {activity ? 'Visualizar e editar detalhes' : (care ? 'Retorno, ligação ou lembrete da equipe' : 'Agendar nova tarefa ou reunião')}
                         </p>
                     </div>
                     <button
@@ -148,7 +151,7 @@ export const ActivityModal = ({ isOpen, onClose, onSave, onDelete, activity }: A
                     </div>
 
                     {/* Linking Section */}
-                    <div className="bg-accent/30 p-6 rounded-[var(--radius-panel)] space-y-4 border border-border/50">
+                    {!care && <div className="bg-accent/30 p-6 rounded-[var(--radius-panel)] space-y-4 border border-border/50">
                         <h4 className="text-metadata-ui font-bold text-primary tracking-normal flex items-center gap-2">
                             <Users className="h-4 w-4" /> Vincular Registro
                         </h4>
@@ -182,7 +185,7 @@ export const ActivityModal = ({ isOpen, onClose, onSave, onDelete, activity }: A
                                 </ThemeSelect>
                             </div>
                         </div>
-                    </div>
+                    </div>}
 
                     {/* Description */}
                     <div className="space-y-1">

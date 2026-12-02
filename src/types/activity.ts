@@ -16,6 +16,10 @@ export interface Activity {
     customerId?: string;
     customerName?: string; // Populated by join
     assignedTo: string; // User ID
+    assigneeName?: string; // Populated by join
+    /** Person of the clinic journey the task belongs to. */
+    leadId?: string;
+    leadName?: string; // Populated by join
 
     // Datas
     dueDate?: string;

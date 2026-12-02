@@ -17,10 +17,15 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { FilterBar } from '@/components/layout/FilterBar';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { Button } from '@/components/ui/button';
+import Link from 'next/link';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 
 type ViewMode = 'list' | 'calendar';
 
 export function ActivitiesClientPage() {
+    // The care layout lists the team's tasks with the person they are about;
+    // deal suggestions and links belong to the sales layout.
+    const care = useWorkspaceLayout() === 'care';
     // State replacement for useActivities
     const [activities, setActivities] = useState<Activity[]>([]);
     const [loading, setLoading] = useState(true);
@@ -41,7 +46,7 @@ export function ActivitiesClientPage() {
             setError(null);
         } catch (err: any) {
             console.error(err);
-            setError('Failed to load activities');
+            setError('Não foi possível carregar as tarefas.');
         } finally {
             setLoading(false);
         }
@@ -50,8 +55,8 @@ export function ActivitiesClientPage() {
     useEffect(() => {
         fetchData();
         // Evaluate inactive deals on module load
-        evaluateInactiveDeals().catch(console.error);
-    }, []);
+        if (!care) evaluateInactiveDeals().catch(console.error);
+    }, [care]);
 
     // Wrappers for actions
     const handleAddActivity = async (data: any) => {
@@ -205,8 +210,8 @@ export function ActivitiesClientPage() {
             )}
 
             <PageHeader 
-                title="Gestão de Atividades" 
-                description="Gerencie tarefas, reuniões e follow-ups"
+                title={care ? 'Tarefas' : 'Gestão de Atividades'}
+                description={care ? 'Retornos, ligações e lembretes da equipe, com a pessoa de cada tarefa.' : 'Gerencie tarefas, reuniões e follow-ups'}
             >
                 <Button 
                     onClick={() => {
@@ -216,12 +221,12 @@ export function ActivitiesClientPage() {
                     size="lg"
                 >
                     <Plus />
-                    Nova Atividade
+                    {care ? 'Nova tarefa' : 'Nova Atividade'}
                 </Button>
             </PageHeader>
 
             {/* AI Suggestions Panel */}
-            <AiSuggestionsPanel onAccepted={fetchData} />
+            {!care && <AiSuggestionsPanel onAccepted={fetchData} />}
 
             {/* KPI Cards */}
             <StatsGrid items={[
@@ -465,8 +470,16 @@ export function ActivitiesClientPage() {
                                                                     {/* Assignee */}
                                                                     <span className="bg-card/5 px-2.5 py-1 rounded-[var(--radius-control)] border border-white/5 text-metadata-ui font-black text-muted-foreground tracking-normal flex items-center gap-1">
                                                                         <Users className="h-3 w-3" />
-                                                                        {activity.assignedTo || 'Unassigned'}
+                                                                        {activity.assigneeName || (activity.assignedTo ? 'Equipe' : 'Sem responsável')}
                                                                     </span>
+
+                                                                    {/* Person of the journey */}
+                                                                    {activity.leadId && activity.leadName && (
+                                                                        <Link href={`/leads?lead=${encodeURIComponent(activity.leadId)}`} onClick={(e) => e.stopPropagation()} className="focus-ring bg-primary/10 px-2.5 py-1 rounded-[var(--radius-control)] border border-border text-metadata-ui font-black text-foreground tracking-normal flex items-center gap-1 hover:underline">
+                                                                            <Users className="h-3 w-3" />
+                                                                            {activity.leadName}
+                                                                        </Link>
+                                                                    )}
 
                                                                     {/* Linked Deal */}
                                                                     {activity.dealTitle && (

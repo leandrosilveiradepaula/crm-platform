@@ -49,12 +49,13 @@ export function createLeadMover(funnel: LeadFunnel, leads: Lead[], onStatusChang
             if (!result.success) throw new Error(result.error);
             onSaved?.(leadId);
             const label = funnel.stages.find((stage) => stage.key === status)?.label || status;
+            const who = funnel.contactModel === 'person' ? 'Contato' : 'Lead';
             if (sameColumn) toast.success('Motivo registrado.');
-            else if (leadStageKind(funnel, status) === 'lost') toast.success(`Lead movido para ${label}. Registre o motivo na ficha.`);
-            else toast.success(`Lead movido para ${label}.`);
+            else if (leadStageKind(funnel, status) === 'lost') toast.success(`${who} movido para ${label}. Registre o motivo na ficha.`);
+            else toast.success(`${who} movido para ${label}.`);
         } catch {
             onStatusChange(leadId, previous.status, previous.reason);
-            toast.error('Não foi possível mover o lead.');
+            toast.error(funnel.contactModel === 'person' ? 'Não foi possível mover o contato.' : 'Não foi possível mover o lead.');
         }
     };
 }

@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { WORKSPACE_SETTINGS_KEY, sanitizeWorkspaceSettings, type StoredWorkspaceSettings } from '../config/workspace';
-import { sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
+import { defaultVocabularyPresetFor, sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
 import { sanitizeLeadFunnelSettings, type LeadFunnelSettings, type StoredLeadFunnelSettings } from '../config/lead-funnel';
 import { SERVICE_AGENT_SETTINGS_KEY, sanitizeServiceAgentSettings, type ServiceAgentSettings } from '../config/service-agent';
 
@@ -76,8 +76,11 @@ export class SettingsService {
             .eq('key', 'vocabulary')
             .eq('organization_id', organizationId)
             .maybeSingle();
-
-        return sanitizeVocabularySettings(error || !data ? null : data.value);
+        if (!error && data) return sanitizeVocabularySettings(data.value);
+        // Never chosen: a health-care funnel starts with the clinic's words,
+        // as the shell layout does (see defaultLayoutFor).
+        const funnel = await SettingsService.getLeadFunnelSettings(organizationId).catch(() => null);
+        return sanitizeVocabularySettings({ preset: defaultVocabularyPresetFor(funnel?.preset) });
     }
 
     static async saveVocabularySettings(organizationId: string, settings: VocabularySettings) {

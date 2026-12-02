@@ -1,7 +1,7 @@
 import { ActivitiesClientPage } from './client-page';
 
 export const metadata = {
-    title: 'Atividades | CRM Next Gen',
+    title: 'Atividades',
 };
 
 export default function ActivitiesPage() {

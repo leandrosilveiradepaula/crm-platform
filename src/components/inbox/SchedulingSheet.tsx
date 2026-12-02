@@ -126,7 +126,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
             return;
         }
         const leadMoved = 'leadMoved' in result.data ? Boolean(result.data.leadMoved) : false;
-        toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : leadMoved ? 'Agendado. O lead foi para Avaliação agendada.' : 'Agendado.');
+        toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : leadMoved ? 'Agendado. A pessoa foi para Avaliação agendada.' : 'Agendado.');
         if (result.data.notifyError) toast.error(`O aviso ao contato não foi enviado: ${result.data.notifyError}`);
         if ('waitlistFits' in result.data) announceWaitlist(result.data.waitlistFits);
         setSelected(null); setSlots(null); setRescheduling(null);

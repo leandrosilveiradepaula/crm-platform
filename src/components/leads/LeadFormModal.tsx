@@ -49,6 +49,11 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
     // Interest options are the organization's services (agenda and
     // assistant) or, without them, its product lines. A value saved earlier
     // with a different wording stays selectable.
+    // People (clinics) without services set up type the interest; product
+    // lines are a company vocabulary and never fit there.
+    const freeInterest = isPerson && services.length === 0;
+    // The company field is for B2B leads; a person keeps it only if it was filled before.
+    const showCompany = !isPerson || Boolean(lead?.company && lead.company !== lead.contact_name);
     const interestOptions = Array.from(new Set([
         ...(services.length ? services : [vocabulary.lineHardware, vocabulary.lineSoftware, vocabulary.lineService, vocabulary.lineSupport]),
         ...(formData.interest ? [formData.interest] : []),
@@ -129,10 +134,10 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                         <div className="p-2.5 bg-primary/20 rounded-[var(--radius-panel)]">
                             <User className="w-5 h-5 text-primary" />
                         </div>
-                        {lead ? 'Editar Lead' : 'Novo Lead'}
+                        {isPerson ? (lead ? 'Editar contato' : 'Novo contato') : (lead ? 'Editar Lead' : 'Novo Lead')}
                     </DialogTitle>
                     <DialogDescription className="ds-type-body text-muted-foreground mt-2 leading-relaxed">
-                        Gerencie as informações do seu potencial cliente
+                        {isPerson ? 'Dados de quem entrou em contato. Só nome e telefone são obrigatórios.' : 'Gerencie as informações do seu potencial cliente'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -151,7 +156,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                         </div>
                     </div>
 
-                    <div className="col-span-2 space-y-1">
+                    {showCompany && <div className="col-span-2 space-y-1">
                         <ThemeLabel htmlFor={`${formId}-company`}>{isPerson ? 'Empresa (opcional)' : 'Empresa *'}</ThemeLabel>
                         <div className="relative">
                             <Building className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground z-10" />
@@ -160,10 +165,10 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                                 value={formData.company}
                                 onChange={e => setFormData({ ...formData, company: e.target.value })}
                                 className="pl-10"
-                                placeholder={isPerson ? 'Só se o lead representar uma empresa' : 'Nome da empresa'}
+                                placeholder={isPerson ? 'Só se a pessoa representar uma empresa' : 'Nome da empresa'}
                             />
                         </div>
-                    </div>
+                    </div>}
 
                     <div className="col-span-2 md:col-span-1 space-y-1">
                         <ThemeLabel htmlFor={`${formId}-email`}>{isPerson ? 'E-mail' : 'Email *'}</ThemeLabel>
@@ -200,7 +205,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                         <div id={`${formId}-phone-matches`} role="status" className="col-span-2 flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-body text-foreground">
                             <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                             <div className="space-y-1">
-                                <p>Já existe {phoneMatches.length === 1 ? 'um lead' : 'leads'} com este telefone:{' '}
+                                <p>Já existe {isPerson ? (phoneMatches.length === 1 ? 'uma pessoa' : 'pessoas') : (phoneMatches.length === 1 ? 'um lead' : 'leads')} com este telefone:{' '}
                                     {phoneMatches.map((match, index) => (
                                         <span key={match.id}>{index > 0 && ', '}<a href={`/leads?lead=${match.id}`} className="font-medium underline underline-offset-4">{match.name}</a></span>
                                     ))}.
@@ -211,7 +216,17 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                     )}
 
                     <div className="col-span-2 space-y-1">
-                        <ThemeLabel htmlFor={`${formId}-interest`}>{services.length ? 'Interesse (serviço)' : 'Interesse Principal'}</ThemeLabel>
+                        <ThemeLabel htmlFor={`${formId}-interest`}>{services.length || isPerson ? 'Interesse (serviço)' : 'Interesse Principal'}</ThemeLabel>
+                        {freeInterest ? (<>
+                            <ThemeInput id={`${formId}-interest`}
+                                value={formData.interest || ''}
+                                onChange={e => setFormData({ ...formData, interest: e.target.value })}
+                                placeholder="Ex.: Psicoterapia individual"
+                                maxLength={120}
+                                aria-describedby={`${formId}-interest-hint`}
+                            />
+                            <p id={`${formId}-interest-hint`} className="ds-type-label text-muted-foreground">Cadastre os serviços em Configurações → Agenda para escolher de uma lista.</p>
+                        </>) : (
                         <ThemeSelect id={`${formId}-interest`}
                             value={formData.interest}
                             onChange={(e) => setFormData({ ...formData, interest: e.target.value })}
@@ -221,6 +236,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                                 <option key={option} value={option} className="bg-popover text-popover-foreground">{option}</option>
                             ))}
                         </ThemeSelect>
+                        )}
                     </div>
 
                     <div className="col-span-2 md:col-span-1 space-y-1">
@@ -267,7 +283,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                             ) : (
                                 <User className="h-4 w-4" aria-hidden="true" />
                             )}
-                            {lead ? 'Salvar Alterações' : 'Cadastrar Lead'}
+                            {lead ? 'Salvar Alterações' : (isPerson ? 'Cadastrar contato' : 'Cadastrar Lead')}
                         </Button>
                     </DialogFooter>
                 </form>

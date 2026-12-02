@@ -2,7 +2,7 @@ import { getLeadJourneyReport } from '../actions';
 import { LeadJourneyReport } from '@/components/leads/LeadJourneyReport';
 
 export const metadata = {
-    title: 'Indicadores de leads | CRM Next Gen',
+    title: 'Indicadores',
 };
 
 export default async function LeadIndicatorsPage() {

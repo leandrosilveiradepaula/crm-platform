@@ -4,12 +4,14 @@ import { loadWorkspaceShell } from '@/lib/workspace-shell';
 import { DEFAULT_LEAD_FUNNEL } from '@/config/lead-funnel';
 import { LeadsClientPage } from './client-page';
 
-export const metadata = {
-    title: 'Leads | CRM Next Gen',
-};
+export async function generateMetadata() {
+    const shell = await loadWorkspaceShell();
+    return { title: shell.workspace.layout === 'care' ? 'Jornada' : 'Leads' };
+}
 
-export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ lead?: string | string[] }> }) {
-    const requested = (await searchParams).lead;
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<{ lead?: string | string[]; novo?: string | string[] }> }) {
+    const params = await searchParams;
+    const requested = params.lead;
     const [leads, funnel, members, shell, interestOptions] = await Promise.all([
         getLeads(),
         getLeadFunnel().catch(() => DEFAULT_LEAD_FUNNEL),
@@ -22,7 +24,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
 
     return (
         <Suspense fallback={<div className="p-8 text-muted-foreground">Carregando...</div>}>
-            <LeadsClientPage initialLeads={leads} funnel={funnel} members={members} initialLeadId={typeof requested === 'string' ? requested : undefined} board={board} interestOptions={interestOptions} />
+            <LeadsClientPage initialLeads={leads} funnel={funnel} members={members} initialLeadId={typeof requested === 'string' ? requested : undefined} board={board} interestOptions={interestOptions} openNewForm={params.novo === '1'} />
         </Suspense>
     );
 }

@@ -6,6 +6,7 @@ import { Header } from './Header';
 import { MobileTabBar } from './MobileTabBar';
 import type { ShellBrand } from './Sidebar';
 import type { WorkspaceLayout } from '@/config/workspace';
+import { WorkspaceLayoutProvider } from '@/components/providers/WorkspaceLayoutProvider';
 
 export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' } }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand }) {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -59,6 +60,7 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
     }, [isMobileMenuOpen]);
 
     return (
+        <WorkspaceLayoutProvider layout={layout}>
         <div data-slot="crm-dashboard-shell" className="flex h-dvh overflow-hidden bg-surface-subtle transition-colors">
             <Sidebar
                 layout={layout}
@@ -81,6 +83,7 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
                 is open, confine all workspace z-index layers below it. */}
             <main inert={isMobileMenuOpen} className={`flex-1 flex min-w-0 flex-col overflow-hidden w-full relative ${isMobileMenuOpen ? 'isolate' : ''}`}>
                 <Header
+                    layout={layout}
                     isMobileMenuOpen={isMobileMenuOpen}
                     isSidebarCollapsed={isSidebarCollapsed}
                     onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
@@ -91,5 +94,6 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
                 <MobileTabBar layout={layout} isMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />
             </main>
         </div>
+        </WorkspaceLayoutProvider>
     );
 }

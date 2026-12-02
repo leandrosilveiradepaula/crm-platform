@@ -267,7 +267,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
                     </DetailSection>
 
-                    {can('leads:delete') && <PrivacySection lead={lead} name={name} onErased={() => onErased?.(lead.id)} />}
+                    {can('leads:delete') && <PrivacySection person={funnel.contactModel === 'person'} lead={lead} name={name} onErased={() => onErased?.(lead.id)} />}
                 </section>
 
                 <aside aria-label="Histórico, tarefas e notas" className="flex min-h-0 flex-col border-t border-border bg-surface-subtle lg:border-l lg:border-t-0">
@@ -348,7 +348,7 @@ function OwnerRow({ lead, members, onChanged }: { lead: Lead; members: LeadMembe
  * LGPD requests from the contact: export everything the CRM keeps about the
  * person, or erase it. Admins and managers only; the server audits both.
  */
-function PrivacySection({ lead, name, onErased }: { lead: Lead; name: string; onErased: () => void }) {
+function PrivacySection({ lead, name, onErased, person = false }: { lead: Lead; name: string; onErased: () => void; person?: boolean }) {
     const [busy, setBusy] = useState<'export' | 'erase' | null>(null);
     const [confirming, setConfirming] = useState(false);
 
@@ -405,9 +405,9 @@ function PrivacySection({ lead, name, onErased }: { lead: Lead; name: string; on
                 <div role="group" aria-labelledby="lead-erase-title" className="space-y-3 rounded-[var(--radius-control)] border border-destructive bg-destructive/5 p-3">
                     <p id="lead-erase-title" className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">Excluir todos os dados de {name}?</p>
                     <ul className="list-disc space-y-1 pl-5 text-metadata-ui text-foreground">
-                        <li>Apaga o lead, o histórico, as tarefas, as notas e as conversas com as mensagens.</li>
+                        <li>Apaga {person ? 'o cadastro' : 'o lead'}, o histórico, as tarefas, as notas e as conversas com as mensagens.</li>
                         <li>Não dá para desfazer. Se precisar, exporte os dados antes.</li>
-                        <li>Negócios e propostas criados a partir deste lead continuam e perdem o vínculo.</li>
+                        {!person && <li>Negócios e propostas criados a partir deste lead continuam e perdem o vínculo.</li>}
                     </ul>
                     <div className="flex flex-wrap gap-2">
                         <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirming(false)}>Cancelar</Button>

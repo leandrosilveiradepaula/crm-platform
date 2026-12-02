@@ -42,6 +42,29 @@ export class LeadService {
         return data as Lead[];
     }
 
+    /** Name, company or phone match; at most eight, most recent first. */
+    static async searchPeople(organizationId: string, term: string, digits: string | null) {
+        const supabase = createAdminClient();
+        const like = `%${term}%`;
+        const filters = [`contact_name.ilike.${like}`, `company.ilike.${like}`];
+        // Phones are stored formatted, e.g. (11) 98765-4321: digits may have punctuation between them.
+        if (digits) filters.push(`phone.ilike.%${digits.split('').join('%')}%`);
+        const { data, error } = await supabase
+            .from('leads')
+            .select('id, contact_name, company, phone, status')
+            .eq('organization_id', organizationId)
+            .or(filters.join(','))
+            .order('created_at', { ascending: false })
+            .limit(8);
+        if (error) return [];
+        return (data || []).map(row => ({
+            id: row.id as string,
+            name: (row.contact_name || row.company || 'Sem nome') as string,
+            phone: (row.phone as string | null) ?? null,
+            status: (row.status as string) || '',
+        }));
+    }
+
     static async createLead(userId: string, organizationId: string, lead: Partial<Lead>) {
         const supabase = createAdminClient();
         if (lead.owner_id) await LeadService.assertMember(organizationId, lead.owner_id);
