@@ -60,7 +60,7 @@ describe('clinic demo data scripts', () => {
     const seed = readFileSync('supabase/demo/clinic-demo-seed.sql', 'utf8');
     const remove = readFileSync('supabase/demo/clinic-demo-remove.sql', 'utf8');
     it('marks everything it creates and removes only marked rows', () => {
-        for (const marker of ["external_ref LIKE 'demo:%'", "external_id LIKE 'sim:demo-%'", "external_id LIKE 'demo-%'", "source = 'demo'"]) {
+        for (const marker of ["external_ref LIKE 'demo:%'", "external_id LIKE 'sim:demo-%'", "external_id LIKE 'demo-%'", "related_to @> '{\"demo\": true}'::jsonb"]) {
             expect(seed).toContain(marker);
             expect(remove).toContain(marker);
         }

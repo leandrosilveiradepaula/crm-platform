@@ -8,12 +8,16 @@ export const PUBLIC_PATHS = new Set([
     '/api/webhooks/whatsapp',
     '/api/cron/appointment-reminders',
     '/api/cron/lead-inactivity',
+    // Site chat: the embed script; the chat page and its API check the chat key.
+    '/webchat.js',
 ]);
 
 export const PUBLIC_PATTERNS = [
     /^\/proposals\/public\/[a-f0-9]{16,32}$/i,
     /^\/portal\/[a-f0-9]{32}$/i,
     /^\/api\/proposals\/public\/[a-f0-9]{16,32}$/i,
+    /^\/chat\/[a-f0-9]{24}$/,
+    /^\/api\/webchat\/[a-f0-9]{24}$/,
 ];
 
 export function isPublicRoute(pathname: string) {

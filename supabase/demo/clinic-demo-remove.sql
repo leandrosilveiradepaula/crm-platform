@@ -4,7 +4,7 @@
 --   leads.external_ref começando com 'demo:'           (pessoas fictícias)
 --   omnichannel_conversations.external_id 'sim:demo-'   (conversas simuladas; mensagens vão junto)
 --   appointments.external_id começando com 'demo-'      (agenda simulada)
---   activities.source = 'demo'                          (tarefas)
+--   activities.related_to com {"demo": true}          (tarefas)
 --   waitlist_entries e lead_events das pessoas fictícias (vão junto com o lead)
 --   serviços e profissionais da agenda com id 'demo-'   (o restante da configuração fica)
 -- Nada criado pela equipe é tocado. Pode rodar mais de uma vez.
@@ -26,7 +26,7 @@ BEGIN
      SELECT id FROM public.omnichannel_conversations WHERE organization_id = org AND external_id LIKE 'sim:demo-%');
   DELETE FROM public.omnichannel_conversations WHERE organization_id = org AND external_id LIKE 'sim:demo-%';
   DELETE FROM public.appointments WHERE organization_id = org AND external_id LIKE 'demo-%';
-  DELETE FROM public.activities WHERE organization_id = org AND source = 'demo';
+  DELETE FROM public.activities WHERE organization_id = org AND related_to @> '{"demo": true}'::jsonb;
   DELETE FROM public.leads WHERE organization_id = org AND external_ref LIKE 'demo:%';
 
   UPDATE public.app_settings

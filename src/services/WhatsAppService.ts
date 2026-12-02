@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { normalizePhone } from '@/lib/string-utils';
 import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, leadStageKeyFor, leadStageKind, leadStageLabel, resolveLeadFunnel } from '@/config/lead-funnel';
@@ -182,7 +182,7 @@ export class WhatsAppService {
      * old exit reason is cleared (the history keeps it) and the conversation
      * says so. Leads in any other stage stay where they are.
      */
-    private static async reopenOnReturn(organizationId: string, leadId: string | null, conversationId: string) {
+    static async reopenOnReturn(organizationId: string, leadId: string | null, conversationId: string) {
         if (!leadId) return;
         const supabase = createAdminClient();
         const { data } = await supabase.from('leads').select('status')
@@ -273,6 +273,8 @@ export class WhatsAppService {
     /** Sends through the simulator or the organization's Cloud API number. */
     private static async deliver(organizationId: string, conversation: ConversationRow, text: string): Promise<{ id: string }> {
         if (!conversation.external_id) throw new Error('NO_RECIPIENT');
+        // Site chat: the message stays in the CRM and the visitor's page reads it.
+        if (conversation.channel === 'webchat') return { id: `web:${randomUUID()}` };
         if (conversation.is_simulated) return simulatedProvider.sendText('', '', conversation.external_id, text);
         const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
         const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
@@ -305,8 +307,8 @@ export class WhatsAppService {
         const text = cleanOutgoingText(body);
         if (!text) return { ok: false, message: 'Escreva a mensagem.' };
         const conversation = await WhatsAppService.conversation(organizationId, conversationId);
-        if (conversation.channel !== 'whatsapp') return { ok: false, message: 'Esta conversa não é do WhatsApp.' };
-        if (!isInsideCustomerWindow(conversation.last_inbound_at)) {
+        if (conversation.channel !== 'whatsapp' && conversation.channel !== 'webchat') return { ok: false, message: 'Esta conversa não aceita resposta por aqui.' };
+        if (conversation.channel === 'whatsapp' && !isInsideCustomerWindow(conversation.last_inbound_at)) {
             return { ok: false, message: 'Já passaram 24 horas da última mensagem do contato. O WhatsApp só aceita modelos aprovados fora dessa janela.' };
         }
         let sent: { id: string };
@@ -396,7 +398,7 @@ export class WhatsAppService {
                 const sent = await WhatsAppService.deliver(organizationId, conversation, cleanOutgoingText(text));
                 await WhatsAppService.storeOutbound(organizationId, conversationId, 'agent', null, cleanOutgoingText(text), sent.id);
             } catch {
-                await WhatsAppService.handToTeam(organizationId, conversationId, 'A resposta do assistente não pôde ser enviada pelo WhatsApp. A conversa passou para a equipe.');
+                await WhatsAppService.handToTeam(organizationId, conversationId, 'A resposta do assistente não pôde ser enviada. A conversa passou para a equipe.');
                 return 'handed_over';
             }
         }

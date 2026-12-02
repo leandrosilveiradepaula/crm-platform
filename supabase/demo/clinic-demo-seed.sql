@@ -34,7 +34,7 @@ BEGIN
     SELECT id FROM public.omnichannel_conversations WHERE organization_id = org AND external_id LIKE 'sim:demo-%');
   DELETE FROM public.omnichannel_conversations WHERE organization_id = org AND external_id LIKE 'sim:demo-%';
   DELETE FROM public.appointments WHERE organization_id = org AND external_id LIKE 'demo-%';
-  DELETE FROM public.activities WHERE organization_id = org AND source = 'demo';
+  DELETE FROM public.activities WHERE organization_id = org AND related_to @> '{"demo": true}'::jsonb;
   DELETE FROM public.leads WHERE organization_id = org AND external_ref LIKE 'demo:%';
 
   -- 2. Agenda: provedor simulado com serviços e profissionais fictícios (mantém o que já existir).
@@ -310,7 +310,8 @@ BEGIN
   CROSS JOIN LATERAL (
     SELECT ((d + CASE extract(dow FROM d) WHEN 6 THEN 2 WHEN 0 THEN 1 ELSE 0 END)::timestamp + a.at_time::time) AT TIME ZONE tz AS starts_at
     FROM (SELECT d0 + a.day_offset AS d) dd
-  ) st;
+  ) st
+  ON CONFLICT DO NOTHING;
 
   -- 6. Lista de espera.
   INSERT INTO public.waitlist_entries (organization_id, lead_id, service_id, service_name, professional_id, professional_name, preference, status, created_by, created_at)
@@ -323,9 +324,9 @@ BEGIN
   JOIN demo_leads l ON l.n = w.n;
 
   -- 7. Tarefas da equipe.
-  INSERT INTO public.activities (organization_id, title, description, type, status, priority, "dueDate", "dueTime", "assignedTo", lead_id, source, created_by, created_at, updated_at)
+  INSERT INTO public.activities (organization_id, title, description, type, status, priority, "dueDate", "dueTime", "assignedTo", lead_id, source, related_to, created_by, created_at, updated_at)
   SELECT org, t.title, t.description, t.type, t.status, t.priority, d0 + t.due, t.due_time::time,
-    (CASE t.owner WHEN 'a' THEN owner_a ELSE owner_b END)::text, l.id, 'demo', owner_a, now() - interval '1 day', now() - interval '1 hour'
+    (CASE t.owner WHEN 'a' THEN owner_a ELSE owner_b END)::text, l.id, 'manual', '{"demo": true}'::jsonb, owner_a, now() - interval '1 day', now() - interval '1 hour'
   FROM (VALUES
     (12,   'Ligar para confirmar a avaliação de amanhã', NULL, 'call', 'pending', 'high', 0, '16:00', 'b'),
     (18,   'Enviar recibo de novembro', 'Reembolso do convênio.', 'task', 'completed', 'medium', 0, NULL, 'b'),

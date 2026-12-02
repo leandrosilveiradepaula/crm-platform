@@ -33,6 +33,7 @@ const platformProduct = [
     '20261206000000_platform_waitlist.sql',
     '20261207000000_platform_appointment_cancel_reason.sql',
     '20261208000000_platform_lead_temperature_tags.sql',
+    '20261209000000_platform_team_chat_channels.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

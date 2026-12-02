@@ -85,7 +85,7 @@ describe('one person, one lead', () => {
     });
 
     it('brings back to the first column a lead that had left the journey and writes again', () => {
-        const reopen = service.slice(service.indexOf('private static async reopenOnReturn('), service.indexOf('static async receive('));
+        const reopen = service.slice(service.indexOf('static async reopenOnReturn('), service.indexOf('static async receive('));
         expect(reopen).toContain("if (kind !== 'lost' && kind !== 'closed') return;");
         expect(reopen).toContain('const target = funnel.stages[0].key;');
         expect(reopen).toContain(".eq('status', status).select('id')");

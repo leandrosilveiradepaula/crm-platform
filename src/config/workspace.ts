@@ -89,7 +89,7 @@ export type NavIcon =
     | 'today' | 'dashboard' | 'conversations' | 'journey' | 'agenda' | 'tasks' | 'indicators' | 'settings'
     | 'pipeline' | 'leads' | 'companies' | 'contacts' | 'contracts' | 'sales' | 'orders' | 'products'
     | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations'
-    | 'statistics' | 'assistant';
+    | 'statistics' | 'assistant' | 'team-chat' | 'flows';
 
 export interface NavItem {
     href: string;
@@ -154,11 +154,13 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/leads', label: 'Jornada', icon: 'journey' },
         { href: '/agenda', label: 'Agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
+        { href: '/atendimento/equipe', label: 'Equipe', icon: 'team-chat' },
     ] },
     { label: 'Gestão', items: [
         { href: '/leads/indicadores', label: 'Indicadores', icon: 'indicators' },
         { href: '/atendimento/estatisticas', label: 'Estatísticas', icon: 'statistics' },
         { href: '/assistente', label: 'Agente IA', icon: 'assistant' },
+        { href: '/fluxos', label: 'Fluxos', icon: 'flows' },
         { href: '/settings', label: 'Configurações', icon: 'settings' },
     ] },
 ];

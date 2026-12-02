@@ -20,12 +20,14 @@ function ReadinessRing({ percent }: { percent: number }) {
     const radius = 34;
     const length = 2 * Math.PI * radius;
     return (
-        <svg viewBox="0 0 80 80" className="size-24 shrink-0" role="img" aria-label={`${percent}% pronto`}>
-            <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="8" className="stroke-muted" />
-            <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="8" strokeLinecap="round" className="stroke-primary"
-                strokeDasharray={`${(percent / 100) * length} ${length}`} transform="rotate(-90 40 40)" />
-            <text x="40" y="45" textAnchor="middle" className="fill-foreground font-semibold" style={{ fontSize: '1.05rem' }}>{percent}%</text>
-        </svg>
+        <div className="relative size-24 shrink-0" role="img" aria-label={`${percent}% pronto`}>
+            <svg viewBox="0 0 80 80" className="size-24" aria-hidden="true">
+                <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="8" className="stroke-muted" />
+                <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="8" strokeLinecap="round" className="stroke-primary"
+                    strokeDasharray={`${(percent / 100) * length} ${length}`} transform="rotate(-90 40 40)" />
+            </svg>
+            <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center ds-type-section-title font-semibold tabular-nums text-foreground">{percent}%</span>
+        </div>
     );
 }
 
