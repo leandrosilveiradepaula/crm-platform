@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
+    addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, resumeInboxConversation, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
 } from '@/app/(dashboard)/atendimento/actions';
 import { isInsideCustomerWindow } from '@/config/whatsapp';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
@@ -197,6 +197,15 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
         return true;
     };
 
+    /** Outside the 24-hour window: the approved template, and the team takes the conversation. */
+    const resumeConversation = async (conversation: InboxConversation) => {
+        const result = await resumeInboxConversation(conversation.id);
+        if (!result.success) { toast.error(result.error); return false; }
+        await refresh(conversation);
+        toast.success('Modelo enviado. Quando a pessoa responder, a conversa segue normal.');
+        return true;
+    };
+
     /** Simulator: write as the contact, then show what the assistant did. */
     const simulateContact = async (conversation: InboxConversation, text: string) => {
         const result = await simulateContactMessage(conversation.id, text);
@@ -320,6 +329,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         onNote={saveNote}
                         onReply={sendReply}
                         onSimulate={simulateContact}
+                        onResume={resumeConversation}
                         onShowPanel={() => setPanelOpen(true)}
                         onAskTeam={askTeam}
                         sla={sla.get(selected.id) ?? null}
@@ -427,6 +437,7 @@ interface ConversationPaneProps {
     onNote: (conversation: InboxConversation, text: string) => Promise<boolean>;
     onReply: (conversation: InboxConversation, text: string) => Promise<boolean>;
     onSimulate: (conversation: InboxConversation, text: string) => Promise<boolean>;
+    onResume: (conversation: InboxConversation) => Promise<boolean>;
     onShowPanel: () => void;
     onAskTeam: (conversation: InboxConversation) => void;
     sla: SlaState;
@@ -434,7 +445,7 @@ interface ConversationPaneProps {
 
 type ComposerMode = 'reply' | 'note' | 'contact';
 
-function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onShowPanel, onAskTeam, sla }: ConversationPaneProps) {
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onResume, onShowPanel, onAskTeam, sla }: ConversationPaneProps) {
     const canReply = conversation.channel === 'whatsapp';
     const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
     const [note, setNote] = useState('');
@@ -450,6 +461,17 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
         const log = logRef.current;
         if (log) log.scrollTop = log.scrollHeight;
     }, [messages?.length]);
+
+    const [resuming, setResuming] = useState(false);
+    // The team already wrote (for example, the template) after the contact's last message.
+    const lastTeamMessage = messages?.filter((message) => message.senderType === 'human').at(-1)?.createdAt ?? null;
+    const awaitingContact = Boolean(lastTeamMessage && (!conversation.lastInboundAt || Date.parse(lastTeamMessage) > Date.parse(conversation.lastInboundAt)));
+    const resume = async () => {
+        if (resuming) return;
+        setResuming(true);
+        await onResume(conversation);
+        setResuming(false);
+    };
 
     const submitNote = async () => {
         if (!note.trim() || saving) return;
@@ -563,10 +585,21 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                     )}
                 </div>
                 {mode === 'reply' && !insideWindow && (
-                    <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground">
-                        <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        Já passaram 24 horas da última mensagem do contato. Fora dessa janela o WhatsApp só aceita modelos aprovados, que ainda não estão disponíveis aqui.
-                    </p>
+                    <div role="status" className="flex flex-col gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground sm:flex-row sm:items-center sm:justify-between">
+                        <p className="flex items-start gap-2">
+                            <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            {awaitingContact
+                                ? 'A equipe já escreveu depois da última mensagem do contato. Quando a pessoa responder, a conversa segue normal; se precisar, dá para mandar o modelo de novo.'
+                                : conversation.lastInboundAt
+                                    ? 'Já passaram 24 horas da última mensagem do contato. Para retomar, o WhatsApp só aceita o modelo aprovado; depois que a pessoa responder, a conversa segue normal.'
+                                    : 'O contato ainda não respondeu. Para escrever de novo, o WhatsApp só aceita o modelo aprovado.'}
+                        </p>
+                        {!closed && (
+                            <Button type="button" size="sm" variant="outline" className="shrink-0" disabled={resuming} onClick={() => void resume()}>
+                                <RotateCcw className="h-4 w-4" /> {resuming ? 'Enviando...' : awaitingContact ? 'Mandar o modelo de novo' : 'Retomar com o modelo aprovado'}
+                            </Button>
+                        )}
+                    </div>
                 )}
                 <label htmlFor="inbox-note" className="sr-only">{composer.label}</label>
                 <Textarea

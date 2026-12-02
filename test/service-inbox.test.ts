@@ -76,7 +76,7 @@ describe('service inbox server boundaries', () => {
         expect(actions).toMatch(/sendInboxReply[\s\S]*?requirePermission\('leads:edit'\)[\s\S]*?WhatsAppService\.sendTeamReply\(organizationId/);
         expect(actions).toMatch(/simulateContactMessage[\s\S]*?InboxService\.simulatedRecipient\(organizationId, conversationId\)/);
         const ui = read('src/components/inbox/ServiceInbox.tsx');
-        expect(ui).toContain('Fora dessa janela o WhatsApp só aceita modelos aprovados');
+        expect(ui).toContain('Para retomar, o WhatsApp só aceita o modelo aprovado');
         expect(ui).toContain('Conversa simulada: a mensagem não sai do CRM.');
         expect(ui).toContain('Não registre informações clínicas.');
     });

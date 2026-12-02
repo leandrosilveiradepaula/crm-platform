@@ -1,4 +1,4 @@
-import { leadStageKeyFor, leadStageKind, type LeadFunnel } from './lead-funnel';
+import { LEAD_LOSS_REASON_NO_ANSWER, LEAD_STATUS_EVALUATION_SCHEDULED, leadStageKeyFor, leadStageKind, type LeadFunnel } from './lead-funnel';
 
 /**
  * Lead journey indicators, computed from the leads that arrived in a period
@@ -51,6 +51,8 @@ export interface LeadJourneyReport {
     sources: LeadReportRow[];
     owners: LeadReportRow[];
     reasons: LeadReportReason[];
+    /** Care funnel by channel (agenda on); added by the server action. */
+    care?: CareReportRow[] | null;
 }
 
 const DAY = 86_400_000;
@@ -174,4 +176,59 @@ export function computeLeadJourneyReport(
         reasons: [...reasons.entries()].map(([reason, count]) => ({ reason, count }))
             .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'pt-BR')),
     };
+}
+
+/** How a lead reached the organization, by the marks the WhatsApp intake leaves. */
+export function leadChannelOf(lead: { source: string | null; utm_source?: string | null; utm_medium?: string | null }): { key: string; label: string } {
+    const medium = (lead.utm_medium || '').toLowerCase();
+    const source = (lead.utm_source || '').toLowerCase();
+    if (medium === 'click_to_whatsapp' || medium === 'post_to_whatsapp') {
+        const network = source === 'instagram' ? 'Instagram' : source === 'facebook' ? 'Facebook' : 'Meta';
+        return { key: `ad:${network}`, label: `Anúncio (${network})` };
+    }
+    if (medium === 'profile_to_whatsapp') return { key: 'profile:instagram', label: 'Perfil do Instagram' };
+    if (source === 'whatsapp') return { key: 'whatsapp', label: 'WhatsApp direto' };
+    const typed = lead.source?.trim();
+    return typed ? { key: `manual:${typed.toLocaleLowerCase('pt-BR')}`, label: `Cadastro manual: ${typed}` } : { key: 'manual', label: 'Cadastro manual' };
+}
+
+export interface CareReportLead extends LeadReportLead { utm_source?: string | null; utm_medium?: string | null }
+export interface CareReportAppointment { lead_id: string | null; attendance: string | null }
+export interface CareReportRow {
+    key: string; label: string;
+    leads: number; booked: number; attended: number; noShow: number; noAnswer: number; won: number;
+}
+
+/**
+ * Care funnel by channel: of the people who arrived through each channel,
+ * how many booked, came, missed, left without answering and reached the
+ * final stage. "Booked" counts anyone with an appointment or in/after the
+ * scheduled stage; "came" and "missed" come from the Agenda marks.
+ */
+export function computeCareByChannel(funnel: LeadFunnel, leads: readonly CareReportLead[], appointments: readonly CareReportAppointment[]): CareReportRow[] {
+    const visits = new Map<string, { any: boolean; attended: boolean; noShow: boolean }>();
+    for (const item of appointments) {
+        if (!item.lead_id) continue;
+        const entry = visits.get(item.lead_id) || { any: false, attended: false, noShow: false };
+        entry.any = true;
+        if (item.attendance === 'attended') entry.attended = true;
+        if (item.attendance === 'no_show') entry.noShow = true;
+        visits.set(item.lead_id, entry);
+    }
+    const rows = new Map<string, CareReportRow>();
+    for (const lead of leads) {
+        const channel = leadChannelOf(lead);
+        const row = rows.get(channel.key) || { ...channel, leads: 0, booked: 0, attended: 0, noShow: 0, noAnswer: 0, won: 0 };
+        const key = leadStageKeyFor(funnel, lead.status);
+        const kind = leadStageKind(funnel, key);
+        const visit = visits.get(lead.id);
+        row.leads++;
+        if (visit?.any || kind === 'won' || key === LEAD_STATUS_EVALUATION_SCHEDULED) row.booked++;
+        if (visit?.attended) row.attended++;
+        if (visit?.noShow) row.noShow++;
+        if (kind === 'lost' && lead.lost_reason?.trim() === LEAD_LOSS_REASON_NO_ANSWER) row.noAnswer++;
+        if (kind === 'won') row.won++;
+        rows.set(channel.key, row);
+    }
+    return [...rows.values()].sort((a, b) => b.leads - a.leads || a.label.localeCompare(b.label, 'pt-BR'));
 }

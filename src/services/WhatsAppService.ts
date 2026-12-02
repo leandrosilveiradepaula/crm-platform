@@ -416,6 +416,48 @@ export class WhatsAppService {
     }
 
     /**
+     * Picks a conversation up again after the 24-hour window closed, with the
+     * same approved template as the first message to a lead registered by
+     * hand. The team takes the conversation (the assistant pauses). Simulated
+     * conversations never leave the CRM.
+     */
+    static async resumeConversation(organizationId: string, conversationId: string, userId: string):
+        Promise<{ ok: true; id: string; createdAt: string; text: string } | { ok: false; message: string }> {
+        const conversation = await WhatsAppService.conversation(organizationId, conversationId);
+        if (conversation.channel !== 'whatsapp' || !conversation.external_id) return { ok: false, message: 'Esta conversa não é do WhatsApp.' };
+        if (isInsideCustomerWindow(conversation.last_inbound_at)) return { ok: false, message: 'O contato escreveu nas últimas 24 horas: responda normalmente.' };
+        const settings = await WhatsAppService.firstContactSettings(organizationId);
+        if (!settings.templateName) return { ok: false, message: 'Falta o modelo aprovado. Um administrador configura em Configurações, Canais, Primeira mensagem.' };
+        const supabase = createAdminClient();
+        const { data: named } = await supabase.from('omnichannel_conversations').select('contact_name')
+            .eq('id', conversationId).eq('organization_id', organizationId).maybeSingle();
+        const name = (named as { contact_name: string | null } | null)?.contact_name?.replace(/\s*\(simulado\)$/, '') ?? null;
+        const values = settings.withName ? [firstNameOf(name)] : [];
+        let sent: { id: string };
+        try {
+            if (conversation.is_simulated) sent = await simulatedProvider.sendText('', '', conversation.external_id, firstContactText(settings, name));
+            else {
+                const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
+                const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
+                if (!row?.external_id || !row.enabled || !accessToken) return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
+                sent = await cloudApiProvider.sendTemplate(row.external_id, accessToken, conversation.external_id, {
+                    name: settings.templateName, language: settings.templateLanguage, values,
+                });
+            }
+        } catch (error) {
+            return { ok: false, message: describeWhatsAppError(error) };
+        }
+        await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'active' })
+            .eq('id', conversationId).eq('organization_id', organizationId);
+        await supabase.from('omnichannel_conversations').update({ assigned_to: userId })
+            .eq('id', conversationId).eq('organization_id', organizationId).is('assigned_to', null);
+        const text = firstContactText(settings, name);
+        const stored = await WhatsAppService.storeOutbound(organizationId, conversationId, 'human', userId, text, sent.id, { template: settings.templateName, automation: 'resume' });
+        await WhatsAppService.markAnswered(organizationId, conversation.lead_id, { type: 'user', userId }).catch(() => undefined);
+        return { ok: true, id: stored.id, createdAt: stored.created_at, text };
+    }
+
+    /**
      * The team writes first to a lead who never wrote (registered by hand).
      * WhatsApp only takes an approved template here, so the organization's
      * first-contact template goes out; the conversation opens with the team

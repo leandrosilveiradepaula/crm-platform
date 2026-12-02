@@ -58,6 +58,11 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
   - Respostas prontas (pedido do proprietário em 02/12/2026): na central, no modo Responder, o botão "Respostas prontas" lista e busca (sem acento e sem diferenciar maiúsculas) as perguntas frequentes, endereços das unidades, convênios, serviços com valores e horário da equipe cadastrados em Configurações → Assistente. A resposta escolhida entra na caixa de mensagem para revisão, nunca é enviada sozinha. É a mesma fonte do agente de IA (que é um agente com modelo de linguagem, não um chatbot de fluxo fixo): as instruções dele pedem para responder com o mesmo conteúdo quando a pergunta for parecida.
   - Interesse no cadastro: as opções são os serviços da Agenda e do Assistente, sem repetição; sem serviços cadastrados, voltam as linhas de produto da organização. Ao agendar, o serviço marcado preenche o Interesse do lead se ele estiver vazio.
 
+  - Retomar conversa (pedido do proprietário em 02/12/2026): fora da janela de 24 horas, a caixa de resposta da central oferece "Retomar com o modelo aprovado", que envia o mesmo modelo da primeira mensagem (Configurações → Canais), passa a conversa para a equipe e a atribui a quem enviou, se não tinha responsável. Depois do envio, o aviso diz que a equipe já escreveu e oferece mandar de novo. Conversas simuladas não saem do CRM.
+  - Hoje → "Faltaram e ainda não remarcaram": quem foi marcado como Faltou nos últimos 30 dias, sem horário depois da falta e sem ter saído da jornada; "Remarcar" abre a folha de agendamento do lead.
+  - Indicadores → "Do primeiro contato à consulta, por canal" (só com agenda ligada): por canal de chegada (Anúncio do Instagram/Facebook, Perfil do Instagram, WhatsApp direto, Cadastro manual com a origem digitada), quantos chegaram, agendaram, vieram, faltaram, saíram por "Sem resposta" e estão na etapa final.
+  - Painel da conversa: Unidade e Interesse editáveis ali mesmo, com as unidades e os serviços cadastrados (texto livre quando não há lista).
+
 Pendências conhecidas deste bloco: movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
 ## Bloco 2 — origem e campanha dos contatos (precisa de contas)

@@ -9,7 +9,7 @@ import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { getLeadJourneyReport } from '@/app/(dashboard)/leads/actions';
-import { LEAD_REPORT_PERIODS, type LeadJourneyReport as Report, type LeadReportPeriod, type LeadReportRow } from '@/config/lead-journey-report';
+import { LEAD_REPORT_PERIODS, type CareReportRow, type LeadJourneyReport as Report, type LeadReportPeriod, type LeadReportRow } from '@/config/lead-journey-report';
 
 const number = (value: number) => value.toLocaleString('pt-BR');
 const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
@@ -84,6 +84,60 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
                             <td className="px-4 py-3"><Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} leads`} /></td>
                             <td className={tdNum}>{number(row.won)}</td>
                             <td className={tdNum}>{percent(row.rate)}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+        </>
+    );
+}
+
+const share = (part: number, total: number) => (total > 0 ? percent(Math.round((part / total) * 1000) / 10) : '—');
+
+/** Care funnel by channel: arrived, booked, came, missed, no answer, final stage. */
+function CareTable({ rows, wonLabel }: { rows: CareReportRow[]; wonLabel: string }) {
+    if (!rows.length) return <Empty>Nenhum lead no período.</Empty>;
+    const columns: Array<{ key: keyof CareReportRow; label: string; of: 'leads' | 'booked' }> = [
+        { key: 'booked', label: 'Agendaram', of: 'leads' },
+        { key: 'attended', label: 'Vieram', of: 'booked' },
+        { key: 'noShow', label: 'Faltaram', of: 'booked' },
+        { key: 'noAnswer', label: 'Sem resposta', of: 'leads' },
+        { key: 'won', label: `Em “${wonLabel}”`, of: 'leads' },
+    ];
+    return (
+        <>
+        <ul aria-label="Atendimento por canal de chegada" className="space-y-3 sm:hidden">
+            {rows.map((row) => (
+                <li key={row.key} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{row.label}</span>
+                        <span className="ds-type-body tabular-nums text-foreground">{number(row.leads)} {row.leads === 1 ? 'chegou' : 'chegaram'}</span>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-2 text-metadata-ui">
+                        {columns.map((column) => (
+                            <div key={column.key}><dt className="text-muted-foreground">{column.label}</dt><dd className="tabular-nums text-foreground">{number(row[column.key] as number)} <span className="text-muted-foreground">({share(row[column.key] as number, row[column.of])})</span></dd></div>
+                        ))}
+                    </dl>
+                </li>
+            ))}
+        </ul>
+        <div role="region" aria-label="Tabela: atendimento por canal de chegada" tabIndex={0} className="focus-ring hidden overflow-x-auto rounded-[var(--radius-control)] border border-border sm:block">
+            <table className="w-full min-w-[44rem]">
+                <caption className="sr-only">Atendimento por canal de chegada</caption>
+                <thead><tr className="border-b border-border bg-muted/30">
+                    <th scope="col" className={th}>Canal</th>
+                    <th scope="col" className={thNum}>Chegaram</th>
+                    {columns.map((column) => <th key={column.key} scope="col" className={thNum}>{column.label}</th>)}
+                </tr></thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={row.key} className="border-b border-border/50 last:border-b-0">
+                            <th scope="row" className={`${td} text-left font-medium`}>{row.label}</th>
+                            <td className={tdNum}>{number(row.leads)}</td>
+                            {columns.map((column) => (
+                                <td key={column.key} className={tdNum}>{number(row[column.key] as number)} <span className="text-metadata-ui text-muted-foreground">{share(row[column.key] as number, row[column.of])}</span></td>
+                            ))}
                         </tr>
                     ))}
                 </tbody>
@@ -188,6 +242,13 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                 </>)}
                 <p className="text-metadata-ui text-muted-foreground">Passaram é quantos leads do período estiveram na etapa em algum momento. Tempo típico é a mediana entre entrar e sair da etapa; só conta passagens já concluídas.</p>
             </Panel>
+
+            {report.care !== undefined && (
+                <Panel region="care" title="Do primeiro contato à consulta, por canal" description="De quem chegou por cada canal: quantos agendaram, vieram, faltaram, saíram sem responder e seguem em acompanhamento.">
+                    {report.care === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <CareTable rows={report.care} wonLabel={wonLabel} />}
+                    <p className="text-metadata-ui text-muted-foreground">Vieram e Faltaram contam as marcações feitas na Agenda e aparecem em relação a quem agendou; as outras colunas, em relação a quem chegou.</p>
+                </Panel>
+            )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
                 <Panel region="sources" title="Origem dos leads" description={`Quantos vieram de cada canal e quantos chegaram a “${wonLabel}”.`}>
