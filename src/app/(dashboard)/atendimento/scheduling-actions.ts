@@ -1,5 +1,6 @@
 'use server';
 
+import { cleanCancelReason } from '@/config/agenda-insights';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { SchedulingService } from '@/services/SchedulingService';
@@ -125,13 +126,13 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
 }
 
 /** Cancels one of the target's appointments and says how many people on the waiting list fit the time that opened. */
-export async function cancelAppointment(target: SchedulingTarget, appointmentId: string): Promise<Result<{ waitlistFits: number }>> {
+export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null): Promise<Result<{ waitlistFits: number }>> {
     const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
     const own = await SchedulingService.forLead(ready.organizationId, ready.conversation.leadId).catch(() => []);
     const appointment = own.find((item) => item.id === appointmentId);
     if (!appointment) return { success: false, error: 'Agendamento não encontrado.' };
-    const result = await SchedulingService.cancel(ready.organizationId, appointmentId);
+    const result = await SchedulingService.cancel(ready.organizationId, appointmentId, cleanCancelReason(reason));
     revalidatePath('/agenda');
     if (!result.ok) return { success: false, error: result.message };
     return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId) } };

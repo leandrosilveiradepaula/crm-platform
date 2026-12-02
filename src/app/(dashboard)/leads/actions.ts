@@ -13,6 +13,7 @@ import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingL
 import { LeadService, type LeadDataExport } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
 import { LEAD_TIMELINE_LIMITS, buildLeadTimeline, type LeadTimelineEntry } from '../../../config/lead-timeline';
 import { lastStageMoves, nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 
@@ -271,6 +272,16 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
     if (scheduling && scheduling.provider !== 'none') {
         const visits = await SchedulingService.attendanceOf(organizationId, [...ids]).catch(() => null);
         report.care = visits ? computeCareByChannel(funnel, leads, visits) : null;
+        // Appointments of the period (not only of the period's leads) and the next 7 days.
+        const now = Date.now();
+        const cutoff = leadReportCutoff(safePeriod, now);
+        const [period, upcoming] = await Promise.all([
+            SchedulingService.reportRows(organizationId, cutoff, now).catch(() => null),
+            SchedulingService.between(organizationId, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString()).catch(() => null),
+        ]);
+        report.agenda = period && upcoming
+            ? { cancelReasons: cancelReasonCounts(period, cutoff), professionals: professionalLoad(scheduling, upcoming, period, now) }
+            : null;
     }
     return report;
 }

@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
@@ -8,8 +9,8 @@ import { SettingsService } from '@/services/SettingsService';
 import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import {
-    TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, returningLeads, sourceCounts, stalledStages, summarizeConversations, todaysAppointments,
-    type ConversationSummary, type PendingNoShow, type ReturningLead, type StalledStage, type TodayAppointment,
+    TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, returningLeads, sourceCounts, tomorrowReminders, stalledStages, summarizeConversations, todaysAppointments,
+    type ConversationSummary, type PendingNoShow, type ReturningLead, type StalledStage, type TomorrowAppointment, type TodayAppointment,
 } from '../../../config/today';
 
 export interface TodayOverview {
@@ -21,6 +22,8 @@ export interface TodayOverview {
     conversations: ConversationSummary | null;
     appointments: TodayAppointment[] | null;
     agendaConfigured: boolean;
+    /** Tomorrow's appointments and their reminders; null when unavailable. */
+    tomorrow: TomorrowAppointment[] | null;
     /** Missed and not booked again (last 30 days); null when unavailable. */
     noShows: PendingNoShow[] | null;
     /** Months after discharge for "Quem pode voltar"; null hides the block (rule off or funnel without that stage). */
@@ -49,12 +52,14 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     const range = dayRange(now, timeZone);
     const funnel = resolveLeadFunnel(funnelSettings);
 
+    const tomorrowRange = dayRange(Date.parse(range.to) + 3_600_000, timeZone);
     const missedFrom = new Date(now - TODAY_LIMITS.noShowDays * 86_400_000).toISOString();
-    const [inbox, appointments, journey, recent] = await Promise.all([
+    const [inbox, appointments, journey, recent, tomorrow] = await Promise.all([
         Promise.all([InboxService.listConversations(organizationId), InboxService.slaSettings(organizationId)]).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, range.from, range.to).catch(() => null),
         LeadService.getTodayJourneyRows(organizationId).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, missedFrom, new Date(now + 365 * 86_400_000).toISOString()).catch(() => null),
+        scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, tomorrowRange.from, tomorrowRange.to).catch(() => null),
     ]);
     const statusOf = new Map((journey?.leads ?? []).map((lead) => [lead.id, lead.status]));
     const noShows = recent
@@ -80,6 +85,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         conversations: inbox ? summarizeConversations(inbox[0], now, slaMinutes) : null,
         appointments: appointments ? todaysAppointments(appointments) : null,
         agendaConfigured: scheduling.provider !== 'none',
+        tomorrow: tomorrow ? tomorrowReminders(tomorrow) : null,
         noShows,
         returnMonths,
         returning,
@@ -87,4 +93,27 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         sources,
         newLeads: sources.reduce((sum, item) => sum + item.count, 0),
     };
+}
+
+/**
+ * "Enviar lembretes de amanhã": sends the reminder of every confirmed
+ * appointment of tomorrow (clinic time zone) that has none yet and was not
+ * confirmed by the contact, even when automatic reminders are off. The same
+ * claim as the scheduler keeps a reminder from going out twice.
+ */
+export async function sendTomorrowReminders(): Promise<{ success: true; sent: number; failed: number } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    const now = Date.now();
+    const settings = await SchedulingService.settings(organizationId);
+    if (settings.provider === 'none') return { success: false, error: 'A agenda não está ligada.' };
+    const today = dayRange(now, settings.timeZone);
+    const tomorrow = dayRange(Date.parse(today.to) + 3_600_000, settings.timeZone);
+    try {
+        const result = await SchedulingService.sendReminders(organizationId, settings, now, tomorrow);
+        revalidatePath('/hoje');
+        revalidatePath('/agenda');
+        return { success: true, ...result };
+    } catch {
+        return { success: false, error: 'Não foi possível enviar os lembretes agora.' };
+    }
 }
