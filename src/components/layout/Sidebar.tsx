@@ -2,42 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-    Bell, Building2, CalendarDays, CircleDollarSign, Contact, FileText, Gauge, Inbox, Kanban, LayoutDashboard,
-    ListChecks, LogOut, MessagesSquare, Package, PieChart, Plug, Receipt, Route, ScrollText, Settings, Sun, Tags, Target, Users, X, Zap,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { LogOut, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
-import { WORKSPACE_NAVIGATION, activeNavHref, brandInitials, type NavIcon, type WorkspaceLayout } from '@/config/workspace';
+import { WORKSPACE_NAVIGATION, activeNavHref, brandInitials, type WorkspaceLayout } from '@/config/workspace';
 
-export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
-    today: Sun,
-    dashboard: LayoutDashboard,
-    conversations: MessagesSquare,
-    journey: Route,
-    agenda: CalendarDays,
-    tasks: ListChecks,
-    indicators: Gauge,
-    settings: Settings,
-    pipeline: Kanban,
-    leads: Users,
-    companies: Building2,
-    contacts: Contact,
-    contracts: ScrollText,
-    sales: CircleDollarSign,
-    orders: Receipt,
-    products: Package,
-    'price-lists': Tags,
-    proposals: FileText,
-    inbox: Inbox,
-    automations: Zap,
-    'service-desk': Bell,
-    reports: PieChart,
-    goals: Target,
-    integrations: Plug,
-};
+import { NAV_ICONS } from './nav-icons';
+
+export { NAV_ICONS };
 
 export interface ShellBrand {
     name: string;

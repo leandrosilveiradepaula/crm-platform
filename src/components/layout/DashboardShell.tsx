@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Sidebar } from './Sidebar';
+import { CareNav } from './CareNav';
 import { Header } from './Header';
 import { MobileTabBar } from './MobileTabBar';
 import type { ShellBrand } from './Sidebar';
@@ -11,6 +12,7 @@ import { WorkspaceLayoutProvider } from '@/components/providers/WorkspaceLayoutP
 export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' } }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand }) {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+    const care = layout === 'care';
 
     // The desktop rail is persistent. The mobile drawer is a modal navigation
     // surface: keyboard users must not reach the obscured workspace.
@@ -61,14 +63,19 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
 
     return (
         <WorkspaceLayoutProvider layout={layout}>
-        <div data-slot="crm-dashboard-shell" className="flex h-dvh overflow-hidden bg-surface-subtle transition-colors">
-            <Sidebar
-                layout={layout}
-                brand={brand}
-                isMobileMenuOpen={isMobileMenuOpen}
-                setIsMobileMenuOpen={setIsMobileMenuOpen}
-                isCollapsed={isSidebarCollapsed}
-            />
+        <div data-slot="crm-dashboard-shell" data-layout={layout}
+            className={`flex h-dvh overflow-hidden transition-colors ${care ? 'bg-[var(--ds-care-canvas)]' : 'bg-surface-subtle'}`}>
+            {care ? (
+                <CareNav brand={brand} isMobileMenuOpen={isMobileMenuOpen} setIsMobileMenuOpen={setIsMobileMenuOpen} />
+            ) : (
+                <Sidebar
+                    layout={layout}
+                    brand={brand}
+                    isMobileMenuOpen={isMobileMenuOpen}
+                    setIsMobileMenuOpen={setIsMobileMenuOpen}
+                    isCollapsed={isSidebarCollapsed}
+                />
+            )}
 
             {isMobileMenuOpen && (
                 <button
@@ -81,14 +88,18 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
             )}
             {/* Inert prevents interaction, not painting. While the mobile drawer
                 is open, confine all workspace z-index layers below it. */}
-            <main inert={isMobileMenuOpen} className={`flex-1 flex min-w-0 flex-col overflow-hidden w-full relative ${isMobileMenuOpen ? 'isolate' : ''}`}>
+            <main inert={isMobileMenuOpen} className={`flex-1 flex min-w-0 flex-col overflow-hidden w-full relative ${isMobileMenuOpen ? 'isolate' : ''} ${care ? 'lg:py-2 lg:pr-2' : ''}`}>
                 <Header
                     layout={layout}
+                    brand={brand}
                     isMobileMenuOpen={isMobileMenuOpen}
                     isSidebarCollapsed={isSidebarCollapsed}
                     onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
                 />
-                <div className="flex-1 overflow-auto px-3 pb-24 sm:px-4 lg:px-6 lg:pb-6 w-full">
+                {/* Care: the page sits on one rounded sheet over the canvas, so the
+                    light rail and the content read as two planes. */}
+                <div data-slot={care ? 'crm-care-sheet' : undefined}
+                    className={`flex-1 overflow-auto px-3 pb-24 sm:px-4 lg:px-6 lg:pb-6 w-full ${care ? 'ds-care-sheet lg:rounded-[var(--ds-care-sheet-radius)] lg:border lg:border-border lg:shadow-[var(--shadow-panel)]' : ''}`}>
                     <div className="app-content">{children}</div>
                 </div>
                 <MobileTabBar layout={layout} isMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />

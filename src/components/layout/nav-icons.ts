@@ -1,0 +1,33 @@
+import {
+    Bell, Building2, CalendarDays, CircleDollarSign, Contact, FileText, Gauge, Inbox, Kanban, LayoutDashboard, ListChecks, MessagesSquare, Package, PieChart, Plug, Receipt, Route, ScrollText, Settings, Sun, Tags, Target, Users, Zap,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { NavIcon } from '@/config/workspace';
+
+/** One icon per menu destination; shared by the menus and the page headers, free of auth or data imports. */
+export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
+    today: Sun,
+    dashboard: LayoutDashboard,
+    conversations: MessagesSquare,
+    journey: Route,
+    agenda: CalendarDays,
+    tasks: ListChecks,
+    indicators: Gauge,
+    settings: Settings,
+    pipeline: Kanban,
+    leads: Users,
+    companies: Building2,
+    contacts: Contact,
+    contracts: ScrollText,
+    sales: CircleDollarSign,
+    orders: Receipt,
+    products: Package,
+    'price-lists': Tags,
+    proposals: FileText,
+    inbox: Inbox,
+    automations: Zap,
+    'service-desk': Bell,
+    reports: PieChart,
+    goals: Target,
+    integrations: Plug,
+};

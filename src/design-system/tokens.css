@@ -163,10 +163,10 @@
   --shadow-float: var(--ds-base-shadow-float);
   --ds-base-content-max-width: 110rem;
   --content-max-width: var(--ds-base-content-max-width);
-  --ds-base-background: oklch(0.975 0.004 165);
+  --ds-base-background: oklch(0.985 0.002 250);
   --background: var(--ds-base-background);
   /* Neutral with a slight green bias toward the default brand color */
-  --ds-base-foreground: oklch(0.22 0.02 170);
+  --ds-base-foreground: oklch(0.255 0.02 255);
   --foreground: var(--ds-base-foreground);
   --ds-base-card: oklch(1 0 0);
   --card: var(--ds-base-card);
@@ -174,30 +174,30 @@
   --surface: var(--ds-base-surface);
   --ds-base-surface-raised: oklch(1 0 0);
   --surface-raised: var(--ds-base-surface-raised);
-  --ds-base-surface-subtle: oklch(0.955 0.006 165);
+  --ds-base-surface-subtle: oklch(0.965 0.005 250);
   --surface-subtle: var(--ds-base-surface-subtle);
-  --ds-base-card-foreground: oklch(0.22 0.02 170);
+  --ds-base-card-foreground: oklch(0.255 0.02 255);
   --card-foreground: var(--ds-base-card-foreground);
   --ds-base-popover: oklch(1 0 0);
   --popover: var(--ds-base-popover);
-  --ds-base-popover-foreground: oklch(0.22 0.02 170);
+  --ds-base-popover-foreground: oklch(0.255 0.02 255);
   --popover-foreground: var(--ds-base-popover-foreground);
   --ds-base-primary: oklch(0.47 0.075 175);
   --primary: var(--ds-base-primary);
   /* Brand color: preset per organization, see [data-brand-color] below */
   --ds-base-primary-foreground: oklch(0.985 0 0);
   --primary-foreground: var(--ds-base-primary-foreground);
-  --ds-base-secondary: oklch(0.945 0.012 170);
+  --ds-base-secondary: oklch(0.955 0.007 250);
   --secondary: var(--ds-base-secondary);
-  --ds-base-secondary-foreground: oklch(0.25 0.02 170);
+  --ds-base-secondary-foreground: oklch(0.28 0.02 255);
   --secondary-foreground: var(--ds-base-secondary-foreground);
-  --ds-base-muted: oklch(0.945 0.012 170);
+  --ds-base-muted: oklch(0.955 0.007 250);
   --muted: var(--ds-base-muted);
-  --ds-base-muted-foreground: oklch(0.46 0.02 170);
+  --ds-base-muted-foreground: oklch(0.5 0.02 255);
   --muted-foreground: var(--ds-base-muted-foreground);
-  --ds-base-accent: oklch(0.945 0.012 170);
+  --ds-base-accent: oklch(0.955 0.007 250);
   --accent: var(--ds-base-accent);
-  --ds-base-accent-foreground: oklch(0.25 0.02 170);
+  --ds-base-accent-foreground: oklch(0.28 0.02 255);
   --accent-foreground: var(--ds-base-accent-foreground);
   --ds-base-destructive: oklch(0.577 0.245 27.325);
   --destructive: var(--ds-base-destructive);
@@ -229,9 +229,9 @@
   --destructive-subtle: var(--ds-base-destructive-subtle);
   --ds-base-info-foreground: oklch(0.985 0 0);
   --info-foreground: var(--ds-base-info-foreground);
-  --ds-base-border: oklch(0.9 0.01 165);
+  --ds-base-border: oklch(0.918 0.007 250);
   --border: var(--ds-base-border);
-  --ds-base-input: oklch(0.88 0.012 165);
+  --ds-base-input: oklch(0.885 0.01 250);
   --input: var(--ds-base-input);
   --ds-base-ring: oklch(0.47 0.075 175);
   --ring: var(--ds-base-ring);
@@ -289,6 +289,10 @@
   --ds-root-font-size: 16px;
   /* Shared shell and operating workspace geometry. */
   --ds-nav-rail-width: 4.5rem;
+  /* Service layout: narrow light rail, canvas behind one rounded content sheet. */
+  --ds-care-rail-width: 5.5rem;
+  --ds-care-sheet-radius: 1rem;
+  --ds-care-canvas: var(--surface-subtle);
   --ds-nav-expanded-width: 15.5rem;
   --ds-nav-target-size: 2.5rem;
   --ds-nav-icon-size: 1.25rem;
@@ -403,7 +407,7 @@
   --ds-type-page-title-size: 1.5rem;
   --ds-type-page-title-leading: 1.25;
   --ds-type-page-title-weight: 600;
-  --ds-type-section-title-size: 1.125rem;
+  --ds-type-section-title-size: 1.0625rem;
   --ds-type-section-title-leading: 1.4;
   --ds-type-section-title-weight: 600;
   --ds-type-body-size: 0.875rem;
@@ -455,37 +459,37 @@
 }
 
 .dark {
-  --ds-base-background: oklch(0.17 0.008 170);
+  --ds-base-background: oklch(0.17 0.008 255);
   --background: var(--ds-base-background);
-  --ds-base-foreground: oklch(0.95 0.008 170);
+  --ds-base-foreground: oklch(0.95 0.006 255);
   --foreground: var(--ds-base-foreground);
-  --ds-base-card: oklch(0.21 0.01 170);
+  --ds-base-card: oklch(0.205 0.01 255);
   --card: var(--ds-base-card);
-  --ds-base-surface: oklch(0.21 0.01 170);
+  --ds-base-surface: oklch(0.205 0.01 255);
   --surface: var(--ds-base-surface);
-  --ds-base-surface-raised: oklch(0.24 0.012 170);
+  --ds-base-surface-raised: oklch(0.235 0.012 255);
   --surface-raised: var(--ds-base-surface-raised);
-  --ds-base-surface-subtle: oklch(0.19 0.009 170);
+  --ds-base-surface-subtle: oklch(0.19 0.009 255);
   --surface-subtle: var(--ds-base-surface-subtle);
-  --ds-base-card-foreground: oklch(0.95 0.008 170);
+  --ds-base-card-foreground: oklch(0.95 0.006 255);
   --card-foreground: var(--ds-base-card-foreground);
-  --ds-base-popover: oklch(0.21 0.01 170);
+  --ds-base-popover: oklch(0.205 0.01 255);
   --popover: var(--ds-base-popover);
-  --ds-base-popover-foreground: oklch(0.95 0.008 170);
+  --ds-base-popover-foreground: oklch(0.95 0.006 255);
   --popover-foreground: var(--ds-base-popover-foreground);
   --ds-base-primary: oklch(0.76 0.1 172);
   --primary: var(--ds-base-primary);
   --ds-base-primary-foreground: oklch(0.2 0.03 175);
   --primary-foreground: var(--ds-base-primary-foreground);
-  --ds-base-secondary: oklch(0.27 0.012 170);
+  --ds-base-secondary: oklch(0.265 0.012 255);
   --secondary: var(--ds-base-secondary);
   --ds-base-secondary-foreground: oklch(0.985 0 0);
   --secondary-foreground: var(--ds-base-secondary-foreground);
-  --ds-base-muted: oklch(0.27 0.012 170);
+  --ds-base-muted: oklch(0.265 0.012 255);
   --muted: var(--ds-base-muted);
-  --ds-base-muted-foreground: oklch(0.72 0.015 170);
+  --ds-base-muted-foreground: oklch(0.72 0.015 255);
   --muted-foreground: var(--ds-base-muted-foreground);
-  --ds-base-accent: oklch(0.27 0.012 170);
+  --ds-base-accent: oklch(0.265 0.012 255);
   --accent: var(--ds-base-accent);
   --ds-base-accent-foreground: oklch(0.985 0 0);
   --accent-foreground: var(--ds-base-accent-foreground);
@@ -939,4 +943,22 @@
   --ds-base-primary-foreground: oklch(0.2 0.04 264);
   --ds-base-sidebar: oklch(0.15 0.03 264); --ds-base-sidebar-accent: oklch(0.26 0.05 264);
   --ds-base-sidebar-primary: oklch(0.74 0.12 264); --ds-base-sidebar-ring: oklch(0.74 0.12 264);
+}
+
+/* Service layout content sheet: everything that paints the page background
+ * (sticky page headers, toolbars) becomes the sheet color, so the content
+ * reads as one surface over the canvas in both themes. */
+.ds-care-sheet {
+  --background: var(--card);
+  background-color: var(--card);
+}
+.dark [data-slot="crm-dashboard-shell"][data-layout="care"] { --ds-care-canvas: oklch(0.15 0.008 255); }
+/* Service layout page titles are quieter: the icon tile carries the weight. */
+.ds-care-page-title {
+  font-size: var(--ds-type-care-page-title-size, 1.25rem);
+  line-height: 1.3;
+}
+/* Names under the rail icons: small, but at least 11px. */
+@media (min-width: 1024px) {
+  .ds-care-nav-label { font-size: var(--ds-type-care-nav-label-size, max(11px, 0.72rem)); line-height: 1.25; }
 }
