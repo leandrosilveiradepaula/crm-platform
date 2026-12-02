@@ -8,11 +8,12 @@ import { Bot, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, Chev
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { markAppointmentAttendance, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { markAppointmentAttendance, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import {
-    AGENDA_WEEKDAY_SHORT, agendaDays, agendaItems, agendaWeekLabel, agendaWeekStart, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
-    type AgendaItem,
+    AGENDA_WEEKDAY_SHORT, agendaDays, agendaItems, agendaWeekLabel, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
+    type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
 import { APPOINTMENT_ATTENDANCE_LABELS, DEFAULT_SCHEDULING_SETTINGS, canMarkAttendance, formatSlotHour, type AppointmentAttendance, type SchedulingSettings } from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
@@ -162,7 +163,80 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                     onChanged={() => router.refresh()}
                 />
             )}
+            <WaitlistPanel week={week} settings={settings} days={days} appointments={appointments} now={now} onChanged={() => router.refresh()} />
         </>
+    );
+}
+
+/** Who waits for an earlier time and the first free time of this week that fits each one. */
+function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
+    week: AgendaWeek; settings: SchedulingSettings; days: AgendaDay[]; appointments: AgendaAppointment[]; now: number; onChanged: () => void;
+}) {
+    const [booking, setBooking] = useState<WaitlistEntry | null>(null);
+    const [removing, setRemoving] = useState<string | null>(null);
+    const entries = week.waitlist;
+    const fits = useMemo(() => {
+        if (!entries?.length) return new Map<string, FreeWindow>();
+        const windows = days.flatMap((day) => freeWindows(settings, day, appointments, now));
+        return firstFitPerEntry(entries, windows, settings, now);
+    }, [entries, days, settings, appointments, now]);
+    const when = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: settings.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+
+    const remove = async (entry: WaitlistEntry) => {
+        setRemoving(entry.id);
+        const result = await removeWaitlistEntry(entry.id);
+        setRemoving(null);
+        if (!result.success) { toast.error(result.error); return; }
+        toast.success(`${entry.leadName} saiu da lista de espera.`);
+        onChanged();
+    };
+
+    return (
+        <section id="lista-de-espera" aria-labelledby="agenda-waitlist" data-qa-region="agenda-waitlist" className="scroll-mt-20 rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)]">
+            <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pb-3 pt-4">
+                <h2 id="agenda-waitlist" className="ds-type-section-title font-semibold text-foreground">Lista de espera</h2>
+                <span className="ds-type-label text-muted-foreground">{entries ? `${entries.length} ${entries.length === 1 ? 'pessoa' : 'pessoas'} · quem chegou antes aparece primeiro` : ''}</span>
+            </header>
+            {entries === null ? (
+                <p className="border-t border-border px-4 py-6 text-center ds-type-body text-muted-foreground">Não foi possível carregar a lista de espera agora.</p>
+            ) : entries.length === 0 ? (
+                <p className="border-t border-border px-4 py-6 text-center ds-type-body text-muted-foreground">Ninguém na lista. Para colocar alguém, use Agendar na conversa ou na ficha.</p>
+            ) : (
+                <ul>
+                    {entries.map((entry) => {
+                        const fit = fits.get(entry.id);
+                        return (
+                            <li key={entry.id} className="flex flex-col gap-2 border-t border-border px-4 py-3 md:flex-row md:items-center md:justify-between">
+                                <div className="min-w-0 space-y-0.5">
+                                    <Link href={`/leads?lead=${entry.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{entry.leadName}</Link>
+                                    <p className="ds-type-label text-muted-foreground">
+                                        {entry.serviceName || 'Qualquer serviço'} · {entry.professionalName || 'qualquer profissional'}{entry.preference ? ` · ${entry.preference}` : ''}
+                                    </p>
+                                    <p className={`ds-type-label font-medium ${fit ? 'text-success-readable' : 'text-muted-foreground'}`}>
+                                        {fit ? `Cabe: ${when(fit.start)} com ${fit.professionalName}` : 'Nenhum horário livre que sirva nesta semana.'}
+                                    </p>
+                                </div>
+                                <div className="flex shrink-0 gap-2">
+                                    <Button type="button" size="sm" variant={fit ? 'default' : 'outline'} onClick={() => setBooking(entry)}>
+                                        <CalendarClock className="h-4 w-4" /> Agendar
+                                    </Button>
+                                    <Button type="button" size="sm" variant="ghost" disabled={removing === entry.id} onClick={() => void remove(entry)}>Tirar da lista</Button>
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            {booking && (
+                <SchedulingSheet
+                    open
+                    onOpenChange={(open) => { if (!open) { setBooking(null); onChanged(); } }}
+                    target={{ leadId: booking.leadId }}
+                    contactName={booking.leadName}
+                    onChanged={onChanged}
+                />
+            )}
+        </section>
     );
 }
 

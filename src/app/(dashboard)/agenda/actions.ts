@@ -2,6 +2,8 @@
 
 import { requirePermission } from '@/lib/server-authorization';
 import { SchedulingService } from '@/services/SchedulingService';
+import { WaitlistService } from '@/services/WaitlistService';
+import type { WaitlistEntry } from '../../../config/waitlist';
 import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment } from '../../../config/agenda';
 import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings } from '../../../config/scheduling';
 import { revalidatePath } from 'next/cache';
@@ -12,6 +14,8 @@ export interface AgendaWeek {
     settings: Pick<SchedulingSettings, 'provider' | 'timeZone' | 'hours' | 'services' | 'professionals'>;
     /** Confirmed and cancelled appointments that start inside the week; null when the agenda did not answer. */
     appointments: AgendaAppointment[] | null;
+    /** Everyone on the waiting list; null when it did not load. */
+    waitlist: WaitlistEntry[] | null;
 }
 
 /**
@@ -28,12 +32,23 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
     const appointments = settings.provider === 'none' || !range
         ? []
         : await SchedulingService.between(organizationId, range.from, range.to).catch(() => null);
+    const waitlist = settings.provider === 'none' ? [] : await WaitlistService.list(organizationId).catch(() => null);
     return {
         weekStart,
         serverNow: new Date(now).toISOString(),
         settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals },
         appointments,
+        waitlist,
     };
+}
+
+/** Takes someone off the waiting list from the Agenda. */
+export async function removeWaitlistEntry(entryId: string): Promise<{ success: true } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (typeof entryId !== 'string' || !/^[0-9a-f-]{36}$/i.test(entryId)) return { success: false, error: 'Item não encontrado.' };
+    if (!(await WaitlistService.remove(organizationId, entryId))) return { success: false, error: 'Item não encontrado.' };
+    revalidatePath('/agenda');
+    return { success: true };
 }
 
 /**

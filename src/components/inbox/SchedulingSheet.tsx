@@ -2,16 +2,18 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarCheck, CalendarClock, CalendarX, FlaskConical, Loader2, Search } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import type { WaitlistEntry } from '@/config/waitlist';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    bookSlot, cancelAppointment, getScheduling, rescheduleSlot, searchSlots,
+    bookSlot, cancelAppointment, getScheduling, joinWaitlist, leaveWaitlist, rescheduleSlot, searchSlots,
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
-import { formatSlotHour, formatSlotTime, groupSlotsByDay, type AppointmentView, type Slot } from '@/config/scheduling';
+import { formatSlotHour, formatSlotTime, groupSlotsByDay, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -30,6 +32,11 @@ interface SchedulingSheetProps {
  * professional and the free slots of the agenda. Booking always asks the
  * agenda again, so a slot taken meanwhile is refused instead of doubled.
  */
+/** After a time opens: how many people on the waiting list fit it. */
+function announceWaitlist(count: number) {
+    if (count > 0) toast.info(`${count === 1 ? '1 pessoa da lista de espera cabe' : `${count} pessoas da lista de espera cabem`} no horário que abriu. Veja na Agenda.`, { action: { label: 'Abrir agenda', onClick: () => { window.location.href = '/agenda#lista-de-espera'; } } });
+}
+
 export function SchedulingSheet({ open, onOpenChange, ...props }: SchedulingSheetProps) {
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
@@ -119,6 +126,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         const leadMoved = 'leadMoved' in result.data ? Boolean(result.data.leadMoved) : false;
         toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : leadMoved ? 'Agendado. O lead foi para Avaliação agendada.' : 'Agendado.');
         if (result.data.notifyError) toast.error(`O aviso ao contato não foi enviado: ${result.data.notifyError}`);
+        if ('waitlistFits' in result.data) announceWaitlist(result.data.waitlistFits);
         setSelected(null); setSlots(null); setRescheduling(null);
         await reload();
         onChanged({ leadMoved });
@@ -131,6 +139,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         setConfirmCancel(null);
         if (!result.success) { toast.error(result.error); return; }
         toast.success('Agendamento cancelado.');
+        announceWaitlist(result.data.waitlistFits);
         await reload();
         onChanged({ leadMoved: false });
     };
@@ -259,6 +268,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                             )}
                         </section>
                     )}
+
+                    {data && !data.blocked && !movingItem && (
+                        <WaitlistBlock target={target} entry={data.waitlist} serviceId={serviceId} professionalId={professionalId}
+                            services={data.services} professionals={data.professionals} onChanged={() => void reload()} />
+                    )}
                 </div>
 
                 {data && !data.blocked && selected && (
@@ -279,5 +293,66 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                     </footer>
                 )}
         </>
+    );
+}
+
+/** The contact on the waiting list: join with the chosen service and professional, or leave. */
+function WaitlistBlock({ target, entry, serviceId, professionalId, services, professionals, onChanged }: {
+    target: SchedulingTarget; entry: WaitlistEntry | null; serviceId: string; professionalId: string;
+    services: SchedulingServiceItem[]; professionals: SchedulingProfessional[]; onChanged: () => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [preference, setPreference] = useState('');
+    const [busy, setBusy] = useState(false);
+    const serviceName = services.find((item) => item.id === serviceId)?.name ?? null;
+    const professionalName = professionals.find((item) => item.id === professionalId)?.name ?? null;
+
+    const join = async () => {
+        setBusy(true);
+        const result = await joinWaitlist(target, { serviceId: serviceId || null, professionalId: professionalId || null, preference });
+        setBusy(false);
+        if (!result.success) { toast.error(result.error); return; }
+        toast.success('Na lista de espera. Quando abrir um horário que sirva, a Agenda mostra.');
+        setOpen(false); setPreference('');
+        onChanged();
+    };
+    const leave = async () => {
+        setBusy(true);
+        const result = await leaveWaitlist(target);
+        setBusy(false);
+        if (!result.success) { toast.error(result.error); return; }
+        toast.success('Saiu da lista de espera.');
+        onChanged();
+    };
+
+    return (
+        <section aria-labelledby="scheduling-waitlist" className="space-y-2 rounded-[var(--radius-control)] border border-dashed border-border p-3">
+            <h3 id="scheduling-waitlist" className="flex items-center gap-1.5 ds-type-label font-semibold text-foreground"><ListPlus aria-hidden="true" className="h-4 w-4" /> Lista de espera</h3>
+            {entry ? (
+                <>
+                    <p className="ds-type-label text-foreground">
+                        Na lista desde {new Date(entry.createdAt).toLocaleDateString('pt-BR')}: {entry.serviceName || 'qualquer serviço'}, {entry.professionalName || 'qualquer profissional'}
+                        {entry.preference ? ` · ${entry.preference}` : ''}.
+                    </p>
+                    <p className="ds-type-label text-muted-foreground">Sai da lista sozinha quando agendar.</p>
+                    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void leave()}>Tirar da lista</Button>
+                </>
+            ) : open ? (
+                <>
+                    <p className="ds-type-label text-muted-foreground">Para {serviceName || 'qualquer serviço'}, com {professionalName || 'qualquer profissional'} (escolhidos acima).</p>
+                    <label htmlFor="waitlist-preference" className="sr-only">Preferência de horário</label>
+                    <Input id="waitlist-preference" value={preference} maxLength={300} placeholder="Preferência, ex.: manhãs, só sexta" onChange={(event) => setPreference(event.target.value)} />
+                    <div className="flex gap-2">
+                        <Button type="button" size="sm" disabled={busy} onClick={() => void join()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListPlus className="h-4 w-4" />} Colocar na lista</Button>
+                        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>Cancelar</Button>
+                    </div>
+                </>
+            ) : (
+                <>
+                    <p className="ds-type-label text-muted-foreground">Nenhum horário serve? Coloque na lista de espera; quando um horário abrir, a Agenda mostra quem cabe.</p>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><ListPlus className="h-4 w-4" /> Colocar na lista de espera</Button>
+                </>
+            )}
+        </section>
     );
 }

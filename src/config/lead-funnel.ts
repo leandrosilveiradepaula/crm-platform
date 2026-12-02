@@ -148,6 +148,8 @@ export interface LeadFunnelSettings {
     contactModel?: LeadContactModel | string | null;
     /** Days without an answer from the contact before the lead leaves the journey; absent = rule off. */
     inactivityDays?: number | string | null;
+    /** Months after discharge before the person shows in "Quem pode voltar"; 0 = off, absent = default. */
+    returnMonths?: number | string | null;
 }
 
 export interface StoredLeadFunnelSettings {
@@ -155,12 +157,16 @@ export interface StoredLeadFunnelSettings {
     labels: Record<string, string>;
     contactModel?: LeadContactModel;
     inactivityDays?: number;
+    returnMonths?: number;
 }
 
 /** Choices for the "no answer" rule, in days. */
 export const LEAD_INACTIVITY_DAY_OPTIONS = [2, 3, 5, 7, 10, 14, 21, 30] as const;
 /** Exit reason the "no answer" rule records, when the funnel offers it. */
 export const LEAD_LOSS_REASON_NO_ANSWER = 'Sem resposta' as const;
+/** Choices for "Quem pode voltar", in months after discharge. */
+export const LEAD_RETURN_MONTH_OPTIONS = [1, 2, 3, 6, 12] as const;
+export const DEFAULT_LEAD_RETURN_MONTHS = 3;
 
 export interface LeadFunnel {
     preset: LeadFunnelPresetId;
@@ -169,6 +175,8 @@ export interface LeadFunnel {
     lossReasons: readonly string[];
     /** Days without an answer before the lead leaves the journey; null = rule off. */
     inactivityDays: number | null;
+    /** Months after discharge before the person can be invited back; null = off. */
+    returnMonths: number | null;
 }
 
 const isPresetId = (value: unknown): value is LeadFunnelPresetId =>
@@ -201,15 +209,20 @@ export function sanitizeLeadFunnelSettings(input: unknown): StoredLeadFunnelSett
     }
     const days = Number(raw.inactivityDays);
     if ((LEAD_INACTIVITY_DAY_OPTIONS as readonly number[]).includes(days)) stored.inactivityDays = days;
+    if (raw.returnMonths !== undefined && raw.returnMonths !== null && raw.returnMonths !== '') {
+        const months = Number(raw.returnMonths);
+        if (months === 0 || (LEAD_RETURN_MONTH_OPTIONS as readonly number[]).includes(months)) stored.returnMonths = months;
+    }
     return stored;
 }
 
 export function resolveLeadFunnel(settings?: unknown): LeadFunnel {
-    const { preset, labels, contactModel, inactivityDays } = sanitizeLeadFunnelSettings(settings);
+    const { preset, labels, contactModel, inactivityDays, returnMonths } = sanitizeLeadFunnelSettings(settings);
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
     const stages = definition.stages.map((stage) =>
         Object.freeze({ ...stage, label: labels[stage.key] || stage.label }));
-    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons, inactivityDays: inactivityDays ?? null });
+    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons, inactivityDays: inactivityDays ?? null,
+        returnMonths: returnMonths === 0 ? null : returnMonths ?? DEFAULT_LEAD_RETURN_MONTHS });
 }
 
 export const DEFAULT_LEAD_FUNNEL: LeadFunnel = resolveLeadFunnel(null);

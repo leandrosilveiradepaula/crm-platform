@@ -2,24 +2,26 @@
 
 import { useEffect, useState } from 'react';
 import {
-    CalendarCheck, CalendarClock, CheckCircle2, ExternalLink, Send, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, Phone,
+    CalendarCheck, CalendarClock, CheckCircle2, ExternalLink, Send, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, MoreHorizontal, Phone, Bot, CalendarX, StickyNote, UserX,
     Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, X, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
-import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadEvents, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
+import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
-import { describeLeadEvent, leadEventActorLabel, type LeadEvent, type LeadMember } from '@/config/lead-journey';
-import { leadStageKeyFor, leadStageKind, leadStageLabel, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
+import type { LeadMember } from '@/config/lead-journey';
+import { leadStageKeyFor, leadStageKind, type LeadFunnel, type LeadStageTone } from '@/config/lead-funnel';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { whatsappDigits } from '@/utils/whatsapp';
+import { LEAD_TIMELINE_GROUP_LABELS, type LeadTimelineEntry, type LeadTimelineGroup, type LeadTimelineIcon } from '@/config/lead-timeline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 const TONE_DOT: Record<LeadStageTone, string> = {
     new: 'bg-primary',
@@ -122,61 +124,75 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
 
     return (
         <div className="flex h-full min-h-0 flex-col">
-            <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
-                <label htmlFor="lead-drawer-stage" className="sr-only">Etapa do lead</label>
-                <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1">
-                    <span aria-hidden="true" className={`size-2.5 rounded-full ${TONE_DOT[stage.tone]}`} />
-                    <select
-                        id="lead-drawer-stage"
-                        value={stageKey}
-                        onChange={(event) => onMove(lead.id, event.target.value)}
-                        className="focus-ring bg-transparent ds-type-body font-medium text-foreground"
-                    >
-                        {funnel.stages.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-                    </select>
+            <header className="space-y-2 border-b border-border px-4 py-3">
+                <div className="flex items-center gap-2">
+                    <label htmlFor="lead-drawer-stage" className="sr-only">Etapa do lead</label>
+                    <div className="flex min-w-0 items-center gap-2 rounded-full border border-border bg-card px-3 py-1">
+                        <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${TONE_DOT[stage.tone]}`} />
+                        <select
+                            id="lead-drawer-stage"
+                            value={stageKey}
+                            onChange={(event) => onMove(lead.id, event.target.value)}
+                            className="focus-ring min-w-0 bg-transparent ds-type-body font-medium text-foreground"
+                        >
+                            {funnel.stages.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                        </select>
+                    </div>
+                    <div className="ml-auto flex items-center gap-1">
+                        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Editar lead" onClick={() => onEdit(lead)}>
+                            <Edit className="h-4 w-4" />
+                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Mais ações do lead">
+                                    <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-56">
+                                {wonStage && stageKey !== wonStage.key && (
+                                    <DropdownMenuItem onSelect={() => onMove(lead.id, wonStage.key)}>
+                                        <Trophy className="h-4 w-4" /> Marcar como {wonStage.label.toLowerCase()}
+                                    </DropdownMenuItem>
+                                )}
+                                {lostStage && stageKey !== lostStage.key && (
+                                    <DropdownMenuItem onSelect={() => onMove(lead.id, lostStage.key)}>
+                                        <XCircle className="h-4 w-4" /> Marcar como {lostStage.label.toLowerCase()}
+                                    </DropdownMenuItem>
+                                )}
+                                {whatsapp && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem asChild>
+                                            <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">
+                                                <ExternalLink className="h-4 w-4" /> Abrir no WhatsApp do aparelho
+                                            </a>
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Fechar ficha do lead" onClick={onClose}>
+                            <X className="h-4 w-4" />
+                        </Button>
+                    </div>
                 </div>
-                <div className="ml-auto flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {conversationId ? (
-                        <Button asChild variant="outline" size="sm">
+                        <Button asChild variant="outline" size="sm" className="flex-1 sm:flex-none">
                             <Link href={`/atendimento?conversa=${conversationId}`}>
                                 <MessageCircle className="h-4 w-4" /> Ver conversa
                             </Link>
                         </Button>
-                    ) : whatsapp && (
-                        <>
-                            {can('leads:edit') && (
-                                <Button variant="outline" size="sm" onClick={() => setConfirmSend(true)} disabled={sending}>
-                                    <Send className="h-4 w-4" /> Enviar WhatsApp
-                                </Button>
-                            )}
-                            <Button asChild variant="ghost" size="icon" className="h-8 w-8">
-                                <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" aria-label="Abrir no WhatsApp do aparelho">
-                                    <ExternalLink className="h-4 w-4" />
-                                </a>
-                            </Button>
-                        </>
+                    ) : whatsapp && can('leads:edit') && (
+                        <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => setConfirmSend(true)} disabled={sending}>
+                            <Send className="h-4 w-4" /> Enviar WhatsApp
+                        </Button>
                     )}
                     {can('leads:edit') && (
-                        <Button variant="outline" size="sm" onClick={() => setScheduling(true)}>
+                        <Button size="sm" className="flex-1 sm:flex-none" onClick={() => setScheduling(true)}>
                             <CalendarCheck className="h-4 w-4" /> Agendar
                         </Button>
                     )}
-                    {lostStage && stageKey !== lostStage.key && (
-                        <Button variant="outline" size="sm" onClick={() => onMove(lead.id, lostStage.key)}>
-                            <XCircle className="h-4 w-4" /> Marcar como {lostStage.label.toLowerCase()}
-                        </Button>
-                    )}
-                    {wonStage && stageKey !== wonStage.key && (
-                        <Button size="sm" onClick={() => onMove(lead.id, wonStage.key)}>
-                            <Trophy className="h-4 w-4" /> Marcar como {wonStage.label.toLowerCase()}
-                        </Button>
-                    )}
-                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Editar lead" onClick={() => onEdit(lead)}>
-                        <Edit className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Fechar ficha do lead" onClick={onClose}>
-                        <X className="h-4 w-4" />
-                    </Button>
                 </div>
             </header>
             {confirmSend && (
@@ -261,7 +277,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                             <TabsTrigger value="tasks">Tarefas</TabsTrigger>
                             <TabsTrigger value="notes">Notas</TabsTrigger>
                         </TabsList>
-                        <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} funnel={funnel} version={historyVersion + ownerVersion} /></TabsContent>
+                        <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} version={historyVersion + ownerVersion} /></TabsContent>
                         <TabsContent value="tasks" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadTasks leadId={lead.id} /></TabsContent>
                         <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadNotes lead={lead} onSaved={onNotesSaved} /></TabsContent>
                     </Tabs>
@@ -405,52 +421,70 @@ function PrivacySection({ lead, name, onErased }: { lead: Lead; name: string; on
     );
 }
 
-const EVENT_ICON: Record<LeadEvent['kind'], typeof Flag> = { created: Flag, stage: Sparkles, owner: User, converted: Trophy };
+const TIMELINE_ICON: Record<LeadTimelineIcon, typeof Flag> = {
+    created: Flag, stage: Sparkles, owner: User, converted: Trophy,
+    booked: CalendarCheck, rescheduled: CalendarClock, cancelled: CalendarX, attended: CheckCircle2, no_show: UserX,
+    contact: MessageCircle, team: Send, agent: Bot, note: StickyNote,
+};
+const TIMELINE_TONE: Partial<Record<LeadTimelineIcon, string>> = { attended: 'text-success-readable', no_show: 'text-destructive-readable', cancelled: 'text-destructive-readable' };
 
-/** Journey history recorded by the server (creation, stage, owner, conversion). */
-function LeadHistory({ lead, funnel, version }: { lead: Lead; funnel: LeadFunnel; version: number }) {
-    const [events, setEvents] = useState<LeadEvent[] | null>(null);
+/** Everything that happened with the lead in one list: journey, agenda and conversation. */
+function LeadHistory({ lead, version }: { lead: Lead; version: number }) {
+    const [timeline, setTimeline] = useState<{ entries: LeadTimelineEntry[]; partial: boolean } | null>(null);
+    const [group, setGroup] = useState<LeadTimelineGroup | 'all'>('all');
     useEffect(() => {
         let active = true;
-        getLeadEvents(lead.id)
-            .then((rows) => { if (active) setEvents(rows); })
-            .catch(() => { if (active) { setEvents([]); toast.error('Não foi possível carregar o histórico.'); } });
+        getLeadTimeline(lead.id)
+            .then((result) => { if (active) setTimeline(result); })
+            .catch(() => { if (active) { setTimeline({ entries: [], partial: true }); toast.error('Não foi possível carregar o histórico.'); } });
         return () => { active = false; };
     }, [lead.id, version]);
 
-    if (events === null) return <p className="ds-type-label text-muted-foreground">Carregando histórico…</p>;
-    const label = (status: string | null) => (status ? leadStageLabel(funnel, status) : '—');
-    const hasCreated = events.some((event) => event.kind === 'created');
+    if (timeline === null) return <p className="ds-type-label text-muted-foreground">Carregando histórico…</p>;
+    const shown = group === 'all' ? timeline.entries : timeline.entries.filter((entry) => entry.group === group);
+    const hasCreated = timeline.entries.some((entry) => entry.icon === 'created');
+    const counts = (key: LeadTimelineGroup | 'all') => (key === 'all' ? timeline.entries.length : timeline.entries.filter((entry) => entry.group === key).length);
     return (
-        <ol className="space-y-4" aria-label="Histórico do lead">
-            {events.map((event) => {
-                const Icon = EVENT_ICON[event.kind] || Flag;
-                return (
-                    <li key={event.id} className="flex gap-3">
+        <div className="space-y-3">
+            <div role="radiogroup" aria-label="Mostrar no histórico" className="flex flex-wrap gap-1">
+                {(['all', 'journey', 'agenda', 'conversation'] as const).map((key) => (
+                    <button key={key} type="button" role="radio" aria-checked={group === key} onClick={() => setGroup(key)}
+                        className={`focus-ring rounded-full px-2.5 py-1 ds-type-label font-semibold ${group === key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
+                        {LEAD_TIMELINE_GROUP_LABELS[key]} <span className="tabular-nums opacity-70">{counts(key)}</span>
+                    </button>
+                ))}
+            </div>
+            {timeline.partial && <p role="status" className="ds-type-label text-muted-foreground">Parte do histórico não carregou agora.</p>}
+            <ol className="space-y-4" aria-label="Histórico do lead">
+                {shown.map((entry) => {
+                    const Icon = TIMELINE_ICON[entry.icon] || Flag;
+                    return (
+                        <li key={entry.id} className="flex gap-3">
+                            <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+                                <Icon aria-hidden="true" className={`h-3.5 w-3.5 ${TIMELINE_TONE[entry.icon] || 'text-muted-foreground'}`} />
+                            </span>
+                            <div className="min-w-0">
+                                <p className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{entry.title}</p>
+                                {entry.detail && <p className={`ds-type-label text-foreground [overflow-wrap:anywhere] ${entry.group === 'conversation' ? 'italic' : ''}`}>{entry.detail}</p>}
+                                <p className="ds-type-label text-muted-foreground">{entry.actor ? `${entry.actor} · ` : ''}{formatDate(entry.at, true)}</p>
+                            </div>
+                        </li>
+                    );
+                })}
+                {!hasCreated && (group === 'all' || group === 'journey') && (
+                    <li className="flex gap-3">
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-                            <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                            <Flag aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
                         </span>
                         <div className="min-w-0">
-                            <p className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{describeLeadEvent(event, label)}</p>
-                            {event.lostReason && <p className="ds-type-label text-foreground">Motivo: {event.lostReason}</p>}
-                            <p className="ds-type-label text-muted-foreground">{leadEventActorLabel(event)} · {formatDate(event.createdAt, true)}</p>
+                            <p className="ds-type-body font-medium text-foreground">Lead criado</p>
+                            <p className="ds-type-label text-muted-foreground">{lead.source ? `Origem: ${lead.source} · ` : ''}{formatDate(lead.created_at, true)}</p>
                         </div>
                     </li>
-                );
-            })}
-            {!hasCreated && (
-                <li className="flex gap-3">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-                        <Flag aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-                    </span>
-                    <div className="min-w-0">
-                        <p className="ds-type-body font-medium text-foreground">Lead criado</p>
-                        <p className="ds-type-label text-muted-foreground">{lead.source ? `Origem: ${lead.source} · ` : ''}{formatDate(lead.created_at, true)}</p>
-                        {events.length === 0 && <p className="ds-type-label text-muted-foreground">As mudanças de etapa passam a aparecer aqui.</p>}
-                    </div>
-                </li>
-            )}
-        </ol>
+                )}
+                {shown.length === 0 && hasCreated && <li className="ds-type-label text-muted-foreground">Nada aqui ainda.</li>}
+            </ol>
+        </div>
     );
 }
 

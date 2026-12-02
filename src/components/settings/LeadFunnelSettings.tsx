@@ -16,6 +16,8 @@ import {
     LEAD_CONTACT_MODEL_LABELS,
     LEAD_FUNNEL_PRESETS,
     LEAD_INACTIVITY_DAY_OPTIONS,
+    LEAD_RETURN_MONTH_OPTIONS,
+    DEFAULT_LEAD_RETURN_MONTHS,
     LEAD_FUNNEL_PRESET_DEFINITIONS,
     LEAD_STAGE_LABEL_MAX_LENGTH,
     sanitizeLeadFunnelSettings,
@@ -38,6 +40,8 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     // "No answer" rule: '' = off.
     const [inactivityDays, setInactivityDays] = useState<string>(initial.inactivityDays ? String(initial.inactivityDays) : '');
     const [running, setRunning] = useState(false);
+    // "Quem pode voltar": '0' = off; absent = default months.
+    const [returnMonths, setReturnMonths] = useState<string>(String(initial.returnMonths ?? DEFAULT_LEAD_RETURN_MONTHS));
 
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
     const customized = useMemo(() => sanitizeLeadFunnelSettings({ preset, labels }).labels, [preset, labels]);
@@ -45,7 +49,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     const handleSave = async () => {
         setSaving(true);
         try {
-            const result = await saveLeadFunnelSettings({ preset, labels, contactModel, inactivityDays: inactivityDays ? Number(inactivityDays) : null });
+            const result = await saveLeadFunnelSettings({ preset, labels, contactModel, inactivityDays: inactivityDays ? Number(inactivityDays) : null, returnMonths: Number(returnMonths) });
             if (result.success) {
                 toast.success('Funil de leads atualizado!');
                 router.refresh();
@@ -189,6 +193,27 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                     Aplicar a regra agora
                 </Button>
             </div>
+
+            {definition.stages.some((stage) => stage.kind === 'closed') && (
+                <div className="space-y-2 md:max-w-xl">
+                    <Label htmlFor="lead-return-months" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Quem pode voltar</Label>
+                    <ThemeSelect
+                        id="lead-return-months"
+                        value={returnMonths}
+                        disabled={!canEdit}
+                        onChange={(e) => setReturnMonths(e.target.value)}
+                        aria-describedby="lead-return-help"
+                    >
+                        <option value="0">Desligado</option>
+                        {LEAD_RETURN_MONTH_OPTIONS.map((months) => (
+                            <option key={months} value={String(months)}>{months} {months === 1 ? 'mês' : 'meses'} depois da alta</option>
+                        ))}
+                    </ThemeSelect>
+                    <p id="lead-return-help" className="text-metadata-ui text-muted-foreground">
+                        A tela Hoje lista quem está em {(() => { const closed = definition.stages.find((stage) => stage.kind === 'closed'); return closed ? labels[closed.key]?.trim() || closed.label : ''; })()} há esse tempo e quem está em uma etapa de reativação, para a equipe convidar de volta. Quem já tem horário marcado não aparece.
+                    </p>
+                </div>
+            )}
 
             <div className="flex justify-end pt-2">
                 <Button onClick={handleSave} disabled={saving || !canEdit} size="lg">

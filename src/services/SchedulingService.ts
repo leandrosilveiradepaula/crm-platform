@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
+import type { LeadTimelineAppointment } from '@/config/lead-timeline';
+import { WaitlistService } from './WaitlistService';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -148,6 +150,7 @@ export class SchedulingService {
         }
         const appointment = view(row as AppointmentRow);
         const leadMoved = await SchedulingService.moveLead(organizationId, lead as { id: string; status: string }, input.actor);
+        await WaitlistService.markBooked(organizationId, input.leadId).catch(() => undefined);
         // The booked service fills the lead's interest when nobody set one.
         await supabase.from('leads').update({ interest: slot.serviceName })
             .eq('id', input.leadId).eq('organization_id', organizationId).or('interest.is.null,interest.eq.');
@@ -183,6 +186,16 @@ export class SchedulingService {
             .eq('organization_id', organizationId).eq('lead_id', leadId).order('starts_at', { ascending: false }).limit(50);
         if (error) throw new Error('Não foi possível carregar os agendamentos.');
         return ((data || []) as AppointmentRow[]).map(view);
+    }
+
+    /** Every appointment of one lead with its dates, for the lead's timeline. */
+    static async historyForLead(organizationId: string, leadId: string): Promise<LeadTimelineAppointment[]> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments')
+            .select('id,service_name,professional_name,starts_at,status,booked_by_type,created_at,cancelled_at,attendance,attendance_at,rescheduled_from')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: false }).limit(100);
+        if (error) throw new Error('Não foi possível carregar os agendamentos.');
+        return (data || []) as LeadTimelineAppointment[];
     }
 
     /** Lead and attendance of the appointments of these leads, for the indicators. */

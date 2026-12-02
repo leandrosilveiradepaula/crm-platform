@@ -8,7 +8,7 @@ import { inboxSlaState, type InboxConversation } from './service-inbox';
 import { leadStageKeyFor, type LeadFunnel } from './lead-funnel';
 import { zonedParts, zonedTimeToUtc, type AppointmentView } from './scheduling';
 
-export const TODAY_LIMITS = { waiting: 8, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10 } as const;
+export const TODAY_LIMITS = { waiting: 8, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10, returning: 10 } as const;
 
 export interface WaitingConversation {
     id: string;
@@ -68,7 +68,7 @@ export function todaysAppointments(appointments: TodayAppointment[]): TodayAppoi
     return appointments.filter((item) => item.status === 'confirmed').sort((a, b) => a.start.localeCompare(b.start));
 }
 
-export interface JourneyLeadRow { id: string; status: string; source: string | null; created_at: string }
+export interface JourneyLeadRow { id: string; status: string; source: string | null; created_at: string; contact_name?: string | null; company?: string | null }
 export interface JourneyStageEvent { lead_id: string; created_at: string }
 
 export interface StalledStage { key: string; label: string; total: number; stalled: number }
@@ -143,6 +143,53 @@ export function pendingNoShows(appointments: TodayAppointment[], leadStage: (lea
         });
     }
     return result.sort((a, b) => b.start.localeCompare(a.start));
+}
+
+export interface ReturningLead {
+    leadId: string;
+    leadName: string;
+    /** Stage label, e.g. "Encerrado / alta" or "Reativação autorizada". */
+    stageLabel: string;
+    /** True for the stage where the person authorized a new contact. */
+    authorized: boolean;
+    /** When the person entered the stage (latest stage change, or arrival). */
+    since: string;
+}
+
+/**
+ * People who can be invited back: those discharged ("closed" stage) for
+ * `months` or more, and those in an open stage of the "after" phase (the
+ * person authorized a new contact) for any time. Anyone with an appointment
+ * still ahead is left out. Authorized first, then the longest waiting.
+ */
+export function returningLeads(
+    funnel: LeadFunnel, leads: JourneyLeadRow[], stageEvents: JourneyStageEvent[], now: number, months: number | null,
+    hasUpcoming: (leadId: string) => boolean = () => false,
+): ReturningLead[] {
+    if (!months) return [];
+    const lastMove = new Map<string, number>();
+    for (const event of stageEvents) {
+        const at = Date.parse(event.created_at);
+        if (Number.isFinite(at) && at > (lastMove.get(event.lead_id) ?? -Infinity)) lastMove.set(event.lead_id, at);
+    }
+    const limit = months * 30 * 86_400_000;
+    const result: ReturningLead[] = [];
+    for (const lead of leads) {
+        const key = leadStageKeyFor(funnel, lead.status);
+        const stage = funnel.stages.find((item) => item.key === key);
+        if (!stage) continue;
+        const authorized = stage.kind === 'open' && stage.phase === 'after';
+        if (stage.kind !== 'closed' && !authorized) continue;
+        const since = lastMove.get(lead.id) ?? Date.parse(lead.created_at);
+        if (!Number.isFinite(since)) continue;
+        if (!authorized && now - since < limit) continue;
+        if (hasUpcoming(lead.id)) continue;
+        result.push({
+            leadId: lead.id, leadName: lead.contact_name?.trim() || lead.company?.trim() || 'Contato',
+            stageLabel: stage.label, authorized, since: new Date(since).toISOString(),
+        });
+    }
+    return result.sort((a, b) => Number(b.authorized) - Number(a.authorized) || a.since.localeCompare(b.since));
 }
 
 /** "Bom dia", "Boa tarde" or "Boa noite" for the local hour. */
