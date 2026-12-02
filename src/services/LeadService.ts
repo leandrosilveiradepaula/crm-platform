@@ -16,6 +16,7 @@ export interface LeadDataExport {
     history: unknown[];
     tasks: unknown[];
     appointments: unknown[];
+    waitlist: unknown[];
     teamMessages: unknown[];
     conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
     linked: { deals: number; proposals: number };
@@ -218,6 +219,21 @@ export class LeadService {
      * been in its stage.
      */
     /** The few lead fields the conversation side panel shows, inside the organization. */
+    /** Latest messages of the lead's conversations (team notes included), for the lead's timeline. */
+    static async timelineMessages(organizationId: string, leadId: string, limit: number) {
+        const supabase = createAdminClient();
+        const { data: conversations, error } = await supabase.from('omnichannel_conversations').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).limit(20);
+        if (error) throw new Error('Não foi possível carregar a conversa.');
+        const ids = ((conversations || []) as { id: string }[]).map((row) => row.id);
+        if (!ids.length) return [];
+        const { data, error: messagesError } = await supabase.from('omnichannel_messages').select('id,sender_type,content,created_at')
+            .eq('organization_id', organizationId).in('conversation_id', ids).neq('sender_type', 'system')
+            .order('created_at', { ascending: false }).limit(limit);
+        if (messagesError) throw new Error('Não foi possível carregar a conversa.');
+        return (data || []) as Array<{ id: string; sender_type: string; content: string | null; created_at: string }>;
+    }
+
     static async getLeadProfile(organizationId: string, leadId: string) {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('leads')
@@ -245,9 +261,9 @@ export class LeadService {
     static async getTodayJourneyRows(organizationId: string) {
         const supabase = createAdminClient();
         const page = 1000, cap = 5000;
-        const leads: Array<{ id: string; status: string; source: string | null; created_at: string }> = [];
+        const leads: Array<{ id: string; status: string; source: string | null; created_at: string; contact_name: string | null; company: string | null }> = [];
         for (let from = 0; from < cap; from += page) {
-            const { data, error } = await supabase.from('leads').select('id,status,source,created_at')
+            const { data, error } = await supabase.from('leads').select('id,status,source,created_at,contact_name,company')
                 .eq('organization_id', organizationId).order('created_at', { ascending: false }).range(from, from + page - 1);
             if (error) throw new Error('Não foi possível carregar a jornada.');
             leads.push(...((data || []) as typeof leads));
@@ -308,7 +324,7 @@ export class LeadService {
         if (error || !lead) throw new Error('Lead não encontrado.');
         const { organization_id: _tenant, ...record } = lead as Record<string, unknown>;
 
-        const [events, tasks, appointments, conversations, deals, proposals] = await Promise.all([
+        const [events, tasks, appointments, conversations, deals, proposals, waitlist] = await Promise.all([
             supabase.from('lead_events').select('kind,from_status,to_status,lost_reason,actor_type,created_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
             supabase.from('activities').select('title,status,"dueDate",created_at')
@@ -319,8 +335,10 @@ export class LeadService {
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
             supabase.from('deals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
             supabase.from('proposals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
+            supabase.from('waitlist_entries').select('service_name,professional_name,preference,status,created_at,resolved_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
         ]);
-        if (events.error || tasks.error || appointments.error || conversations.error) throw new Error('Não foi possível reunir os dados do lead.');
+        if (events.error || tasks.error || appointments.error || conversations.error || waitlist.error) throw new Error('Não foi possível reunir os dados do lead.');
 
         const conversationRows = (conversations.data || []) as Array<Record<string, unknown> & { id: string }>;
         const messages: Array<Record<string, unknown> & { conversation_id: string }> = [];
@@ -352,6 +370,7 @@ export class LeadService {
             history: events.data || [],
             tasks: tasks.data || [],
             appointments: appointments.data || [],
+            waitlist: waitlist.data || [],
             teamMessages,
             conversations: conversationRows.map(({ id, ...conversation }) => ({
                 ...conversation,
@@ -388,6 +407,9 @@ export class LeadService {
         const appointments = await supabase.from('appointments').delete()
             .eq('organization_id', organizationId).eq('lead_id', leadId);
         if (appointments.error) throw new Error('Não foi possível excluir os agendamentos do lead.');
+        const waitlist = await supabase.from('waitlist_entries').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (waitlist.error) throw new Error('Não foi possível tirar o lead da lista de espera.');
         const lead = await supabase.from('leads').delete()
             .eq('organization_id', organizationId).eq('id', leadId);
         if (lead.error) throw new Error('Não foi possível excluir o lead.');

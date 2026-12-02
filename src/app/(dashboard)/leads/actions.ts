@@ -8,11 +8,12 @@ import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { SettingsService } from '@/services/SettingsService';
-import { isLeadStageKey, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
+import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
 import { LeadService, type LeadDataExport } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { LEAD_TIMELINE_LIMITS, buildLeadTimeline, type LeadTimelineEntry } from '../../../config/lead-timeline';
 import { lastStageMoves, nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 
 export interface JourneyBoardContext {
@@ -205,6 +206,31 @@ export async function getLeadEvents(leadId: string): Promise<LeadEvent[]> {
     const { organizationId } = await requireSessionContext();
     if (!isId(leadId)) return [];
     return await LeadService.getLeadEvents(organizationId, leadId);
+}
+
+/**
+ * The lead's single timeline: journey events, appointments and the latest
+ * messages. Each part fails on its own; `partial` says something is missing.
+ */
+export async function getLeadTimeline(leadId: string): Promise<{ entries: LeadTimelineEntry[]; partial: boolean }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId)) return { entries: [], partial: false };
+    const [funnelSettings, events, appointments, messages, scheduling] = await Promise.all([
+        SettingsService.getLeadFunnelSettings(organizationId),
+        LeadService.getLeadEvents(organizationId, leadId).catch(() => null),
+        SchedulingService.historyForLead(organizationId, leadId).catch(() => null),
+        LeadService.timelineMessages(organizationId, leadId, LEAD_TIMELINE_LIMITS.messages).catch(() => null),
+        SchedulingService.settings(organizationId).catch(() => null),
+    ]);
+    const funnel = resolveLeadFunnel(funnelSettings);
+    return {
+        entries: buildLeadTimeline({
+            events: events ?? [], appointments: appointments ?? [], messages: messages ?? [],
+            stageLabel: (status) => (status ? leadStageLabel(funnel, status) : '—'),
+            timeZone: scheduling?.timeZone || 'America/Sao_Paulo',
+        }),
+        partial: !events || !appointments || !messages,
+    };
 }
 
 /** Active members of the organization who can own leads. */

@@ -22,18 +22,19 @@ describe('lead data requests (LGPD)', () => {
     it('exports only the caller organization and leaves tenant columns out', () => {
         const data = slice('static async exportLeadData', 'static async eraseLeadData');
         expect(data).toContain("organization_id: _tenant, ...record");
-        for (const table of ['leads', 'lead_events', 'activities', 'omnichannel_conversations', 'deals', 'proposals', 'omnichannel_messages']) {
+        for (const table of ['leads', 'lead_events', 'activities', 'omnichannel_conversations', 'deals', 'proposals', 'omnichannel_messages', 'waitlist_entries']) {
             expect(data).toContain(`from('${table}')`);
         }
         expect(data.match(/\.from\(/g)?.length).toBe(data.match(/\.eq\('organization_id', organizationId\)/g)?.length);
         expect(data).toContain('.range(from, from + page - 1)');
     });
 
-    it('erases conversations, tasks, appointments and the lead of the caller organization only', () => {
+    it('erases conversations, tasks, appointments, the waiting list and the lead of the caller organization only', () => {
         const erase = slice('static async eraseLeadData', 'static async deleteLead');
         expect(erase).toContain('assertLeadInOrganization(organizationId, leadId)');
-        expect(erase.match(/\.delete\(\)/g)?.length).toBe(5);
-        expect(erase.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(6);
+        expect(erase).toContain("from('waitlist_entries')");
+        expect(erase.match(/\.delete\(\)/g)?.length).toBe(6);
+        expect(erase.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(7);
         expect(erase.indexOf("from('omnichannel_conversations')")).toBeLessThan(erase.indexOf("from('leads')"));
     });
 

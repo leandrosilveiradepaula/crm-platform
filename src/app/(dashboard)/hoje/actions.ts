@@ -8,8 +8,8 @@ import { SettingsService } from '@/services/SettingsService';
 import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import {
-    TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, sourceCounts, stalledStages, summarizeConversations, todaysAppointments,
-    type ConversationSummary, type PendingNoShow, type StalledStage, type TodayAppointment,
+    TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, returningLeads, sourceCounts, stalledStages, summarizeConversations, todaysAppointments,
+    type ConversationSummary, type PendingNoShow, type ReturningLead, type StalledStage, type TodayAppointment,
 } from '../../../config/today';
 
 export interface TodayOverview {
@@ -23,6 +23,10 @@ export interface TodayOverview {
     agendaConfigured: boolean;
     /** Missed and not booked again (last 30 days); null when unavailable. */
     noShows: PendingNoShow[] | null;
+    /** Months after discharge for "Quem pode voltar"; null hides the block (rule off or funnel without that stage). */
+    returnMonths: number | null;
+    /** Discharged long enough ago or authorized to be contacted again; null when unavailable. */
+    returning: ReturningLead[] | null;
     stages: StalledStage[] | null;
     sources: { source: string; count: number }[];
     newLeads: number;
@@ -57,6 +61,13 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         ? pendingNoShows(recent, (leadId) => { const status = statusOf.get(leadId); return status ? leadStageKind(funnel, status) : null; }).slice(0, TODAY_LIMITS.noShows)
         : null;
 
+    const hasAfterStages = funnel.stages.some((stage) => stage.kind === 'closed' || (stage.kind === 'open' && stage.phase === 'after'));
+    const returnMonths = hasAfterStages ? funnel.returnMonths : null;
+    const upcoming = new Set((recent ?? []).filter((item) => item.leadId && item.status === 'confirmed' && Date.parse(item.start) > now).map((item) => item.leadId as string));
+    const returning = returnMonths && journey
+        ? returningLeads(funnel, journey.leads, journey.events, now, returnMonths, (leadId) => upcoming.has(leadId)).slice(0, TODAY_LIMITS.returning)
+        : null;
+
     const slaMinutes = inbox ? inbox[1].responseMinutes : 15;
     const sourceSince = new Date(now - TODAY_LIMITS.sourceDays * 86_400_000).toISOString();
     const sources = journey ? sourceCounts(journey.leads, sourceSince) : [];
@@ -70,6 +81,8 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         appointments: appointments ? todaysAppointments(appointments) : null,
         agendaConfigured: scheduling.provider !== 'none',
         noShows,
+        returnMonths,
+        returning,
         stages: journey ? stalledStages(funnel, journey.leads, journey.events, now) : null,
         sources,
         newLeads: sources.reduce((sum, item) => sum + item.count, 0),

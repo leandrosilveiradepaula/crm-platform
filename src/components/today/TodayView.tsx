@@ -3,12 +3,12 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Bot, CalendarClock, CalendarDays, Check, Clock, MessagesSquare, Route, UserX } from 'lucide-react';
+import { ArrowRight, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, Clock, MessagesSquare, RotateCcw, Route, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
-import { TODAY_LIMITS, type PendingNoShow } from '@/config/today';
+import { TODAY_LIMITS } from '@/config/today';
 import type { TodayOverview } from '@/app/(dashboard)/hoje/actions';
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('') || '?';
@@ -50,10 +50,11 @@ function Empty({ children }: { children: React.ReactNode }) {
 export function TodayView({ overview }: { overview: TodayOverview }) {
     const now = useClock(overview.serverNow);
     const router = useRouter();
-    const [rebooking, setRebooking] = useState<PendingNoShow | null>(null);
+    const [rebooking, setRebooking] = useState<{ leadId: string; leadName: string } | null>(null);
     const rawDate = new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(now));
     const dateLabel = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
     const missedAt = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    const monthYear = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, month: 'short', year: 'numeric' }).format(new Date(iso));
     const time = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
     const conversations = overview.conversations;
     const appointments = overview.appointments;
@@ -189,6 +190,8 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                 </Panel>
             </div>
 
+            {(overview.agendaConfigured || overview.returnMonths) && (
+            <div className={cn('grid gap-4', overview.agendaConfigured && overview.returnMonths && 'lg:grid-cols-2')}>
             {overview.agendaConfigured && (
                 <Panel region="no-shows" title="Faltaram e ainda não remarcaram" meta={`últimos ${TODAY_LIMITS.noShowDays} dias`} href="/agenda" linkLabel="Abrir agenda">
                     {!overview.noShows ? <Empty>Não foi possível carregar as faltas agora.</Empty>
@@ -211,6 +214,41 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                             </ul>
                         )}
                 </Panel>
+            )}
+            {overview.returnMonths && (
+                <Panel region="returning" title="Quem pode voltar" meta={`alta há ${overview.returnMonths} ${overview.returnMonths === 1 ? 'mês' : 'meses'} ou mais, ou reativação autorizada`} href="/leads" linkLabel="Ver jornada">
+                    {!overview.returning ? <Empty>Não foi possível carregar agora.</Empty>
+                        : overview.returning.length === 0 ? <Empty>Ninguém para convidar de volta por enquanto.</Empty> : (
+                            <>
+                                <p className="border-t border-border px-4 py-2 ds-type-label text-muted-foreground">Antes de escrever para quem teve alta, confira na ficha se a pessoa autorizou novo contato.</p>
+                                <ul>
+                                    {overview.returning.map((item) => (
+                                        <li key={item.leadId} className="flex flex-col gap-2 border-t border-border px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                                            <span className="flex min-w-0 items-start gap-3">
+                                                <span className={cn('mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full', item.authorized ? 'bg-success-subtle text-success-readable' : 'bg-muted text-muted-foreground')} aria-hidden="true"><RotateCcw className="size-4" /></span>
+                                                <span className="min-w-0">
+                                                    <Link href={`/leads?lead=${item.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
+                                                    <span className="block truncate ds-type-label text-muted-foreground">{item.stageLabel} desde {monthYear(item.since)}</span>
+                                                </span>
+                                            </span>
+                                            <span className="flex shrink-0 gap-2 self-start sm:self-center">
+                                                <Button asChild size="sm" variant="outline">
+                                                    <Link href={`/leads?lead=${item.leadId}`}><MessagesSquare className="h-4 w-4" /> Retomar contato</Link>
+                                                </Button>
+                                                {overview.agendaConfigured && (
+                                                    <Button type="button" size="sm" variant="outline" onClick={() => setRebooking({ leadId: item.leadId, leadName: item.leadName })}>
+                                                        <CalendarPlus className="h-4 w-4" /> Agendar
+                                                    </Button>
+                                                )}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                </Panel>
+            )}
+            </div>
             )}
             {rebooking && (
                 <SchedulingSheet
