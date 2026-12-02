@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { AlarmClock, AlertTriangle, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, IdCard, MessageCircle, MessagesSquare, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,9 +19,9 @@ import { QuickReplyPicker } from '@/components/inbox/QuickReplyPicker';
 import { insertQuickReply } from '@/config/quick-replies';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
-    INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
-    DEFAULT_INBOX_SLA_MINUTES, countInboxViews, latestHandoffNote, filterInboxConversations, formatWaiting, inboxQueues, inboxSlaState,
-    type InboxConversation, type InboxMessage, type InboxView,
+    INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_LIST_TABS, INBOX_LIST_TAB_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_GROUPS, INBOX_VIEW_LABELS,
+    DEFAULT_INBOX_SLA_MINUTES, countInboxViews, latestHandoffNote, filterInboxConversations, formatWaiting, inboxQueues, inboxSlaState, matchesInboxListTab,
+    type InboxChannel, type InboxConversation, type InboxListTab, type InboxMessage, type InboxView,
 } from '@/config/service-inbox';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
 
@@ -61,12 +62,16 @@ interface ServiceInboxProps {
     initialConversationId?: string | null;
 }
 
-type SlaState = { minutes: number; late: boolean } | null;
+type SlaState = { minutes: number; late: boolean; soon: boolean } | null;
+
+const VIEW_ICONS: Record<InboxView, LucideIcon> = { all: Inbox, mine: User, unassigned: UserX, agent: Bot, team: Users, closed: Archive };
+const CHANNEL_ICONS: Record<InboxChannel, LucideIcon> = { whatsapp: MessageCircle, instagram: Instagram, webchat: Globe, email: Mail, linkedin: Globe, phone: Phone };
 
 export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow, initialConversationId = null }: ServiceInboxProps) {
     const [conversations, setConversations] = useState(initialConversations);
     const [view, setView] = useState<InboxView>('all');
     const [queue, setQueue] = useState<string | null>(null);
+    const [tab, setTab] = useState<InboxListTab>('all');
     const [search, setSearch] = useState('');
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [messages, setMessages] = useState<Record<string, InboxMessage[]>>({});
@@ -97,8 +102,11 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const queues = useMemo(() => inboxQueues(conversations), [conversations]);
     const sla = useMemo(() => new Map(conversations.map((conversation) => [conversation.id, now ? inboxSlaState(conversation, now, slaMinutes) : null])), [conversations, now, slaMinutes]);
     const lateCount = useMemo(() => [...sla.values()].filter((state) => state?.late).length, [sla]);
-    const visible = useMemo(() => filterInboxConversations(conversations, { view, queue, search, userId })
+    const inBox = useMemo(() => filterInboxConversations(conversations, { view, queue, search, userId })
         .filter((conversation) => !onlyLate || sla.get(conversation.id)?.late), [conversations, view, queue, search, userId, onlyLate, sla]);
+    const visible = useMemo(() => inBox.filter((conversation) => matchesInboxListTab(conversation, tab)), [inBox, tab]);
+    const tabCounts = useMemo(() => Object.fromEntries(INBOX_LIST_TABS.map((item) => [item, inBox.filter((conversation) => matchesInboxListTab(conversation, item)).length])) as Record<InboxListTab, number>, [inBox]);
+    const queueCounts = useMemo(() => new Map(queues.map((item) => [item, conversations.filter((conversation) => conversation.status !== 'closed' && conversation.queue === item).length])), [conversations, queues]);
     const selected = selectedId ? conversations.find((conversation) => conversation.id === selectedId) || null : null;
     const selectedRef = useRef<string | null>(null);
     useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
@@ -224,25 +232,25 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
         if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
     };
 
-    const toolbar = (
-        <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-            <TeamChat
-                userId={userId}
-                userName={userName ?? null}
-                open={chatOpen}
-                onOpenChange={setChatOpen}
-                attached={chatAttached}
-                onClearAttached={() => setChatAttached(null)}
-                onOpenConversation={(id) => { const target = conversations.find((item) => item.id === id); if (target) void openConversation(target); else toast.error('Esta conversa não está mais na lista.'); }}
-            />
-        </div>
+    const teamChat = (
+        <TeamChat
+            userId={userId}
+            userName={userName ?? null}
+            open={chatOpen}
+            onOpenChange={setChatOpen}
+            attached={chatAttached}
+            onClearAttached={() => setChatAttached(null)}
+            onOpenConversation={(id) => { const target = conversations.find((item) => item.id === id); if (target) void openConversation(target); else toast.error('Esta conversa não está mais na lista.'); }}
+        />
     );
     const askTeam = (conversation: InboxConversation) => { setChatAttached({ id: conversation.id, contactName: conversation.contactName }); setChatOpen(true); };
+    const chooseView = (next: InboxView) => { setView(next); setQueue(null); };
+    const chooseQueue = (next: string | null) => { setQueue(next); if (next) setView('all'); };
 
     if (conversations.length === 0) {
         return (
             <>
-            {toolbar}
+            <div className="mb-3 flex justify-end">{teamChat}</div>
             <section data-qa-region="service-inbox" aria-label="Central de atendimento" className="flex min-h-[var(--ds-inbox-min-height)] flex-col items-center justify-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
                 <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><MessageCircle aria-hidden="true" className="h-6 w-6" /></span>
                 <h2 className="ds-type-section-title font-semibold text-foreground">Nenhuma conversa ainda</h2>
@@ -259,16 +267,66 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
 
     return (
         <>
-        {toolbar}
         <section
             data-qa-region="service-inbox"
             aria-label="Central de atendimento"
-            className="grid min-h-[var(--ds-inbox-min-height)] grid-cols-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)] lg:h-[var(--ds-inbox-height)] lg:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)_var(--ds-inbox-panel-width)]"
+            className="grid min-h-[var(--ds-inbox-min-height)] grid-cols-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)] lg:h-[var(--ds-inbox-height)] lg:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)] 2xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)_var(--ds-inbox-panel-width)]"
         >
+            {/* Column 1 (wide screens): boxes, the assistant and queues */}
+            <nav aria-label="Caixas de conversa" data-qa-region="inbox-boxes" className="hidden min-h-0 flex-col overflow-y-auto border-r border-border bg-surface-subtle p-2 xl:flex">
+                {INBOX_VIEW_GROUPS.map((group) => (
+                    <div key={group.label} className="mb-3">
+                        <p className="px-2 pb-1 pt-1 ds-type-label font-semibold text-muted-foreground">{group.label}</p>
+                        <ul className="space-y-0.5">
+                            {group.views.map((item) => {
+                                const Icon = VIEW_ICONS[item];
+                                const active = view === item && !queue;
+                                return (
+                                    <li key={item}>
+                                        <button type="button" aria-pressed={active} onClick={() => chooseView(item)}
+                                            className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left ds-type-body transition-colors ${active ? 'bg-card font-semibold text-foreground shadow-[var(--shadow-panel)]' : 'text-muted-foreground hover:bg-card/70 hover:text-foreground'}`}>
+                                            <Icon aria-hidden="true" className={`size-4 shrink-0 ${active ? 'text-primary' : ''}`} />
+                                            <span className="min-w-0 flex-1 truncate">{INBOX_VIEW_LABELS[item]}</span>
+                                            <span className="shrink-0 ds-type-label tabular-nums">{counts[item]}</span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </div>
+                ))}
+                {queues.length > 0 && (
+                    <div className="mb-3">
+                        <p className="px-2 pb-1 pt-1 ds-type-label font-semibold text-muted-foreground">Filas</p>
+                        <ul className="space-y-0.5">
+                            {queues.map((item) => (
+                                <li key={item}>
+                                    <button type="button" aria-pressed={queue === item} onClick={() => chooseQueue(queue === item ? null : item)}
+                                        className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-left ds-type-body transition-colors ${queue === item ? 'bg-card font-semibold text-foreground shadow-[var(--shadow-panel)]' : 'text-muted-foreground hover:bg-card/70 hover:text-foreground'}`}>
+                                        <Layers aria-hidden="true" className={`size-4 shrink-0 ${queue === item ? 'text-primary' : ''}`} />
+                                        <span className="min-w-0 flex-1 truncate">{item}</span>
+                                        <span className="shrink-0 ds-type-label tabular-nums">{queueCounts.get(item) ?? 0}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+                <div className="mt-auto px-1 pt-2">{teamChat}</div>
+            </nav>
+
             {/* Column 2: conversation list */}
             <div className={`min-h-0 flex-col border-r border-border ${selected ? 'hidden lg:flex' : 'flex'}`}>
                 <div className="space-y-2 border-b border-border p-3">
-                    <div role="group" aria-label="Caixas de conversa" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:thin]">
+                    <div className="flex items-center gap-2">
+                        <div className="relative min-w-0 flex-1">
+                            <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                            <ThemeInput aria-label="Buscar conversas" placeholder="Buscar nome, telefone ou mensagem" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 w-full pl-9" />
+                        </div>
+                        <span className="shrink-0 xl:hidden">{teamChat}</span>
+                    </div>
+                    {/* Narrower screens: the boxes as chips and the queue as a list. */}
+                    <div role="group" aria-label="Caixas de conversa" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:thin] xl:hidden">
                         {INBOX_VIEWS.map((item) => (
                             <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}
                                 className={`focus-ring shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 ds-type-label font-semibold transition-colors ${view === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
@@ -277,38 +335,43 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         ))}
                     </div>
                     {queues.length > 0 && (
-                        <ThemeSelect aria-label="Fila" value={queue ?? ''} onChange={(event) => setQueue(event.target.value || null)} className="h-10 w-full min-w-0">
+                        <ThemeSelect aria-label="Fila" value={queue ?? ''} onChange={(event) => setQueue(event.target.value || null)} className="h-9 w-full min-w-0 xl:hidden">
                             <option value="">Todas as filas</option>
                             {queues.map((item) => <option key={item} value={item}>{item}</option>)}
                         </ThemeSelect>
                     )}
+                    <div role="tablist" aria-label="Mostrar" className="grid grid-cols-3 gap-1 rounded-[var(--radius-control)] bg-muted p-1">
+                        {INBOX_LIST_TABS.map((item) => (
+                            <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)}
+                                className={`focus-ring flex items-center justify-center gap-1 rounded-[calc(var(--radius-control)-2px)] px-2 py-1 ds-type-label font-semibold transition-colors ${tab === item ? 'bg-card text-foreground shadow-[var(--shadow-panel)]' : 'text-muted-foreground hover:text-foreground'}`}>
+                                {INBOX_LIST_TAB_LABELS[item]}
+                                {tabCounts[item] > 0 && item !== 'all' && <span className="tabular-nums opacity-80">{tabCounts[item]}</span>}
+                            </button>
+                        ))}
+                    </div>
                     {(lateCount > 0 || onlyLate) && (
                         <button
                             type="button"
                             aria-pressed={onlyLate}
                             onClick={() => setOnlyLate((value) => !value)}
-                            className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] border px-3 py-2 text-left ds-type-label ${onlyLate ? 'border-destructive bg-destructive-subtle text-destructive-readable' : 'border-border bg-destructive-subtle text-destructive-readable hover:border-destructive'}`}
+                            className={`focus-ring flex w-full items-center gap-2 rounded-[var(--radius-control)] border px-3 py-1.5 text-left ds-type-label ${onlyLate ? 'border-destructive bg-destructive-subtle text-destructive-readable' : 'border-transparent bg-destructive-subtle text-destructive-readable hover:border-destructive'}`}
                         >
                             <AlarmClock aria-hidden="true" className="h-4 w-4 shrink-0" />
                             <span className="min-w-0 flex-1">
                                 <strong className="font-semibold">{lateCount === 1 ? '1 conversa atrasada' : `${lateCount} conversas atrasadas`}</strong>
-                                {` · mais de ${slaMinutes} min esperando a equipe`}
+                                {` · mais de ${slaMinutes} min`}
                             </span>
                             <span className="shrink-0 font-medium underline underline-offset-4">{onlyLate ? 'Ver todas' : 'Ver só estas'}</span>
                         </button>
                     )}
-                    <div className="relative">
-                        <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <ThemeInput aria-label="Buscar conversas" placeholder="Buscar por nome, telefone ou mensagem" value={search} onChange={(event) => setSearch(event.target.value)} className="h-10 w-full pl-9" />
-                    </div>
                 </div>
-                <ul aria-label={`${INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+                <ul aria-label={`${queue ? `Fila ${queue}` : INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 overflow-y-auto p-1.5">
                     {visible.map((conversation) => (
                         <li key={conversation.id}>
                             <ConversationRow conversation={conversation} active={conversation.id === selectedId} onOpen={openConversation} sla={sla.get(conversation.id) ?? null} />
                         </li>
                     ))}
-                    {visible.length === 0 && <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">Nenhuma conversa nesta caixa.</li>}
+                    {visible.length === 0 && <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">Nenhuma conversa aqui.</li>}
                 </ul>
             </div>
 
@@ -344,7 +407,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             </div>
 
             {/* Column 3: the person's card (wide screens); a sheet on smaller ones */}
-            <aside aria-label="Ficha da pessoa" className="hidden min-h-0 flex-col border-l border-border bg-muted/30 xl:flex">
+            <aside aria-label="Ficha da pessoa" className="hidden min-h-0 flex-col border-l border-border bg-muted/30 2xl:flex">
                 {selected ? (
                     <ContactPanel key={selected.id} conversation={selected} funnel={funnel} onSchedule={() => setSchedulingId(selected.id)} />
                 ) : (
@@ -378,47 +441,61 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
 
 function WaitingBadge({ state }: { state: SlaState }) {
     if (!state) return null;
+    const tone = state.late ? 'bg-destructive-subtle font-semibold text-destructive-readable' : state.soon ? 'bg-warning-subtle font-semibold text-warning-readable' : 'bg-muted text-muted-foreground';
+    const label = state.late ? `Atrasada · ${formatWaiting(state.minutes)}` : state.soon ? `Prazo acabando · ${formatWaiting(state.minutes)}` : `Esperando ${formatWaiting(state.minutes)}`;
     return (
-        <span className={`flex items-center gap-1 rounded-full px-1.5 ${state.late ? 'bg-destructive-subtle font-semibold text-destructive-readable' : 'bg-warning-subtle text-warning-readable'}`}>
+        <span className={`inline-flex items-center gap-1 rounded-full px-1.5 ${tone}`}>
             <AlarmClock aria-hidden="true" className="h-3 w-3" />
-            {state.late ? `Atrasada · ${formatWaiting(state.minutes)}` : `Esperando ${formatWaiting(state.minutes)}`}
+            {label}
         </span>
     );
 }
 
 function ConversationRow({ conversation, active, onOpen, sla }: { conversation: InboxConversation; active: boolean; onOpen: (conversation: InboxConversation) => void; sla: SlaState }) {
     const channel = INBOX_CHANNEL_LABELS[conversation.channel];
+    const ChannelIcon = CHANNEL_ICONS[conversation.channel] ?? MessageCircle;
     const onClient = useOnClient();
+    const agent = conversation.handledBy === 'agent';
     return (
         <button
             type="button"
             data-qa-inbox-conversation={conversation.id}
             aria-current={active ? 'true' : undefined}
             onClick={() => onOpen(conversation)}
-            className={`focus-ring flex w-full items-start gap-3 px-3 py-3 text-left transition-colors ${active ? 'bg-primary/10' : 'hover:bg-muted/60'}`}
+            className={`focus-ring relative flex w-full items-start gap-3 rounded-[var(--radius-control)] px-2.5 py-2.5 text-left transition-colors ${active ? 'bg-primary/10' : 'hover:bg-muted/60'}`}
         >
-            <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted ds-type-label font-semibold text-foreground">{initials(conversation.contactName)}</span>
+            {sla?.late && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-destructive" />}
+            <span aria-hidden="true" className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted ds-type-label font-semibold text-foreground">
+                {initials(conversation.contactName)}
+                <span className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full border-2 border-card bg-card text-primary">
+                    <ChannelIcon className="size-3" />
+                </span>
+            </span>
             <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
-                    <span className={`min-w-0 truncate ds-type-body text-foreground ${conversation.unreadCount ? 'font-semibold' : 'font-medium'}`}>{conversation.contactName}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                        <span className={`min-w-0 truncate ds-type-body text-foreground ${conversation.unreadCount ? 'font-semibold' : 'font-medium'}`}>{conversation.contactName}</span>
+                        {agent && <Bot aria-label="Com o assistente" className="size-3.5 shrink-0 text-info" />}
+                        {conversation.isSimulated && <FlaskConical aria-label="Conversa simulada" className="size-3.5 shrink-0 text-warning-readable" />}
+                    </span>
                     <span className="shrink-0 ds-type-label text-muted-foreground">{onClient ? formatListTime(conversation.lastMessageAt) : ''}</span>
                 </span>
-                <span className="mt-0.5 block truncate ds-type-label text-muted-foreground">{conversation.lastMessage || 'Sem mensagens'}</span>
-                <span className="mt-1.5 flex flex-wrap items-center gap-1.5 ds-type-label">
-                    <span className="rounded-full border border-border px-1.5 text-muted-foreground">{channel}</span>
-                    {conversation.isSimulated && <span className="flex items-center gap-1 rounded-full bg-warning-subtle px-1.5 text-warning-readable"><FlaskConical aria-hidden="true" className="h-3 w-3" />Simulada</span>}
-                    <span className={`flex items-center gap-1 rounded-full px-1.5 ${conversation.handledBy === 'agent' ? 'bg-info-subtle text-foreground' : 'bg-success-subtle text-success-readable'}`}>
-                        {conversation.handledBy === 'agent' ? <Bot aria-hidden="true" className="h-3 w-3" /> : <Users aria-hidden="true" className="h-3 w-3" />}
-                        {conversation.handledBy === 'agent' ? 'Assistente' : 'Equipe'}
-                    </span>
-                    {sla ? <WaitingBadge state={sla} /> : conversation.status === 'pending' && <span className="rounded-full bg-warning-subtle px-1.5 text-warning-readable">Aguardando</span>}
-                    {conversation.assignedName && <span className="truncate text-muted-foreground">{conversation.assignedName}</span>}
+                <span className="mt-0.5 flex items-center gap-2">
+                    <span className={`min-w-0 flex-1 truncate ds-type-label ${conversation.unreadCount ? 'text-foreground' : 'text-muted-foreground'}`}>{conversation.lastMessage || 'Sem mensagens'}</span>
                     {conversation.unreadCount > 0 && (
-                        <span className="ml-auto rounded-full bg-primary px-1.5 font-semibold text-primary-foreground">
+                        <span className="shrink-0 rounded-full bg-primary px-1.5 ds-type-label font-semibold text-primary-foreground">
                             {conversation.unreadCount}<span className="sr-only"> não lidas</span>
                         </span>
                     )}
                 </span>
+                {(sla || conversation.assignedName || conversation.status === 'pending' || conversation.queue) && (
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5 ds-type-label text-muted-foreground">
+                        <span className="sr-only">{channel}. </span>
+                        {sla ? <WaitingBadge state={sla} /> : conversation.status === 'pending' && <span className="rounded-full bg-warning-subtle px-1.5 text-warning-readable">Aguardando</span>}
+                        {conversation.assignedName && <span className="inline-flex min-w-0 items-center gap-1 truncate"><User aria-hidden="true" className="size-3" />{conversation.assignedName}</span>}
+                        {conversation.queue && <span className="inline-flex min-w-0 items-center gap-1 truncate"><Layers aria-hidden="true" className="size-3" />{conversation.queue}</span>}
+                    </span>
+                )}
             </span>
         </button>
     );
@@ -524,7 +601,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             {closed && <span>· {INBOX_STATUS_LABELS[conversation.status]}</span>}
                             <WaitingBadge state={sla} />
                             {conversation.lead && (
-                                <Link href={`/leads?lead=${conversation.lead.id}`} className="focus-ring rounded-[var(--radius-control)] font-medium text-primary underline-offset-4 hover:underline xl:hidden">
+                                <Link href={`/leads?lead=${conversation.lead.id}`} className="focus-ring rounded-[var(--radius-control)] font-medium text-primary underline-offset-4 hover:underline 2xl:hidden">
                                     {leadStageLabel(funnel, conversation.lead.status)}
                                 </Link>
                             )}
@@ -549,7 +626,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                         <Button type="button" variant="ghost" size="icon-sm" aria-label={closed ? 'Reabrir a conversa' : 'Encerrar a conversa'} title={closed ? 'Reabrir a conversa' : 'Encerrar a conversa'} onClick={() => onStatus(conversation, closed ? 'active' : 'closed')}>
                             {closed ? <RotateCcw className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
                         </Button>
-                        <Button type="button" variant="ghost" size="icon-sm" className="xl:hidden" aria-label="Ver ficha da pessoa" title="Ver ficha da pessoa" onClick={onShowPanel}>
+                        <Button type="button" variant="ghost" size="icon-sm" className="2xl:hidden" aria-label="Ver ficha da pessoa" title="Ver ficha da pessoa" onClick={onShowPanel}>
                             <IdCard className="h-4 w-4" />
                         </Button>
                     </div>
@@ -567,6 +644,14 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                 {messages?.map((message) => <MessageBubble key={message.id} message={message} />)}
             </div>
 
+            {!closed && !conversation.assignedTo && conversation.handledBy === 'human' && (
+                <div data-qa-region="inbox-assign-bar" className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-subtle px-3 py-2">
+                    <p className="flex items-center gap-2 ds-type-label text-muted-foreground"><Info aria-hidden="true" className="size-4 shrink-0" />Ninguém da equipe está com esta conversa.</p>
+                    <Button type="button" size="sm" onClick={() => onAssign(conversation, true)}>
+                        <UserCheck className="h-4 w-4" /> Atribuir a mim
+                    </Button>
+                </div>
+            )}
             <div className={`space-y-2 border-t border-border p-3 ${mode === 'note' ? 'bg-warning-subtle/40' : ''}`}>
                 <div className="flex flex-wrap items-center gap-1">
                     <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
@@ -628,7 +713,13 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
 function MessageBubble({ message }: { message: InboxMessage }) {
     const time = formatMessageTime(message.createdAt);
     if (message.senderType === 'system') {
-        return <p className="text-center ds-type-label text-muted-foreground">{message.content} · {time}</p>;
+        return (
+            <p className="mx-auto flex w-fit max-w-full items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-card px-3 py-1 text-center ds-type-label text-muted-foreground">
+                <Info aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="[overflow-wrap:anywhere]">{message.content}</span>
+                <span className="shrink-0">· {time}</span>
+            </p>
+        );
     }
     if (message.senderType === 'note') {
         return (
