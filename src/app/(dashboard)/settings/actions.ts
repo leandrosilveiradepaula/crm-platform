@@ -12,6 +12,7 @@ import {
     sanitizeServiceAgentTestMessages,
 } from '../../../config/service-agent-llm';
 import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../../../config/service-agent';
+import { AGENT_HANDOFF_NOTE, AGENT_ONGOING_NOTE, isOngoingAgentConversation } from '../../../config/whatsapp';
 // Relative import: server action tests load this module without path aliases.
 import { resolveVocabulary, type BusinessVocabulary, type VocabularySettings } from '../../../config/vocabulary';
 import { resolveLeadFunnel, type LeadFunnelSettings } from '../../../config/lead-funnel';
@@ -282,7 +283,8 @@ export async function testServiceAgentConversation(settings: unknown, messages: 
             ServiceAgentDocumentService.enabledContents(organizationId),
         ]);
         const config = sanitizeServiceAgentSettings(settings, funnel.preset === 'psychology_clinic');
-        const instructions = buildServiceAgentInstructions(config, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + SERVICE_AGENT_TEST_NOTE;
+        const instructions = buildServiceAgentInstructions(config, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + SERVICE_AGENT_TEST_NOTE
+            + (isOngoingAgentConversation(conversation) ? '\n' + AGENT_ONGOING_NOTE : '') + '\n' + AGENT_HANDOFF_NOTE;
         return await ServiceAgentLlmService.reply(organizationId, instructions, conversation);
     } catch {
         return { ok: false as const, message: 'Não foi possível testar agora.' };

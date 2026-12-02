@@ -7,6 +7,7 @@
 --   activities.related_to com {"demo": true}          (tarefas)
 --   waitlist_entries e lead_events das pessoas fictícias (vão junto com o lead)
 --   serviços e profissionais da agenda com id 'demo-'   (o restante da configuração fica)
+--   base de conhecimento do assistente com {"demo": true} e documentos 'demo-' (o que a equipe salvou fica)
 -- Nada criado pela equipe é tocado. Pode rodar mais de uma vez.
 
 DO $$
@@ -28,6 +29,8 @@ BEGIN
   DELETE FROM public.appointments WHERE organization_id = org AND external_id LIKE 'demo-%';
   DELETE FROM public.activities WHERE organization_id = org AND related_to @> '{"demo": true}'::jsonb;
   DELETE FROM public.leads WHERE organization_id = org AND external_ref LIKE 'demo:%';
+  DELETE FROM public.service_agent_documents WHERE organization_id = org AND file_name LIKE 'demo-%';
+  DELETE FROM public.app_settings WHERE organization_id = org AND key = 'service_agent' AND value->>'demo' = 'true';
 
   UPDATE public.app_settings
      SET value = jsonb_set(jsonb_set(value,

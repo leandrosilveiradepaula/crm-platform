@@ -94,3 +94,16 @@ describe('service agent configuration', () => {
         expect(read('src/app/(dashboard)/settings/client-page.tsx')).toContain('<TabsTrigger value="assistant">');
     });
 });
+
+describe('assistant in an ongoing conversation', () => {
+    it('introduces itself only once and hands over without offering to', async () => {
+        const { whatsappAgentNote, isOngoingAgentConversation, AGENT_ONGOING_NOTE } = await import('../src/config/whatsapp');
+        expect(serviceAgentFixedRules({ healthMode: false }).join(' ')).toContain('não se apresenta de novo');
+        expect(serviceAgentFixedRules({ healthMode: false }).join(' ')).toContain('nunca inventa dados');
+        expect(isOngoingAgentConversation([{ role: 'user' }])).toBe(false);
+        expect(isOngoingAgentConversation([{ role: 'user' }, { role: 'assistant' }, { role: 'user' }])).toBe(true);
+        expect(whatsappAgentNote(null)).not.toContain(AGENT_ONGOING_NOTE);
+        expect(whatsappAgentNote(null, { ongoing: true })).toContain('não se apresente de novo');
+        expect(whatsappAgentNote(null)).toContain('Não pergunte se o contato quer ser encaminhado');
+    });
+});

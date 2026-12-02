@@ -360,4 +360,85 @@ BEGIN
       WHERE l.organization_id = $1 AND l.external_ref = 'demo:clinic:' || v.n
     $q$ USING org;
   END IF;
+  -- 9. Base de conhecimento do assistente (fictícia, marcada com "demo": true).
+  --    Só grava se a clínica ainda não salvou a própria configuração; depois que a
+  --    equipe salva pela tela, a marca some e a remoção não apaga o que ela fez.
+  INSERT INTO public.app_settings (organization_id, key, value, updated_at)
+  VALUES (org, 'service_agent', $kb${
+    "demo": true,
+    "assistantName": "Assistente virtual",
+    "tone": "welcoming",
+    "greeting": "Olá! Sou o assistente virtual da Clínica Winnicott. Posso tirar dúvidas e ajudar a marcar o seu atendimento.",
+    "privacyNotice": "Seus dados são usados só para o seu atendimento, conforme a LGPD. Por aqui, não é preciso contar detalhes de saúde: isso fica para a conversa com o profissional.",
+    "about": "A Clínica Winnicott é uma clínica de psicologia e neuropsicologia em São Paulo. Atende crianças, adolescentes, adultos e casais, presencialmente e on-line. Equipe: Helena Duarte (psicóloga, adultos e casais), Rafael Moreira (neuropsicólogo, avaliações neuropsicológicas) e Camila Torres (psicóloga infantil e de adolescentes). O primeiro passo costuma ser a avaliação inicial, em que o profissional entende a demanda e indica o atendimento mais adequado.",
+    "services": [
+      {"name": "Avaliação inicial", "details": "Primeira conversa de 50 minutos para entender a demanda e indicar o atendimento. Presencial ou on-line. R$ 200,00."},
+      {"name": "Psicoterapia individual (adultos e adolescentes)", "details": "Sessões semanais de 50 minutos, presenciais ou on-line. R$ 180,00 por sessão."},
+      {"name": "Psicoterapia infantil", "details": "Sessões de 50 minutos para crianças a partir de 3 anos, com encontros periódicos com os responsáveis. R$ 180,00 por sessão."},
+      {"name": "Terapia de casal", "details": "Sessões de 80 minutos, presenciais ou on-line. R$ 280,00 por sessão."},
+      {"name": "Avaliação neuropsicológica", "details": "Para crianças a partir de 6 anos, adolescentes e adultos (por exemplo, suspeita de TDAH, dificuldades de aprendizagem ou de memória). Entrevista inicial, de 4 a 6 sessões de testes e devolutiva com laudo. O laudo fica pronto em até 15 dias úteis após a última sessão. R$ 2.400,00 no total, em até 4 vezes no cartão."}
+    ],
+    "units": [
+      {"name": "Unidade Vila Mariana", "address": "Rua Exemplo, 123, Vila Mariana, São Paulo (endereço de demonstração)", "modality": "both", "hours": "Segunda a sexta, das 8h às 20h; sábado, das 8h às 12h"},
+      {"name": "Atendimento on-line", "address": "", "modality": "online", "hours": "Nos mesmos horários da clínica, por videochamada"}
+    ],
+    "insurance": [],
+    "teamHours": "Segunda a sexta, das 8h às 20h, e sábado, das 8h às 12h",
+    "pricePolicy": "inform",
+    "faq": [
+      {"question": "Vocês atendem por convênio?", "answer": "O atendimento é particular. Emitimos recibo e nota fiscal para você pedir reembolso ao seu plano; muitos planos (como Unimed, Bradesco Saúde e SulAmérica) reembolsam parte do valor, conforme o contrato. Vale confirmar com o seu plano."},
+      {"question": "Quais são as formas de pagamento?", "answer": "Pix, cartão de débito e de crédito. A avaliação neuropsicológica pode ser parcelada em até 4 vezes no cartão. As sessões de psicoterapia são pagas por sessão ou por mês."},
+      {"question": "Como funciona o atendimento on-line?", "answer": "É feito por videochamada, com o mesmo profissional e a mesma duração do presencial. Você recebe o link antes da sessão. Basta um lugar reservado e boa conexão."},
+      {"question": "Quanto tempo leva para sair o laudo da avaliação neuropsicológica?", "answer": "O laudo fica pronto em até 15 dias úteis após a última sessão de testes e é entregue na sessão de devolutiva, em que o neuropsicólogo explica os resultados."},
+      {"question": "Quantas sessões tem a avaliação neuropsicológica?", "answer": "Em geral, uma entrevista inicial, de 4 a 6 sessões de testes e a devolutiva. O número exato de sessões de testes depende da idade e do motivo da avaliação."},
+      {"question": "O que preciso levar na avaliação neuropsicológica?", "answer": "Documento com foto, óculos ou aparelho auditivo se usar, e, se tiver, relatórios médicos, exames e laudos anteriores. Para crianças e adolescentes, também o boletim escolar ou relatórios da escola."},
+      {"question": "A partir de que idade vocês atendem?", "answer": "Psicoterapia infantil a partir de 3 anos e avaliação neuropsicológica a partir de 6 anos. Atendemos também adolescentes, adultos e casais."},
+      {"question": "Como funciona a primeira consulta?", "answer": "É a avaliação inicial: uma conversa de 50 minutos para entender o que você procura e indicar o atendimento e o profissional mais adequados. Pode ser presencial ou on-line."},
+      {"question": "E se eu precisar cancelar ou remarcar?", "answer": "Avise com pelo menos 24 horas de antecedência para remarcar sem custo. Cancelamentos com menos de 24 horas podem ser cobrados."},
+      {"question": "O atendimento é sigiloso?", "answer": "Sim. Tudo o que é conversado com o profissional é sigiloso, conforme o Código de Ética do psicólogo e a LGPD."},
+      {"question": "Vocês emitem declaração de comparecimento?", "answer": "Sim, a equipe emite declaração de comparecimento quando você pedir."}
+    ],
+    "handoffTopics": [
+      "Pedido para falar com uma pessoa",
+      "Reclamação ou insatisfação",
+      "Dúvidas sobre o resultado de um laudo",
+      "Pedido de relatório, declaração ou documento",
+      "Negociação de valores ou descontos"
+    ],
+    "healthMode": true
+  }$kb$::jsonb, now())
+  ON CONFLICT (organization_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+   WHERE public.app_settings.value->>'demo' = 'true';
+
+  DELETE FROM public.service_agent_documents WHERE organization_id = org AND file_name LIKE 'demo-%';
+  INSERT INTO public.service_agent_documents (organization_id, title, source, file_name, content, char_count, enabled, created_by)
+  SELECT org, v.title, 'text', v.file_name, v.content, char_length(v.content), true, owner_a
+  FROM (VALUES (
+    'Guia da avaliação neuropsicológica (demonstração)',
+    'demo-guia-avaliacao-neuropsicologica',
+    $doc$Guia da avaliação neuropsicológica da Clínica Winnicott (conteúdo de demonstração)
+
+Para quem é
+Crianças a partir de 6 anos, adolescentes e adultos. Os motivos mais comuns são suspeita de TDAH, dificuldades de aprendizagem, de atenção ou de memória, e acompanhamento depois de alguma condição neurológica. O pedido médico não é obrigatório, mas ajuda.
+
+Como funciona
+1. Entrevista inicial (cerca de 60 minutos): o neuropsicólogo conversa com a pessoa (e com os responsáveis, no caso de crianças) sobre a história e o motivo da avaliação.
+2. Sessões de testes: em geral de 4 a 6 sessões de cerca de 90 minutos, uma ou duas por semana. Os testes avaliam atenção, memória, linguagem, raciocínio e funções executivas.
+3. Devolutiva: em até 15 dias úteis após a última sessão, o neuropsicólogo explica os resultados e entrega o laudo com as orientações.
+
+Duração total
+Em média de 4 a 6 semanas, do primeiro encontro à devolutiva.
+
+Como se preparar
+Dormir bem na noite anterior, fazer uma refeição leve antes e manter os remédios de uso contínuo, salvo orientação médica diferente. Trazer óculos ou aparelho auditivo, se usar.
+
+O que trazer
+Documento com foto, relatórios médicos, exames e laudos anteriores, se tiver. Para crianças e adolescentes, boletins e relatórios da escola.
+
+Valores e pagamento
+R$ 2.400,00 no total, em até 4 vezes no cartão, ou à vista por Pix. A clínica emite nota fiscal para pedido de reembolso ao plano de saúde.
+
+Atendimento on-line
+A entrevista inicial e a devolutiva podem ser on-line. As sessões de testes são presenciais.$doc$
+  )) AS v(title, file_name, content);
 END $$;
