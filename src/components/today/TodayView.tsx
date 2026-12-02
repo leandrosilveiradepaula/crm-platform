@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, Clock, MessagesSquare, RotateCcw, Route, UserX } from 'lucide-react';
+import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, Clock, MessagesSquare, RotateCcw, Route, Sun, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { cn } from '@/lib/utils';
@@ -132,9 +132,14 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
     return (
         <div className="space-y-5 pb-6 pt-5" data-qa-region="today">
             <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-                <div className="space-y-1">
-                    <p className="ds-type-label font-medium text-muted-foreground">{dateLabel}</p>
-                    <h1 className="ds-type-page-title font-semibold text-foreground">{overview.greeting}{overview.userName ? `, ${overview.userName}` : ''}</h1>
+                <div className="flex items-center gap-3">
+                    <span aria-hidden="true" className="hidden size-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-border bg-surface-subtle text-foreground sm:flex">
+                        <Sun className="size-5" />
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                        <h1 className="ds-type-page-title ds-care-page-title font-semibold text-foreground">{overview.greeting}{overview.userName ? `, ${overview.userName}` : ''}</h1>
+                        <p className="ds-type-label font-medium text-muted-foreground first-letter:uppercase">{dateLabel}</p>
+                    </div>
                 </div>
                 <ul aria-label="Resumo do dia" className="flex flex-wrap gap-2">
                     {pulse.map((item) => (

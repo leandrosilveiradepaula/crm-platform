@@ -8,18 +8,21 @@ import { Button } from '@/components/ui/button';
 import { AiAssistant } from '@/components/ai/AiAssistant';
 import { CommandBar } from './CommandBar';
 import { CareCommandBar } from './CareCommandBar';
-import type { WorkspaceLayout } from '@/config/workspace';
+import { brandInitials, type WorkspaceLayout } from '@/config/workspace';
+import { OPEN_SEARCH_EVENT } from './CareNav';
+import type { ShellBrand } from './Sidebar';
 import { cn } from '@/lib/utils';
 
 interface HeaderProps {
     /** The care layout searches people and hides the sales assistant. */
     layout?: WorkspaceLayout;
+    brand?: ShellBrand;
     isMobileMenuOpen?: boolean;
     isSidebarCollapsed?: boolean;
     onToggleSidebar?: () => void;
 }
 
-export function Header({ layout = 'sales', isMobileMenuOpen = false, isSidebarCollapsed, onToggleSidebar }: HeaderProps) {
+export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSidebarCollapsed, onToggleSidebar }: HeaderProps) {
     const { toggleTheme } = useTheme();
     const { profile } = useAuth();
     const [isAiOpen, setIsAiOpen] = useState(false);
@@ -32,12 +35,46 @@ export function Header({ layout = 'sales', isMobileMenuOpen = false, isSidebarCo
                 setIsCommandOpen(open => !open);
             }
         };
+        const onOpenSearch = () => setIsCommandOpen(true);
         window.addEventListener('keydown', onGlobalKeyDown);
-        return () => window.removeEventListener('keydown', onGlobalKeyDown);
+        window.addEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
+        return () => {
+            window.removeEventListener('keydown', onGlobalKeyDown);
+            window.removeEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
+        };
     }, [isMobileMenuOpen]);
     
     const care = layout === 'care';
     const firstName = profile?.full_name?.split(' ')[0] || 'Usuário';
+
+    if (care) {
+        // On a computer the rail carries search, theme and account; the phone keeps a slim bar.
+        return (
+            <header data-slot="crm-care-mobile-header" className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-2 border-b border-border bg-card px-3 lg:hidden">
+                <span className="flex min-w-0 items-center gap-2">
+                    {brand?.logoUrl ? (
+                        <span aria-hidden="true" className={cn('flex h-9 items-center rounded-[var(--radius-control)] px-2 py-1', brand.logoTone === 'light' ? 'bg-primary dark:bg-muted' : 'border border-border bg-white')}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={brand.logoUrl} alt="" className="h-full w-auto max-w-[8rem] object-contain" />
+                        </span>
+                    ) : (
+                        <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-[var(--radius-control)] bg-primary font-bold text-primary-foreground">{brandInitials(brand?.name || '')}</span>
+                    )}
+                    <span className={cn('truncate ds-type-body font-semibold text-foreground', brand?.logoUrl && 'sr-only')}>{brand?.name}</span>
+                </span>
+                <span className="flex items-center gap-1">
+                    <Button variant="ghost" size="icon" aria-label="Buscar pessoa" onClick={() => setIsCommandOpen(true)}>
+                        <Search className="h-5 w-5" />
+                    </Button>
+                    <Button variant="ghost" size="icon" onClick={toggleTheme} title="Alternar Tema" aria-label="Alternar tema">
+                        <Sun className="h-5 w-5 dark:hidden" aria-hidden="true" />
+                        <Moon className="hidden h-5 w-5 dark:block" aria-hidden="true" />
+                    </Button>
+                </span>
+                <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />
+            </header>
+        );
+    }
 
     return (
         <header className="sticky top-0 z-30 flex min-h-[var(--ds-header-height)] items-center justify-between border-b border-border bg-background px-[var(--ds-page-header-inline)] py-[var(--ds-header-padding-y)]">

@@ -68,7 +68,7 @@ export function LeadDrawer({ lead, ...props }: LeadDrawerProps) {
                 side="right"
                 showCloseButton={false}
                 data-qa-region="lead-drawer"
-                className="w-full gap-0 overflow-hidden p-0 sm:max-w-5xl"
+                className="w-full gap-0 overflow-hidden p-0 sm:inset-y-2 sm:right-2 sm:h-auto sm:max-w-5xl sm:rounded-[var(--radius-panel)] sm:border sm:border-border"
             >
                 {lead && <LeadDrawerBody key={lead.id} lead={lead} {...props} />}
             </SheetContent>
