@@ -18,10 +18,13 @@ import {
 import { toast } from 'sonner';
 import { deleteLead, type JourneyBoardContext } from '@/app/(dashboard)/leads/actions';
 import { JourneyBoard, JourneyExits } from '@/components/leads/JourneyBoard';
+import { JourneyList } from '@/components/leads/JourneyList';
+import { LEAD_TEMPERATURES, LEAD_TEMPERATURE_LABELS, addLeadTag, leadTagOptions, matchesLeadQualifiers, type LeadBulkChange } from '@/config/lead-tags';
+import { usePermissions } from '@/hooks/usePermissions';
 import {
     JOURNEY_QUICK_FILTERS, JOURNEY_QUICK_FILTER_LABELS, journeyCardState, matchesJourneyQuickFilter, type JourneyQuickFilter,
 } from '@/config/journey-board';
-import { BarChart3, DoorOpen, Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
+import { BarChart3, DoorOpen, KanbanSquare, List, Plus, Search, Users, Target, TrendingUp, Zap } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -75,6 +78,26 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     const [view, setView] = useState<BoardViewMode>('board');
     const [quick, setQuick] = useState<JourneyQuickFilter>('all');
     const [exitsOpen, setExitsOpen] = useState(false);
+    const [careView, setCareView] = useState<'board' | 'list'>('board');
+    const [qualifiers, setQualifiers] = useState({ temperature: 'all', tag: 'all' });
+    const { can } = usePermissions();
+    const tagOptions = useMemo(() => leadTagOptions(currentLeads), [currentLeads]);
+    const tagsInUse = useMemo(() => leadTagOptions(currentLeads, []), [currentLeads]);
+    const applyBulk = (leadIds: string[], change: LeadBulkChange) => {
+        if (change.kind === 'stage') {
+            for (const id of leadIds) patchLead(id, { status: change.status, lost_reason: null });
+            setHistoryVersion(v => v + 1);
+        } else if (change.kind === 'owner') {
+            for (const id of leadIds) patchLead(id, { owner_id: change.ownerId });
+        } else if (change.kind === 'temperature') {
+            for (const id of leadIds) patchLead(id, { temperature: change.temperature });
+        } else {
+            for (const id of leadIds) {
+                const lead = currentLeads.find(item => item.id === id);
+                patchLead(id, { tags: addLeadTag(lead?.tags, change.tag) });
+            }
+        }
+    };
     const boardNow = useMemo(() => (board ? Date.parse(board.serverNow) : 0), [board]);
     const cardState = (lead: Lead) => journeyCardState(funnel, lead, {
         lastMoves: board?.lastMoves || {}, appointments: board?.appointments || {}, now: boardNow,
@@ -123,12 +146,12 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
             (lead.email || '').toLowerCase().includes(searchTerm.toLowerCase());
         const matchesStatus = filterStatus === 'all' || leadStageKeyFor(funnel, lead.status) === filterStatus;
         const matchesInterest = filterInterest === 'all' || lead.interest === filterInterest;
-        return matchesSearch && matchesStatus && matchesInterest && matchesLeadJourneyFilters(lead, journey);
+        return matchesSearch && matchesStatus && matchesInterest && matchesLeadJourneyFilters(lead, journey) && matchesLeadQualifiers(lead, qualifiers);
     });
     const sourceOptions = leadFilterOptions(leads, leadSourceOf);
     const unitOptions = leadFilterOptions(leads, lead => lead.unit);
 
-    const clearFilters = () => { setSearchTerm(''); setFilterStatus('all'); setFilterInterest('all'); setJourney(EMPTY_LEAD_JOURNEY_FILTERS); };
+    const clearFilters = () => { setSearchTerm(''); setFilterStatus('all'); setFilterInterest('all'); setJourney(EMPTY_LEAD_JOURNEY_FILTERS); setQualifiers({ temperature: 'all', tag: 'all' }); };
 
     const handleEdit = (lead: Lead) => {
         setSelectedLead(lead);
@@ -233,7 +256,8 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     ];
 
     const hasFilters = searchTerm !== '' || filterStatus !== 'all' || filterInterest !== 'all'
-        || journey.source !== 'all' || journey.unit !== 'all' || journey.owner !== 'all' || journey.period !== 'all';
+        || journey.source !== 'all' || journey.unit !== 'all' || journey.owner !== 'all' || journey.period !== 'all'
+        || qualifiers.temperature !== 'all' || qualifiers.tag !== 'all';
 
     const dialogs = (
         <>
@@ -257,6 +281,8 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 onOwnerChanged={(leadId, ownerId) => patchLead(leadId, { owner_id: ownerId })}
                 onNotesSaved={(leadId, notes) => patchLead(leadId, { notes })}
                 onErased={(leadId) => { setDrawerLeadId(null); removeLead(leadId); }}
+                tagOptions={tagOptions}
+                onQualifiersChanged={(leadId, patch) => patchLead(leadId, patch)}
             />
 
             {selectedLead && (
@@ -328,8 +354,27 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                             <option value={LEAD_NO_OWNER}>Sem responsável</option>
                             {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
                         </ThemeSelect>
+                        <ThemeSelect aria-label="Filtrar por temperatura" value={qualifiers.temperature} onChange={e => setQualifiers(current => ({ ...current, temperature: e.target.value }))} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
+                            <option value="all">Temperatura: todas</option>
+                            {LEAD_TEMPERATURES.map(item => <option key={item} value={item}>{LEAD_TEMPERATURE_LABELS[item]}</option>)}
+                            <option value="none">Sem temperatura</option>
+                        </ThemeSelect>
+                        {tagsInUse.length > 0 && (
+                            <ThemeSelect aria-label="Filtrar por etiqueta" value={qualifiers.tag} onChange={e => setQualifiers(current => ({ ...current, tag: e.target.value }))} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
+                                <option value="all">Etiqueta: todas</option>
+                                {tagsInUse.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+                            </ThemeSelect>
+                        )}
                     </div>
-                    <Button type="button" variant="outline" className="xl:ml-auto" onClick={() => setExitsOpen(true)}>
+                    <div role="group" aria-label="Visualização" className="flex shrink-0 rounded-[var(--radius-control)] border border-border bg-card p-0.5 xl:ml-auto" data-qa-region="journey-view-toggle">
+                        {([['board', 'Quadro', KanbanSquare], ['list', 'Lista', List]] as const).map(([key, label, Icon]) => (
+                            <button key={key} type="button" aria-pressed={careView === key} onClick={() => setCareView(key)}
+                                className={`focus-ring inline-flex items-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-3 py-1.5 ds-type-label font-semibold transition-colors ${careView === key ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}>
+                                <Icon aria-hidden="true" className="size-4" />{label}
+                            </button>
+                        ))}
+                    </div>
+                    <Button type="button" variant="outline" onClick={() => setExitsOpen(true)}>
                         <DoorOpen /> {exitLabel} · {exits.length}
                     </Button>
                 </div>
@@ -340,6 +385,10 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
 
                 {currentLeads.length === 0 ? (
                     <PremiumEmptyState icon={Users} title="Ninguém na jornada ainda" description="Os contatos chegam aqui pelo WhatsApp, pelo site ou cadastrados pela equipe." actionLabel="Novo contato" onAction={() => setIsFormOpen(true)} />
+                ) : careView === 'list' ? (
+                    <JourneyList funnel={funnel} leads={filteredLeads.filter(lead => matchesJourneyQuickFilter(quick, lead, cardState(lead), board.userId))}
+                        members={members} cardState={cardState} timeZone={board.timeZone} now={boardNow} canEdit={can('leads:edit')}
+                        onOpen={lead => setDrawerLeadId(lead.id)} onApplied={applyBulk} />
                 ) : (
                     <JourneyBoard funnel={funnel} leads={boardLeads} members={members} cardState={cardState} timeZone={board.timeZone} now={boardNow}
                         onOpen={lead => setDrawerLeadId(lead.id)} onMove={(leadId, status) => void moveLead(leadId, status)} />

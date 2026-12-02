@@ -330,7 +330,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         {INBOX_VIEWS.map((item) => (
                             <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}
                                 className={`focus-ring shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 ds-type-label font-semibold transition-colors ${view === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
-                                {INBOX_VIEW_LABELS[item]} <span className={view === item ? 'opacity-80' : ''}>{counts[item]}</span>
+                                {INBOX_VIEW_LABELS[item]} <span className="tabular-nums">{counts[item]}</span>
                             </button>
                         ))}
                     </div>
@@ -345,7 +345,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                             <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)}
                                 className={`focus-ring flex items-center justify-center gap-1 rounded-[calc(var(--radius-control)-2px)] px-2 py-1 ds-type-label font-semibold transition-colors ${tab === item ? 'bg-card text-foreground shadow-[var(--shadow-panel)]' : 'text-muted-foreground hover:text-foreground'}`}>
                                 {INBOX_LIST_TAB_LABELS[item]}
-                                {tabCounts[item] > 0 && item !== 'all' && <span className="tabular-nums opacity-80">{tabCounts[item]}</span>}
+                                {tabCounts[item] > 0 && item !== 'all' && <span className="tabular-nums">{tabCounts[item]}</span>}
                             </button>
                         ))}
                     </div>

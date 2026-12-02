@@ -22,6 +22,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { LeadTagsEditor, LeadTemperaturePicker } from './LeadQualifiers';
+import { SUGGESTED_LEAD_TAGS } from '@/config/lead-tags';
 
 const TONE_DOT: Record<LeadStageTone, string> = {
     new: 'bg-primary',
@@ -55,6 +57,10 @@ interface LeadDrawerProps {
     onOwnerChanged?: (leadId: string, ownerId: string | null) => void;
     /** The lead's data was erased on request (LGPD). */
     onErased?: (leadId: string) => void;
+    /** Tags offered when adding one (in use first, then suggestions). */
+    tagOptions?: string[];
+    /** Temperature or tags changed in the ficha. */
+    onQualifiersChanged?: (leadId: string, patch: Partial<Pick<Lead, 'temperature' | 'tags'>>) => void;
 }
 
 /**
@@ -76,7 +82,7 @@ export function LeadDrawer({ lead, ...props }: LeadDrawerProps) {
     );
 }
 
-function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged, onErased }: LeadDrawerProps & { lead: Lead }) {
+function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged, onErased, tagOptions = [...SUGGESTED_LEAD_TAGS], onQualifiersChanged }: LeadDrawerProps & { lead: Lead }) {
     const { can } = usePermissions();
     const [ownerVersion, setOwnerVersion] = useState(0);
     const stageKey = leadStageKeyFor(funnel, lead.status);
@@ -222,6 +228,19 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                             <span>{stage.label}</span>
                             {company && <><span aria-hidden="true">·</span><span>{company}</span></>}
                         </SheetDescription>
+                    </div>
+
+                    <div className="grid gap-4 rounded-[var(--radius-panel)] border border-border p-3 sm:grid-cols-2" data-qa-region="lead-qualifiers">
+                        <div className="space-y-2">
+                            <p className="ds-type-label font-semibold text-muted-foreground">Temperatura</p>
+                            <LeadTemperaturePicker leadId={lead.id} value={lead.temperature} disabled={!can('leads:edit')}
+                                onChanged={(temperature) => onQualifiersChanged?.(lead.id, { temperature })} />
+                        </div>
+                        <div className="space-y-2">
+                            <p className="ds-type-label font-semibold text-muted-foreground">Etiquetas</p>
+                            <LeadTagsEditor leadId={lead.id} tags={lead.tags} options={tagOptions} disabled={!can('leads:edit')}
+                                onChanged={(tags) => onQualifiersChanged?.(lead.id, { tags })} />
+                        </div>
                     </div>
 
                     {isLost && (

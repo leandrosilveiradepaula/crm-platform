@@ -16,6 +16,7 @@ import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
 import { LEAD_TIMELINE_LIMITS, buildLeadTimeline, type LeadTimelineEntry } from '../../../config/lead-timeline';
 import { lastStageMoves, nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
+import { LEAD_BULK_LIMIT, addLeadTag, cleanLeadTag, isLeadTemperature, sanitizeLeadTags, type LeadBulkChange } from '../../../config/lead-tags';
 
 export interface JourneyBoardContext {
     userId: string;
@@ -250,6 +251,90 @@ export async function setLeadOwner(leadId: string, ownerId: string | null) {
     }
     revalidatePath('/leads');
     return { success: true };
+}
+
+// ── Temperature, tags and bulk changes (journey list) ─────────────────────
+
+const QUALIFIERS_MISSING = 'Temperatura e etiquetas ainda não estão ativas no banco. Aplique a atualização do banco e tente de novo.';
+
+/** Missing column (database not updated yet) or another failure. */
+function qualifierError(error: unknown, fallback: string): string {
+    const text = error instanceof Error ? error.message : '';
+    return /temperature|tags|column/i.test(text) ? QUALIFIERS_MISSING : fallback;
+}
+
+const updateQualifiers = (_userId: string, organizationId: string, leadId: string, patch: Partial<Pick<Lead, 'temperature' | 'tags'>>) =>
+    LeadService.updateQualifiers(organizationId, leadId, patch);
+
+export async function setLeadTemperature(leadId: string, temperature: string | null) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId) || (temperature !== null && !isLeadTemperature(temperature))) return { success: false, error: 'Temperatura inválida.' };
+    try {
+        await updateQualifiers(userId, organizationId, leadId, { temperature });
+    } catch (error) {
+        return { success: false, error: qualifierError(error, 'Não foi possível salvar a temperatura.') };
+    }
+    revalidatePath('/leads');
+    return { success: true };
+}
+
+export async function setLeadTags(leadId: string, tags: unknown) {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId)) return { success: false, error: 'Pessoa inválida.' };
+    const clean = sanitizeLeadTags(tags);
+    try {
+        await updateQualifiers(userId, organizationId, leadId, { tags: clean });
+    } catch (error) {
+        return { success: false, error: qualifierError(error, 'Não foi possível salvar as etiquetas.') };
+    }
+    revalidatePath('/leads');
+    return { success: true, tags: clean };
+}
+
+/**
+ * The same change for several people of the list. Stage moves follow the
+ * funnel (never to an exit, which needs a reason per person) and are recorded
+ * in the history like single moves.
+ */
+export async function bulkUpdateLeads(leadIds: unknown, change: LeadBulkChange): Promise<{ success: boolean; updated: number; failed: number; error?: string }> {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    const ids = Array.isArray(leadIds) ? Array.from(new Set(leadIds.filter(isId))).slice(0, LEAD_BULK_LIMIT) : [];
+    if (!ids.length || !change || typeof change !== 'object') return { success: false, updated: 0, failed: 0, error: 'Escolha ao menos uma pessoa.' };
+
+    let apply: (leadId: string) => Promise<void>;
+    if (change.kind === 'stage') {
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const kind = funnel.stages.find((stage) => stage.key === change.status)?.kind;
+        if (!isLeadStageKey(funnel, change.status) || kind === 'lost') return { success: false, updated: 0, failed: 0, error: 'Etapa inválida para mudança em lote.' };
+        apply = async (leadId) => { await LeadService.updateLead(userId, leadId, organizationId, { status: change.status, lost_reason: null }); };
+    } else if (change.kind === 'owner') {
+        if (change.ownerId !== null && !isId(change.ownerId)) return { success: false, updated: 0, failed: 0, error: 'Responsável inválido.' };
+        apply = async (leadId) => { await LeadService.updateLead(userId, leadId, organizationId, { owner_id: change.ownerId }); };
+    } else if (change.kind === 'temperature') {
+        if (change.temperature !== null && !isLeadTemperature(change.temperature)) return { success: false, updated: 0, failed: 0, error: 'Temperatura inválida.' };
+        apply = (leadId) => updateQualifiers(userId, organizationId, leadId, { temperature: change.temperature });
+    } else if (change.kind === 'tag') {
+        const tag = cleanLeadTag(change.tag);
+        if (!tag) return { success: false, updated: 0, failed: 0, error: 'Escreva a etiqueta.' };
+        let current: Map<string, unknown>;
+        try { current = await LeadService.tagsOf(organizationId, ids); } catch (error) {
+            return { success: false, updated: 0, failed: ids.length, error: qualifierError(error, 'Não foi possível adicionar a etiqueta.') };
+        }
+        apply = (leadId) => updateQualifiers(userId, organizationId, leadId, { tags: addLeadTag(current.get(leadId), tag) });
+    } else {
+        return { success: false, updated: 0, failed: 0, error: 'Mudança inválida.' };
+    }
+
+    let updated = 0;
+    let lastError: unknown = null;
+    for (const leadId of ids) {
+        try { await apply(leadId); updated += 1; } catch (error) { lastError = error; }
+    }
+    revalidatePath('/leads');
+    const failed = ids.length - updated;
+    return failed
+        ? { success: updated > 0, updated, failed, error: qualifierError(lastError, failed === 1 ? 'Uma pessoa não foi atualizada.' : `${failed} pessoas não foram atualizadas.`) }
+        : { success: true, updated, failed: 0 };
 }
 
 // ── Journey indicators ──────────────────────────────────────────────────────

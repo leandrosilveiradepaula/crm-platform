@@ -42,6 +42,25 @@ export class LeadService {
         return data as Lead[];
     }
 
+    /** Temperature and tags only; throws with the database message (a missing column names it). */
+    static async updateQualifiers(organizationId: string, leadId: string, patch: Partial<Pick<Lead, 'temperature' | 'tags'>>) {
+        const supabase = createAdminClient();
+        const clean: Record<string, unknown> = {};
+        if (Object.prototype.hasOwnProperty.call(patch, 'temperature')) clean.temperature = patch.temperature ?? null;
+        if (Object.prototype.hasOwnProperty.call(patch, 'tags')) clean.tags = patch.tags ?? [];
+        const { data, error } = await supabase.from('leads').update(clean).eq('id', leadId).eq('organization_id', organizationId).select('id');
+        if (error) throw new Error(`${error.code || ''} ${error.message || ''}`.trim());
+        if (!data?.length) throw new Error('Lead não encontrado.');
+    }
+
+    /** Current tags of these leads of the organization. */
+    static async tagsOf(organizationId: string, ids: string[]): Promise<Map<string, unknown>> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads').select('id,tags').eq('organization_id', organizationId).in('id', ids);
+        if (error) throw new Error(`${error.code || ''} ${error.message || ''}`.trim());
+        return new Map(((data || []) as { id: string; tags: unknown }[]).map((row) => [row.id, row.tags]));
+    }
+
     /** Name, company or phone match; at most eight, most recent first. */
     static async searchPeople(organizationId: string, term: string, digits: string | null) {
         const supabase = createAdminClient();
