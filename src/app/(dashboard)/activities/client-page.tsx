@@ -108,7 +108,8 @@ export function ActivitiesClientPage() {
         return safeActivities.filter(activity => {
             const matchesSearch =
                 (activity.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-                (activity.description || '').toLowerCase().includes(searchTerm.toLowerCase());
+                (activity.description || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (activity.leadName || '').toLowerCase().includes(searchTerm.toLowerCase());
             const matchesStatus = filterStatus === 'all' || activity.status === filterStatus;
             const matchesType = filterType === 'all' || activity.type === filterType;
 
@@ -231,9 +232,9 @@ export function ActivitiesClientPage() {
             {/* KPI Cards */}
             <StatsGrid items={[
                 {
-                    label: "Total Geral",
+                    label: "Todas",
                     value: stats.total,
-                    description: "Atividades na base",
+                    description: care ? "Tarefas registradas" : "Atividades registradas",
                     icon: ActivityIcon,
                     color: "text-primary",
                     gradient: "from-primary/5 to-white dark:from-primary/10",
@@ -242,7 +243,7 @@ export function ActivitiesClientPage() {
                 {
                     label: "Pendentes",
                     value: stats.pending,
-                    description: "Aguardando execução",
+                    description: "Ainda a fazer",
                     icon: Clock3,
                     color: "text-warning-readable dark:text-warning-readable",
                     gradient: "from-warning-subtle to-white dark:from-warning/20",
@@ -251,7 +252,7 @@ export function ActivitiesClientPage() {
                 {
                     label: "Atrasadas",
                     value: stats.overdue,
-                    description: "Atenção requerida",
+                    description: "Passaram do prazo",
                     icon: AlertTriangle,
                     color: "text-destructive-readable dark:text-destructive-readable",
                     gradient: "from-destructive-subtle to-white dark:from-destructive/20",
@@ -260,7 +261,7 @@ export function ActivitiesClientPage() {
                 {
                     label: "Hoje",
                     value: stats.today,
-                    description: "Programadas p/ agora",
+                    description: "Com prazo hoje",
                     icon: CalendarCheck,
                     color: "text-primary dark:text-primary",
                     gradient: "from-surface-highlight to-white dark:from-primary/20",
@@ -273,8 +274,8 @@ export function ActivitiesClientPage() {
                 <div className="relative flex-1 w-full group">
                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                     <ThemeInput
-                        aria-label="Buscar atividades"
-                        placeholder="Buscar atividade por título ou descrição..."
+                        aria-label={care ? "Buscar tarefas" : "Buscar atividades"}
+                        placeholder={care ? "Buscar por tarefa ou pessoa" : "Buscar por título ou descrição"}
                         className="h-10 w-full pl-11"
                         value={searchTerm}
                         onChange={e => setSearchTerm(e.target.value)}
@@ -288,9 +289,9 @@ export function ActivitiesClientPage() {
                         onChange={e => setFilterStatus(e.target.value as ActivityStatus | 'all')}
                         className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none"
                     >
-                        <option value="all">Todos Status</option>
+                        <option value="all">Todas as situações</option>
                         <option value="pending">Pendente</option>
-                        <option value="in_progress">Em Progresso</option>
+                        <option value="in_progress">Em andamento</option>
                         <option value="completed">Concluída</option>
                         <option value="cancelled">Cancelada</option>
                     </ThemeSelect>
@@ -301,11 +302,11 @@ export function ActivitiesClientPage() {
                         onChange={e => setFilterType(e.target.value as ActivityType | 'all')}
                         className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none"
                     >
-                        <option value="all">Todos Tipos</option>
+                        <option value="all">Todos os tipos</option>
                         <option value="task">Tarefa</option>
                         <option value="meeting">Reunião</option>
                         <option value="call">Ligação</option>
-                        <option value="email">Email</option>
+                        <option value="email">E-mail</option>
                         <option value="note">Nota</option>
                     </ThemeSelect>
 
@@ -346,12 +347,12 @@ export function ActivitiesClientPage() {
                         if (items.length === 0) return null;
 
                         const groupTitles: Record<string, string> = {
-                            overdue: 'Atividades Atrasadas',
-                            today: 'Para Hoje',
-                            tomorrow: 'Para Amanhã',
-                            thisWeek: 'Esta Semana',
-                            later: 'Futuro / Sem Data',
-                            completed: 'Concluídas Recentemente'
+                            overdue: 'Atrasadas',
+                            today: 'Hoje',
+                            tomorrow: 'Amanhã',
+                            thisWeek: 'Esta semana',
+                            later: 'Mais adiante ou sem data',
+                            completed: 'Concluídas recentemente'
                         };
 
                         const groupColors: Record<string, string> = {
@@ -365,11 +366,11 @@ export function ActivitiesClientPage() {
 
                         return (
                             <div key={group} className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-                                <h3 className={`text-metadata-ui font-black tracking-normal mb-4 flex items-center gap-2 ${groupColors[group]}`}>
+                                <h2 className={`text-metadata-ui font-black tracking-normal mb-4 flex items-center gap-2 ${groupColors[group]}`}>
                                     <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
                                     {groupTitles[group]}
                                     <span className="ml-1 text-foreground">({items.length})</span>
-                                </h3>
+                                </h2>
                                 <div className="space-y-3">
                                     {items.map(activity => {
                                         const TypeIcon = getTypeIcon(activity.type);
@@ -427,9 +428,9 @@ export function ActivitiesClientPage() {
                                                     <div className="flex-1 min-w-0">
                                                         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                                                             <div className="flex-1">
-                                                                <h4 className={`text-section-title font-bold text-foreground mb-2 ${activity.status === 'completed' ? 'line-through text-muted-foreground' : ''}`}>
+                                                                <h3 className={`text-section-title font-bold text-foreground mb-2 ${activity.status === 'completed' ? 'line-through text-muted-foreground' : ''}`}>
                                                                     {activity.title}
-                                                                </h4>
+                                                                </h3>
                                                                 {activity.description && (
                                                                     <p className="text-body-ui text-muted-foreground mb-3 line-clamp-2 font-medium">{activity.description}</p>
                                                                 )}
@@ -541,8 +542,8 @@ export function ActivitiesClientPage() {
                             <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-muted mb-6 border border-border animate-pulse">
                                 <List className="h-10 w-10 text-muted-foreground" />
                             </div>
-                            <h3 className="text-section-title font-black text-foreground mb-2 tracking-tight">Nenhuma atividade encontrada</h3>
-                            <p className="text-muted-foreground font-medium">Tente ajustar os filtros ou criar uma nova atividade para começar.</p>
+                            <h2 className="text-section-title font-black text-foreground mb-2 tracking-tight">{care ? 'Nenhuma tarefa encontrada' : 'Nenhuma atividade encontrada'}</h2>
+                            <p className="text-muted-foreground font-medium">{care ? 'Ajuste os filtros ou crie uma tarefa nova.' : 'Tente ajustar os filtros ou criar uma nova atividade para começar.'}</p>
                         </div>
                     )}
                 </div>
