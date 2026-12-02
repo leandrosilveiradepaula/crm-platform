@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WORKSPACE_NAVIGATION, activeNavHref, type WorkspaceLayout } from '@/config/workspace';
-import { NAV_ICONS } from './Sidebar';
+import { NAV_ICONS } from './nav-icons';
 
 /**
  * Phone navigation: the three main destinations of the layout stay one tap

@@ -11,7 +11,8 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { WORKSPACE_NAVIGATION, activeNavHref, brandInitials } from '@/config/workspace';
-import { NAV_ICONS, type ShellBrand } from './Sidebar';
+import { NAV_ICONS } from './nav-icons';
+import type { ShellBrand } from './Sidebar';
 
 /** Opens the people search owned by the Header (Ctrl+K) from anywhere in the shell. */
 export const OPEN_SEARCH_EVENT = 'crm:open-search';

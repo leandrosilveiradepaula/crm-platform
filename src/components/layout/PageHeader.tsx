@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Typography } from '@/components/ui/typography';
 import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 import { WORKSPACE_NAVIGATION, activeNavHref } from '@/config/workspace';
-import { NAV_ICONS } from './Sidebar';
+import { NAV_ICONS } from './nav-icons';
 import { cn } from '@/lib/utils';
 
 interface PageHeaderProps {
