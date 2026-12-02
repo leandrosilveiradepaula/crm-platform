@@ -272,9 +272,9 @@ export class LeadService {
     static async getJourneyReportData(organizationId: string, cutoff: string | null) {
         const supabase = createAdminClient();
         const page = 1000, cap = 20_000;
-        const leads: Array<{ id: string; status: string; source: string | null; origin: string | null; owner_id: string | null; lost_reason: string | null; created_at: string }> = [];
+        const leads: Array<{ id: string; status: string; source: string | null; origin: string | null; utm_source: string | null; utm_medium: string | null; owner_id: string | null; lost_reason: string | null; created_at: string }> = [];
         for (let from = 0; from < cap; from += page) {
-            let query = supabase.from('leads').select('id,status,source,origin,owner_id,lost_reason,created_at')
+            let query = supabase.from('leads').select('id,status,source,origin,utm_source,utm_medium,owner_id,lost_reason,created_at')
                 .eq('organization_id', organizationId);
             if (cutoff) query = query.gte('created_at', cutoff);
             const { data, error } = await query.order('created_at', { ascending: true }).range(from, from + page - 1);

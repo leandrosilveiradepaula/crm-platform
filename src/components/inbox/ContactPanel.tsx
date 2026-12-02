@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarCheck, CalendarClock, CalendarPlus, Check, ChevronRight, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { getInboxLeadProfile, type InboxLeadProfile } from '@/app/(dashboard)/atendimento/actions';
+import { getInboxLeadProfile, updateInboxLeadDetails, type InboxLeadProfile } from '@/app/(dashboard)/atendimento/actions';
+import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { toast } from 'sonner';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import { formatAppointmentShort, stagePhase } from '@/config/journey-board';
 import { INBOX_CHANNEL_LABELS, type InboxConversation } from '@/config/service-inbox';
@@ -49,11 +51,18 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
     const appointment = data?.nextAppointment ?? null;
     const now = profile?.at ?? 0;
 
-    const facts: Array<[string, string | null]> = [
-        ['Origem', data ? [data.source, data.campaign].filter(Boolean).join(' · ') || null : null],
-        ['Unidade', data?.unit ?? null],
-        ['Interesse', data?.interest ?? null],
-    ];
+    const origin = data ? [data.source, data.campaign].filter(Boolean).join(' · ') || null : null;
+    const save = async (field: 'interest' | 'unit', value: string) => {
+        if (!leadId || !profile || profile.leadId !== leadId || !profile.data) return;
+        const before = profile.data[field];
+        if ((before || '') === value) return;
+        setProfile({ ...profile, data: { ...profile.data, [field]: value || null } });
+        const result = await updateInboxLeadDetails(leadId, { [field]: value });
+        if (!result.success) {
+            toast.error(result.error);
+            setProfile((current) => (current && current.leadId === leadId && current.data ? { ...current, data: { ...current.data, [field]: before } } : current));
+        } else toast.success(field === 'interest' ? 'Interesse salvo.' : 'Unidade salva.');
+    };
 
     return (
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4" data-qa-region="contact-panel">
@@ -117,11 +126,19 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                     </section>
 
                     <dl className="space-y-2 border-t border-border pt-3">
-                        {facts.map(([label, value]) => (
-                            <div key={label} className="flex items-baseline justify-between gap-3 ds-type-label">
-                                <dt className="shrink-0 text-muted-foreground">{label}</dt>
-                                <dd className="min-w-0 text-right font-medium text-foreground [overflow-wrap:anywhere]">{loading ? '…' : value || 'não informado'}</dd>
-                            </div>
+                        <div className="flex items-baseline justify-between gap-3 ds-type-label">
+                            <dt className="shrink-0 text-muted-foreground">Origem</dt>
+                            <dd className="min-w-0 text-right font-medium text-foreground [overflow-wrap:anywhere]">{loading ? '…' : origin || 'não informado'}</dd>
+                        </div>
+                        {(['unit', 'interest'] as const).map((field) => (
+                            <EditableFact
+                                key={`${leadId}-${field}-${data?.[field] ?? ''}`}
+                                label={field === 'unit' ? 'Unidade' : 'Interesse'}
+                                value={data?.[field] ?? null}
+                                options={(field === 'unit' ? data?.unitOptions : data?.interestOptions) ?? []}
+                                disabled={loading || !data}
+                                onSave={(value) => void save(field, value)}
+                            />
                         ))}
                     </dl>
 
@@ -130,6 +147,36 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                     </Button>
                 </>
             )}
+        </div>
+    );
+}
+
+/** A lead field the team sets from the conversation: a list when the organization has options, else free text. */
+function EditableFact({ label, value, options, disabled, onSave }: { label: string; value: string | null; options: string[]; disabled: boolean; onSave: (value: string) => void }) {
+    const id = `contact-${label.toLowerCase()}`;
+    const [draft, setDraft] = useState(value || '');
+    // The saved value may differ in case from the option (names are normalized on save).
+    const fold = (text: string) => text.toLocaleLowerCase('pt-BR');
+    const matched = value ? options.find((option) => fold(option) === fold(value)) ?? null : null;
+    const selected = matched ?? value ?? '';
+    const choices = matched || !value ? options : [...options, value];
+    return (
+        <div className="space-y-1 ds-type-label">
+            <dt><label htmlFor={id} className="text-muted-foreground">{label}</label></dt>
+            <dd>
+                {choices.length ? (
+                    <ThemeSelect id={id} value={selected} disabled={disabled} onChange={(event) => onSave(event.target.value)} className="h-9 w-full">
+                        <option value="">não informado</option>
+                        {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+                    </ThemeSelect>
+                ) : (
+                    <ThemeInput id={id} value={draft} disabled={disabled} maxLength={120} placeholder="não informado"
+                        onChange={(event) => setDraft(event.target.value)}
+                        onBlur={() => onSave(draft.trim())}
+                        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); onSave(draft.trim()); } }}
+                        className="h-9" />
+                )}
+            </dd>
         </div>
     );
 }

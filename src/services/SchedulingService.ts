@@ -185,6 +185,19 @@ export class SchedulingService {
         return ((data || []) as AppointmentRow[]).map(view);
     }
 
+    /** Lead and attendance of the appointments of these leads, for the indicators. */
+    static async attendanceOf(organizationId: string, leadIds: string[]): Promise<Array<{ lead_id: string | null; attendance: string | null }>> {
+        const supabase = createAdminClient();
+        const rows: Array<{ lead_id: string | null; attendance: string | null }> = [];
+        for (let index = 0; index < leadIds.length; index += 200) {
+            const { data, error } = await supabase.from('appointments').select('lead_id,attendance')
+                .eq('organization_id', organizationId).in('lead_id', leadIds.slice(index, index + 200)).limit(5000);
+            if (error) throw new Error('Não foi possível carregar os agendamentos.');
+            rows.push(...((data || []) as typeof rows));
+        }
+        return rows;
+    }
+
     /** Appointments that start inside [from, to), with the lead's name, for the day overview. */
     static async between(organizationId: string, from: string, to: string): Promise<Array<AppointmentView & { leadId: string | null; leadName: string | null }>> {
         const supabase = createAdminClient();

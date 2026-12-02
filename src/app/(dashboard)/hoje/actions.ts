@@ -5,11 +5,11 @@ import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SettingsService } from '@/services/SettingsService';
-import { resolveLeadFunnel } from '../../../config/lead-funnel';
+import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import {
-    TODAY_LIMITS, dayRange, greetingFor, sourceCounts, stalledStages, summarizeConversations, todaysAppointments,
-    type ConversationSummary, type StalledStage, type TodayAppointment,
+    TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, sourceCounts, stalledStages, summarizeConversations, todaysAppointments,
+    type ConversationSummary, type PendingNoShow, type StalledStage, type TodayAppointment,
 } from '../../../config/today';
 
 export interface TodayOverview {
@@ -21,6 +21,8 @@ export interface TodayOverview {
     conversations: ConversationSummary | null;
     appointments: TodayAppointment[] | null;
     agendaConfigured: boolean;
+    /** Missed and not booked again (last 30 days); null when unavailable. */
+    noShows: PendingNoShow[] | null;
     stages: StalledStage[] | null;
     sources: { source: string; count: number }[];
     newLeads: number;
@@ -43,11 +45,17 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     const range = dayRange(now, timeZone);
     const funnel = resolveLeadFunnel(funnelSettings);
 
-    const [inbox, appointments, journey] = await Promise.all([
+    const missedFrom = new Date(now - TODAY_LIMITS.noShowDays * 86_400_000).toISOString();
+    const [inbox, appointments, journey, recent] = await Promise.all([
         Promise.all([InboxService.listConversations(organizationId), InboxService.slaSettings(organizationId)]).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, range.from, range.to).catch(() => null),
         LeadService.getTodayJourneyRows(organizationId).catch(() => null),
+        scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, missedFrom, new Date(now + 365 * 86_400_000).toISOString()).catch(() => null),
     ]);
+    const statusOf = new Map((journey?.leads ?? []).map((lead) => [lead.id, lead.status]));
+    const noShows = recent
+        ? pendingNoShows(recent, (leadId) => { const status = statusOf.get(leadId); return status ? leadStageKind(funnel, status) : null; }).slice(0, TODAY_LIMITS.noShows)
+        : null;
 
     const slaMinutes = inbox ? inbox[1].responseMinutes : 15;
     const sourceSince = new Date(now - TODAY_LIMITS.sourceDays * 86_400_000).toISOString();
@@ -61,6 +69,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         conversations: inbox ? summarizeConversations(inbox[0], now, slaMinutes) : null,
         appointments: appointments ? todaysAppointments(appointments) : null,
         agendaConfigured: scheduling.provider !== 'none',
+        noShows,
         stages: journey ? stalledStages(funnel, journey.leads, journey.events, now) : null,
         sources,
         newLeads: sources.reduce((sum, item) => sum + item.count, 0),

@@ -8,7 +8,7 @@ import { inboxSlaState, type InboxConversation } from './service-inbox';
 import { leadStageKeyFor, type LeadFunnel } from './lead-funnel';
 import { zonedParts, zonedTimeToUtc, type AppointmentView } from './scheduling';
 
-export const TODAY_LIMITS = { waiting: 8, stalledDays: 3, sourceDays: 7 } as const;
+export const TODAY_LIMITS = { waiting: 8, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10 } as const;
 
 export interface WaitingConversation {
     id: string;
@@ -109,6 +109,40 @@ export function sourceCounts(leads: JourneyLeadRow[], sinceIso: string): { sourc
         counts.set(source, (counts.get(source) || 0) + 1);
     }
     return Array.from(counts, ([source, count]) => ({ source, count })).sort((a, b) => b.count - a.count || a.source.localeCompare(b.source));
+}
+
+export interface PendingNoShow {
+    appointmentId: string;
+    leadId: string;
+    leadName: string;
+    start: string;
+    serviceName: string;
+    professionalName: string;
+}
+
+/**
+ * People who missed an appointment ("Faltou" on the Agenda) and have no
+ * appointment after it, latest miss first, one row per person. Someone who
+ * left the journey (lost or closed stage) drops out of the list.
+ */
+export function pendingNoShows(appointments: TodayAppointment[], leadStage: (leadId: string) => 'open' | 'won' | 'lost' | 'closed' | null = () => 'open'): PendingNoShow[] {
+    const latestMiss = new Map<string, TodayAppointment>();
+    for (const item of appointments) {
+        if (!item.leadId || item.status !== 'confirmed' || item.attendance !== 'no_show') continue;
+        const current = latestMiss.get(item.leadId);
+        if (!current || item.start > current.start) latestMiss.set(item.leadId, item);
+    }
+    const result: PendingNoShow[] = [];
+    for (const [leadId, miss] of latestMiss) {
+        const rebooked = appointments.some((item) => item.leadId === leadId && item.id !== miss.id && item.status === 'confirmed' && item.start > miss.start);
+        const stage = leadStage(leadId);
+        if (rebooked || stage === 'lost' || stage === 'closed') continue;
+        result.push({
+            appointmentId: miss.id, leadId, leadName: miss.leadName || 'Contato', start: miss.start,
+            serviceName: miss.serviceName, professionalName: miss.professionalName,
+        });
+    }
+    return result.sort((a, b) => b.start.localeCompare(a.start));
 }
 
 /** "Bom dia", "Boa tarde" or "Boa noite" for the local hour. */

@@ -2,7 +2,7 @@
 
 import { Lead, LeadTask } from '@/types/lead';
 import { leadInterestOptions, type LeadEvent, type LeadMember } from '../../../config/lead-journey';
-import { computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type LeadJourneyReport, type LeadReportPeriod } from '../../../config/lead-journey-report';
+import { computeCareByChannel, computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type LeadJourneyReport, type LeadReportPeriod } from '../../../config/lead-journey-report';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
@@ -234,10 +234,17 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
     const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
     const { leads, events, members } = await LeadService.getJourneyReportData(organizationId, leadReportCutoff(safePeriod));
     const ids = new Set(leads.map((lead) => lead.id));
-    return computeLeadJourneyReport(
+    const report = computeLeadJourneyReport(
         funnel, safePeriod,
         leads.map((lead) => ({ ...lead, source: lead.source || lead.origin })),
         events.filter((event) => ids.has(event.lead_id)),
         new Map(members.map((member) => [member.id, member.name])),
     );
+    // Care funnel by channel, only where an agenda exists to mark visits.
+    const scheduling = await SchedulingService.settings(organizationId).catch(() => null);
+    if (scheduling && scheduling.provider !== 'none') {
+        const visits = await SchedulingService.attendanceOf(organizationId, [...ids]).catch(() => null);
+        report.care = visits ? computeCareByChannel(funnel, leads, visits) : null;
+    }
+    return report;
 }

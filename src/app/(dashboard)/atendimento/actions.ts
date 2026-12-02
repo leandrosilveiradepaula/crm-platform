@@ -1,10 +1,11 @@
 'use server';
 
 import { requirePermission } from '@/lib/server-authorization';
+import type { Lead } from '@/types/lead';
 import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
-import { leadOwnerName, leadSourceOf } from '../../../config/lead-journey';
+import { leadInterestOptions, leadOwnerName, leadSourceOf } from '../../../config/lead-journey';
 import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { SettingsService } from '@/services/SettingsService';
@@ -99,6 +100,22 @@ export async function sendInboxReply(conversationId: string, text: string): Prom
 }
 
 /**
+ * After 24 hours without a message from the contact: sends the approved
+ * template (Configurações → Canais, Primeira mensagem) and the team takes the
+ * conversation.
+ */
+export async function resumeInboxConversation(conversationId: string): Promise<Result<{ id: string; createdAt: string; text: string }>> {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    if (!isId(conversationId)) return { success: false, error: 'Conversa inválida.' };
+    try {
+        const result = await WhatsAppService.resumeConversation(organizationId, conversationId, userId);
+        return result.ok ? { success: true, data: { id: result.id, createdAt: result.createdAt, text: result.text } } : { success: false, error: result.message };
+    } catch {
+        return { success: false, error: 'Não foi possível retomar a conversa.' };
+    }
+}
+
+/**
  * Simulator only: write as the contact in a simulated conversation, so the
  * team can test the assistant end to end. Real conversations refuse it.
  */
@@ -128,6 +145,9 @@ export interface InboxLeadProfile {
     ownerName: string | null;
     nextAppointment: UpcomingAppointment | null;
     timeZone: string;
+    /** Choices for editing in the panel: services and units of the organization. */
+    interestOptions: string[];
+    unitOptions: string[];
 }
 
 /** The side panel of a conversation: where the person came from, who owns them and what is booked. */
@@ -135,10 +155,11 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
     const { organizationId } = await requirePermission('leads:edit');
     if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
     try {
-        const [lead, members, scheduling] = await Promise.all([
+        const [lead, members, scheduling, agent] = await Promise.all([
             LeadService.getLeadProfile(organizationId, leadId),
             LeadService.getMembers(organizationId).catch(() => []),
             SchedulingService.settings(organizationId).catch(() => null),
+            SettingsService.getServiceAgentSettings(organizationId).catch(() => null),
         ]);
         if (!lead) return { success: false, error: 'Ficha não encontrada.' };
         const appointments = scheduling && scheduling.provider !== 'none'
@@ -154,6 +175,8 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
                 ownerName: leadOwnerName(lead, members),
                 nextAppointment: next[leadId] ?? null,
                 timeZone: scheduling?.timeZone || 'America/Sao_Paulo',
+                interestOptions: leadInterestOptions(scheduling?.services ?? [], agent?.services ?? []),
+                unitOptions: leadInterestOptions(agent?.units ?? []),
             },
         };
     } catch {
@@ -169,4 +192,23 @@ export async function getQuickReplies(): Promise<QuickReply[]> {
     const { organizationId } = await requirePermission('leads:edit');
     const settings = await SettingsService.getServiceAgentSettings(organizationId).catch(() => null);
     return settings ? quickRepliesFrom(settings) : [];
+}
+
+/** The side panel edits the lead's interest and unit without opening the lead sheet. */
+export async function updateInboxLeadDetails(leadId: string, details: { interest?: string | null; unit?: string | null }): Promise<Result> {
+    const { userId, organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
+    const clean = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120) : '') || null;
+    const updates: { interest?: string | null; unit?: string | null } = {};
+    if (details && Object.prototype.hasOwnProperty.call(details, 'interest')) updates.interest = clean(details.interest);
+    if (details && Object.prototype.hasOwnProperty.call(details, 'unit')) updates.unit = clean(details.unit);
+    if (!Object.keys(updates).length) return { success: false, error: 'Nada para salvar.' };
+    try {
+        const lead = await LeadService.getLeadProfile(organizationId, leadId);
+        if (!lead) return { success: false, error: 'Ficha não encontrada.' };
+        await LeadService.updateLead(userId, leadId, organizationId, updates as Partial<Lead>);
+        return { success: true };
+    } catch {
+        return { success: false, error: 'Não foi possível salvar.' };
+    }
 }
