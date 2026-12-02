@@ -19,14 +19,18 @@ export interface ServiceAgentOverviewFacts {
 function ReadinessRing({ percent }: { percent: number }) {
     const radius = 34;
     const length = 2 * Math.PI * radius;
+    // The number stays beside the ring, never over it: contrast checkers cannot measure text over SVG.
     return (
-        <div className="relative size-24 shrink-0" role="img" aria-label={`${percent}% pronto`}>
-            <svg viewBox="0 0 80 80" className="size-24" aria-hidden="true">
-                <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="8" className="stroke-muted" />
-                <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="8" strokeLinecap="round" className="stroke-primary"
+        <div className="flex shrink-0 items-center gap-3">
+            <svg viewBox="0 0 80 80" className="size-16" aria-hidden="true">
+                <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="10" className="stroke-muted" />
+                <circle cx="40" cy="40" r={radius} fill="none" strokeWidth="10" strokeLinecap="round" className="stroke-primary"
                     strokeDasharray={`${(percent / 100) * length} ${length}`} transform="rotate(-90 40 40)" />
             </svg>
-            <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center ds-type-section-title font-semibold tabular-nums text-foreground">{percent}%</span>
+            <p className="leading-none">
+                <span className="block ds-type-page-title font-semibold tabular-nums text-foreground">{percent}%</span>
+                <span className="ds-type-label text-muted-foreground">pronto</span>
+            </p>
         </div>
     );
 }

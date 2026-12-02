@@ -1,21 +1,43 @@
 /**
- * AI provider connection of the virtual assistant. Only Claude (Anthropic) is
- * wired for now, as in the proposal; the provider field keeps room for others.
+ * AI provider connection of the virtual assistant. The organization chooses
+ * the provider (Claude from Anthropic or ChatGPT from OpenAI), the model and
+ * pastes its own key; the key is sealed on the server and never shown again.
  */
 
-export const SERVICE_AGENT_LLM_PROVIDERS = ['anthropic'] as const;
+export const SERVICE_AGENT_LLM_PROVIDERS = ['anthropic', 'openai'] as const;
 export type ServiceAgentLlmProvider = typeof SERVICE_AGENT_LLM_PROVIDERS[number];
 
 export const SERVICE_AGENT_LLM_PROVIDER_LABELS: Record<ServiceAgentLlmProvider, string> = {
     anthropic: 'Claude (Anthropic)',
+    openai: 'ChatGPT (OpenAI)',
 };
 
-export const SERVICE_AGENT_LLM_MODELS: Record<ServiceAgentLlmProvider, { id: string; label: string; description: string }[]> = {
+export interface ServiceAgentLlmModel {
+    id: string;
+    label: string;
+    description: string;
+    /** OpenAI only: the model takes reasoning_effort, so the effort setting applies. */
+    reasoning?: boolean;
+}
+
+export const SERVICE_AGENT_LLM_MODELS: Record<ServiceAgentLlmProvider, ServiceAgentLlmModel[]> = {
     anthropic: [
         { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', description: 'Mais capaz. Recomendado para atender pacientes.' },
         { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', description: 'Equilíbrio entre qualidade, velocidade e custo.' },
         { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', description: 'Mais rápido e mais barato, para respostas simples.' },
     ],
+    openai: [
+        { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', description: 'Rápido e econômico, com ferramentas. Recomendado para começar.', reasoning: true },
+        { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', description: 'Equilíbrio entre qualidade, velocidade e custo.' },
+        { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', description: 'Mais capaz e mais caro.' },
+        { id: 'gpt-6-luna', label: 'GPT-6 Luna', description: 'Mais barato, para respostas simples.' },
+    ],
+};
+
+/** Model used when a provider is chosen for the first time. */
+export const SERVICE_AGENT_LLM_DEFAULT_MODELS: Record<ServiceAgentLlmProvider, string> = {
+    anthropic: 'claude-opus-5-5',
+    openai: 'gpt-5.4-mini',
 };
 
 export const SERVICE_AGENT_LLM_EFFORTS = ['low', 'medium', 'high'] as const;
@@ -39,8 +61,16 @@ export interface ServiceAgentLlmView {
     lastTest: { at: string; ok: boolean; message: string } | null;
 }
 
+export function isServiceAgentLlmProvider(value: unknown): value is ServiceAgentLlmProvider {
+    return typeof value === 'string' && (SERVICE_AGENT_LLM_PROVIDERS as readonly string[]).includes(value);
+}
+
 export function isServiceAgentLlmModel(provider: ServiceAgentLlmProvider, model: unknown): model is string {
     return typeof model === 'string' && SERVICE_AGENT_LLM_MODELS[provider].some((option) => option.id === model);
+}
+
+export function serviceAgentLlmModelUsesReasoning(provider: ServiceAgentLlmProvider, model: string): boolean {
+    return Boolean(SERVICE_AGENT_LLM_MODELS[provider].find((option) => option.id === model)?.reasoning);
 }
 
 export function isServiceAgentLlmEffort(value: unknown): value is ServiceAgentLlmEffort {
@@ -51,6 +81,25 @@ export function isServiceAgentLlmEffort(value: unknown): value is ServiceAgentLl
 export function looksLikeAnthropicKey(value: unknown): value is string {
     return typeof value === 'string' && /^sk-ant-[A-Za-z0-9_-]{16,300}$/.test(value);
 }
+
+/** Basic shape check for an OpenAI API key (sk-, sk-proj-, sk-svcacct-...), never an Anthropic one. */
+export function looksLikeOpenAiKey(value: unknown): value is string {
+    return typeof value === 'string' && /^sk-[A-Za-z0-9_-]{20,400}$/.test(value) && !value.startsWith('sk-ant-');
+}
+
+export function looksLikeProviderKey(provider: ServiceAgentLlmProvider, value: unknown): value is string {
+    return provider === 'openai' ? looksLikeOpenAiKey(value) : looksLikeAnthropicKey(value);
+}
+
+export const SERVICE_AGENT_LLM_KEY_PLACEHOLDERS: Record<ServiceAgentLlmProvider, string> = {
+    anthropic: 'sk-ant-...',
+    openai: 'sk-proj-...',
+};
+
+export const SERVICE_AGENT_LLM_KEY_ERRORS: Record<ServiceAgentLlmProvider, string> = {
+    anthropic: 'A chave não parece uma chave da Anthropic (começa com sk-ant-).',
+    openai: 'A chave não parece uma chave da OpenAI (começa com sk-, por exemplo sk-proj-).',
+};
 
 export const apiKeyHint = (key: string) => key.slice(-4);
 
