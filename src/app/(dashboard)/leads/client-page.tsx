@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { NEW_PERSON_EVENT } from '@/components/layout/CareCommandBar';
 import { Lead } from '@/types/lead';
 import { LeadCard } from '@/components/leads/LeadCard';
 import { LeadsTable } from '@/components/leads/LeadsTable';
@@ -42,9 +43,11 @@ interface LeadsClientPageProps {
     board?: JourneyBoardContext | null;
     /** Services offered as the lead's interest; empty uses the product lines. */
     interestOptions?: string[];
+    /** Opens the new contact form on arrival (header search "Novo contato"). */
+    openNewForm?: boolean;
 }
 
-export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId, board = null, interestOptions = [] }: LeadsClientPageProps) {
+export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId, board = null, interestOptions = [], openNewForm = false }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
     // Local changes (Kanban moves, notes) applied on top of the loaded leads.
     const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
@@ -78,10 +81,15 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     });
 
     // Modal States
-    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [isFormOpen, setIsFormOpen] = useState(openNewForm);
     const [isConversionOpen, setIsConversionOpen] = useState(false);
     const [isEnrichOpen, setIsEnrichOpen] = useState(false);
     const [selectedLead, setSelectedLead] = useState<Lead | undefined>(undefined);
+    useEffect(() => {
+        const open = () => { setSelectedLead(undefined); setNewLeadStatus(undefined); setIsFormOpen(true); };
+        window.addEventListener(NEW_PERSON_EVENT, open);
+        return () => window.removeEventListener(NEW_PERSON_EVENT, open);
+    }, []);
 
     // Advanced Metrics
     const topInterest = Object.entries(
@@ -154,9 +162,9 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
             try {
                 await deleteLead(lead.id);
                 removeLead(lead.id);
-                toast.success('Lead excluído.');
+                toast.success(personModel ? 'Contato excluído.' : 'Lead excluído.');
             } catch {
-                toast.error('Você não tem permissão para excluir leads, ou não foi possível excluir agora.');
+                toast.error(personModel ? 'Você não tem permissão para excluir contatos, ou não foi possível excluir agora.' : 'Você não tem permissão para excluir leads, ou não foi possível excluir agora.');
             }
         }
     };

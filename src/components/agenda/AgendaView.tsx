@@ -263,7 +263,7 @@ function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
             const result = await markAppointmentAttendance(appointment.id, attendance);
             if (!result.success) { toast.error(result.error); return; }
             toast.success(attendance === 'attended'
-                ? (result.leadMoved ? 'Presença registrada. O lead avançou na jornada.' : 'Presença registrada.')
+                ? (result.leadMoved ? 'Presença registrada. A pessoa avançou na jornada.' : 'Presença registrada.')
                 : attendance === 'no_show' ? 'Falta registrada.' : 'Marcação desfeita.');
             onChanged();
         } catch {

@@ -225,6 +225,11 @@ export const VOCABULARY_PRESET_DEFINITIONS: Readonly<Record<VocabularyPresetId, 
 
 export const DEFAULT_VOCABULARY_PRESET: VocabularyPresetId = 'generic';
 
+/** Organizations that never chose a vocabulary follow their lead funnel: a clinic funnel speaks as a clinic. */
+export function defaultVocabularyPresetFor(funnelPreset: string | null | undefined): VocabularyPresetId {
+    return funnelPreset === 'psychology_clinic' ? 'psychology_clinic' : DEFAULT_VOCABULARY_PRESET;
+}
+
 export const VOCABULARY_TERM_KEYS = Object.keys(GENERIC.terms) as VocabularyTermKey[];
 
 /** Labels shown in Settings for each editable term. */

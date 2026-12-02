@@ -53,8 +53,34 @@ export class ActivityService {
             }
         }
 
+        // Clinic tasks belong to a person of the journey; show who, and the
+        // assignee's name instead of the raw user id.
+        type Row = { lead_id?: string | null; assignedTo?: string | null };
+        const rows = activitiesData as Row[];
+        const leadIds = Array.from(new Set(rows.map(row => row.lead_id).filter((id): id is string => Boolean(id))));
+        const assigneeIds = Array.from(new Set(rows.map(row => row.assignedTo).filter((id): id is string => Boolean(id))));
+        const [leadsRes, profilesRes] = await Promise.all([
+            leadIds.length
+                ? supabase.from('leads').select('id, contact_name, company').in('id', leadIds).eq('organization_id', organizationId)
+                : Promise.resolve({ data: [] }),
+            assigneeIds.length
+                ? supabase.from('profiles').select('id, full_name').in('id', assigneeIds).eq('organization_id', organizationId)
+                : Promise.resolve({ data: [] }),
+        ]);
+        const leadsMap: Record<string, string> = {};
+        for (const lead of (leadsRes.data || []) as Array<{ id: string; contact_name: string | null; company: string | null }>) {
+            leadsMap[lead.id] = lead.contact_name || lead.company || '';
+        }
+        const assigneesMap: Record<string, string> = {};
+        for (const person of (profilesRes.data || []) as Array<{ id: string; full_name: string | null }>) {
+            if (person.full_name) assigneesMap[person.id] = person.full_name;
+        }
+
         return activitiesData.map((item: any) => ({
             ...item,
+            leadId: item.lead_id || undefined,
+            leadName: leadsMap[item.lead_id] || undefined,
+            assigneeName: assigneesMap[item.assignedTo] || undefined,
             dueDate: item.dueDate,
             dueTime: item.dueTime,
             assignedTo: item.assignedTo,
@@ -105,7 +131,8 @@ export class ActivityService {
             account_id: activity.customerId || null,
             "dueDate": activity.dueDate,
             "dueTime": activity.dueTime,
-            "assignedTo": activity.assignedTo,
+            // The form's placeholder "Admin" is not a person: the creator owns the task.
+            "assignedTo": activity.assignedTo && activity.assignedTo !== 'Admin' ? activity.assignedTo : userId,
             organization_id: organizationId,
             source: activity.source || 'manual',
             created_at: new Date().toISOString(),

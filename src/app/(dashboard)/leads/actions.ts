@@ -285,3 +285,22 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
     }
     return report;
 }
+
+export interface PersonSearchResult {
+    id: string;
+    name: string;
+    phone: string | null;
+    status: string;
+}
+
+/**
+ * People in the journey whose name or phone matches, for the header search of
+ * the care layout. Characters that would change the filter are dropped.
+ */
+export async function searchPeople(query: string): Promise<PersonSearchResult[]> {
+    const { organizationId } = await requireSessionContext();
+    const term = String(query || '').replace(/[,()%*\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (term.length < 2) return [];
+    const digits = term.replace(/\D/g, '');
+    return LeadService.searchPeople(organizationId, term, digits.length >= 4 ? digits : null);
+}

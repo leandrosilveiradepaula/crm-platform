@@ -11,6 +11,14 @@ import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { getLeadJourneyReport } from '@/app/(dashboard)/leads/actions';
 import { LEAD_REPORT_PERIODS, type CareReportRow, type LeadJourneyReport as Report, type LeadReportPeriod, type LeadReportRow } from '@/config/lead-journey-report';
 import { LOAD_DAYS, type ProfessionalLoadRow } from '@/config/agenda-insights';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+
+/** The care layout counts people; the sales layout counts leads. */
+function useNoun() {
+    return useWorkspaceLayout() === 'care'
+        ? { one: 'pessoa', many: 'pessoas', Many: 'Pessoas', none: 'Ninguém chegou no período.', noneLeft: 'Ninguém saiu no período.' }
+        : { one: 'lead', many: 'leads', Many: 'Leads', none: 'Nenhum lead no período.', noneLeft: 'Nenhum lead saiu no período.' };
+}
 
 const number = (value: number) => value.toLocaleString('pt-BR');
 const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
@@ -50,7 +58,8 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[]; label: string; wonLabel: string; caption: string }) {
-    if (!rows.length) return <Empty>Nenhum lead no período.</Empty>;
+    const noun = useNoun();
+    if (!rows.length) return <Empty>{noun.none}</Empty>;
     const max = Math.max(...rows.map((row) => row.leads));
     return (
         <>
@@ -60,9 +69,9 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
                 <li key={row.key || row.label} className="space-y-1 rounded-[var(--radius-control)] border border-border p-3">
                     <div className="flex items-baseline justify-between gap-3">
                         <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{row.label}</span>
-                        <span className="ds-type-body tabular-nums text-foreground">{number(row.leads)} {row.leads === 1 ? 'lead' : 'leads'}</span>
+                        <span className="ds-type-body tabular-nums text-foreground">{number(row.leads)} {row.leads === 1 ? noun.one : noun.many}</span>
                     </div>
-                    <Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} leads`} />
+                    <Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} ${noun.many}`} />
                     <p className="text-metadata-ui text-muted-foreground">Chegaram a “{wonLabel}”: {number(row.won)} ({percent(row.rate)})</p>
                 </li>
             ))}
@@ -82,7 +91,7 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
                         <tr key={row.key || row.label} className="border-b border-border/50 last:border-b-0">
                             <th scope="row" className={`${td} text-left font-medium`}>{row.label}</th>
                             <td className={tdNum}>{number(row.leads)}</td>
-                            <td className="px-4 py-3"><Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} leads`} /></td>
+                            <td className="px-4 py-3"><Bar value={row.leads} max={max} label={`${row.label}: ${number(row.leads)} ${noun.many}`} /></td>
                             <td className={tdNum}>{number(row.won)}</td>
                             <td className={tdNum}>{percent(row.rate)}</td>
                         </tr>
@@ -153,7 +162,8 @@ function ProfessionalTable({ rows }: { rows: ProfessionalLoadRow[] }) {
 
 /** Care funnel by channel: arrived, booked, came, missed, no answer, final stage. */
 function CareTable({ rows, wonLabel }: { rows: CareReportRow[]; wonLabel: string }) {
-    if (!rows.length) return <Empty>Nenhum lead no período.</Empty>;
+    const noun = useNoun();
+    if (!rows.length) return <Empty>{noun.none}</Empty>;
     const columns: Array<{ key: keyof CareReportRow; label: string; of: 'leads' | 'booked' }> = [
         { key: 'booked', label: 'Agendaram', of: 'leads' },
         { key: 'attended', label: 'Vieram', of: 'booked' },
@@ -207,6 +217,8 @@ function CareTable({ rows, wonLabel }: { rows: CareReportRow[]; wonLabel: string
 export function LeadJourneyReport({ initial }: { initial: Report }) {
     const [report, setReport] = useState<Report>(initial);
     const [loading, setLoading] = useState(false);
+    const noun = useNoun();
+    const care = noun.one === 'pessoa';
     const wonStage = report.stages.find((stage) => stage.kind === 'won');
     const lostStage = report.stages.find((stage) => stage.kind === 'lost');
     const wonLabel = wonStage?.label || 'Convertido';
@@ -219,19 +231,19 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
     };
 
     const stats: StatItem[] = [
-        { label: 'Leads no período', value: number(report.total), description: 'Chegaram no período escolhido', icon: Users, tone: 'primary' },
+        { label: `${noun.Many} no período`, value: number(report.total), description: 'Chegaram no período escolhido', icon: Users, tone: 'primary' },
         { label: 'Em andamento', value: number(report.open), description: 'Ainda em etapas abertas', icon: Clock, tone: 'info' },
-        { label: `Chegaram a “${wonLabel}”`, value: number(report.won), description: `${percent(report.wonRate)} dos leads do período`, icon: CheckCircle2, tone: 'success' },
-        { label: lostStage ? `Saíram (“${lostStage.label}”)` : 'Saíram', value: number(report.lost), description: `${percent(report.lostRate)} dos leads do período`, icon: LogOut, tone: 'neutral' },
+        { label: `Chegaram a “${wonLabel}”`, value: number(report.won), description: `${percent(report.wonRate)} ${care ? 'das' : 'dos'} ${noun.many} do período`, icon: CheckCircle2, tone: 'success' },
+        { label: lostStage ? `Saíram (“${lostStage.label}”)` : 'Saíram', value: number(report.lost), description: `${percent(report.lostRate)} ${care ? 'das' : 'dos'} ${noun.many} do período`, icon: LogOut, tone: 'neutral' },
     ];
     const maxReached = Math.max(0, ...report.stages.map((stage) => stage.reached));
     const maxReason = Math.max(0, ...report.reasons.map((reason) => reason.count));
 
     return (
         <div className="flex-1 space-y-6 pb-10" data-qa-region="lead-journey-report">
-            <PageHeader title="Indicadores de leads" description="De onde os leads vêm, até onde chegam na jornada e por que saem.">
+            <PageHeader title={care ? 'Indicadores' : 'Indicadores de leads'} description={care ? 'De onde as pessoas vêm, até onde chegam na jornada e por que saem.' : 'De onde os leads vêm, até onde chegam na jornada e por que saem.'}>
                 <Button asChild variant="outline" size="lg">
-                    <Link href="/leads"><ArrowLeft /> Voltar ao quadro</Link>
+                    <Link href="/leads"><ArrowLeft /> {care ? 'Voltar à jornada' : 'Voltar ao quadro'}</Link>
                 </Button>
             </PageHeader>
 
@@ -241,20 +253,20 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                     {LEAD_REPORT_PERIODS.map((period) => <option key={period.key} value={period.key}>{period.label}</option>)}
                 </ThemeSelect>
                 {loading && <span role="status" className="flex items-center gap-2 text-metadata-ui text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Atualizando…</span>}
-                <p className="text-metadata-ui text-muted-foreground">Conta os leads pela data de chegada.</p>
+                <p className="text-metadata-ui text-muted-foreground">Conta pela data de chegada.</p>
             </div>
 
             {report.historyMissing && (
                 <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info bg-info-subtle p-3 ds-type-body text-foreground">
                     <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                    Estes leads chegaram antes do histórico de etapas existir. A jornada e os tempos mostram só a etapa atual; os próximos leads já entram completos.
+                    Estes cadastros chegaram antes do histórico de etapas existir. A jornada e os tempos mostram só a etapa atual; os próximos já entram completos.
                 </p>
             )}
 
             <StatsGrid items={stats} />
 
-            <Panel region="stages" title="Jornada por etapa" description="Quantos leads do período passaram por cada etapa, quantos estão nela agora e o tempo típico que ficam ali.">
-                {report.total === 0 ? <Empty>Nenhum lead no período.</Empty> : (<>
+            <Panel region="stages" title="Jornada por etapa" description={`${care ? 'Quantas' : 'Quantos'} ${noun.many} do período passaram por cada etapa, quantos estão nela agora e o tempo típico que ficam ali.`}>
+                {report.total === 0 ? <Empty>{noun.none}</Empty> : (<>
                     <ul aria-label="Leads por etapa da jornada" className="space-y-3 sm:hidden">
                         {report.stages.map((stage) => (
                             <li key={stage.key} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
@@ -262,7 +274,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                                     <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{stage.label}</span>
                                     <span className="ds-type-body tabular-nums text-foreground">{number(stage.reached)} <span className="text-muted-foreground">({percent(stage.share)})</span></span>
                                 </div>
-                                <Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} leads`} />
+                                <Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} ${noun.many}`} />
                                 <dl className="grid grid-cols-2 gap-2 text-metadata-ui">
                                     <div><dt className="text-muted-foreground">Estão agora</dt><dd className="tabular-nums text-foreground">{number(stage.current)}</dd></div>
                                     <div><dt className="text-muted-foreground">Tempo típico</dt><dd className="tabular-nums text-foreground">{days(stage.medianDays)}</dd></div>
@@ -277,7 +289,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                                 <th scope="col" className={th}>Etapa</th>
                                 <th scope="col" className={thNum}>Passaram</th>
                                 <th scope="col" className={th}><span className="sr-only">Proporção</span></th>
-                                <th scope="col" className={thNum}>% dos leads</th>
+                                <th scope="col" className={thNum}>% do período</th>
                                 <th scope="col" className={thNum}>Estão agora</th>
                                 <th scope="col" className={thNum}>Tempo típico na etapa</th>
                             </tr></thead>
@@ -286,7 +298,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                                     <tr key={stage.key} className="border-b border-border/50 last:border-b-0">
                                         <th scope="row" className={`${td} text-left font-medium`}>{stage.label}</th>
                                         <td className={tdNum}>{number(stage.reached)}</td>
-                                        <td className="px-4 py-3"><Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} leads`} /></td>
+                                        <td className="px-4 py-3"><Bar value={stage.reached} max={maxReached} label={`${stage.label}: ${number(stage.reached)} ${noun.many}`} /></td>
                                         <td className={tdNum}>{percent(stage.share)}</td>
                                         <td className={tdNum}>{number(stage.current)}</td>
                                         <td className={tdNum} title={stage.measured ? `Mediana de ${number(stage.measured)} passagens` : undefined}>{days(stage.medianDays)}</td>
@@ -296,7 +308,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                         </table>
                     </div>
                 </>)}
-                <p className="text-metadata-ui text-muted-foreground">Passaram é quantos leads do período estiveram na etapa em algum momento. Tempo típico é a mediana entre entrar e sair da etapa; só conta passagens já concluídas.</p>
+                <p className="text-metadata-ui text-muted-foreground">Passaram é quantos do período estiveram na etapa em algum momento. Tempo típico é a mediana entre entrar e sair da etapa; só conta passagens já concluídas.</p>
             </Panel>
 
             {report.care !== undefined && (
@@ -336,12 +348,12 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
             )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                <Panel region="sources" title="Origem dos leads" description={`Quantos vieram de cada canal e quantos chegaram a “${wonLabel}”.`}>
-                    <GroupTable rows={report.sources} label="Origem" wonLabel={wonLabel} caption="Leads por origem" />
+                <Panel region="sources" title={care ? 'Origem das pessoas' : 'Origem dos leads'} description={`Quantos vieram de cada canal e quantos chegaram a “${wonLabel}”.`}>
+                    <GroupTable rows={report.sources} label="Origem" wonLabel={wonLabel} caption={`${noun.Many} por origem`} />
                 </Panel>
 
-                <Panel region="reasons" title="Motivos de saída" description={lostStage ? `Por que os leads foram para “${lostStage.label}”.` : 'Por que os leads saíram.'}>
-                    {report.reasons.length === 0 ? <Empty>Nenhum lead saiu no período.</Empty> : (
+                <Panel region="reasons" title="Motivos de saída" description={lostStage ? `Por que ${care ? 'as pessoas foram' : 'os leads foram'} para “${lostStage.label}”.` : 'Por que saíram.'}>
+                    {report.reasons.length === 0 ? <Empty>{noun.noneLeft}</Empty> : (
                         <ul className="space-y-3" aria-label="Motivos de saída">
                             {report.reasons.map((item) => (
                                 <li key={item.reason} className="space-y-1">
@@ -357,8 +369,8 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                 </Panel>
             </div>
 
-            <Panel region="owners" title="Por responsável" description="Leads de cada pessoa da equipe e quantos chegaram ao fim da jornada.">
-                <GroupTable rows={report.owners} label="Responsável" wonLabel={wonLabel} caption="Leads por responsável" />
+            <Panel region="owners" title="Por responsável" description={`${noun.Many} de cada pessoa da equipe e quantos chegaram ao fim da jornada.`}>
+                <GroupTable rows={report.owners} label="Responsável" wonLabel={wonLabel} caption={`${noun.Many} por responsável`} />
             </Panel>
         </div>
     );

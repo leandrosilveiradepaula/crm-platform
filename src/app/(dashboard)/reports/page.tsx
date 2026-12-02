@@ -1,7 +1,7 @@
 import { ReportsClientPage } from './client-page';
 
 export const metadata = {
-    title: 'Relatórios | CRM Next Gen',
+    title: 'Relatórios',
 };
 
 export default function ReportsPage() {

@@ -7,15 +7,19 @@ import { useTheme } from '@/components/providers/ThemeProvider';
 import { Button } from '@/components/ui/button';
 import { AiAssistant } from '@/components/ai/AiAssistant';
 import { CommandBar } from './CommandBar';
+import { CareCommandBar } from './CareCommandBar';
+import type { WorkspaceLayout } from '@/config/workspace';
 import { cn } from '@/lib/utils';
 
 interface HeaderProps {
+    /** The care layout searches people and hides the sales assistant. */
+    layout?: WorkspaceLayout;
     isMobileMenuOpen?: boolean;
     isSidebarCollapsed?: boolean;
     onToggleSidebar?: () => void;
 }
 
-export function Header({ isMobileMenuOpen = false, isSidebarCollapsed, onToggleSidebar }: HeaderProps) {
+export function Header({ layout = 'sales', isMobileMenuOpen = false, isSidebarCollapsed, onToggleSidebar }: HeaderProps) {
     const { toggleTheme } = useTheme();
     const { profile } = useAuth();
     const [isAiOpen, setIsAiOpen] = useState(false);
@@ -32,6 +36,7 @@ export function Header({ isMobileMenuOpen = false, isSidebarCollapsed, onToggleS
         return () => window.removeEventListener('keydown', onGlobalKeyDown);
     }, [isMobileMenuOpen]);
     
+    const care = layout === 'care';
     const firstName = profile?.full_name?.split(' ')[0] || 'Usuário';
 
     return (
@@ -57,27 +62,31 @@ export function Header({ isMobileMenuOpen = false, isSidebarCollapsed, onToggleS
                 <button
                     type="button"
                     onClick={() => setIsCommandOpen(true)}
-                    aria-label="Buscar no CRM"
-                    title="Buscar no CRM (Ctrl+K)"
+                    aria-label={care ? "Buscar pessoa" : "Buscar no CRM"}
+                    title={care ? "Buscar pessoa (Ctrl+K)" : "Buscar no CRM (Ctrl+K)"}
                     className="hidden md:flex w-48 items-center gap-2 rounded-[var(--radius-control)] border border-input bg-surface-raised px-3 py-2 text-body-ui text-muted-foreground transition-colors hover:border-ring hover:text-foreground focus-ring lg:w-64"
                 >
                     <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="flex-1 text-left">Buscar...</span>
+                    <span className="flex-1 text-left">{care ? 'Buscar pessoa...' : 'Buscar...'}</span>
                     <kbd className="text-metadata-ui text-muted-foreground">Ctrl K</kbd>
                 </button>
 
-                <Button variant="ghost" size="icon" className="md:hidden" aria-label="Buscar no CRM" onClick={() => setIsCommandOpen(true)}>
+                <Button variant="ghost" size="icon" className="md:hidden" aria-label={care ? "Buscar pessoa" : "Buscar no CRM"} onClick={() => setIsCommandOpen(true)}>
                     <Search className="h-5 w-5" />
                 </Button>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setIsAiOpen(true)}
-                    className="text-primary hover:bg-accent"
-                    title="Assistente IA"
-                >
-                    <Bot className="h-5 w-5" />
-                </Button>
+                {/* The sales assistant reads deals; the care layout has its own assistant in Settings. */}
+                {!care && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setIsAiOpen(true)}
+                        className="text-primary hover:bg-accent"
+                        title="Assistente IA"
+                        aria-label="Assistente IA"
+                    >
+                        <Bot className="h-5 w-5" />
+                    </Button>
+                )}
 
                 <Button
                     variant="ghost"
@@ -97,8 +106,14 @@ export function Header({ isMobileMenuOpen = false, isSidebarCollapsed, onToggleS
                 </Button>
             </div>
 
-            <AiAssistant isOpen={isAiOpen} onClose={() => setIsAiOpen(false)} />
-            <CommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />
+            {care ? (
+                <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />
+            ) : (
+                <>
+                    <AiAssistant isOpen={isAiOpen} onClose={() => setIsAiOpen(false)} />
+                    <CommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />
+                </>
+            )}
         </header>
     );
 }
