@@ -54,11 +54,14 @@ export async function assignInboxConversation(conversationId: string, assignToMe
     }
 }
 
-export async function setInboxHandler(conversationId: string, handler: InboxHandler): Promise<Result<{ assignedTo: string | null }>> {
+export async function setInboxHandler(conversationId: string, handler: InboxHandler): Promise<Result<{ assignedTo: string | null; agent: 'replied' | 'handed_over' | 'skipped' }>> {
     const { userId, organizationId } = await requirePermission('leads:edit');
     if (!isId(conversationId) || (handler !== 'agent' && handler !== 'human')) return { success: false, error: 'Pedido inválido.' };
     try {
-        return { success: true, data: await InboxService.setHandler(organizationId, conversationId, handler, userId) };
+        const result = await InboxService.setHandler(organizationId, conversationId, handler, userId);
+        // Back with the assistant: it answers what the contact left unanswered.
+        const agent = handler === 'agent' ? await WhatsAppService.answerPending(organizationId, conversationId).catch(() => 'skipped' as const) : 'skipped';
+        return { success: true, data: { ...result, agent } };
     } catch {
         return { success: false, error: 'Não foi possível passar a conversa.' };
     }

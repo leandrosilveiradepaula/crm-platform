@@ -140,8 +140,8 @@ BEGIN
   -- 4. Conversas simuladas (WhatsApp de demonstração: as respostas ficam no CRM).
   CREATE TEMP TABLE demo_conv (n int PRIMARY KEY, id uuid) ON COMMIT DROP;
   WITH c(n, status, handled_by, queue, owner, unread, closed_hours) AS (VALUES
-      (1,  'active', 'agent', 'Recepção',     NULL, 1, NULL),
-      (2,  'active', 'agent', 'Recepção',     NULL, 2, NULL),
+      (1,  'active', 'agent', 'Recepção',     NULL, 0, NULL),
+      (2,  'active', 'agent', 'Recepção',     NULL, 0, NULL),
       (5,  'active', 'human', 'Recepção',     'a',  2, NULL),
       (6,  'active', 'human', 'Recepção',     'b',  1, NULL),
       (8,  'pending','human', 'Agendamentos', NULL, 1, NULL),
@@ -179,11 +179,13 @@ BEGIN
     (1, 16, 'agent',   false, 'Olá, Mariana! Sou o assistente virtual da Clínica Winnicott. Atendemos sim, presencial e online. Posso fazer algumas perguntas rápidas para encontrar o melhor horário?'),
     (1, 13, 'contact', false, 'Pode sim'),
     (1, 13, 'agent',   false, 'Você prefere atendimento presencial ou online? E qual período fica melhor: manhã, tarde ou noite?'),
-    (1, 4,  'contact', true,  'Online, de preferência depois das 18h'),
+    (1, 4,  'contact', false, 'Online, de preferência depois das 18h'),
+    (1, 3,  'agent',   false, 'Perfeito, Mariana! Temos horários online na terça às 18h30 e na quinta às 19h. Qual fica melhor para você?'),
     (2, 9,  'contact', false, 'Boa tarde. Gostaria de informações sobre avaliação neuropsicológica para adulto'),
     (2, 9,  'agent',   false, 'Boa tarde, Pedro! A avaliação neuropsicológica tem entrevista inicial, sessões de testes e uma devolutiva com laudo. Ela é para você mesmo?'),
-    (2, 2,  'contact', true,  'Sim, para mim. Suspeita de TDAH'),
-    (2, 1,  'contact', true,  'Quanto tempo leva para sair o laudo?'),
+    (2, 2,  'contact', false, 'Sim, para mim. Suspeita de TDAH'),
+    (2, 1,  'contact', false, 'Quanto tempo leva para sair o laudo?'),
+    (2, 0,  'agent',   false, 'O prazo do laudo depende de quantas sessões de testes forem necessárias, e a equipe confirma isso na entrevista inicial. Quer que eu veja os horários para começar?'),
     (5, 55, 'contact', false, 'Boa tarde, gostaria de saber o valor da sessão'),
     (5, 55, 'agent',   false, 'Oi, Beatriz! Para falar de valores e convênios vou te passar para a nossa recepção, tudo bem?'),
     (5, 54, 'system',  false, 'O assistente virtual passou a conversa para a equipe.'),
