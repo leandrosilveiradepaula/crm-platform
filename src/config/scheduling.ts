@@ -182,6 +182,27 @@ export function zonedTimeToUtc(year: number, month: number, day: number, hour: n
     return guess - offsetAt(first, timeZone);
 }
 
+/**
+ * Reminders run once a day (the hosting plan allows a daily job), so the
+ * lead time is counted in days: 24 hours means "the day before" (every
+ * appointment of tomorrow, in the clinic's time zone), 48 hours means two
+ * days before; 2 or 12 hours fall back to the morning of the day itself.
+ * Returns the instant up to which appointments are due for a reminder.
+ */
+export function reminderCutoff(settings: Pick<SchedulingSettings, 'timeZone' | 'reminder'>, now: number): number {
+    const days = settings.reminder.hoursBefore >= 24 ? Math.round(settings.reminder.hoursBefore / 24) : 0;
+    const today = zonedParts(now, settings.timeZone);
+    const target = new Date(Date.UTC(today.year, today.month - 1, today.day + days + 1));
+    return zonedTimeToUtc(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), 0, 0, settings.timeZone);
+}
+
+/** How the daily run reads the reminder lead time, in the team's words. */
+export function reminderTimingLabel(hoursBefore: number): string {
+    if (hoursBefore >= 48) return 'Dois dias antes';
+    if (hoursBefore >= 24) return 'Na véspera';
+    return 'No próprio dia, de manhã';
+}
+
 // ── Slots ───────────────────────────────────────────────────────────────────
 
 export interface Slot {

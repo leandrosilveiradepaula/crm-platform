@@ -8,6 +8,13 @@
     }
   },
   "crons": [
-    { "path": "/api/cron/lead-inactivity", "schedule": "0 11 * * *" }
+    {
+      "path": "/api/cron/lead-inactivity",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/cron/appointment-reminders",
+      "schedule": "0 12 * * *"
+    }
   ]
 }

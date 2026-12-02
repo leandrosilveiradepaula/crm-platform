@@ -8,7 +8,7 @@ import { cleanCancelReason, nextLocalDate, noShowTaskTitle, type AgendaReportApp
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
-    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings,
+    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff,
     type AppointmentAttendance, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
@@ -501,7 +501,8 @@ export class SchedulingService {
         const supabase = createAdminClient();
         const nowIso = new Date(now).toISOString();
         const from = range && Date.parse(range.from) > now ? range.from : nowIso;
-        const to = range ? range.to : new Date(now + settings.reminder.hoursBefore * 3_600_000).toISOString();
+        // The scheduler runs once a day, so its window ends at midnight of the due day (see reminderCutoff).
+        const to = range ? range.to : new Date(reminderCutoff(settings, now)).toISOString();
         const { data, error } = await supabase.from('appointments').select(COLUMNS)
             .eq('organization_id', organizationId).eq('status', 'confirmed').is('reminder_sent_at', null).is('contact_confirmed_at', null)
             .gt('starts_at', from).lt('starts_at', to)
