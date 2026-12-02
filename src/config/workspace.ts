@@ -88,7 +88,8 @@ export const DEFAULT_WORKSPACE: Workspace = resolveWorkspace(null, null);
 export type NavIcon =
     | 'today' | 'dashboard' | 'conversations' | 'journey' | 'agenda' | 'tasks' | 'indicators' | 'settings'
     | 'pipeline' | 'leads' | 'companies' | 'contacts' | 'contracts' | 'sales' | 'orders' | 'products'
-    | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations';
+    | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations'
+    | 'statistics' | 'assistant';
 
 export interface NavItem {
     href: string;
@@ -156,6 +157,8 @@ const CARE_SECTIONS: readonly NavSection[] = [
     ] },
     { label: 'Gestão', items: [
         { href: '/leads/indicadores', label: 'Indicadores', icon: 'indicators' },
+        { href: '/atendimento/estatisticas', label: 'Estatísticas', icon: 'statistics' },
+        { href: '/assistente', label: 'Agente IA', icon: 'assistant' },
         { href: '/settings', label: 'Configurações', icon: 'settings' },
     ] },
 ];

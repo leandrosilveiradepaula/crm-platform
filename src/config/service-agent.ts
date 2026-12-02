@@ -232,3 +232,50 @@ export function buildServiceAgentInstructions(
     for (const rule of serviceAgentFixedRules(settings)) lines.push(`- ${rule}`);
     return lines.join('\n');
 }
+
+// ── Readiness (Agente de IA → Visão geral) ─────────────────────────────────
+
+/** Areas of the Agente de IA page; each readiness item points to one. */
+export const SERVICE_AGENT_AREAS = ['overview', 'behavior', 'knowledge', 'guidelines', 'simulator', 'connection'] as const;
+export type ServiceAgentArea = typeof SERVICE_AGENT_AREAS[number];
+export const SERVICE_AGENT_AREA_LABELS: Record<ServiceAgentArea, string> = {
+    overview: 'Visão geral',
+    behavior: 'Comportamento',
+    knowledge: 'Base de conhecimento',
+    guidelines: 'Diretrizes',
+    simulator: 'Simulador',
+    connection: 'Conexão',
+};
+
+export interface ServiceAgentReadinessItem { key: string; label: string; hint: string; done: boolean; area: ServiceAgentArea }
+
+/**
+ * What the assistant still needs before it answers people, in the order to do
+ * it, and the share done. Channel and agenda come from their own settings.
+ */
+export function serviceAgentReadiness(input: {
+    settings: ServiceAgentSettings;
+    documents: Pick<ServiceAgentDocument, 'enabled'>[];
+    llmReady: boolean;
+    llmTested: boolean;
+    channelConnected: boolean;
+    agentCanBook: boolean;
+}): { items: ServiceAgentReadinessItem[]; percent: number } {
+    const { settings } = input;
+    const filled = (value: string) => value.trim().length > 0;
+    const items: ServiceAgentReadinessItem[] = [
+        { key: 'identity', area: 'behavior', label: 'Nome, tom e saudação', hint: 'Como o assistente se apresenta.', done: filled(settings.assistantName) && filled(settings.greeting) },
+        { key: 'privacy', area: 'behavior', label: 'Aviso de privacidade', hint: 'Vai na primeira resposta (LGPD).', done: filled(settings.privacyNotice) },
+        { key: 'about', area: 'knowledge', label: 'Sobre a organização', hint: 'Quem atende, para quem e como.', done: filled(settings.about) },
+        { key: 'services', area: 'knowledge', label: 'Serviços', hint: 'O que a organização oferece.', done: settings.services.some((item) => filled(item.name)) },
+        { key: 'units', area: 'knowledge', label: 'Unidades e horários', hint: 'Onde e quando o atendimento acontece.', done: settings.units.some((item) => filled(item.name)) },
+        { key: 'faq', area: 'knowledge', label: 'Perguntas frequentes', hint: 'Ao menos 3 respostas validadas.', done: settings.faq.filter((item) => filled(item.question) && filled(item.answer)).length >= 3 },
+        { key: 'documents', area: 'knowledge', label: 'Documentos de referência', hint: 'Material que o assistente consulta.', done: input.documents.some((document) => document.enabled) },
+        { key: 'handoff', area: 'guidelines', label: 'Quando passar para a equipe', hint: 'Assuntos que vão para uma pessoa.', done: settings.handoffTopics.length > 0 },
+        { key: 'llm', area: 'connection', label: 'Conexão com a IA testada', hint: 'Chave salva e teste com sucesso.', done: input.llmReady && input.llmTested },
+        { key: 'agenda', area: 'guidelines', label: 'Agenda liberada para o assistente', hint: 'Ele consulta horários e agenda sozinho.', done: input.agentCanBook },
+        { key: 'channel', area: 'connection', label: 'WhatsApp oficial conectado', hint: 'Sem ele, o assistente responde só no simulador.', done: input.channelConnected },
+    ];
+    const done = items.filter((item) => item.done).length;
+    return { items, percent: Math.round((done / items.length) * 100) };
+}

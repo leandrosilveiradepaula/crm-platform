@@ -24,7 +24,7 @@ describe('dashboard navigation information architecture', () => {
 
     it('puts service first in the care layout and keeps sales modules out of its menu', () => {
         expect(WORKSPACE_NAVIGATION.care.home).toBe('/hoje');
-        expect(hrefs('care')).toEqual(['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/leads/indicadores', '/settings']);
+        expect(hrefs('care')).toEqual(['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/leads/indicadores', '/atendimento/estatisticas', '/assistente', '/settings']);
         for (const route of ['/pipeline', '/proposals', '/sales', '/goals', '/goals-commissions']) expect(hrefs('care')).not.toContain(route);
         expect(WORKSPACE_NAVIGATION.care.tabs.map((item) => item.href)).toEqual(['/hoje', '/atendimento', '/leads', '/agenda']);
     });

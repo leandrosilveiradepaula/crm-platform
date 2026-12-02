@@ -1,5 +1,5 @@
 import {
-    Bell, Building2, CalendarDays, CircleDollarSign, Contact, FileText, Gauge, Inbox, Kanban, LayoutDashboard, ListChecks, MessagesSquare, Package, PieChart, Plug, Receipt, Route, ScrollText, Settings, Sun, Tags, Target, Users, Zap,
+    BarChart3, Bell, Bot, Building2, CalendarDays, CircleDollarSign, Contact, FileText, Gauge, Inbox, Kanban, LayoutDashboard, ListChecks, MessagesSquare, Package, PieChart, Plug, Receipt, Route, ScrollText, Settings, Sun, Tags, Target, Users, Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { NavIcon } from '@/config/workspace';
@@ -30,4 +30,6 @@ export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
     reports: PieChart,
     goals: Target,
     integrations: Plug,
+    statistics: BarChart3,
+    assistant: Bot,
 };
