@@ -2,7 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Copy, FlaskConical, KeyRound, MessageSquareText, Loader2, MessageCircle, PlugZap, Save, Send, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, FlaskConical, Globe, KeyRound, MessageSquareText, Loader2, MessageCircle, PlugZap, RefreshCw, Save, Send, Trash2, XCircle } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { getWebChatSettings, saveWebChatSettings } from '@/app/(dashboard)/settings/webchat-actions';
+import { DEFAULT_WEBCHAT_SETTINGS, WEBCHAT_LIMITS, webChatEmbedCode, type WebChatSettings } from '@/config/webchat';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -292,6 +295,72 @@ function FirstContactTemplate() {
 }
 
 /** Settings → Canais: where contacts arrive from. */
+/** Chat do site: on/off, the window's texts and the code to paste on the clinic's site. */
+function WebChatPanel() {
+    const [settings, setSettings] = useState<WebChatSettings | null>(null);
+    const [draft, setDraft] = useState<WebChatSettings>(DEFAULT_WEBCHAT_SETTINGS);
+    const [saving, setSaving] = useState(false);
+    const [origin, setOrigin] = useState('');
+
+    useEffect(() => {
+        let alive = true;
+        getWebChatSettings().then((value) => { if (alive) { setOrigin(window.location.origin); setSettings(value); setDraft(value); } }).catch(() => { if (alive) setSettings(DEFAULT_WEBCHAT_SETTINGS); });
+        return () => { alive = false; };
+    }, []);
+
+    const save = async (patch: Partial<WebChatSettings> = {}, newKey = false) => {
+        setSaving(true);
+        const result = await saveWebChatSettings({ ...draft, ...patch }, newKey);
+        setSaving(false);
+        if (!result.success) { toast.error(result.error); return; }
+        setSettings(result.value);
+        setDraft(result.value);
+        toast.success(newKey ? 'Novo código gerado. Troque o código no site.' : result.value.enabled ? 'Chat do site salvo e ligado.' : 'Chat do site salvo.');
+    };
+
+    const on = Boolean(settings?.enabled);
+    return (
+        <Panel id="channel-webchat" icon={Globe} title="Chat do site" description="Uma janela de conversa no site da clínica. As mensagens chegam em Conversas; o assistente responde primeiro e a equipe pode assumir."
+            status={<span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ds-type-label font-semibold ${on ? 'bg-success/10 text-success-readable' : 'bg-muted text-muted-foreground'}`}>{on ? 'Ligado' : 'Desligado'}</span>}>
+            {!settings ? <p className="text-metadata-ui text-muted-foreground">Carregando...</p> : (
+                <div className="space-y-4">
+                    <label className="flex items-center gap-2 ds-type-body text-foreground">
+                        <Switch checked={draft.enabled} disabled={saving} onCheckedChange={(checked) => setDraft((current) => ({ ...current, enabled: checked }))} aria-label="Ligar o chat do site" />
+                        Ligar o chat do site
+                    </label>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                            <Label htmlFor="webchat-title" className={labelClass}>Título da janela</Label>
+                            <Input id="webchat-title" value={draft.title} maxLength={WEBCHAT_LIMITS.title} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} />
+                        </div>
+                        <label className="flex items-center gap-2 self-end ds-type-body text-foreground">
+                            <Checkbox checked={draft.askPhone} onCheckedChange={(checked) => setDraft((current) => ({ ...current, askPhone: checked === true }))} />
+                            Pedir o WhatsApp da pessoa (opcional para ela)
+                        </label>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="webchat-greeting" className={labelClass}>Primeira mensagem</Label>
+                        <Textarea id="webchat-greeting" rows={2} value={draft.greeting} maxLength={WEBCHAT_LIMITS.greeting} onChange={(event) => setDraft((current) => ({ ...current, greeting: event.target.value }))} />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <Button type="button" onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="animate-spin" /> : <Save />} Salvar</Button>
+                        {settings.key && settings.enabled && origin && (
+                            <Button asChild variant="outline"><a href={`${origin}/chat/${settings.key}`} target="_blank" rel="noreferrer"><ExternalLink /> Abrir o chat</a></Button>
+                        )}
+                        {settings.key && (
+                            <Button type="button" variant="ghost" onClick={() => void save({}, true)} disabled={saving}><RefreshCw /> Gerar novo código</Button>
+                        )}
+                    </div>
+                    {settings.key && origin && (
+                        <CopyField id="webchat-embed" label="Código para o site" value={webChatEmbedCode(origin, settings.key)}
+                            help="Cole antes de </body> em todas as páginas do site. Um botão “Fale conosco” abre a conversa no canto da tela." />
+                    )}
+                </div>
+            )}
+        </Panel>
+    );
+}
+
 export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsApp: ChannelView | null; canManage: boolean }) {
     return (
         <div className="space-y-6" data-qa-region="channel-settings">
@@ -304,6 +373,7 @@ export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsAp
                     <WhatsAppConnection initial={initialWhatsApp} />
                     <FirstContactTemplate />
                     <WhatsAppSimulator />
+                    <WebChatPanel />
                 </>
             ) : (
                 <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 text-metadata-ui text-foreground">

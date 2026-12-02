@@ -528,11 +528,13 @@ interface ConversationPaneProps {
 type ComposerMode = 'reply' | 'note' | 'contact';
 
 function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onResume, onShowPanel, onAskTeam, sla }: ConversationPaneProps) {
-    const canReply = conversation.channel === 'whatsapp';
+    const canReply = conversation.channel === 'whatsapp' || conversation.channel === 'webchat';
+    // The site chat has no 24-hour rule: the reply waits for the visitor on the page.
+    const webchat = conversation.channel === 'webchat';
     const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
     const [note, setNote] = useState('');
     const [saving, setSaving] = useState(false);
-    const insideWindow = isInsideCustomerWindow(conversation.lastInboundAt);
+    const insideWindow = webchat || isInsideCustomerWindow(conversation.lastInboundAt);
     const logRef = useRef<HTMLDivElement>(null);
     const composerRef = useRef<HTMLTextAreaElement>(null);
     const mine = conversation.assignedTo === userId;
@@ -573,7 +575,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
         reply: {
             label: 'Mensagem para o contato',
             placeholder: conversation.handledBy === 'agent' ? 'Ao enviar, você assume a conversa e o assistente pausa.' : 'Escreva a resposta para o contato.',
-            help: conversation.isSimulated ? 'Conversa simulada: a mensagem não sai do CRM.' : 'Vai pelo WhatsApp oficial da organização.',
+            help: webchat ? 'Aparece no chat do site para a pessoa.' : conversation.isSimulated ? 'Conversa simulada: a mensagem não sai do CRM.' : 'Vai pelo WhatsApp oficial da organização.',
             button: 'Enviar',
         },
         note: {

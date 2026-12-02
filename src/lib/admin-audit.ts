@@ -25,6 +25,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'scheduling.reminders.run': 'settings:manage_organization',
   'channels.whatsapp.manage': 'integrations:manage',
   'channels.whatsapp.simulate': 'integrations:manage',
+  'channels.webchat.manage': 'integrations:manage',
   'integrations.toggle': 'integrations:manage',
   'integrations.apikey.create': 'integrations:manage',
   'integrations.apikey.revoke': 'integrations:manage',
