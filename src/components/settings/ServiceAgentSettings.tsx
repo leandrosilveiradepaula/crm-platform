@@ -235,7 +235,7 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 </fieldset>
             </Section>
 
-            <Section icon={CircleHelp} region="faq" title="Perguntas frequentes" description="Respostas prontas que a organização validou.">
+            <Section icon={CircleHelp} region="faq" title="Perguntas frequentes e respostas prontas" description="Respostas que a organização validou. O assistente responde com elas, e a equipe as encontra em Conversas, no botão Respostas prontas, junto com endereços, convênios, serviços e horário cadastrados aqui.">
                 <ul className="space-y-3">
                     {settings.faq.map((item, index) => (
                         <li key={index} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">

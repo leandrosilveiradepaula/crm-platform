@@ -217,7 +217,7 @@ export function buildServiceAgentInstructions(
         ? 'Valores: informe apenas os valores descritos nos serviços acima.'
         : 'Valores: não informe valores; diga que a equipe vai passar essa informação e passe a conversa.');
     if (settings.faq.length) {
-        lines.push('', 'Perguntas frequentes:');
+        lines.push('', 'Perguntas frequentes (respostas validadas pela organização, as mesmas que a equipe usa; quando a pergunta for parecida, responda com o mesmo conteúdo, adaptando só a forma):');
         for (const item of settings.faq) lines.push(`P: ${item.question}`, `R: ${item.answer}`);
     }
     if (settings.handoffTopics.length) {

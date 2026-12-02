@@ -106,3 +106,19 @@ export function matchesLeadJourneyFilters(lead: Lead, filters: LeadJourneyFilter
 export function leadFilterOptions(leads: Lead[], pick: (lead: Lead) => string | null | undefined): string[] {
     return Array.from(new Set(leads.map((lead) => (pick(lead) || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
+
+/** Interest choices from the agenda's and the assistant's services, in order, without repeats (case-insensitive). */
+export function leadInterestOptions(...lists: Array<Array<{ name: string }>>): string[] {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const list of lists) {
+        for (const item of list) {
+            const name = (item?.name || '').trim();
+            const key = name.toLocaleLowerCase('pt-BR');
+            if (!name || seen.has(key)) continue;
+            seen.add(key);
+            options.push(name);
+        }
+    }
+    return options;
+}

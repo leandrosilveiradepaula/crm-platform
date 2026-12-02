@@ -14,6 +14,8 @@ import { isInsideCustomerWindow } from '@/config/whatsapp';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { TeamChat } from '@/components/inbox/TeamChat';
 import { ContactPanel } from '@/components/inbox/ContactPanel';
+import { QuickReplyPicker } from '@/components/inbox/QuickReplyPicker';
+import { insertQuickReply } from '@/config/quick-replies';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
     INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
@@ -439,6 +441,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
     const [saving, setSaving] = useState(false);
     const insideWindow = isInsideCustomerWindow(conversation.lastInboundAt);
     const logRef = useRef<HTMLDivElement>(null);
+    const composerRef = useRef<HTMLTextAreaElement>(null);
     const mine = conversation.assignedTo === userId;
     const closed = conversation.status === 'closed';
     const handoff = useMemo(() => latestHandoffNote(messages), [messages]);
@@ -543,13 +546,21 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
             </div>
 
             <div className={`space-y-2 border-t border-border p-3 ${mode === 'note' ? 'bg-warning-subtle/40' : ''}`}>
-                <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
-                    {modes.map((item) => (
-                        <button key={item.key} type="button" role="radio" aria-checked={mode === item.key} onClick={() => setMode(item.key)}
-                            className={`focus-ring flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-semibold ${mode === item.key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
-                            <item.icon aria-hidden="true" className="h-3.5 w-3.5" /> {item.label}
-                        </button>
-                    ))}
+                <div className="flex flex-wrap items-center gap-1">
+                    <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
+                        {modes.map((item) => (
+                            <button key={item.key} type="button" role="radio" aria-checked={mode === item.key} onClick={() => setMode(item.key)}
+                                className={`focus-ring flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-semibold ${mode === item.key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
+                                <item.icon aria-hidden="true" className="h-3.5 w-3.5" /> {item.label}
+                            </button>
+                        ))}
+                    </div>
+                    {mode === 'reply' && (
+                        <QuickReplyPicker
+                            disabled={!insideWindow || closed}
+                            onPick={(text) => { setNote((current) => insertQuickReply(current, text)); requestAnimationFrame(() => composerRef.current?.focus()); }}
+                        />
+                    )}
                 </div>
                 {mode === 'reply' && !insideWindow && (
                     <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground">
@@ -559,6 +570,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                 )}
                 <label htmlFor="inbox-note" className="sr-only">{composer.label}</label>
                 <Textarea
+                    ref={composerRef}
                     id="inbox-note"
                     value={note}
                     maxLength={mode === 'note' ? 2000 : 4096}

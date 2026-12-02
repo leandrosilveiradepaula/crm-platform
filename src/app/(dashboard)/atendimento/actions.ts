@@ -7,6 +7,8 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { leadOwnerName, leadSourceOf } from '../../../config/lead-journey';
 import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { SettingsService } from '@/services/SettingsService';
+import { quickRepliesFrom, type QuickReply } from '../../../config/quick-replies';
 import { cleanOutgoingText } from '../../../config/whatsapp';
 import { cleanInboxNote, isInboxStatus, type InboxConversation, type InboxHandler, type InboxMessage } from '../../../config/service-inbox';
 
@@ -157,4 +159,14 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
     } catch {
         return { success: false, error: 'Não foi possível carregar a ficha.' };
     }
+}
+
+/**
+ * Ready answers for the composer, built from the assistant's configuration
+ * (Configurações → Assistente), so the team and the assistant answer alike.
+ */
+export async function getQuickReplies(): Promise<QuickReply[]> {
+    const { organizationId } = await requirePermission('leads:edit');
+    const settings = await SettingsService.getServiceAgentSettings(organizationId).catch(() => null);
+    return settings ? quickRepliesFrom(settings) : [];
 }

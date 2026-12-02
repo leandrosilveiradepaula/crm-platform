@@ -148,6 +148,9 @@ export class SchedulingService {
         }
         const appointment = view(row as AppointmentRow);
         const leadMoved = await SchedulingService.moveLead(organizationId, lead as { id: string; status: string }, input.actor);
+        // The booked service fills the lead's interest when nobody set one.
+        await supabase.from('leads').update({ interest: slot.serviceName })
+            .eq('id', input.leadId).eq('organization_id', organizationId).or('interest.is.null,interest.eq.');
         if (input.conversationId) {
             await supabase.from('omnichannel_messages').insert([{
                 organization_id: organizationId, conversation_id: input.conversationId, direction: 'outbound', sender_type: 'system',
