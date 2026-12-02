@@ -362,6 +362,20 @@ export class WhatsAppService {
     }
 
     /**
+     * When the team hands a conversation back, the assistant answers what the
+     * contact wrote and nobody answered yet, only within the last 24 hours
+     * (older questions stay with the team, and WhatsApp would refuse the
+     * reply outside its window anyway). agentReply skips when the last
+     * message is not from the contact.
+     */
+    static async answerPending(organizationId: string, conversationId: string, now = Date.now()): Promise<'replied' | 'handed_over' | 'skipped'> {
+        const conversation = await WhatsAppService.conversation(organizationId, conversationId);
+        if (conversation.handled_by === 'human' || conversation.status === 'closed' || !conversation.last_inbound_at) return 'skipped';
+        if (now - Date.parse(conversation.last_inbound_at) > 24 * 3_600_000) return 'skipped';
+        return WhatsAppService.agentReply(organizationId, conversationId);
+    }
+
+    /**
      * The assistant answers the latest contact message when it holds the
      * conversation. It hands over when it decides to, and when it cannot
      * answer (no AI key, provider error), so the contact is never left alone.

@@ -158,10 +158,13 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             { handledBy: handler, ...(takesOwnership ? { assignedTo: userId, assignedName: userName || 'Você' } : {}) },
             () => setInboxHandler(conversation.id, handler),
             handler === 'human' ? 'Você assumiu a conversa. O assistente está pausado.' : 'Conversa devolvida ao assistente.');
-        if (ok && messages[conversation.id]) {
+        if (ok && handler === 'agent') {
+            // The assistant may have answered a pending message: show it and the new state.
+            await refresh(conversation);
+        } else if (ok && messages[conversation.id]) {
             appendMessage(conversation.id, {
                 id: `local-${Date.now()}`, senderType: 'system', senderName: null, createdAt: new Date().toISOString(),
-                content: handler === 'human' ? 'A equipe assumiu a conversa. O assistente virtual está pausado.' : 'Conversa devolvida ao assistente virtual.',
+                content: 'A equipe assumiu a conversa. O assistente virtual está pausado.',
             });
         }
     };

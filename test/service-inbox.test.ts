@@ -102,3 +102,21 @@ describe('service inbox migration', () => {
         expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|DELETE FROM|^\s*UPDATE\b|\bGRANT\b|DISABLE ROW LEVEL SECURITY/m);
     });
 });
+
+describe('handing a conversation back to the assistant', () => {
+    it('lets the assistant answer what the contact left unanswered, only in the last 24 hours', () => {
+        const actions = readFileSync('src/app/(dashboard)/atendimento/actions.ts', 'utf8');
+        const service = readFileSync('src/services/WhatsAppService.ts', 'utf8');
+        expect(actions).toMatch(/handler === 'agent' \? await WhatsAppService\.answerPending\(organizationId, conversationId\)/);
+        const pending = service.slice(service.indexOf('static async answerPending('), service.indexOf('static async agentReply('));
+        expect(pending).toContain("conversation.handled_by === 'human'");
+        expect(pending).toContain('24 * 3_600_000');
+        expect(pending).toContain('WhatsAppService.agentReply(organizationId, conversationId)');
+    });
+
+    it('keeps no demo conversation with the assistant waiting on an unanswered contact', () => {
+        const seed = readFileSync('supabase/demo/clinic-demo-seed.sql', 'utf8');
+        expect(seed).toContain("(2, 0,  'agent',   false, 'O prazo do laudo");
+        expect(seed).toContain("(1, 3,  'agent',   false, 'Perfeito, Mariana");
+    });
+});
