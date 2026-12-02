@@ -1,17 +1,21 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import Link from 'next/link';
-import { Bot, CalendarDays, CalendarX2, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical } from 'lucide-react';
+import { Bot, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { PageHeader } from '@/components/layout/PageHeader';
-import type { AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { markAppointmentAttendance, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import {
     AGENDA_WEEKDAY_SHORT, agendaDays, agendaItems, agendaWeekLabel, agendaWeekStart, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
     type AgendaItem,
 } from '@/config/agenda';
-import { DEFAULT_SCHEDULING_SETTINGS, formatSlotHour, type SchedulingSettings } from '@/config/scheduling';
+import { APPOINTMENT_ATTENDANCE_LABELS, DEFAULT_SCHEDULING_SETTINGS, canMarkAttendance, formatSlotHour, type AppointmentAttendance, type SchedulingSettings } from '@/config/scheduling';
+import type { AgendaAppointment } from '@/config/agenda';
 
 /** One colour per professional, from the person palette (same hue in both themes). */
 const PROFESSIONAL_TONES = [
@@ -32,6 +36,9 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
     const shown = useMemo(() => visibleAgendaDays(days, appointments), [days, appointments]);
     const [showFree, setShowFree] = useState(true);
     const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+    const router = useRouter();
+    // Appointment being moved to another time, through the booking sheet of its lead.
+    const [moving, setMoving] = useState<AgendaAppointment | null>(null);
 
     // Professionals from the settings, plus any name found only on older records.
     const professionals = useMemo(() => {
@@ -129,7 +136,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                             <ol className="space-y-2">
                                 {items.map((item) => (
                                     <li key={item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`}>
-                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} />
+                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} onChanged={() => router.refresh()} onReschedule={setMoving} />
                                     </li>
                                 ))}
                                 {items.length === 0 && (
@@ -145,11 +152,24 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                     </p>
                 )}
             </div>
+            {moving?.leadId && (
+                <SchedulingSheet
+                    open
+                    onOpenChange={(open) => { if (!open) setMoving(null); }}
+                    target={{ leadId: moving.leadId }}
+                    contactName={moving.leadName || 'Contato'}
+                    rescheduleId={moving.id}
+                    onChanged={() => router.refresh()}
+                />
+            )}
         </>
     );
 }
 
-function AgendaEntry({ item, timeZone, tone, now }: { item: AgendaItem; timeZone: string; tone: string; now: number }) {
+function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
+    item: AgendaItem; timeZone: string; tone: string; now: number; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+}) {
+    const [saving, setSaving] = useState(false);
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free') {
         return (
@@ -162,11 +182,30 @@ function AgendaEntry({ item, timeZone, tone, now }: { item: AgendaItem; timeZone
     const appointment = item.appointment;
     const past = Date.parse(appointment.end) < now;
     const person = appointment.leadName || 'Contato';
+    const markable = canMarkAttendance(appointment, now);
+    const mark = async (attendance: AppointmentAttendance | null) => {
+        setSaving(true);
+        try {
+            const result = await markAppointmentAttendance(appointment.id, attendance);
+            if (!result.success) { toast.error(result.error); return; }
+            toast.success(attendance === 'attended'
+                ? (result.leadMoved ? 'Presença registrada. O lead avançou na jornada.' : 'Presença registrada.')
+                : attendance === 'no_show' ? 'Falta registrada.' : 'Marcação desfeita.');
+            onChanged();
+        } catch {
+            toast.error('Não foi possível registrar agora.');
+        } finally { setSaving(false); }
+    };
     return (
         <article className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card px-2.5 py-2 shadow-[var(--shadow-card)] ${tone}`}>
             <p className="flex items-baseline justify-between gap-2 ds-type-label">
                 <span className="font-semibold text-foreground">{time}</span>
-                {past && <span className="text-muted-foreground">passou</span>}
+                {past && !appointment.attendance && <span className="text-muted-foreground">passou</span>}
+                {appointment.attendance && (
+                    <span className={appointment.attendance === 'attended' ? 'font-medium text-success-readable' : 'font-medium text-destructive'}>
+                        {APPOINTMENT_ATTENDANCE_LABELS[appointment.attendance]}
+                    </span>
+                )}
             </p>
             <p className="mt-0.5 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">
                 {appointment.leadId
@@ -179,6 +218,26 @@ function AgendaEntry({ item, timeZone, tone, now }: { item: AgendaItem; timeZone
                     {appointment.contactConfirmed && <span className="inline-flex items-center gap-1 text-success-readable"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />confirmou</span>}
                     {appointment.bookedBy === 'agent' && <span className="inline-flex items-center gap-1 text-muted-foreground"><Bot aria-hidden="true" className="h-3.5 w-3.5" />pelo assistente</span>}
                 </p>
+            )}
+            {markable && !appointment.attendance && (
+                <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Presença de ${person}`}>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('attended')}>
+                        <Check className="h-3.5 w-3.5" /> Veio
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('no_show')}>
+                        <UserX className="h-3.5 w-3.5" /> Faltou
+                    </Button>
+                </div>
+            )}
+            {appointment.attendance && (
+                <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void mark(null)}>
+                    Desfazer marcação
+                </button>
+            )}
+            {!markable && appointment.status === 'confirmed' && appointment.leadId && (
+                <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2 h-7 px-2" onClick={() => onReschedule(appointment)}>
+                    <CalendarClock className="h-3.5 w-3.5" /> Remarcar
+                </Button>
             )}
         </article>
     );

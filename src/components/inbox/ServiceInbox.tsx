@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { AlarmClock, AlertTriangle, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Hand, IdCard, MessageCircle, MessagesSquare, RotateCcw, Search, Send, StickyNote, UserCheck, UserMinus, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,6 +14,8 @@ import { isInsideCustomerWindow } from '@/config/whatsapp';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { TeamChat } from '@/components/inbox/TeamChat';
 import { ContactPanel } from '@/components/inbox/ContactPanel';
+import { QuickReplyPicker } from '@/components/inbox/QuickReplyPicker';
+import { insertQuickReply } from '@/config/quick-replies';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import {
     INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_LABELS,
@@ -36,6 +38,10 @@ function formatListTime(iso: string | null) {
     if (date.toDateString() === yesterday.toDateString()) return 'Ontem';
     return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 }
+
+/** False while rendering on the server: times follow the viewer's clock and time zone, which the server does not know. */
+const noopSubscribe = () => () => {};
+const useOnClient = () => useSyncExternalStore(noopSubscribe, () => true, () => false);
 
 const formatMessageTime = (iso: string) => {
     const date = new Date(iso);
@@ -184,6 +190,10 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             content: text.trim(), createdAt: result.data?.createdAt || new Date().toISOString(), delivery: 'sent',
         });
         patch(conversation.id, { lastMessage: text.trim(), lastMessageAt: new Date().toISOString() });
+        // The first reply moves the lead on and stops the waiting clock: reload both.
+        void getInboxConversations().then((list) => {
+            if (list) setConversations(list.conversations.map((item) => (item.id === conversation.id ? { ...item, unreadCount: 0 } : item)));
+        }).catch(() => undefined);
         return true;
     };
 
@@ -368,6 +378,7 @@ function WaitingBadge({ state }: { state: SlaState }) {
 
 function ConversationRow({ conversation, active, onOpen, sla }: { conversation: InboxConversation; active: boolean; onOpen: (conversation: InboxConversation) => void; sla: SlaState }) {
     const channel = INBOX_CHANNEL_LABELS[conversation.channel];
+    const onClient = useOnClient();
     return (
         <button
             type="button"
@@ -380,7 +391,7 @@ function ConversationRow({ conversation, active, onOpen, sla }: { conversation: 
             <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
                     <span className={`min-w-0 truncate ds-type-body text-foreground ${conversation.unreadCount ? 'font-semibold' : 'font-medium'}`}>{conversation.contactName}</span>
-                    <span className="shrink-0 ds-type-label text-muted-foreground">{formatListTime(conversation.lastMessageAt)}</span>
+                    <span className="shrink-0 ds-type-label text-muted-foreground">{onClient ? formatListTime(conversation.lastMessageAt) : ''}</span>
                 </span>
                 <span className="mt-0.5 block truncate ds-type-label text-muted-foreground">{conversation.lastMessage || 'Sem mensagens'}</span>
                 <span className="mt-1.5 flex flex-wrap items-center gap-1.5 ds-type-label">
@@ -430,6 +441,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
     const [saving, setSaving] = useState(false);
     const insideWindow = isInsideCustomerWindow(conversation.lastInboundAt);
     const logRef = useRef<HTMLDivElement>(null);
+    const composerRef = useRef<HTMLTextAreaElement>(null);
     const mine = conversation.assignedTo === userId;
     const closed = conversation.status === 'closed';
     const handoff = useMemo(() => latestHandoffNote(messages), [messages]);
@@ -534,13 +546,21 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
             </div>
 
             <div className={`space-y-2 border-t border-border p-3 ${mode === 'note' ? 'bg-warning-subtle/40' : ''}`}>
-                <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
-                    {modes.map((item) => (
-                        <button key={item.key} type="button" role="radio" aria-checked={mode === item.key} onClick={() => setMode(item.key)}
-                            className={`focus-ring flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-semibold ${mode === item.key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
-                            <item.icon aria-hidden="true" className="h-3.5 w-3.5" /> {item.label}
-                        </button>
-                    ))}
+                <div className="flex flex-wrap items-center gap-1">
+                    <div role="radiogroup" aria-label="Tipo de mensagem" className="flex flex-wrap gap-1">
+                        {modes.map((item) => (
+                            <button key={item.key} type="button" role="radio" aria-checked={mode === item.key} onClick={() => setMode(item.key)}
+                                className={`focus-ring flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-semibold ${mode === item.key ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted'}`}>
+                                <item.icon aria-hidden="true" className="h-3.5 w-3.5" /> {item.label}
+                            </button>
+                        ))}
+                    </div>
+                    {mode === 'reply' && (
+                        <QuickReplyPicker
+                            disabled={!insideWindow || closed}
+                            onPick={(text) => { setNote((current) => insertQuickReply(current, text)); requestAnimationFrame(() => composerRef.current?.focus()); }}
+                        />
+                    )}
                 </div>
                 {mode === 'reply' && !insideWindow && (
                     <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground">
@@ -550,6 +570,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                 )}
                 <label htmlFor="inbox-note" className="sr-only">{composer.label}</label>
                 <Textarea
+                    ref={composerRef}
                     id="inbox-note"
                     value={note}
                     maxLength={mode === 'note' ? 2000 : 4096}

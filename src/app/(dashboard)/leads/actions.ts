@@ -1,7 +1,7 @@
 'use server';
 
 import { Lead, LeadTask } from '@/types/lead';
-import type { LeadEvent, LeadMember } from '../../../config/lead-journey';
+import { leadInterestOptions, type LeadEvent, type LeadMember } from '../../../config/lead-journey';
 import { computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type LeadJourneyReport, type LeadReportPeriod } from '../../../config/lead-journey-report';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
@@ -46,6 +46,20 @@ export async function getJourneyBoardContext(): Promise<JourneyBoardContext> {
         lastMoves: lastStageMoves(events),
         appointments: nextAppointments(appointments, now),
     };
+}
+
+/**
+ * Choices of the lead's "Interesse": the services of the agenda and of the
+ * assistant (Configurações → Agenda and Assistente), without repeats. Empty
+ * when none is set up; the form then offers the organization's product lines.
+ */
+export async function getLeadInterestOptions(): Promise<string[]> {
+    const { organizationId } = await requireSessionContext();
+    const [scheduling, agent] = await Promise.all([
+        SchedulingService.settings(organizationId).catch(() => null),
+        SettingsService.getServiceAgentSettings(organizationId).catch(() => null),
+    ]);
+    return leadInterestOptions(scheduling?.services ?? [], agent?.services ?? []);
 }
 
 export async function getLeads() {

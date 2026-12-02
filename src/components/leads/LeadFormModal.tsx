@@ -22,9 +22,11 @@ interface LeadFormModalProps {
     contactModel?: LeadContactModel;
     /** Column of a new lead created from the board. */
     defaultStatus?: string;
+    /** Services of the organization (agenda and assistant); empty uses the product lines. */
+    interestOptions?: string[];
 }
 
-export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company', defaultStatus }: LeadFormModalProps) {
+export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company', defaultStatus, interestOptions: services = [] }: LeadFormModalProps) {
     const isPerson = contactModel === 'person';
     const vocabulary = useVocabulary();
     const [loading, setLoading] = useState(false);
@@ -44,13 +46,11 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
         status: 'Novo'
     });
 
-    // Interest options follow the organization's product lines. A value saved
-    // earlier with a different wording stays selectable.
+    // Interest options are the organization's services (agenda and
+    // assistant) or, without them, its product lines. A value saved earlier
+    // with a different wording stays selectable.
     const interestOptions = Array.from(new Set([
-        vocabulary.lineHardware,
-        vocabulary.lineSoftware,
-        vocabulary.lineService,
-        vocabulary.lineSupport,
+        ...(services.length ? services : [vocabulary.lineHardware, vocabulary.lineSoftware, vocabulary.lineService, vocabulary.lineSupport]),
         ...(formData.interest ? [formData.interest] : []),
     ]));
 
@@ -211,7 +211,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                     )}
 
                     <div className="col-span-2 space-y-1">
-                        <ThemeLabel htmlFor={`${formId}-interest`}>Interesse Principal</ThemeLabel>
+                        <ThemeLabel htmlFor={`${formId}-interest`}>{services.length ? 'Interesse (serviço)' : 'Interesse Principal'}</ThemeLabel>
                         <ThemeSelect id={`${formId}-interest`}
                             value={formData.interest}
                             onChange={(e) => setFormData({ ...formData, interest: e.target.value })}

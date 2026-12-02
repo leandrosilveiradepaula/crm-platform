@@ -6,7 +6,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
-    SCHEDULING_PROVIDER_LABELS, bookingMessage,
+    SCHEDULING_PROVIDER_LABELS, bookingMessage, rescheduleMessage,
     type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
@@ -127,4 +127,33 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     const result = await SchedulingService.cancel(ready.organizationId, appointmentId);
     revalidatePath('/agenda');
     return result.ok ? { success: true, data: undefined } : { success: false, error: result.message };
+}
+
+/** Moves one of the target's confirmed appointments to another free slot. */
+export async function rescheduleSlot(target: SchedulingTarget, appointmentId: string, input: { serviceId: string; slotRef: string; notifyContact: boolean }):
+    Promise<Result<{ appointment: AppointmentView; notified: boolean; notifyError: string | null }>> {
+    const ready = await context(target);
+    if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
+    const { organizationId, userId, conversation, settings } = ready;
+    const own = await SchedulingService.forLead(organizationId, conversation.leadId!).catch(() => []);
+    if (!own.some((item) => item.id === appointmentId && item.status === 'confirmed')) return { success: false, error: 'Agendamento não encontrado.' };
+    const blocked = SchedulingService.blockedReason(settings, conversation);
+    if (blocked) return { success: false, error: blocked };
+    const result = await SchedulingService.reschedule(organizationId, appointmentId, {
+        serviceId: typeof input?.serviceId === 'string' ? input.serviceId : '',
+        slotRef: typeof input?.slotRef === 'string' ? input.slotRef : '',
+        actor: { type: 'user', userId },
+    });
+    if (!result.ok) return { success: false, error: result.message };
+    let notified = false;
+    let notifyError: string | null = null;
+    if (input?.notifyContact === true && conversation.id && conversation.channel === 'whatsapp') {
+        const sent = await WhatsAppService.sendTeamReply(organizationId, conversation.id, userId, rescheduleMessage(result.slot, result.timeZone));
+        notified = sent.ok;
+        notifyError = sent.ok ? null : sent.message;
+    }
+    revalidatePath('/atendimento');
+    revalidatePath('/leads');
+    revalidatePath('/agenda');
+    return { success: true, data: { appointment: result.appointment, notified, notifyError } };
 }

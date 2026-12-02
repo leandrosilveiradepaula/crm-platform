@@ -40,9 +40,11 @@ interface LeadsClientPageProps {
     initialLeadId?: string;
     /** Care layout: show the journey board with this context. */
     board?: JourneyBoardContext | null;
+    /** Services offered as the lead's interest; empty uses the product lines. */
+    interestOptions?: string[];
 }
 
-export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId, board = null }: LeadsClientPageProps) {
+export function LeadsClientPage({ initialLeads, funnel, members = [], initialLeadId, board = null, interestOptions = [] }: LeadsClientPageProps) {
     const [leads] = useState<Lead[]>(initialLeads);
     // Local changes (Kanban moves, notes) applied on top of the loaded leads.
     const [leadPatches, setLeadPatches] = useState<Record<string, Partial<Lead>>>({});
@@ -233,6 +235,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 lead={selectedLead}
                 contactModel={funnel.contactModel}
                 defaultStatus={newLeadStatus}
+                interestOptions={interestOptions}
             />
 
             <LeadDrawer
