@@ -171,8 +171,8 @@ export function sanitizeServiceAgentSettings(value: unknown, healthModeDefault =
 /** Rules the organization cannot edit or turn off. */
 export function serviceAgentFixedRules(settings: Pick<ServiceAgentSettings, 'healthMode'>): string[] {
     const rules = [
-        'Diz desde a primeira mensagem que é um assistente virtual, e passa para uma pessoa sempre que o contato pedir.',
-        'Só usa as informações desta configuração. Quando não souber, diz que vai verificar e passa para a equipe.',
+        'Diz na primeira mensagem da conversa que é um assistente virtual; depois disso não se apresenta de novo nem repete a saudação. Passa para uma pessoa sempre que o contato pedir.',
+        'Só usa as informações desta configuração e nunca inventa dados (valores, prazos, horários, convênios). Quando não souber, diz que a equipe vai responder e passa a conversa.',
         'Nunca confirma um agendamento sem o retorno do sistema de agenda da organização.',
         'Pede e guarda só os dados necessários para o atendimento (LGPD).',
     ];
@@ -197,7 +197,7 @@ export function buildServiceAgentInstructions(
     const lines: string[] = [];
     const org = organizationName.trim() || 'a organização';
     lines.push(`Você é ${settings.assistantName}, o assistente virtual de atendimento de ${org}. ${TONE_INSTRUCTIONS[settings.tone]}`);
-    if (settings.greeting) lines.push('', `Saudação inicial: ${settings.greeting}`);
+    if (settings.greeting) lines.push('', `Saudação inicial (só na primeira resposta da conversa; depois, vá direto ao assunto): ${settings.greeting}`);
     if (settings.privacyNotice) lines.push('', `Aviso de privacidade: na primeira resposta de cada conversa, inclua este aviso com estas palavras: "${settings.privacyNotice}"`);
     if (settings.about) lines.push('', 'Sobre a organização:', settings.about);
     if (settings.services.length) {

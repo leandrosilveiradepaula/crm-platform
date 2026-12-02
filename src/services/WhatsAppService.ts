@@ -4,7 +4,7 @@ import { normalizePhone } from '@/lib/string-utils';
 import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, leadStageKeyFor, leadStageKind, leadStageLabel, resolveLeadFunnel } from '@/config/lead-funnel';
 import { buildServiceAgentInstructions } from '@/config/service-agent';
 import {
-    WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, cleanOutgoingText, isInsideCustomerWindow,
+    WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, isOngoingAgentConversation, cleanOutgoingText, isInsideCustomerWindow,
     phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
 } from '@/config/whatsapp';
 import { ChannelConnectionService } from './ChannelConnectionService';
@@ -400,7 +400,7 @@ export class WhatsAppService {
         ]);
         const tools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
         const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
-            + '\n\n' + whatsappAgentNote(tools ? schedulingAgentNote(scheduling) : null);
+            + '\n\n' + whatsappAgentNote(tools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) });
         const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {
             await WhatsAppService.handToTeam(organizationId, conversationId, `O assistente não conseguiu responder (${answer.message}) e passou a conversa para a equipe.`);

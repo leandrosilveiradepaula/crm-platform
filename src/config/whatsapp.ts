@@ -188,12 +188,25 @@ export function splitAgentReply(text: string): { text: string; handoff: boolean 
  * With a scheduling note the assistant books through its tools; without one
  * it collects the request and hands it to the team.
  */
-export function whatsappAgentNote(schedulingNote: string | null = null): string {
+export function whatsappAgentNote(schedulingNote: string | null = null, options: { ongoing?: boolean } = {}): string {
     return [
         'Você está respondendo no WhatsApp. Escreva mensagens curtas, em texto simples, sem títulos nem tabelas.',
+        ...(options.ongoing ? [AGENT_ONGOING_NOTE] : []),
         schedulingNote || 'Você ainda não consulta nem altera a agenda: para marcar, remarcar ou cancelar, colete o pedido e passe para a equipe.',
         `Quando precisar passar a conversa para a equipe (pedido do contato, assunto fora do que sabe, ${schedulingNote ? 'remarcação, cancelamento' : 'agendamento'}, reclamação ou sinal de risco), escreva a sua última mensagem ao contato e termine com ${AGENT_HANDOFF_TAG}.`,
+        AGENT_HANDOFF_NOTE,
     ].join('\n');
+}
+
+/** Added when the conversation already has a reply from the assistant or the team. */
+export const AGENT_ONGOING_NOTE = 'Esta conversa já está em andamento: não se apresente de novo, não repita a saudação nem o aviso de privacidade; responda direto ao que o contato escreveu.';
+
+/** How the last message before a handoff reads: the handoff already happens with it. */
+export const AGENT_HANDOFF_NOTE = 'Ao passar para a equipe, diga de forma direta e curta que a equipe vai continuar o atendimento por aqui (por exemplo: "Vou passar sua conversa para a nossa equipe, que responde por aqui."). Não pergunte se o contato quer ser encaminhado nem ofereça encaminhar: a passagem já acontece com essa mensagem.';
+
+/** The conversation already had an answer (assistant or team) before the contact's latest message. */
+export function isOngoingAgentConversation(turns: { role: 'user' | 'assistant' }[]): boolean {
+    return turns.some((turn) => turn.role === 'assistant');
 }
 
 /**
