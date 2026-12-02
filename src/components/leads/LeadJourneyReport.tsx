@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { getLeadJourneyReport } from '@/app/(dashboard)/leads/actions';
 import { LEAD_REPORT_PERIODS, type CareReportRow, type LeadJourneyReport as Report, type LeadReportPeriod, type LeadReportRow } from '@/config/lead-journey-report';
+import { LOAD_DAYS, type ProfessionalLoadRow } from '@/config/agenda-insights';
 
 const number = (value: number) => value.toLocaleString('pt-BR');
 const percent = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
@@ -94,6 +95,61 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
 }
 
 const share = (part: number, total: number) => (total > 0 ? percent(Math.round((part / total) * 1000) / 10) : '—');
+
+const hours = (minutes: number) => {
+    const h = Math.floor(minutes / 60), m = minutes % 60;
+    return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+};
+
+/** Booked and free time in the next days and misses in the period, per professional. */
+function ProfessionalTable({ rows }: { rows: ProfessionalLoadRow[] }) {
+    if (!rows.length) return <Empty>Nenhum profissional cadastrado na Agenda.</Empty>;
+    return (
+        <>
+        <ul aria-label="Agenda por profissional" className="space-y-3 sm:hidden">
+            {rows.map((row) => (
+                <li key={row.key} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{row.name}</span>
+                        <span className="ds-type-body tabular-nums text-foreground">{row.occupancy === null ? '—' : percent(row.occupancy)} ocupada</span>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-2 text-metadata-ui">
+                        <div><dt className="text-muted-foreground">Marcado</dt><dd className="tabular-nums text-foreground">{hours(row.bookedMinutes)}</dd></div>
+                        <div><dt className="text-muted-foreground">Livre</dt><dd className="tabular-nums text-foreground">{hours(row.freeMinutes)}</dd></div>
+                        <div><dt className="text-muted-foreground">Vieram</dt><dd className="tabular-nums text-foreground">{number(row.attended)}</dd></div>
+                        <div><dt className="text-muted-foreground">Faltaram</dt><dd className="tabular-nums text-foreground">{number(row.noShow)} <span className="text-muted-foreground">({row.noShowRate === null ? '—' : percent(row.noShowRate)})</span></dd></div>
+                    </dl>
+                </li>
+            ))}
+        </ul>
+        <div role="region" aria-label="Tabela: agenda por profissional" tabIndex={0} className="focus-ring hidden overflow-x-auto rounded-[var(--radius-control)] border border-border sm:block">
+            <table className="w-full min-w-[36rem]">
+                <caption className="sr-only">Agenda por profissional</caption>
+                <thead><tr className="border-b border-border bg-muted/30">
+                    <th scope="col" className={th}>Profissional</th>
+                    <th scope="col" className={thNum}>Marcado</th>
+                    <th scope="col" className={thNum}>Livre</th>
+                    <th scope="col" className={thNum}>Ocupação</th>
+                    <th scope="col" className={thNum}>Vieram</th>
+                    <th scope="col" className={thNum}>Faltaram</th>
+                </tr></thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={row.key} className="border-b border-border/50 last:border-b-0">
+                            <th scope="row" className={`${td} text-left font-medium`}>{row.name}</th>
+                            <td className={tdNum}>{hours(row.bookedMinutes)}</td>
+                            <td className={tdNum}>{hours(row.freeMinutes)}</td>
+                            <td className={tdNum}>{row.occupancy === null ? '—' : percent(row.occupancy)}</td>
+                            <td className={tdNum}>{number(row.attended)}</td>
+                            <td className={tdNum}>{number(row.noShow)} <span className="text-metadata-ui text-muted-foreground">{row.noShowRate === null ? '' : percent(row.noShowRate)}</span></td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+        </>
+    );
+}
 
 /** Care funnel by channel: arrived, booked, came, missed, no answer, final stage. */
 function CareTable({ rows, wonLabel }: { rows: CareReportRow[]; wonLabel: string }) {
@@ -248,6 +304,35 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                     {report.care === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <CareTable rows={report.care} wonLabel={wonLabel} />}
                     <p className="text-metadata-ui text-muted-foreground">Vieram e Faltaram contam as marcações feitas na Agenda e aparecem em relação a quem agendou; as outras colunas, em relação a quem chegou.</p>
                 </Panel>
+            )}
+
+            {report.agenda !== undefined && (
+                <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]">
+                    <Panel region="professionals" title="Agenda por profissional" description={`Ocupação nos próximos ${LOAD_DAYS} dias e faltas no período, entre as presenças marcadas na Agenda.`}>
+                        {report.agenda === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <ProfessionalTable rows={report.agenda.professionals} />}
+                    </Panel>
+                    <Panel region="cancel-reasons" title="Por que cancelaram" description="Horários cancelados no período, pelo motivo escolhido ao cancelar. Remarcações não contam.">
+                        {report.agenda === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty>
+                            : report.agenda.cancelReasons.length === 0 ? <Empty>Nenhum cancelamento no período.</Empty> : (() => {
+                                const reasons = report.agenda.cancelReasons;
+                                const total = reasons.reduce((sum, item) => sum + item.count, 0);
+                                const max = Math.max(...reasons.map((item) => item.count));
+                                return (
+                                    <ul className="space-y-3" aria-label="Motivos de cancelamento">
+                                        {reasons.map((item) => (
+                                            <li key={item.reason} className="space-y-1">
+                                                <div className="flex items-baseline justify-between gap-3">
+                                                    <span className="ds-type-body text-foreground [overflow-wrap:anywhere]">{item.reason}</span>
+                                                    <span className="ds-type-body tabular-nums text-foreground">{number(item.count)} <span className="text-muted-foreground">({share(item.count, total)})</span></span>
+                                                </div>
+                                                <Bar value={item.count} max={max} label={`${item.reason}: ${number(item.count)}`} />
+                                            </li>
+                                        ))}
+                                    </ul>
+                                );
+                            })()}
+                    </Panel>
+                </div>
             )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">

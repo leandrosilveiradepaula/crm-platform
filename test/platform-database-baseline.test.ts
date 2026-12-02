@@ -31,6 +31,7 @@ const platformProduct = [
     '20261204000000_platform_team_chat.sql',
     '20261205000000_platform_appointment_attendance.sql',
     '20261206000000_platform_waitlist.sql',
+    '20261207000000_platform_appointment_cancel_reason.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

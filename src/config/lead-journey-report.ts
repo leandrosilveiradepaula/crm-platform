@@ -1,3 +1,4 @@
+import type { ProfessionalLoadRow } from './agenda-insights';
 import { LEAD_LOSS_REASON_NO_ANSWER, LEAD_STATUS_EVALUATION_SCHEDULED, leadStageKeyFor, leadStageKind, type LeadFunnel } from './lead-funnel';
 
 /**
@@ -53,6 +54,8 @@ export interface LeadJourneyReport {
     reasons: LeadReportReason[];
     /** Care funnel by channel (agenda on); added by the server action. */
     care?: CareReportRow[] | null;
+    /** Cancellation reasons and load per professional (agenda on); added by the server action. */
+    agenda?: { cancelReasons: { reason: string; count: number }[]; professionals: ProfessionalLoadRow[] } | null;
 }
 
 const DAY = 86_400_000;

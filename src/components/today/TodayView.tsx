@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, Clock, MessagesSquare, RotateCcw, Route, UserX } from 'lucide-react';
+import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, Clock, MessagesSquare, RotateCcw, Route, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
-import { TODAY_LIMITS } from '@/config/today';
+import { TODAY_LIMITS, type TomorrowReminderState } from '@/config/today';
+import { sendTomorrowReminders } from '@/app/(dashboard)/hoje/actions';
 import type { TodayOverview } from '@/app/(dashboard)/hoje/actions';
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('') || '?';
@@ -41,6 +43,66 @@ function Panel({ title, meta, href, linkLabel, children, region }: { title: stri
 
 function Empty({ children }: { children: React.ReactNode }) {
     return <p className="border-t border-border px-4 py-6 text-center ds-type-body text-muted-foreground">{children}</p>;
+}
+
+const REMINDER_BADGE: Record<TomorrowReminderState, { label: string; className: string }> = {
+    pending: { label: 'Sem lembrete', className: 'bg-muted text-muted-foreground' },
+    failed: { label: 'Lembrete não enviado', className: 'bg-warning-subtle text-warning-readable' },
+    sent: { label: 'Lembrete enviado', className: 'bg-primary/10 text-primary' },
+    confirmed: { label: 'Confirmou', className: 'bg-success-subtle text-success-readable' },
+};
+
+/** Tomorrow's appointments and one button to send the reminders that are still missing. */
+function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso: string) => string }) {
+    const router = useRouter();
+    const [sending, setSending] = useState(false);
+    const items = overview.tomorrow;
+    const pending = items?.filter((item) => item.state === 'pending').length ?? 0;
+    const send = async () => {
+        setSending(true);
+        try {
+            const result = await sendTomorrowReminders();
+            if (!result.success) toast.error(result.error);
+            else if (result.sent === 0 && result.failed === 0) toast.info('Todos os lembretes de amanhã já tinham saído.');
+            else if (result.failed === 0) toast.success(result.sent === 1 ? '1 lembrete enviado.' : `${result.sent} lembretes enviados.`);
+            else toast.warning(`${result.sent} enviados, ${result.failed} não enviados. O motivo aparece na conversa de cada pessoa.`);
+            router.refresh();
+        } finally {
+            setSending(false);
+        }
+    };
+    return (
+        <Panel region="tomorrow" title="Amanhã" meta={items ? `${items.length} ${items.length === 1 ? 'horário' : 'horários'}` : undefined} href="/agenda" linkLabel="Abrir agenda">
+            {!items ? <Empty>Não foi possível carregar a agenda de amanhã agora.</Empty>
+                : items.length === 0 ? <Empty>Nenhum horário marcado para amanhã.</Empty> : (
+                    <>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5">
+                            <span className="ds-type-label text-muted-foreground">
+                                {pending === 0 ? 'Todos já receberam lembrete ou confirmaram.' : `${pending} ${pending === 1 ? 'pessoa ainda sem lembrete' : 'pessoas ainda sem lembrete'}.`}
+                            </span>
+                            <Button type="button" size="sm" disabled={sending || pending === 0} onClick={() => void send()}>
+                                <BellRing className="h-4 w-4" /> {sending ? 'Enviando…' : 'Enviar lembretes'}
+                            </Button>
+                        </div>
+                        <ul>
+                            {items.map((item) => (
+                                <li key={item.appointmentId} className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-3 border-t border-border px-4 py-2.5">
+                                    <span className="ds-type-body font-semibold tabular-nums text-muted-foreground">{time(item.start)}</span>
+                                    <span className="min-w-0">
+                                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            {item.leadId ? <Link href={`/leads?lead=${item.leadId}`} className="focus-ring truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
+                                                : <span className="truncate ds-type-body font-semibold text-foreground">{item.leadName}</span>}
+                                            <span className={cn('shrink-0 rounded-full px-2 ds-type-metadata font-semibold', REMINDER_BADGE[item.state].className)}>{REMINDER_BADGE[item.state].label}</span>
+                                        </span>
+                                        <span className="block truncate ds-type-label text-muted-foreground">{item.serviceName} com {item.professionalName}</span>
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </>
+                )}
+        </Panel>
+    );
 }
 
 /**
@@ -191,22 +253,23 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
             </div>
 
             {(overview.agendaConfigured || overview.returnMonths) && (
-            <div className={cn('grid gap-4', overview.agendaConfigured && overview.returnMonths && 'lg:grid-cols-2')}>
+            <div className={cn('grid gap-4', overview.agendaConfigured && 'lg:grid-cols-2', overview.agendaConfigured && overview.returnMonths && 'xl:grid-cols-3')}>
+            {overview.agendaConfigured && <TomorrowPanel overview={overview} time={time} />}
             {overview.agendaConfigured && (
                 <Panel region="no-shows" title="Faltaram e ainda não remarcaram" meta={`últimos ${TODAY_LIMITS.noShowDays} dias`} href="/agenda" linkLabel="Abrir agenda">
                     {!overview.noShows ? <Empty>Não foi possível carregar as faltas agora.</Empty>
                         : overview.noShows.length === 0 ? <Empty>Ninguém com falta esperando um novo horário.</Empty> : (
                             <ul>
                                 {overview.noShows.map((item) => (
-                                    <li key={item.appointmentId} className="flex flex-col gap-2 border-t border-border px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                                        <span className="flex min-w-0 items-start gap-3">
+                                    <li key={item.appointmentId} className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5">
+                                        <span className="flex min-w-[12rem] flex-1 items-start gap-3">
                                             <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive-subtle text-destructive-readable" aria-hidden="true"><UserX className="size-4" /></span>
                                             <span className="min-w-0">
                                                 <Link href={`/leads?lead=${item.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
                                                 <span className="block truncate ds-type-label text-muted-foreground">Faltou {missedAt(item.start)} · {item.serviceName} com {item.professionalName}</span>
                                             </span>
                                         </span>
-                                        <Button type="button" size="sm" variant="outline" className="shrink-0 self-start sm:self-center" onClick={() => setRebooking(item)}>
+                                        <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={() => setRebooking(item)}>
                                             <CalendarClock className="h-4 w-4" /> Remarcar
                                         </Button>
                                     </li>
@@ -223,15 +286,15 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                 <p className="border-t border-border px-4 py-2 ds-type-label text-muted-foreground">Antes de escrever para quem teve alta, confira na ficha se a pessoa autorizou novo contato.</p>
                                 <ul>
                                     {overview.returning.map((item) => (
-                                        <li key={item.leadId} className="flex flex-col gap-2 border-t border-border px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-                                            <span className="flex min-w-0 items-start gap-3">
+                                        <li key={item.leadId} className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5">
+                                            <span className="flex min-w-[12rem] flex-1 items-start gap-3">
                                                 <span className={cn('mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full', item.authorized ? 'bg-success-subtle text-success-readable' : 'bg-muted text-muted-foreground')} aria-hidden="true"><RotateCcw className="size-4" /></span>
                                                 <span className="min-w-0">
                                                     <Link href={`/leads?lead=${item.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
                                                     <span className="block truncate ds-type-label text-muted-foreground">{item.stageLabel} desde {monthYear(item.since)}</span>
                                                 </span>
                                             </span>
-                                            <span className="flex shrink-0 gap-2 self-start sm:self-center">
+                                            <span className="flex shrink-0 gap-2">
                                                 <Button asChild size="sm" variant="outline">
                                                     <Link href={`/leads?lead=${item.leadId}`}><MessagesSquare className="h-4 w-4" /> Retomar contato</Link>
                                                 </Button>

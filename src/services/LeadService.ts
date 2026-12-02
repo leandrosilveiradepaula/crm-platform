@@ -460,7 +460,7 @@ export class LeadService {
         const { error } = await supabase.from('activities').insert([{
             title, type: 'task', status: 'pending', priority: 'medium',
             "dueDate": dueDate, "assignedTo": userId, lead_id: leadId,
-            organization_id: organizationId, source: 'lead', created_at: now, updated_at: now,
+            organization_id: organizationId, source: 'manual', created_at: now, updated_at: now,
         }]);
         if (error) throw new Error('Não foi possível criar a tarefa.');
         return true;

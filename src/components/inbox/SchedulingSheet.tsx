@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import type { WaitlistEntry } from '@/config/waitlist';
+import { CANCEL_REASONS } from '@/config/agenda-insights';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -58,6 +59,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const [notify, setNotify] = useState(true);
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+    const [cancelReason, setCancelReason] = useState('');
     /** Appointment being moved to another time; null books a new one. */
     const [rescheduling, setRescheduling] = useState<string | null>(rescheduleId);
     /** When the agenda was loaded; decides which appointments are still ahead. */
@@ -134,9 +136,10 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
 
     const cancel = async (appointment: AppointmentView) => {
         setBusy(true);
-        const result = await cancelAppointment(target, appointment.id);
+        const result = await cancelAppointment(target, appointment.id, cancelReason || null);
         setBusy(false);
         setConfirmCancel(null);
+        setCancelReason('');
         if (!result.success) { toast.error(result.error); return; }
         toast.success('Agendamento cancelado.');
         announceWaitlist(result.data.waitlistFits);
@@ -178,8 +181,13 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                         {upcoming.includes(item) && (confirmCancel === item.id ? (
                                             <div className="mt-2 flex flex-wrap items-center gap-2">
                                                 <span className="ds-type-label text-foreground">Cancelar este horário?</span>
+                                                <label htmlFor={`cancel-reason-${item.id}`} className="sr-only">Motivo do cancelamento</label>
+                                                <ThemeSelect id={`cancel-reason-${item.id}`} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} className="h-8 w-full sm:w-auto">
+                                                    <option value="">Motivo (opcional)</option>
+                                                    {CANCEL_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                                                </ThemeSelect>
                                                 <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => cancel(item)}>Cancelar horário</Button>
-                                                <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(null)}>Manter</Button>
+                                                <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirmCancel(null); setCancelReason(''); }}>Manter</Button>
                                             </div>
                                         ) : (
                                             <div className="mt-1 -ml-2 flex flex-wrap gap-1">

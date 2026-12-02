@@ -4,6 +4,7 @@ import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import { WaitlistService } from './WaitlistService';
+import { cleanCancelReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -230,7 +231,7 @@ export class SchedulingService {
         return rows.map((row) => ({ ...view(row), leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null }));
     }
 
-    static async cancel(organizationId: string, appointmentId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    static async cancel(organizationId: string, appointmentId: string, reason: string | null = null): Promise<{ ok: true } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
@@ -242,7 +243,7 @@ export class SchedulingService {
             return { ok: false, message: 'A agenda não confirmou o cancelamento.' };
         }
         const now = new Date().toISOString();
-        const { error } = await supabase.from('appointments').update({ status: 'cancelled', cancelled_at: now, updated_at: now })
+        const { error } = await supabase.from('appointments').update({ status: 'cancelled', cancelled_at: now, cancel_reason: cleanCancelReason(reason), updated_at: now })
             .eq('id', appointmentId).eq('organization_id', organizationId);
         if (error) return { ok: false, message: 'Não foi possível cancelar.' };
         if (row.conversation_id) {
@@ -291,6 +292,10 @@ export class SchedulingService {
                 }
             }
         }
+        // A miss leaves a call task for the person's owner (or whoever marked it); undoing the miss removes it while still open.
+        if (row.lead_id && attendance !== row.attendance && (attendance === 'no_show' || row.attendance === 'no_show')) {
+            await SchedulingService.syncNoShowTask(organizationId, row, attendance === 'no_show', userId, now).catch(() => undefined);
+        }
         if (row.conversation_id) {
             const settings = await SchedulingService.settings(organizationId);
             await supabase.from('omnichannel_messages').insert([{
@@ -299,6 +304,64 @@ export class SchedulingService {
             }]);
         }
         return { ok: true, leadMoved };
+    }
+
+    private static async syncNoShowTask(organizationId: string, row: AppointmentRow, missed: boolean, userId: string, now: number) {
+        if (!row.lead_id) return;
+        const supabase = createAdminClient();
+        const settings = await SchedulingService.settings(organizationId);
+        const title = noShowTaskTitle(row.starts_at, settings.timeZone);
+        if (!missed) {
+            await supabase.from('activities').delete()
+                .eq('organization_id', organizationId).eq('lead_id', row.lead_id).eq('title', title).eq('status', 'pending').eq('source', 'automation');
+            return;
+        }
+        const { data: existing } = await supabase.from('activities').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', row.lead_id).eq('title', title).eq('status', 'pending').limit(1);
+        if (existing?.length) return;
+        const { data: lead } = await supabase.from('leads').select('owner_id').eq('id', row.lead_id).eq('organization_id', organizationId).maybeSingle();
+        const at = new Date(now).toISOString();
+        await supabase.from('activities').insert([{
+            title, type: 'task', status: 'pending', priority: 'high', "dueDate": nextLocalDate(now, settings.timeZone),
+            "assignedTo": (lead as { owner_id: string | null } | null)?.owner_id || userId, lead_id: row.lead_id,
+            organization_id: organizationId, source: 'automation', created_at: at, updated_at: at,
+        }]);
+    }
+
+    /**
+     * Rows for the indicators: appointments that started since `from` (all
+     * when null) up to now, cancellations made since `from` whatever their
+     * date, and the new times that replaced them in a reschedule. Paged.
+     */
+    static async reportRows(organizationId: string, from: string | null, now = Date.now()): Promise<AgendaReportAppointment[]> {
+        const supabase = createAdminClient();
+        const fields = 'id,professional_id,professional_name,starts_at,status,attendance,cancel_reason,cancelled_at,rescheduled_from';
+        const rows = new Map<string, AgendaReportAppointment>();
+        const page = 1000;
+        for (const kind of ['visits', 'cancellations'] as const) {
+            for (let offset = 0; offset < 5000; offset += page) {
+                let query = supabase.from('appointments').select(fields).eq('organization_id', organizationId);
+                if (kind === 'visits') {
+                    query = query.lte('starts_at', new Date(now).toISOString());
+                    if (from) query = query.gte('starts_at', from);
+                } else {
+                    query = query.eq('status', 'cancelled');
+                    if (from) query = query.gte('cancelled_at', from);
+                }
+                const { data, error } = await query.order('starts_at', { ascending: false }).range(offset, offset + page - 1);
+                if (error) throw new Error('Não foi possível carregar os agendamentos.');
+                for (const row of (data || []) as AgendaReportAppointment[]) rows.set(row.id, row);
+                if (!data || data.length < page) break;
+            }
+        }
+        const cancelled = Array.from(rows.values()).filter((row) => row.status === 'cancelled').map((row) => row.id);
+        for (let index = 0; index < cancelled.length; index += 200) {
+            const { data, error } = await supabase.from('appointments').select(fields)
+                .eq('organization_id', organizationId).in('rescheduled_from', cancelled.slice(index, index + 200));
+            if (error) throw new Error('Não foi possível carregar os agendamentos.');
+            for (const row of (data || []) as AgendaReportAppointment[]) if (!rows.has(row.id)) rows.set(row.id, row);
+        }
+        return Array.from(rows.values());
     }
 
     /**
@@ -431,14 +494,17 @@ export class SchedulingService {
      * so two runs never send the same reminder; a failure is kept with its
      * reason and shown in the conversation.
      */
-    static async sendReminders(organizationId: string, settings: SchedulingSettings, now = Date.now()): Promise<{ sent: number; failed: number }> {
+    static async sendReminders(organizationId: string, settings: SchedulingSettings, now = Date.now(), range?: { from: string; to: string }): Promise<{ sent: number; failed: number }> {
         const counts = { sent: 0, failed: 0 };
-        if (!settings.reminder.enabled || !providerFor(settings)) return counts;
+        // The scheduler sends only when reminders are on; a range comes from the team's button and sends anyway.
+        if ((!range && !settings.reminder.enabled) || !providerFor(settings)) return counts;
         const supabase = createAdminClient();
         const nowIso = new Date(now).toISOString();
+        const from = range && Date.parse(range.from) > now ? range.from : nowIso;
+        const to = range ? range.to : new Date(now + settings.reminder.hoursBefore * 3_600_000).toISOString();
         const { data, error } = await supabase.from('appointments').select(COLUMNS)
-            .eq('organization_id', organizationId).eq('status', 'confirmed').is('reminder_sent_at', null)
-            .gt('starts_at', nowIso).lte('starts_at', new Date(now + settings.reminder.hoursBefore * 3_600_000).toISOString())
+            .eq('organization_id', organizationId).eq('status', 'confirmed').is('reminder_sent_at', null).is('contact_confirmed_at', null)
+            .gt('starts_at', from).lt('starts_at', to)
             .order('starts_at', { ascending: true }).limit(200);
         if (error) throw new Error('Não foi possível carregar os agendamentos.');
         for (const row of (data || []) as AppointmentRow[]) {
@@ -447,6 +513,8 @@ export class SchedulingService {
             if (claimed.error || !claimed.data?.length) continue;
             const item = view(row);
             let outcome: { ok: true } | { ok: false; message: string };
+            // Booked from the lead card without a conversation: use the person's latest WhatsApp conversation, if any.
+            if (!row.conversation_id && row.lead_id) row.conversation_id = await LeadService.latestConversationId(organizationId, row.lead_id).catch(() => null);
             if (!row.conversation_id) outcome = { ok: false, message: 'Sem conversa de WhatsApp ligada ao agendamento.' };
             else {
                 outcome = await WhatsAppService.sendAutomated(organizationId, row.conversation_id, {
