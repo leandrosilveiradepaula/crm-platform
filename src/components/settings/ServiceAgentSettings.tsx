@@ -2,7 +2,9 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bot, BrainCircuit, MessagesSquare, Building2, CircleHelp, Clock, FileText, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { BookOpen, Bot, BrainCircuit, MessagesSquare, Building2, CircleHelp, Clock, FileText, Gauge, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { ServiceAgentOverview, type ServiceAgentOverviewFacts } from '@/components/settings/ServiceAgentOverview';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +26,8 @@ import {
     SERVICE_AGENT_PRICE_POLICY_LABELS,
     SERVICE_AGENT_TONES,
     SERVICE_AGENT_TONE_LABELS,
+    SERVICE_AGENT_AREAS,
+    SERVICE_AGENT_AREA_LABELS,
     buildServiceAgentInstructions,
     sanitizeServiceAgentSettings,
     serviceAgentFixedRules,
@@ -32,7 +36,13 @@ import {
     type ServiceAgentPricePolicy,
     type ServiceAgentSettings as AgentSettings,
     type ServiceAgentTone,
+    type ServiceAgentArea,
 } from '@/config/service-agent';
+
+const AREA_ICONS: Record<ServiceAgentArea, typeof Bot> = {
+    overview: Gauge, behavior: UserRound, knowledge: BookOpen, guidelines: ShieldCheck, simulator: MessagesSquare, connection: BrainCircuit,
+};
+const SAVED_AREAS: readonly ServiceAgentArea[] = ['behavior', 'knowledge', 'guidelines'];
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 
@@ -85,8 +95,18 @@ function TagList({ id, label, items, max, length, placeholder, disabled, onChang
     );
 }
 
-/** Settings → Assistente: knowledge base and behaviour of the virtual assistant. */
-export function ServiceAgentSettings({ initial, initialDocuments = [], initialLlm = null, organizationName }: { initial: AgentSettings; initialDocuments?: ServiceAgentDocument[]; initialLlm?: ServiceAgentLlmView | null; organizationName?: string }) {
+/**
+ * The virtual assistant's knowledge and behaviour. `stack` (Settings →
+ * Assistente) shows every part in one column; `page` (Agente de IA) shows an
+ * overview with what is missing and one area at a time.
+ */
+export function ServiceAgentSettings({ initial, initialDocuments = [], initialLlm = null, organizationName, layout = 'stack', facts, initialArea = 'overview' }: {
+    initial: AgentSettings; initialDocuments?: ServiceAgentDocument[]; initialLlm?: ServiceAgentLlmView | null; organizationName?: string;
+    layout?: 'stack' | 'page'; facts?: ServiceAgentOverviewFacts; initialArea?: ServiceAgentArea;
+}) {
+    const paged = layout === 'page';
+    const [area, setArea] = useState<ServiceAgentArea>(initialArea);
+    const show = (target: ServiceAgentArea) => !paged || area === target;
     const router = useRouter();
     const { can } = usePermissions();
     const canEdit = can('settings:manage_organization');
@@ -127,7 +147,27 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
     };
 
     return (
-        <div className="space-y-6" data-qa-region="settings-service-agent">
+        <div className={paged ? 'grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]' : 'space-y-6'} data-qa-region={paged ? 'agent-workspace' : 'settings-service-agent'}>
+            {paged && (
+                <nav aria-label="Áreas do agente" className="min-w-0 lg:sticky lg:top-2 lg:self-start">
+                    <ul className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+                        {SERVICE_AGENT_AREAS.map((item) => {
+                            const Icon = AREA_ICONS[item];
+                            return (
+                                <li key={item} className="shrink-0">
+                                    <button type="button" aria-current={area === item ? 'page' : undefined} onClick={() => setArea(item)}
+                                        className={cn('focus-ring flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-left ds-type-body transition-colors',
+                                            area === item ? 'bg-primary/10 font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+                                        <Icon aria-hidden="true" className={cn('size-4 shrink-0', area === item && 'text-primary')} />{SERVICE_AGENT_AREA_LABELS[item]}
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </nav>
+            )}
+            <div className="min-w-0 space-y-6">
+            {!paged && (<>
             <div className="flex items-center gap-3">
                 <div className="rounded-[var(--radius-panel)] bg-primary/10 p-2.5"><Bot className="h-5 w-5 text-primary" /></div>
                 <div>
@@ -140,12 +180,17 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                 O assistente ainda não está conectado. Ele começa a responder quando o WhatsApp oficial estiver conectado e a conexão com a IA abaixo estiver testada. Você já pode preparar e revisar o conteúdo.
             </p>
+            </>)}
 
-            <Section icon={BrainCircuit} region="llm" title="Conexão com a IA" description="Qual inteligência artificial responde e com qual chave. Esta parte tem botão de salvar próprio.">
+            {paged && area === 'overview' && (
+                <ServiceAgentOverview settings={settings} documents={documents} llm={llm} facts={facts} onOpen={setArea} />
+            )}
+
+ {show('connection') && <Section icon={BrainCircuit} region="llm" title="Conexão com a IA" description="Qual inteligência artificial responde e com qual chave. Esta parte tem botão de salvar próprio.">
                 <ServiceAgentLlm initial={initialLlm} disabled={disabled} onChange={setLlm} />
-            </Section>
+            </Section>}
 
-            <Section icon={UserRound} region="identity" title="Identidade e tom" description="Como o assistente se apresenta.">
+            {show('behavior') && <Section icon={UserRound} region="identity" title="Identidade e tom" description="Como o assistente se apresenta.">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-2">
                         <Label htmlFor="agent-name" className={labelClass}>Nome do assistente</Label>
@@ -178,9 +223,9 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                         placeholder="Quem atende, para quem, abordagem e diferenciais, em poucas frases."
                         onChange={(event) => set('about', event.target.value)} />
                 </div>
-            </Section>
+            </Section>}
 
-            <Section icon={Stethoscope} region="services" title="Serviços" description="O que a organização oferece. Inclua valores só se o assistente puder informá-los.">
+            {show('knowledge') && <Section icon={Stethoscope} region="services" title="Serviços" description="O que a organização oferece. Inclua valores só se o assistente puder informá-los.">
                 <ul className="space-y-3">
                     {settings.services.map((service, index) => (
                         <li key={index} className="grid grid-cols-1 gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
@@ -193,9 +238,9 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 <Button type="button" variant="outline" disabled={disabled || settings.services.length >= L.services} onClick={() => set('services', [...settings.services, { name: '', details: '' }])}>
                     <Plus className="h-4 w-4" /> Adicionar serviço
                 </Button>
-            </Section>
+            </Section>}
 
-            <Section icon={Building2} region="units" title="Unidades e convênios" description="Onde e como o atendimento acontece.">
+            {show('knowledge') && <Section icon={Building2} region="units" title="Unidades e convênios" description="Onde e como o atendimento acontece.">
                 <ul className="space-y-3">
                     {settings.units.map((unit, index) => (
                         <li key={index} className="grid grid-cols-1 gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 md:grid-cols-2">
@@ -215,9 +260,9 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                     <Plus className="h-4 w-4" /> Adicionar unidade
                 </Button>
                 <TagList id="agent-insurance" label="Convênios aceitos" items={settings.insurance} max={L.insurance} length={L.item} placeholder="Nome do convênio" disabled={disabled} onChange={(items) => set('insurance', items)} />
-            </Section>
+            </Section>}
 
-            <Section icon={Clock} region="hours" title="Equipe e valores" description="Quando a equipe humana responde e o que o assistente faz quando perguntam preço.">
+            {show('guidelines') && <Section icon={Clock} region="hours" title="Equipe e valores" description="Quando a equipe humana responde e o que o assistente faz quando perguntam preço.">
                 <div className="space-y-2">
                     <Label htmlFor="agent-team-hours" className={labelClass}>Horário da equipe humana</Label>
                     <Input id="agent-team-hours" value={settings.teamHours} maxLength={L.teamHours} disabled={disabled} placeholder="Ex.: segunda a sexta, das 8h às 20h" onChange={(event) => set('teamHours', event.target.value)} />
@@ -233,9 +278,9 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                         </label>
                     ))}
                 </fieldset>
-            </Section>
+            </Section>}
 
-            <Section icon={CircleHelp} region="faq" title="Perguntas frequentes e respostas prontas" description="Respostas que a organização validou. O assistente responde com elas, e a equipe as encontra em Conversas, no botão Respostas prontas, junto com endereços, convênios, serviços e horário cadastrados aqui.">
+            {show('knowledge') && <Section icon={CircleHelp} region="faq" title="Perguntas frequentes e respostas prontas" description="Respostas que a organização validou. O assistente responde com elas, e a equipe as encontra em Conversas, no botão Respostas prontas, junto com endereços, convênios, serviços e horário cadastrados aqui.">
                 <ul className="space-y-3">
                     {settings.faq.map((item, index) => (
                         <li key={index} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
@@ -250,13 +295,13 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 <Button type="button" variant="outline" disabled={disabled || settings.faq.length >= L.faq} onClick={() => set('faq', [...settings.faq, { question: '', answer: '' }])}>
                     <Plus className="h-4 w-4" /> Adicionar pergunta
                 </Button>
-            </Section>
+            </Section>}
 
-            <Section icon={FileText} region="documents" title="Documentos de referência" description="Material da organização que o assistente consulta para responder. Ele não aprende sozinho: usa só o que estiver aqui e na configuração.">
+            {show('knowledge') && <Section icon={FileText} region="documents" title="Documentos de referência" description="Material da organização que o assistente consulta para responder. Ele não aprende sozinho: usa só o que estiver aqui e na configuração.">
                 <ServiceAgentDocuments documents={documents} onChange={setDocuments} disabled={disabled} />
-            </Section>
+            </Section>}
 
-            <Section icon={ShieldCheck} region="rules" title="Passar para a equipe e regras" description="Quando o assistente chama uma pessoa e o que ele nunca faz.">
+            {show('guidelines') && <Section icon={ShieldCheck} region="rules" title="Passar para a equipe e regras" description="Quando o assistente chama uma pessoa e o que ele nunca faz.">
                 <TagList id="agent-handoff" label="Passar para a equipe quando houver" items={settings.handoffTopics} max={L.handoffTopics} length={L.short} placeholder="Ex.: pedido de reembolso" disabled={disabled} onChange={(items) => set('handoffTopics', items)} />
                 <div className="flex items-start justify-between gap-4 rounded-[var(--radius-control)] border border-border bg-card p-3">
                     <div>
@@ -273,23 +318,26 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                         ))}
                     </ul>
                 </div>
-            </Section>
+            </Section>}
 
-            <details className="rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
+            {show('simulator') && <details className="rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
                 <summary className="focus-ring cursor-pointer rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground">Prévia das instruções do assistente</summary>
                 <p className="mt-2 text-metadata-ui text-muted-foreground">É o texto que o assistente vai receber; os documentos em uso entram completos no lugar indicado. Revise com a equipe antes de ligar o canal.</p>
                 <pre data-qa-agent-preview="" tabIndex={0} className="focus-ring mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-[var(--radius-control)] border border-border bg-card p-3 ds-type-label text-foreground">{preview}</pre>
-            </details>
+            </details>}
 
-            <Section icon={MessagesSquare} region="test" title="Testar o assistente" description="Converse com o assistente aqui dentro antes de ligar o WhatsApp. Usa a configuração desta tela, mesmo sem salvar, e os documentos em uso. Ele ainda não consulta a agenda.">
+            {show('simulator') && <Section icon={MessagesSquare} region="test" title="Testar o assistente" description="Converse com o assistente aqui dentro antes de ligar o WhatsApp. Usa a configuração desta tela, mesmo sem salvar, e os documentos em uso. Ele ainda não consulta a agenda.">
                 <ServiceAgentTestChat settings={settings} ready={Boolean(llm?.hasKey && llm.encryptionReady)} disabled={disabled} />
-            </Section>
+            </Section>}
 
-            <div className="flex justify-end pt-2">
-                <Button onClick={handleSave} disabled={saving || disabled} size="lg">
-                    {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                    Salvar assistente
-                </Button>
+            {(!paged || SAVED_AREAS.includes(area)) && (
+                <div className={cn('flex justify-end pt-2', paged && 'sticky bottom-0 -mx-1 rounded-[var(--radius-panel)] border border-border bg-card/95 p-2 backdrop-blur')}>
+                    <Button onClick={handleSave} disabled={saving || disabled} size="lg">
+                        {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                        {paged ? 'Salvar alterações' : 'Salvar assistente'}
+                    </Button>
+                </div>
+            )}
             </div>
         </div>
     );

@@ -26,8 +26,8 @@ describe('Response time (SLA)', () => {
 
     it('says how long and whether it is late', () => {
         const now = Date.parse('2026-11-30T10:20:00.000Z');
-        expect(inboxSlaState({ waitingSince: '2026-11-30T10:10:00.000Z' }, now, 15)).toEqual({ minutes: 10, late: false });
-        expect(inboxSlaState({ waitingSince: '2026-11-30T10:05:00.000Z' }, now, 15)).toEqual({ minutes: 15, late: true });
+        expect(inboxSlaState({ waitingSince: '2026-11-30T10:10:00.000Z' }, now, 15)).toEqual({ minutes: 10, late: false, soon: false });
+        expect(inboxSlaState({ waitingSince: '2026-11-30T10:05:00.000Z' }, now, 15)).toEqual({ minutes: 15, late: true, soon: false });
         expect(inboxSlaState({ waitingSince: null }, now, 15)).toBeNull();
         expect([formatWaiting(9), formatWaiting(60), formatWaiting(135), formatWaiting(60 * 26)]).toEqual(['9 min', '1 h', '2 h 15 min', '1 dia']);
     });

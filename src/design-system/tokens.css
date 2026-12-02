@@ -962,3 +962,7 @@
 @media (min-width: 1024px) {
   .ds-care-nav-label { font-size: var(--ds-type-care-nav-label-size, max(11px, 0.72rem)); line-height: 1.25; }
 }
+/* Care layout has no top bar on a computer: the inbox fills the sheet. */
+@media (min-width: 1024px) {
+  [data-slot="crm-dashboard-shell"][data-layout="care"] { --ds-inbox-height: calc(100dvh - 8rem); }
+}

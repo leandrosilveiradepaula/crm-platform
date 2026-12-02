@@ -35,6 +35,12 @@ export interface Lead {
     owner?: string;
     /** Member of the organization responsible for the lead. */
     owner_id?: string | null;
+    /** How warm the contact is (see config/lead-tags). */
+    temperature?: 'hot' | 'warm' | 'cold' | null;
+    /** Short labels of the team (see config/lead-tags). */
+    tags?: string[] | null;
+    /** Expected value (e.g. monthly sessions). */
+    value?: number | null;
     created_at: string;
     updated_at: string;
 }

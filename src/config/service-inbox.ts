@@ -80,6 +80,24 @@ export const INBOX_VIEW_LABELS: Record<InboxView, string> = {
     closed: 'Encerradas',
 };
 
+/** Boxes grouped as the side column shows them: chats, the assistant, then closed ones. */
+export const INBOX_VIEW_GROUPS: ReadonlyArray<{ label: string; views: readonly InboxView[] }> = [
+    { label: 'Chats', views: ['all', 'mine', 'unassigned'] },
+    { label: 'Assistente virtual', views: ['agent', 'team'] },
+    { label: 'Arquivo', views: ['closed'] },
+];
+
+/** Quick filters on top of the list, inside the chosen box. */
+export const INBOX_LIST_TABS = ['all', 'unread', 'waiting'] as const;
+export type InboxListTab = typeof INBOX_LIST_TABS[number];
+export const INBOX_LIST_TAB_LABELS: Record<InboxListTab, string> = { all: 'Todas', unread: 'Não lidas', waiting: 'Esperando' };
+
+export function matchesInboxListTab(conversation: Pick<InboxConversation, 'unreadCount' | 'waitingSince'>, tab: InboxListTab): boolean {
+    if (tab === 'unread') return conversation.unreadCount > 0;
+    if (tab === 'waiting') return Boolean(conversation.waitingSince);
+    return true;
+}
+
 export function isInboxView(value: unknown): value is InboxView {
     return typeof value === 'string' && (INBOX_VIEWS as readonly string[]).includes(value);
 }
@@ -186,12 +204,16 @@ export function waitingSinceFrom(
 }
 
 /** Minutes the contact has waited and whether that passed the organization's limit. */
-export function inboxSlaState(conversation: { waitingSince: string | null }, now: number, limitMinutes: number): { minutes: number; late: boolean } | null {
+/** Share of the response time after which a waiting conversation shows "prazo acabando". */
+export const INBOX_SLA_SOON_RATIO = 0.7;
+
+export function inboxSlaState(conversation: { waitingSince: string | null }, now: number, limitMinutes: number): { minutes: number; late: boolean; soon: boolean } | null {
     if (!conversation.waitingSince) return null;
     const at = Date.parse(conversation.waitingSince);
     if (!Number.isFinite(at)) return null;
     const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-    return { minutes, late: minutes >= limitMinutes };
+    const late = minutes >= limitMinutes;
+    return { minutes, late, soon: !late && minutes >= Math.ceil(limitMinutes * INBOX_SLA_SOON_RATIO) };
 }
 
 export function formatWaiting(minutes: number): string {

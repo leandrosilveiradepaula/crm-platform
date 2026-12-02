@@ -9,6 +9,8 @@ import { leadOwnerName, leadSourceOf, type LeadMember } from '@/config/lead-jour
 import { formatAppointmentShort, formatDaysAgo, journeyPhaseGroups, type JourneyCardState } from '@/config/journey-board';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { LEAD_STAGE_TONE_RING } from './LeadKanban';
+import { TagChips, TemperatureBadge } from './LeadQualifiers';
+import { leadTagsOf, sanitizeLeadTemperature } from '@/config/lead-tags';
 
 const initials = (value?: string | null) =>
     (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
@@ -124,6 +126,12 @@ function JourneyCard({ lead, index, ownerName, state, timeZone, now, onOpen }: {
                             <p className="min-w-0 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{name}</p>
                             {owner && <span title={ownerName ? `Responsável: ${ownerName}` : ''} className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}<span className="sr-only">{`, responsável ${ownerName}`}</span></span>}
                         </div>
+                        {(sanitizeLeadTemperature(lead.temperature) || leadTagsOf(lead).length > 0) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                <TemperatureBadge temperature={lead.temperature} />
+                                <TagChips tags={lead.tags} max={2} />
+                            </div>
+                        )}
                         {(source || lead.unit) && (
                             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ds-type-label text-muted-foreground">
                                 {source && <span className="inline-flex items-center gap-1 [overflow-wrap:anywhere]"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{source}</span>}

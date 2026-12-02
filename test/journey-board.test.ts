@@ -113,9 +113,10 @@ describe('care screens wiring', () => {
         expect(actions).toMatch(/getInboxLeadProfile[\s\S]*?requirePermission\('leads:edit'\)[\s\S]*?isId\(leadId\)/);
     });
 
-    it('puts the person card beside the conversation and filters above the list', () => {
+    it('puts the person card beside the conversation; boxes in a side column on wide screens, above the list otherwise', () => {
         expect(inbox).toContain('<ContactPanel');
         expect(inbox).toContain('aria-label="Caixas de conversa"');
-        expect(inbox).not.toContain('ds-inbox-filters-width');
+        expect(inbox).toContain('xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)]');
+        expect(inbox).toContain('xl:hidden');
     });
 });
