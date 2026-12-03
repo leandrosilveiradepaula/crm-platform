@@ -6,6 +6,9 @@ import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { ChannelConnectionService } from '@/services/ChannelConnectionService';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { SchedulingService } from '@/services/SchedulingService';
+import { SessionNoteService } from '@/services/SessionNoteService';
+import { SESSION_NOTE_LIMITS } from '../../../config/session-notes';
 import type { ChannelView } from '../../../config/channels';
 import {
     WHATSAPP_FIRST_CONTACT_KEY, cleanOutgoingText, sanitizeFirstContactSettings, type FirstContactSettings,
@@ -113,4 +116,52 @@ export async function saveFirstContactSettings(input: unknown): Promise<Result<F
     }, { onConflict: 'organization_id,key' });
     if (error) return { success: false, error: 'Não foi possível salvar o modelo.' };
     return { success: true, value };
+}
+
+/** Simulator: the Agenda professionals with WhatsApp, who can send an audio note. */
+export async function getSimulatorProfessionals(): Promise<Array<{ id: string; name: string }>> {
+    const { organizationId } = await requirePermission('integrations:manage');
+    const scheduling = await SchedulingService.settings(organizationId).catch(() => null);
+    return (scheduling?.professionals ?? []).filter((item) => item.phone).map((item) => ({ id: item.id, name: item.name }));
+}
+
+/**
+ * Simulator: a professional sends an audio to the clinic's WhatsApp after a
+ * session. Runs the real path (conversation of the professional, audio
+ * stored, transcription with the organization's OpenAI key, patient found or
+ * asked) without Meta. Instead of an audio, a typed text can stand for what
+ * was said (no transcription). Answers go to the simulated conversation,
+ * where the tester replies as the professional.
+ */
+export async function simulateProfessionalAudio(form: FormData): Promise<Result<{ conversationId: string; outcome: 'saved' | 'pending' | 'failed' | 'duplicate' }>> {
+    const { organizationId } = await requireAuditedAdminAction('channels.whatsapp.simulate');
+    const professionalId = text(form.get('professionalId'));
+    const spoken = text(form.get('transcript')).slice(0, SESSION_NOTE_LIMITS.transcript);
+    const file = form.get('audio');
+    const audio = file instanceof File && file.size > 0 ? file : null;
+    if (!audio && !spoken) return { success: false, error: 'Grave ou envie um áudio, ou escreva o que o profissional diria.' };
+    if (audio && (audio.size > SESSION_NOTE_LIMITS.simulatorBytes || !/^audio\//.test(audio.type || 'audio/'))) {
+        return { success: false, error: 'Envie um áudio de até 4 MB.' };
+    }
+    const scheduling = await SchedulingService.settings(organizationId).catch(() => null);
+    const professional = scheduling?.professionals.find((item) => item.id === professionalId && item.phone);
+    if (!professional) return { success: false, error: 'Escolha um profissional com WhatsApp no cadastro (Configurações → Agenda → Profissionais).' };
+    const digits = professional.phone.replace(/\D/g, '');
+    const waId = /^\d{10,11}$/.test(digits) ? `55${digits}` : digits;
+    try {
+        const settings = await SessionNoteService.settings(organizationId);
+        if (!settings.enabled) return { success: false, error: 'As anotações por áudio estão desligadas em Configurações → Agenda.' };
+        const result = await WhatsAppService.receive(organizationId, {
+            waId, name: `${professional.name} (simulado)`, messageId: `sim.audio.${Date.now()}.${randomInt(1000, 9999)}`,
+            timestamp: new Date().toISOString(), text: '[Áudio]', referral: null, media: { kind: 'audio', id: 'simulado', mimeType: audio?.type || null },
+        }, { simulated: true });
+        if (!result.sessionNoteId) return { success: true, value: { conversationId: result.conversationId, outcome: 'duplicate' } };
+        const outcome = await WhatsAppService.processSessionNote(organizationId, result.sessionNoteId,
+            audio ? { kind: 'bytes', bytes: new Uint8Array(await audio.arrayBuffer()), mimeType: audio.type || null } : { kind: 'none' },
+            { transcript: audio ? null : spoken });
+        revalidatePath('/atendimento');
+        return { success: true, value: { conversationId: result.conversationId, outcome } };
+    } catch {
+        return { success: false, error: 'Não foi possível simular o áudio.' };
+    }
 }

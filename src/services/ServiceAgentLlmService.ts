@@ -155,6 +155,17 @@ export class ServiceAgentLlmService {
     }
 
     /**
+     * The organization's OpenAI key, for transcribing audio. Only when the
+     * saved connection is OpenAI: Anthropic has no transcription.
+     */
+    static async openAiKey(organizationId: string): Promise<{ apiKey: string } | { error: 'no_key' | 'not_openai' | 'sealed' }> {
+        const row = await ServiceAgentLlmService.row(organizationId);
+        if (!row?.api_key_ciphertext) return { error: 'no_key' };
+        if (providerOf(row) !== 'openai') return { error: 'not_openai' };
+        try { return { apiKey: openSecret(row.api_key_ciphertext) }; } catch { return { error: 'sealed' }; }
+    }
+
+    /**
      * One reply of the assistant with the organization's saved model, effort
      * and key. With tools, the model may call them a few times before it
      * answers; each call runs on the server and its result goes back to the

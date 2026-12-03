@@ -12,13 +12,15 @@ import { LeadService } from './LeadService';
 import { SchedulingService } from './SchedulingService';
 import { PaymentService } from './PaymentService';
 import { paymentAgentNote } from '@/config/payment';
-import { schedulingAgentNote } from '@/config/scheduling';
+import { schedulingAgentNote, type SchedulingProfessional } from '@/config/scheduling';
 import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
 import { ServiceFlowService, TEAM_QUEUE } from './ServiceFlowService';
 import { startServiceFlowState } from '@/config/service-flow-runtime';
 import { whatsappDigits } from '@/utils/whatsapp';
+import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
+import { SESSION_NOTE_LIMITS, SESSION_NOTE_TEXTS } from '@/config/session-notes';
 
 /** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
 export interface WhatsAppProvider {
@@ -105,7 +107,11 @@ type ConversationRow = {
 };
 const CONVERSATION = 'id,lead_id,handled_by,status,external_id,unread_count,is_simulated,last_inbound_at,channel';
 
-export type InboundResult = { conversationId: string; leadCreated: boolean; duplicate: boolean; handledBy: 'agent' | 'human' };
+export type InboundResult = {
+    conversationId: string; leadCreated: boolean; duplicate: boolean; handledBy: 'agent' | 'human';
+    /** An audio of a professional became an anotação de atendimento: process it (download, transcription, patient). */
+    sessionNoteId?: string | null;
+};
 
 /**
  * WhatsApp in the service inbox. A contact's first message opens a lead in
@@ -210,6 +216,11 @@ export class WhatsAppService {
         const supabase = createAdminClient();
         const simulated = Boolean(options.simulated);
         const externalId = simulated ? `sim:${inbound.waId}` : inbound.waId;
+        // A professional of the Agenda sends an audio: it becomes an anotação de atendimento, not a message to the team.
+        if (inbound.media?.kind === 'audio') {
+            const owner = await SessionNoteService.professionalFor(organizationId, phoneFromWaId(inbound.waId)).catch(() => null);
+            if (owner) return WhatsAppService.receiveSessionAudio(organizationId, inbound, externalId, simulated, owner.professional);
+        }
         let conversation = await WhatsAppService.conversationFor(organizationId, externalId);
         let leadCreated = false;
         let linkedLead = false;
@@ -250,9 +261,13 @@ export class WhatsAppService {
             if (message.error.code === '23505') return { conversationId: conversation.id, leadCreated, duplicate: true, handledBy };
             throw new Error('Não foi possível registrar a mensagem.');
         }
+        // The professional answers which patient an audio is about: the CRM takes it, the team is not called.
+        const aboutNote = !conversation.lead_id && conversation.handled_by === 'human'
+            ? await SessionNoteService.handleReply(organizationId, conversation.id, inbound.text, WhatsAppService.sendNotice).catch(() => false)
+            : false;
         await supabase.from('omnichannel_conversations').update({
             last_message_at: inbound.timestamp, last_inbound_at: inbound.timestamp,
-            unread_count: Math.max(0, conversation.unread_count || 0) + 1,
+            unread_count: Math.max(0, conversation.unread_count || 0) + (aboutNote ? 0 : 1),
             ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
         }).eq('id', conversation.id).eq('organization_id', organizationId);
         await WhatsAppService.reopenOnReturn(organizationId, conversation.lead_id, conversation.id).catch(() => undefined);
@@ -262,12 +277,11 @@ export class WhatsAppService {
     }
 
     /**
-     * First message of a team member's number: a conversation without lead,
-     * held by the team, in the "Equipe" queue (kept out of the customer
-     * boxes and indicators), and a notice in the team chat with its card.
-     * Later messages follow the normal path and stay with the team.
+     * The conversation of a team member's number: without lead, held by the
+     * team, in the "Equipe" queue (kept out of the customer boxes and
+     * indicators). Returns null when another delivery created it first.
      */
-    private static async receiveFromTeam(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean, member: string): Promise<InboundResult> {
+    private static async openTeamConversation(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean, member: string): Promise<ConversationRow | null> {
         const supabase = createAdminClient();
         const base = {
             channel: 'whatsapp', external_id: externalId, lead_id: null,
@@ -278,19 +292,99 @@ export class WhatsAppService {
         // flow_state marks the route; before its migration the queue alone keeps it apart.
         let created = await supabase.from('omnichannel_conversations').insert([{ ...base, organization_id: organizationId, flow_state: startServiceFlowState('team', { flows: [] }) }]).select(CONVERSATION).single();
         if (created.error) created = await supabase.from('omnichannel_conversations').insert([{ ...base, organization_id: organizationId }]).select(CONVERSATION).single();
-        if (!created.data) {
+        return (created.data as ConversationRow | null) ?? null;
+    }
+
+    /**
+     * First message of a team member's number: opens the team conversation
+     * and posts a notice in the team chat with its card. Later messages follow
+     * the normal path and stay with the team.
+     */
+    private static async receiveFromTeam(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean, member: string): Promise<InboundResult> {
+        const supabase = createAdminClient();
+        const conversation = await WhatsAppService.openTeamConversation(organizationId, inbound, externalId, simulated, member);
+        if (!conversation) {
             // Two deliveries raced: the other one created it.
             const existing = await WhatsAppService.conversationFor(organizationId, externalId);
             if (!existing) throw new Error('Não foi possível abrir a conversa.');
             return WhatsAppService.receive(organizationId, inbound, { simulated });
         }
-        const conversation = created.data as ConversationRow;
         await WhatsAppService.systemLine(organizationId, conversation.id, `Mensagem de ${member}, da equipe. O assistente não responde: a conversa fica com a equipe.`);
         await supabase.from('team_messages').insert([{
             organization_id: organizationId, author_id: null, conversation_id: conversation.id,
             content: `${member} chamou no WhatsApp da clínica.`,
         }]);
         return WhatsAppService.receive(organizationId, inbound, { simulated });
+    }
+
+    /**
+     * An audio of a professional: registered once as an anotação de
+     * atendimento in the professional's conversation. The conversation shows
+     * only that an audio arrived (its content is health data and goes to the
+     * patient's record); nobody of the team is called. `processSessionNote`
+     * does the slow part afterwards.
+     */
+    private static async receiveSessionAudio(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean,
+        professional: SchedulingProfessional): Promise<InboundResult> {
+        const supabase = createAdminClient();
+        let conversation = await WhatsAppService.conversationFor(organizationId, externalId)
+            ?? await WhatsAppService.openTeamConversation(organizationId, inbound, externalId, simulated, professional.name)
+            ?? await WhatsAppService.conversationFor(organizationId, externalId);
+        if (!conversation) throw new Error('Não foi possível abrir a conversa.');
+        const noteId = await SessionNoteService.start(organizationId, {
+            conversationId: conversation.id, professional, messageId: inbound.messageId, receivedAt: inbound.timestamp, simulated,
+        });
+        const handledBy = conversation.handled_by === 'human' ? 'human' : 'agent';
+        if (!noteId) return { conversationId: conversation.id, leadCreated: false, duplicate: true, handledBy };
+        await WhatsAppService.systemLine(organizationId, conversation.id, SESSION_NOTE_TEXTS.received(professional.name));
+        // The reply window counts from this audio, so the CRM can answer the professional.
+        await supabase.from('omnichannel_conversations').update({
+            last_message_at: inbound.timestamp, last_inbound_at: inbound.timestamp,
+            ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
+        }).eq('id', conversation.id).eq('organization_id', organizationId);
+        conversation = { ...conversation, last_inbound_at: inbound.timestamp };
+        if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
+        return { conversationId: conversation.id, leadCreated: false, duplicate: false, handledBy, sessionNoteId: noteId };
+    }
+
+    /** Download (Cloud API), transcription and patient of an audio note; the professional gets an answer on WhatsApp. */
+    static async processSessionNote(organizationId: string, noteId: string, source: SessionAudioSource, options: { transcript?: string | null } = {}) {
+        return SessionNoteService.process(organizationId, noteId, source, WhatsAppService.sendNotice, options);
+    }
+
+    /** The audio of a WhatsApp message, with the organization's token; null when it cannot be fetched or is too large. */
+    static async downloadMedia(organizationId: string, mediaId: string): Promise<{ bytes: Uint8Array; mimeType: string | null } | null> {
+        const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
+        const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
+        if (!row?.enabled || !accessToken) return null;
+        const info = await graph(encodeURIComponent(mediaId), accessToken).catch(() => null);
+        const url = typeof info?.url === 'string' ? info.url : null;
+        const size = Number(info?.file_size);
+        if (!url || !/^https:\/\/[a-z0-9.-]+\.(fbsbx|facebook|whatsapp)\.(com|net)\//i.test(url)) return null;
+        if (Number.isFinite(size) && size > SESSION_NOTE_LIMITS.audioBytes) return null;
+        const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(30_000), cache: 'no-store' }).catch(() => null);
+        if (!response?.ok) return null;
+        const buffer = new Uint8Array(await response.arrayBuffer());
+        if (!buffer.byteLength || buffer.byteLength > SESSION_NOTE_LIMITS.audioBytes) return null;
+        const mime = typeof info?.mime_type === 'string' ? info.mime_type.slice(0, 100) : response.headers.get('content-type');
+        return { bytes: buffer, mimeType: mime };
+    }
+
+    /**
+     * A message the CRM sends to a professional about an audio note (which
+     * patient, saved). Inside the reply window, since the professional just
+     * wrote; when it cannot go, the conversation says so for the team.
+     */
+    static async sendNotice(organizationId: string, conversationId: string, text: string): Promise<void> {
+        const body = cleanOutgoingText(text);
+        if (!body) return;
+        const conversation = await WhatsAppService.conversation(organizationId, conversationId);
+        try {
+            const sent = await WhatsAppService.deliver(organizationId, conversation, body);
+            await WhatsAppService.storeOutbound(organizationId, conversationId, 'agent', null, body, sent.id, { automation: 'session_note' });
+        } catch {
+            await WhatsAppService.systemLine(organizationId, conversationId, 'O CRM não conseguiu responder ao profissional sobre o áudio. Confira a conexão do WhatsApp.');
+        }
     }
 
     /** Delivery receipts update the message, never its content. */

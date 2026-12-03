@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { SchedulingService } from '@/services/SchedulingService';
+import { SessionNoteService } from '@/services/SessionNoteService';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,9 @@ export async function GET(request: Request) {
         const reminders = await SchedulingService.sendAllReminders();
         // First appointments not paid in time are released on the same run.
         const released = await SchedulingService.releaseUnpaid().catch(() => 0);
-        return NextResponse.json({ ...reminders, released });
+        // Audio notes nobody said the patient of for days are discarded with their file.
+        const staleNotes = await SessionNoteService.discardStale().catch(() => 0);
+        return NextResponse.json({ ...reminders, released, staleNotes });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

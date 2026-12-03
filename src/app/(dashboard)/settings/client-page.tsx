@@ -19,6 +19,7 @@ import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import { ChannelSettings } from '@/components/settings/ChannelSettings';
 import { SchedulingSettings } from '@/components/settings/SchedulingSettings';
 import { PaymentSettings } from '@/components/settings/PaymentSettings';
+import { SessionNotesSettings } from '@/components/settings/SessionNotesSettings';
 import { InboxSlaSettings } from '@/components/settings/InboxSlaSettings';
 import { WorkspaceAppearanceSettings } from '@/components/settings/WorkspaceAppearanceSettings';
 import { DEFAULT_WORKSPACE, type Workspace } from '@/config/workspace';
@@ -368,6 +369,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsContent value="scheduling" className="mt-0 space-y-6 outline-none">
                         <SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} units={initialServiceAgent.units.map((unit) => unit.name)} />
                         <PaymentSettings canManage={can('settings:manage_organization')} />
+                        <SessionNotesSettings canManage={can('settings:manage_organization')} />
                     </TabsContent>
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>

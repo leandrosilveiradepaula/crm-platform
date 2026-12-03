@@ -17,6 +17,7 @@ import {
 } from '@/app/(dashboard)/settings/channel-actions';
 import { DEFAULT_FIRST_CONTACT, WHATSAPP_WEBHOOK_PATH, firstContactText, type FirstContactSettings } from '@/config/whatsapp';
 import type { ChannelView } from '@/config/channels';
+import { ProfessionalAudioSimulator } from './ProfessionalAudioSimulator';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -373,6 +374,7 @@ export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsAp
                     <WhatsAppConnection initial={initialWhatsApp} />
                     <FirstContactTemplate />
                     <WhatsAppSimulator />
+                    <ProfessionalAudioSimulator />
                     <WebChatPanel />
                 </>
             ) : (

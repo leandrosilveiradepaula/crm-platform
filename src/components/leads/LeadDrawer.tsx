@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
 import { getLeadFlow } from '@/app/(dashboard)/atendimento/actions';
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
+import { SessionNotes } from './SessionNotes';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { LeadMember } from '@/config/lead-journey';
@@ -290,6 +291,9 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     </DetailSection>
 
                     {can('leads:edit') && <FlowAnswers reloadKey={lead.id} load={() => getLeadFlow(lead.id)} />}
+
+                    {/* Health data: the server decides who sees it (administrators, listed users, the professional). */}
+                    <SessionNotes leadId={lead.id} />
 
                     {can('leads:delete') && <PrivacySection person={funnel.contactModel === 'person'} lead={lead} name={name} onErased={() => onErased?.(lead.id)} />}
                 </section>

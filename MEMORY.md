@@ -64,6 +64,10 @@ Leads chegam pelo Instagram (anúncio ou perfil) que abre o WhatsApp Business, o
 
 Bloco seguinte (aprovado 01/12/2026): "Enviar WhatsApp" na ficha com modelo aprovado (Configurações → Canais), "Agendar" na ficha sem conversa, `vercel.json` com cron diário da regra de sem resposta (11:00 UTC). Lembretes de hora em hora não entraram no cron (plano gratuito da Vercel só aceita diário).
 
+## 03/12/2026 — anotações de atendimento por áudio (Claude Code)
+
+Pedido aprovado pelo proprietário ("Começa"): o profissional manda áudio no WhatsApp da clínica depois do atendimento; o CRM guarda o áudio (bucket privado `session-audio`), transcreve com a chave OpenAI de Agente IA → Conexão (`gpt-transcribe`, alternativa `gpt-4o-transcribe`) e salva na ficha (`session_notes`, migration `20261213000000`). Paciente pelo nome falado ou pela agenda do dia do profissional; na dúvida pergunta no WhatsApp (número, nome, 0 descarta; CORRIGIR em 6 h). Leitura: administradores, usuários marcados em Configurações → Agenda → Anotações de atendimento e o próprio profissional (telefone do usuário = WhatsApp do cadastro); cada leitura auditada. Teste pelo simulador em Configurações → Canais (WhatsApp oficial ainda não conectado). Detalhes e limites em `docs/verticals/SESSION_NOTES.md`.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.
