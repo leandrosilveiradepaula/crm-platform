@@ -8,7 +8,7 @@ import { cleanCancelReason, nextLocalDate, noShowTaskTitle, type AgendaReportApp
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
-    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff,
+    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
     type AppointmentAttendance, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
@@ -551,7 +551,8 @@ export class SchedulingService {
         const total = { organizations: 0, sent: 0, failed: 0 };
         for (const row of (data || []) as { organization_id: string; value: unknown }[]) {
             const settings = sanitizeSchedulingSettings(row.value);
-            if (!settings.reminder.enabled || !providerFor(settings)) continue;
+            // Called once a day by Vercel and, when set up, every hour by an external scheduler: each organization starts at its own hour.
+            if (!settings.reminder.enabled || !providerFor(settings) || !reminderDue(settings, now)) continue;
             total.organizations++;
             try {
                 const result = await SchedulingService.sendReminders(row.organization_id, settings, now);

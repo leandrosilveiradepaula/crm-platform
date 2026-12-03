@@ -56,9 +56,18 @@ export interface SchedulingSettings {
 }
 
 export const REMINDER_HOURS = [2, 12, 24, 48] as const;
+/** Hour of the daily Vercel run in São Paulo (12:00 UTC); the default send hour. */
+export const REMINDER_DEFAULT_HOUR = 9;
+export const REMINDER_SEND_HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const;
 export interface ReminderSettings {
     enabled: boolean;
     hoursBefore: number;
+    /**
+     * Local hour the reminders go out. The free Vercel plan calls the job
+     * once a day (9h in São Paulo); other hours need a scheduler calling it
+     * every hour. Each appointment is reminded once, whatever the calls.
+     */
+    sendHour: number;
     /**
      * Approved WhatsApp message template used when the contact's 24-hour
      * window is closed. Its body takes three values: service, professional
@@ -78,7 +87,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     minNoticeHours: 2,
     horizonDays: 14,
     agentCanBook: false,
-    reminder: { enabled: false, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' },
+    reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
 }) as SchedulingSettings;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -121,6 +130,7 @@ function sanitizeReminder(input: unknown): ReminderSettings {
     return {
         enabled: raw.enabled === true,
         hoursBefore: REMINDER_HOURS.includes(raw.hoursBefore as typeof REMINDER_HOURS[number]) ? raw.hoursBefore as number : 24,
+        sendHour: REMINDER_SEND_HOURS.includes(raw.sendHour as typeof REMINDER_SEND_HOURS[number]) ? raw.sendHour as number : REMINDER_DEFAULT_HOUR,
         templateName: /^[a-z0-9_]{1,512}$/.test(template) ? template : null,
         templateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : 'pt_BR',
     };
@@ -218,6 +228,16 @@ export function reminderCutoff(settings: Pick<SchedulingSettings, 'timeZone' | '
     const today = zonedParts(now, settings.timeZone);
     const target = new Date(Date.UTC(today.year, today.month - 1, today.day + days + 1));
     return zonedTimeToUtc(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), 0, 0, settings.timeZone);
+}
+
+/**
+ * Whether a scheduler call at `now` sends the organization's reminders: from
+ * the chosen hour on, in its time zone. Later calls the same day find the
+ * reminders already sent (one per appointment), so the hour only says when
+ * they start.
+ */
+export function reminderDue(settings: Pick<SchedulingSettings, 'timeZone' | 'reminder'>, now: number): boolean {
+    return zonedParts(now, settings.timeZone).hour >= settings.reminder.sendHour;
 }
 
 /** How the daily run reads the reminder lead time, in the team's words. */

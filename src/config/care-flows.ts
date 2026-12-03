@@ -46,6 +46,8 @@ export interface CareFlowFacts {
     channelConnected: boolean;
     /** Wall-clock hour (e.g. "9h") of the daily run in the clinic's time zone. */
     dailyRunLabel: string;
+    /** Calls arrive every hour (external scheduler), so any send hour works. */
+    hourlyRuns?: boolean;
 }
 
 /** Reminder lead times offered by the flows page; the daily run counts them in days. */
@@ -69,16 +71,20 @@ export function careFlows(facts: CareFlowFacts): CareFlow[] {
     const run = `na rodada diária das ${facts.dailyRunLabel}`;
     const timing = reminderTimingLabel(facts.reminder.hoursBefore);
 
+    const sendAt = `às ${facts.reminder.sendHour ?? 9}h`;
+    const offSchedule = !facts.hourlyRuns && `${facts.reminder.sendHour ?? 9}h` !== facts.dailyRunLabel;
     const confirmation: CareFlow = {
         key: 'confirmation',
         name: 'Confirmação de presença',
         summary: 'Lembra a pessoa do horário e registra quando ela confirma.',
         state: !facts.agendaReady ? 'setup' : facts.reminder.enabled ? 'on' : 'off',
         stateNote: !facts.agendaReady ? 'Configure a agenda para ligar.'
-            : facts.reminder.enabled ? `${timing}, ${run}.` : 'Desligado: ninguém recebe lembrete.',
+            : facts.reminder.enabled
+                ? (offSchedule ? `${timing}, ${sendAt}, se o agendador de hora em hora estiver ligado; sem ele, sai ${run}.` : `${timing}, ${sendAt}, sozinho, sem a equipe.`)
+                : 'Desligado: ninguém recebe lembrete.',
         steps: [
             { kind: 'trigger', title: 'Horário agendado', detail: 'Pela equipe, pela ficha ou pelo assistente virtual.' },
-            { kind: 'wait', title: timing, detail: `Sai ${run}, para todos os horários do dia.` },
+            { kind: 'wait', title: `${timing}, ${sendAt}`, detail: 'Automático, todos os dias, para todos os agendados do dia seguinte. Cada pessoa recebe um lembrete só.' },
             {
                 kind: 'action', title: 'Envia o lembrete no WhatsApp',
                 detail: facts.reminder.templateName

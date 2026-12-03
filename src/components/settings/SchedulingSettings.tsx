@@ -11,7 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
-    DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, REMINDER_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
+    DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, REMINDER_HOURS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
     schedulingIssues, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
@@ -296,11 +296,17 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                     <Switch id="scheduling-reminder-on" aria-describedby="scheduling-reminder-help" checked={settings.reminder.enabled} onCheckedChange={(checked) => setReminder({ enabled: checked })} />
                 </div>
                 {settings.reminder.enabled && (
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <div className="space-y-1">
                             <Label htmlFor="scheduling-reminder-hours" className={labelClass}>Quando</Label>
                             <ThemeSelect id="scheduling-reminder-hours" value={String(settings.reminder.hoursBefore)} onChange={(event) => setReminder({ hoursBefore: Number(event.target.value) })} className="h-10 w-full">
                                 {REMINDER_HOURS.map((hours) => <option key={hours} value={hours}>{`${hours} horas antes`}</option>)}
+                            </ThemeSelect>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="scheduling-reminder-send-hour" className={labelClass}>Horário do envio</Label>
+                            <ThemeSelect id="scheduling-reminder-send-hour" value={String(settings.reminder.sendHour)} onChange={(event) => setReminder({ sendHour: Number(event.target.value) })} className="h-10 w-full">
+                                {REMINDER_SEND_HOURS.map((hour) => <option key={hour} value={hour}>{`${hour}h`}</option>)}
                             </ThemeSelect>
                         </div>
                         <div className="space-y-1">
@@ -312,7 +318,7 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                             <Label htmlFor="scheduling-reminder-language" className={labelClass}>Idioma do modelo</Label>
                             <Input id="scheduling-reminder-language" value={settings.reminder.templateLanguage} placeholder="pt_BR" onChange={(event) => setReminder({ templateLanguage: event.target.value.trim() })} />
                         </div>
-                        <p id="scheduling-reminder-template-help" className="text-metadata-ui text-muted-foreground sm:col-span-3">
+                        <p id="scheduling-reminder-template-help" className="text-metadata-ui text-muted-foreground sm:col-span-2 lg:col-span-4">
                             Nome do modelo criado no WhatsApp Manager, com três valores no corpo: serviço, profissional, data e hora. Sem modelo, o lembrete só sai para quem escreveu nas últimas 24 horas.
                         </p>
                     </div>
