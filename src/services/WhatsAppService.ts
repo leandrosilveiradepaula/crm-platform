@@ -14,6 +14,8 @@ import { schedulingAgentNote } from '@/config/scheduling';
 import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
+import { ServiceFlowService, TEAM_QUEUE } from './ServiceFlowService';
+import { startServiceFlowState } from '@/config/service-flow-runtime';
 import { whatsappDigits } from '@/utils/whatsapp';
 
 /** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
@@ -211,6 +213,9 @@ export class WhatsAppService {
         let linkedLead = false;
 
         if (!conversation) {
+            // Someone of the team writes: no lead, no assistant, straight to a person, in its own queue.
+            const member = await ServiceFlowService.teamMemberFor(organizationId, phoneFromWaId(inbound.waId)).catch(() => null);
+            if (member) return WhatsAppService.receiveFromTeam(organizationId, inbound, externalId, simulated, member);
             const lead = await WhatsAppService.leadFor(organizationId, inbound, `whatsapp:${externalId}`, simulated);
             leadCreated = lead.created;
             linkedLead = lead.linked;
@@ -252,6 +257,38 @@ export class WhatsAppService {
         if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
         await SchedulingService.noteContactReply(organizationId, conversation.id, inbound.text).catch(() => false);
         return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy };
+    }
+
+    /**
+     * First message of a team member's number: a conversation without lead,
+     * held by the team, in the "Equipe" queue (kept out of the customer
+     * boxes and indicators), and a notice in the team chat with its card.
+     * Later messages follow the normal path and stay with the team.
+     */
+    private static async receiveFromTeam(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean, member: string): Promise<InboundResult> {
+        const supabase = createAdminClient();
+        const base = {
+            channel: 'whatsapp', external_id: externalId, lead_id: null,
+            contact_name: inbound.name || member, contact_phone: normalizePhone(phoneFromWaId(inbound.waId)) || inbound.waId,
+            handled_by: 'human', status: 'pending', queue: TEAM_QUEUE, unread_count: 0, is_simulated: simulated,
+            last_message_at: inbound.timestamp, last_inbound_at: inbound.timestamp,
+        };
+        // flow_state marks the route; before its migration the queue alone keeps it apart.
+        let created = await supabase.from('omnichannel_conversations').insert([{ ...base, organization_id: organizationId, flow_state: startServiceFlowState('team', { flows: [] }) }]).select(CONVERSATION).single();
+        if (created.error) created = await supabase.from('omnichannel_conversations').insert([{ ...base, organization_id: organizationId }]).select(CONVERSATION).single();
+        if (!created.data) {
+            // Two deliveries raced: the other one created it.
+            const existing = await WhatsAppService.conversationFor(organizationId, externalId);
+            if (!existing) throw new Error('Não foi possível abrir a conversa.');
+            return WhatsAppService.receive(organizationId, inbound, { simulated });
+        }
+        const conversation = created.data as ConversationRow;
+        await WhatsAppService.systemLine(organizationId, conversation.id, `Mensagem de ${member}, da equipe. O assistente não responde: a conversa fica com a equipe.`);
+        await supabase.from('team_messages').insert([{
+            organization_id: organizationId, author_id: null, conversation_id: conversation.id,
+            content: `${member} chamou no WhatsApp da clínica.`,
+        }]);
+        return WhatsAppService.receive(organizationId, inbound, { simulated });
     }
 
     /** Delivery receipts update the message, never its content. */
@@ -398,9 +435,14 @@ export class WhatsAppService {
             ServiceAgentDocumentService.enabledContents(organizationId),
             SchedulingService.settings(organizationId),
         ]);
-        const tools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
+        const schedulingTools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
+        // The organization's Fluxo de atendimento, when one is on for this person: it adds the current step and its recording tool.
+        const flow = await ServiceFlowService.prepare(organizationId, { id: conversation.id, leadId: conversation.lead_id }, { agent: settings, scheduling, schedulingTools })
+            .catch(() => null);
+        const tools = flow?.tools ?? schedulingTools;
         const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
-            + '\n\n' + whatsappAgentNote(tools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) });
+            + '\n\n' + whatsappAgentNote(schedulingTools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) })
+            + (flow ? `\n${flow.note}` : '');
         const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {
             await WhatsAppService.handToTeam(organizationId, conversationId, `O assistente não conseguiu responder (${answer.message}) e passou a conversa para a equipe.`);
@@ -417,8 +459,11 @@ export class WhatsAppService {
             }
         }
         if (text) await WhatsAppService.markAnswered(organizationId, conversation.lead_id, { type: 'agent' }).catch(() => undefined);
-        if (handoff) {
-            await WhatsAppService.handToTeam(organizationId, conversationId, 'O assistente passou a conversa para a equipe.');
+        const flowHandoff = flow?.handoffNote() ?? null;
+        if (handoff || flowHandoff) {
+            await WhatsAppService.handToTeam(organizationId, conversationId, flowHandoff
+                ? `O assistente passou a conversa para a equipe: ${flowHandoff}`
+                : 'O assistente passou a conversa para a equipe.');
             return 'handed_over';
         }
         return 'replied';

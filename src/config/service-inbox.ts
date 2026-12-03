@@ -114,6 +114,9 @@ export function normalizeInboxChannel(value: unknown): InboxChannel {
     return typeof value === 'string' && (INBOX_CHANNELS as readonly string[]).includes(value) ? value as InboxChannel : 'whatsapp';
 }
 
+/** Queue of conversations started by someone of the team (Fluxos → Equipe): kept out of the customer boxes. */
+export const INBOX_TEAM_QUEUE = 'Equipe';
+
 export function matchesInboxView(conversation: InboxConversation, view: InboxView, userId: string | null): boolean {
     if (view === 'closed') return conversation.status === 'closed';
     if (conversation.status === 'closed') return false;
@@ -134,7 +137,7 @@ export function filterInboxConversations(
     const digits = term.replace(/\D/g, '');
     return conversations.filter((conversation) => {
         if (!matchesInboxView(conversation, view, userId)) return false;
-        if (queue && conversation.queue !== queue) return false;
+        if (queue ? conversation.queue !== queue : conversation.queue === INBOX_TEAM_QUEUE) return false;
         if (!term) return true;
         return conversation.contactName.toLowerCase().includes(term)
             || (conversation.lastMessage || '').toLowerCase().includes(term)
@@ -145,6 +148,7 @@ export function filterInboxConversations(
 export function countInboxViews(conversations: InboxConversation[], userId: string | null): Record<InboxView, number> {
     const counts = Object.fromEntries(INBOX_VIEWS.map((view) => [view, 0])) as Record<InboxView, number>;
     for (const conversation of conversations) {
+        if (conversation.queue === INBOX_TEAM_QUEUE) continue;
         for (const view of INBOX_VIEWS) if (matchesInboxView(conversation, view, userId)) counts[view] += 1;
     }
     return counts;

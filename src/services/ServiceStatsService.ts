@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { INBOX_TEAM_QUEUE } from '@/config/service-inbox';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import {
@@ -28,7 +29,8 @@ export class ServiceStatsService {
             .order('created_at', { ascending: false })
             .limit(CONVERSATION_LIMIT);
         if (error) throw new Error('Não foi possível carregar as conversas.');
-        const conversations = (conversationRows || []) as StatsConversationRow[];
+        // Conversations of the team's own phones are not customer service.
+        const conversations = ((conversationRows || []) as StatsConversationRow[]).filter((row) => row.queue !== INBOX_TEAM_QUEUE);
         let partial = conversations.length >= CONVERSATION_LIMIT;
 
         const messages: StatsMessageRow[] = [];

@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarCheck, CalendarClock, CalendarPlus, Check, ChevronRight, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { getInboxLeadProfile, updateInboxLeadDetails, type InboxLeadProfile } from '@/app/(dashboard)/atendimento/actions';
+import { getConversationFlow, getInboxLeadProfile, updateInboxLeadDetails, type InboxLeadProfile } from '@/app/(dashboard)/atendimento/actions';
+import { FlowAnswers } from '@/components/flows/FlowAnswers';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { toast } from 'sonner';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import { formatAppointmentShort, stagePhase } from '@/config/journey-board';
-import { INBOX_CHANNEL_LABELS, type InboxConversation } from '@/config/service-inbox';
+import { INBOX_CHANNEL_LABELS, INBOX_TEAM_QUEUE, type InboxConversation } from '@/config/service-inbox';
 
 const initials = (value?: string | null) =>
     (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
@@ -75,7 +76,11 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                 </div>
             </div>
 
-            {!lead ? (
+            {conversation.queue === INBOX_TEAM_QUEUE ? (
+                <p className="rounded-[var(--radius-control)] border border-dashed border-border p-3 text-center ds-type-label text-muted-foreground" data-qa-region="team-contact">
+                    Pessoa da equipe. O assistente não responde esta conversa e ela fica fora da fila de clientes.
+                </p>
+            ) : !lead ? (
                 <p className="rounded-[var(--radius-control)] border border-dashed border-border p-3 text-center ds-type-label text-muted-foreground">
                     Esta conversa ainda não tem ficha na jornada.
                 </p>
@@ -101,6 +106,8 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                             <CalendarPlus className="h-4 w-4" /> {appointment ? 'Ver ou remarcar' : 'Agendar'}
                         </Button>
                     </section>
+
+                    <FlowAnswers reloadKey={`${conversation.id}-${conversation.lastMessageAt ?? ''}`} load={() => getConversationFlow(conversation.id)} />
 
                     <section aria-labelledby="contact-journey" className="space-y-2">
                         <h3 id="contact-journey" className="ds-type-label font-semibold uppercase tracking-wide text-muted-foreground">Jornada</h3>

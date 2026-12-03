@@ -69,7 +69,7 @@ export class TeamChatService {
         return rows.map((row) => ({
             id: row.id,
             authorId: row.author_id,
-            authorName: row.author_id ? names.get(row.author_id) || 'Membro da equipe' : 'Ex-membro',
+            authorName: row.author_id ? names.get(row.author_id) || 'Membro da equipe' : (row.conversation_id ? 'Aviso do CRM' : 'Ex-membro'),
             content: row.content,
             createdAt: row.created_at,
             conversation: row.conversation_id ? cards.get(row.conversation_id) ?? null : null,
