@@ -60,11 +60,14 @@ export class SessionNoteService {
     static async saveSettings(organizationId: string, input: unknown): Promise<{ success: true; value: SessionNotesSettings } | { success: false; error: string }> {
         const value = sanitizeSessionNotesSettings(input);
         const supabase = createAdminClient();
-        if (value.viewerIds.length) {
-            // Only active members of the organization can be listed.
-            const { data } = await supabase.from('profiles').select('id').eq('organization_id', organizationId).eq('status', 'active').in('id', value.viewerIds);
+        const linked = Object.values(value.professionalUsers);
+        if (value.viewerIds.length || linked.length) {
+            // Only active members of the organization can be listed or linked to a professional.
+            const ids = [...new Set([...value.viewerIds, ...linked])];
+            const { data } = await supabase.from('profiles').select('id').eq('organization_id', organizationId).eq('status', 'active').in('id', ids);
             const members = new Set(((data || []) as { id: string }[]).map((row) => row.id.toLowerCase()));
             value.viewerIds = value.viewerIds.filter((id) => members.has(id));
+            value.professionalUsers = Object.fromEntries(Object.entries(value.professionalUsers).filter(([, user]) => members.has(user)));
         }
         const { error } = await supabase.from('app_settings').upsert({
             key: SESSION_NOTES_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
@@ -85,13 +88,13 @@ export class SessionNoteService {
     static async access(organizationId: string, userId: string): Promise<SessionNoteAccess> {
         const supabase = createAdminClient();
         const [{ data: profile }, settings, scheduling] = await Promise.all([
-            supabase.from('profiles').select('role,status,phone').eq('id', userId).eq('organization_id', organizationId).maybeSingle(),
+            supabase.from('profiles').select('role,status').eq('id', userId).eq('organization_id', organizationId).maybeSingle(),
             SessionNoteService.settings(organizationId),
             SchedulingService.settings(organizationId).catch(() => null),
         ]);
-        const row = profile as { role: string | null; status: string | null; phone: string | null } | null;
+        const row = profile as { role: string | null; status: string | null } | null;
         if (!row || row.status !== 'active') return { kind: 'none' };
-        return sessionNoteAccess({ role: row.role, userId, phone: row.phone, settings, professionals: scheduling?.professionals ?? [], samePhone });
+        return sessionNoteAccess({ role: row.role, userId, settings, professionals: scheduling?.professionals ?? [] });
     }
 
     /**

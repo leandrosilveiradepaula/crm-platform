@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/server-authorization';
 import { Activity } from '@/types/activity';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
@@ -22,20 +23,20 @@ export async function getAccountsDropdown() {
 }
 
 export async function createActivity(activity: Partial<Activity>) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:edit');
     const data = await ActivityService.createActivity(userId, organizationId, activity);
     revalidatePath('/activities');
     return data;
 }
 
 export async function updateActivity(id: string, updates: Partial<Activity>) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:edit');
     await ActivityService.updateActivity(userId, id, organizationId, updates);
     revalidatePath('/activities');
 }
 
 export async function deleteActivity(id: string) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:edit');
     await ActivityService.deleteActivity(userId, id, organizationId);
     revalidatePath('/activities');
 }
@@ -48,14 +49,14 @@ export async function getSuggestions(dealId?: string) {
 }
 
 export async function acceptSuggestion(suggestionId: string) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:edit');
     const activity = await ActivityAiService.acceptSuggestion(userId, organizationId, suggestionId);
     revalidatePath('/activities');
     return activity;
 }
 
 export async function dismissSuggestion(suggestionId: string) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('leads:edit');
     await ActivityAiService.dismissSuggestion(organizationId, suggestionId);
     revalidatePath('/activities');
 }
@@ -63,7 +64,7 @@ export async function dismissSuggestion(suggestionId: string) {
 // ─── Automation ──────────────────────────────────────────────
 
 export async function evaluateInactiveDeals() {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('deals:edit');
     await ActivityAiService.evaluateInactiveDeals(userId, organizationId);
     revalidatePath('/activities');
 }

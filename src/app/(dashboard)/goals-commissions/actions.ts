@@ -2,8 +2,15 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireSessionContext } from '@/lib/auth-server';
+import { requirePermission } from '@/lib/server-authorization';
+import { pickFields, withoutProtected } from '../../../lib/pick-fields';
 import { revalidatePath } from 'next/cache';
 import { Campaign, Scenario, UserGoalData } from '@/types/goal';
+
+/** Goals, campaigns and commissions are set by administrators and managers only. */
+const GOAL_FIELDS = ['monthly_goal', 'yearly_goal', 'quarterly_goals', 'commission_rules'] as const;
+const CAMPAIGN_FIELDS = ['name', 'description', 'start_date', 'end_date', 'active', 'commission_percent', 'commission_absolute'] as const;
+const COMMISSION_FIELDS = ['commission_status', 'commission_paid_at', 'commission_value_final'] as const;
 
 export async function getUsersWithGoals() {
     const { organizationId } = await requireSessionContext();
@@ -34,11 +41,11 @@ export async function getUsersWithGoals() {
 }
 
 export async function updateUserGoals(userId: string, data: Partial<UserGoalData>) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('goals:manage');
     const supabase = createAdminClient();
     const { error } = await supabase
         .from('profiles')
-        .update(data)
+        .update(pickFields(data, GOAL_FIELDS))
         .eq('id', userId)
         .eq('organization_id', organizationId);
     if (error) return { success: false, error: 'Não foi possível processar a comissão.' };
@@ -58,20 +65,20 @@ export async function getCampaigns(): Promise<Campaign[]> {
 }
 
 export async function createCampaign(campaign: Partial<Campaign>) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('goals:manage');
     const supabase = createAdminClient();
-    const { error } = await supabase.from('campaigns').insert([{ ...campaign, organization_id: organizationId }]);
+    const { error } = await supabase.from('campaigns').insert([{ ...pickFields(campaign, CAMPAIGN_FIELDS), organization_id: organizationId }]);
     if (error) return { success: false, error: 'Não foi possível processar a comissão.' };
     revalidatePath('/goals-commissions');
     return { success: true };
 }
 
 export async function updateCampaign(id: string, updates: Partial<Campaign>) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('goals:manage');
     const supabase = createAdminClient();
     const { error } = await supabase
         .from('campaigns')
-        .update(updates)
+        .update(pickFields(updates, CAMPAIGN_FIELDS))
         .eq('id', id)
         .eq('organization_id', organizationId);
     if (error) return { success: false, error: 'Não foi possível processar a comissão.' };
@@ -80,7 +87,7 @@ export async function updateCampaign(id: string, updates: Partial<Campaign>) {
 }
 
 export async function deleteCampaign(id: string) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('goals:manage');
     const supabase = createAdminClient();
     const { error } = await supabase
         .from('campaigns')
@@ -108,19 +115,21 @@ export async function getScenarios(userId: string): Promise<Scenario[]> {
 export async function saveScenario(scenario: Partial<Scenario>) {
     const { userId, organizationId } = await requireSessionContext();
     const supabase = createAdminClient();
-    const { error } = await supabase.from('scenarios').insert([{ ...scenario, user_id: userId, organization_id: organizationId }]);
+    const { error } = await supabase.from('scenarios').insert([{ ...withoutProtected(scenario), user_id: userId, organization_id: organizationId }]);
     if (error) return { success: false, error: 'Não foi possível processar a comissão.' };
     revalidatePath('/goals-commissions');
     return { success: true };
 }
 
 export async function deleteScenario(id: string) {
-    const { organizationId } = await requireSessionContext();
+    // A scenario is its author's simulation: only the author deletes it.
+    const { userId, organizationId } = await requireSessionContext();
     const supabase = createAdminClient();
     const { error } = await supabase
         .from('scenarios')
         .delete()
         .eq('id', id)
+        .eq('user_id', userId)
         .eq('organization_id', organizationId);
     if (error) return { success: false, error: 'Não foi possível processar a comissão.' };
     revalidatePath('/goals-commissions');
@@ -140,11 +149,11 @@ export async function getCommissionDeals() {
 }
 
 export async function updateDealCommissionStatus(dealId: string, updates: any) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('goals:manage');
     const supabase = createAdminClient();
     const { error } = await supabase
         .from('deals')
-        .update(updates)
+        .update(pickFields(updates, COMMISSION_FIELDS))
         .eq('id', dealId)
         .eq('organization_id', organizationId);
     if (error) return { success: false, error: 'Não foi possível processar a comissão.' };

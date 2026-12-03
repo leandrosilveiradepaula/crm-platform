@@ -22,7 +22,8 @@ export type Permission =
     | 'settings:configure_pipeline'
     | 'settings:manage_organization'
     | 'integrations:manage'
-    | 'audit:view';
+    | 'audit:view'
+    | 'goals:manage';
 
 export interface AuthContextType {
     user: { id: string; email?: string } | null;

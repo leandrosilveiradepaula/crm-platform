@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/server-authorization';
 import { AccountService } from '@/services/AccountService';
 import { DocumentService } from '@/services/DocumentService';
 import { Account } from '@/types/account';
@@ -18,21 +19,21 @@ export async function getSimpleAccounts() {
 }
 
 export async function createAccount(account: Partial<Account>) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('deals:edit');
     const result = await AccountService.createAccount(userId, organizationId, account);
     if (result.success) revalidatePath('/customers');
     return result;
 }
 
 export async function updateAccount(id: string, updates: Partial<Account>) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('deals:edit');
     const result = await AccountService.updateAccount(userId, organizationId, id, updates);
     if (result.success) revalidatePath('/customers');
     return result;
 }
 
 export async function deleteAccount(id: string) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('deals:delete');
     const result = await AccountService.deleteAccount(userId, organizationId, id);
     if (result.success) revalidatePath('/customers');
     return result;
@@ -48,7 +49,7 @@ export async function getAccountDocuments(accountId: string) {
 }
 
 export async function uploadAccountDocument(accountId: string, formData: FormData) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('deals:edit');
 
     const file = formData.get('file') as File | null;
     if (!file) throw new Error('Nenhum arquivo enviado.');
@@ -82,7 +83,7 @@ export async function getAccountDocumentSignedUrl(documentId: string) {
 }
 
 export async function deleteAccountDocument(documentId: string) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('deals:edit');
     await DocumentService.deleteDocument(userId, organizationId, documentId);
     revalidatePath('/customers');
     return true;

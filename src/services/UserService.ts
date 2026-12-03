@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { invitationRole } from '../lib/permission-matrix';
 import { USER_ROLES } from '@/lib/constants';
 import type { Profile } from '@/types/profile';
 
@@ -156,6 +157,9 @@ export class UserService {
 
     static async createInvitation(email: string, role: string, organizationId: string, invitedBy: string) {
         const supabase = createAdminClient();
+        // The screen calls the seller role "sales"; the permission matrix knows it as "vendedor".
+        const storedRole = invitationRole(role);
+        if (!storedRole) return { success: false, error: 'Perfil de acesso inválido.' };
         
         // Check if user already exists
         const { data: existingUser } = await supabase
@@ -176,7 +180,7 @@ export class UserService {
             .from('invitations')
             .insert({
                 email,
-                role,
+                role: storedRole,
                 organization_id: organizationId,
                 invited_by: invitedBy,
                 expires_at: expiresAt.toISOString(),

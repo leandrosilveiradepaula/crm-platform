@@ -7,19 +7,21 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { getSessionNotesSettings, saveSessionNotesSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import type { SessionNotesSettings as Settings } from '@/config/session-notes';
 
 type Member = { id: string; name: string; role: string | null };
+type Professional = { id: string; name: string };
 
 /**
  * Configurações → Agenda → Anotações de atendimento: audios the professionals
  * send to the clinic's WhatsApp become text on the patient's record. Who
  * reads them: administrators, the users ticked here, and each professional
- * their own (by the WhatsApp of the professional and of their CRM user).
+ * their own, through the CRM user an administrator links to them here.
  */
 export function SessionNotesSettings({ canManage }: { canManage: boolean }) {
-    const [data, setData] = useState<{ settings: Settings; members: Member[] } | null>(null);
+    const [data, setData] = useState<{ settings: Settings; members: Member[]; professionals: Professional[] } | null>(null);
     const [failed, setFailed] = useState(false);
     const [saving, setSaving] = useState(false);
 
@@ -39,10 +41,15 @@ export function SessionNotesSettings({ canManage }: { canManage: boolean }) {
         );
     }
 
-    const { settings, members } = data;
+    const { settings, members, professionals } = data;
     const set = (patch: Partial<Settings>) => setData({ ...data, settings: { ...settings, ...patch } });
     const toggle = (id: string, on: boolean) => set({ viewerIds: on ? [...settings.viewerIds, id] : settings.viewerIds.filter((item) => item !== id) });
     const others = members.filter((member) => member.role !== 'admin');
+    const link = (professionalId: string, userId: string) => {
+        const next = { ...settings.professionalUsers };
+        if (userId) next[professionalId] = userId; else delete next[professionalId];
+        set({ professionalUsers: next });
+    };
 
     const save = async () => {
         setSaving(true);
@@ -74,8 +81,7 @@ export function SessionNotesSettings({ canManage }: { canManage: boolean }) {
             <fieldset className="space-y-2 border-t border-border pt-4">
                 <legend className="ds-type-body font-medium text-foreground">Quem pode ler as anotações</legend>
                 <p className="text-metadata-ui text-muted-foreground">
-                    São dados de saúde. Administradores sempre leem. Cada profissional lê as próprias anotações quando o telefone do seu usuário no CRM
-                    é o mesmo WhatsApp do cadastro de Profissionais. Marque abaixo quem mais pode ler todas. Cada leitura fica registrada na auditoria.
+                    São dados de saúde. Administradores sempre leem. Marque abaixo quem mais pode ler todas. Cada leitura fica registrada na auditoria.
                 </p>
                 {others.length ? (
                     <ul className="grid gap-2 sm:grid-cols-2">
@@ -88,6 +94,29 @@ export function SessionNotesSettings({ canManage }: { canManage: boolean }) {
                         ))}
                     </ul>
                 ) : <p className="text-metadata-ui text-muted-foreground">Não há outros usuários além dos administradores.</p>}
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Usuário de cada profissional</legend>
+                <p className="text-metadata-ui text-muted-foreground">
+                    O profissional lê as próprias anotações quando você liga o cadastro dele ao seu usuário no CRM.
+                    Sem essa ligação, só quem está marcado acima e os administradores leem.
+                </p>
+                {professionals.length ? (
+                    <ul className="grid gap-3 sm:grid-cols-2">
+                        {professionals.map((professional) => (
+                            <li key={professional.id} className="space-y-1">
+                                <Label htmlFor={`session-professional-${professional.id}`} className="ds-type-body text-foreground">{professional.name}</Label>
+                                <ThemeSelect id={`session-professional-${professional.id}`} className="h-10 w-full"
+                                    value={settings.professionalUsers[professional.id] ?? ''}
+                                    onChange={(event) => link(professional.id, event.target.value)}>
+                                    <option value="">Sem usuário no CRM</option>
+                                    {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                                </ThemeSelect>
+                            </li>
+                        ))}
+                    </ul>
+                ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os profissionais em Agenda para ligá-los a um usuário.</p>}
             </fieldset>
 
             <div className="flex justify-end">

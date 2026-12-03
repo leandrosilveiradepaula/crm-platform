@@ -62,17 +62,23 @@ export async function savePaymentSettings(input: unknown): Promise<Result<Paymen
 }
 
 /** Configurações → Agenda → Anotações de atendimento: on/off and who reads every note besides administrators. */
-export async function getSessionNotesSettings(): Promise<{ settings: SessionNotesSettings; members: Array<{ id: string; name: string; role: string | null }> }> {
+export async function getSessionNotesSettings(): Promise<{
+    settings: SessionNotesSettings;
+    members: Array<{ id: string; name: string; role: string | null }>;
+    professionals: Array<{ id: string; name: string }>;
+}> {
     const { organizationId } = await requirePermission('settings:manage_organization');
     const supabase = createAdminClient();
-    const [settings, { data }] = await Promise.all([
+    const [settings, scheduling, { data }] = await Promise.all([
         SessionNoteService.settings(organizationId),
+        SchedulingService.settings(organizationId).catch(() => null),
         supabase.from('profiles').select('id,full_name,email,role').eq('organization_id', organizationId).eq('status', 'active')
             .order('full_name', { ascending: true }).limit(500),
     ]);
     const members = ((data || []) as Array<{ id: string; full_name: string | null; email: string | null; role: string | null }>)
         .map((row) => ({ id: row.id, name: row.full_name?.trim() || row.email?.split('@')[0] || 'Usuário', role: row.role }));
-    return { settings, members };
+    const professionals = (scheduling?.professionals ?? []).map((item) => ({ id: item.id, name: item.name }));
+    return { settings, members, professionals };
 }
 
 export async function saveSessionNotesSettings(input: unknown): Promise<Result<SessionNotesSettings>> {

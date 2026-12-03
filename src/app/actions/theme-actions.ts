@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/server-authorization';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveOrganizationBrand } from '@/config/brand';
 import { DEFAULT_VOCABULARY, resolveVocabulary } from '@/config/vocabulary';
@@ -58,7 +59,7 @@ export async function updateUserTheme(theme: 'light' | 'dark') {
 }
 
 export async function updateOrgTheme(theme: 'light' | 'dark') {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('settings:manage_organization');
     
     try {
         const settings = await SettingsService.getOrgSettings(organizationId);

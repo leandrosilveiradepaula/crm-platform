@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { withoutProtected } from '@/lib/pick-fields';
 import { Handover } from '@/hooks/useHandover';
 
 export class HandoverService {
@@ -40,7 +41,7 @@ export class HandoverService {
         const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('project_handovers')
-            .update(updates)
+            .update(withoutProtected(updates))
             .eq('id', id)
             .eq('organization_id', organizationId)
             .select()

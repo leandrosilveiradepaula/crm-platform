@@ -1,6 +1,8 @@
 'use server';
 
+import { requirePermission } from '@/lib/server-authorization';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { withoutProtected } from '@/lib/pick-fields';
 import { PurchaseOrder } from '@/hooks/usePurchaseOrders';
 import { requireSessionContext } from '@/lib/auth-server';
 
@@ -32,7 +34,7 @@ export async function getPurchaseOrders() {
 }
 
 export async function createPurchaseOrder(po: Partial<PurchaseOrder>) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('deals:edit');
     const supabase = createAdminClient();
 
     try {
@@ -59,13 +61,13 @@ export async function createPurchaseOrder(po: Partial<PurchaseOrder>) {
 }
 
 export async function updatePurchaseOrder(id: string, updates: Partial<PurchaseOrder>) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('deals:edit');
     const supabase = createAdminClient();
 
     try {
         const { data, error } = await supabase
             .from('purchase_orders')
-            .update(updates)
+            .update(withoutProtected(updates))
             .eq('id', id)
             .eq('organization_id', organizationId)
             .select()

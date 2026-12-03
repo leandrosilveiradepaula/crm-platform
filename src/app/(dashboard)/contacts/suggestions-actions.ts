@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/server-authorization';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
@@ -22,7 +23,7 @@ export async function getContactSuggestions() {
 }
 
 export async function rejectContactSuggestion(id: string) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('deals:edit');
     const supabase = createAdminClient();
     const { error } = await supabase
         .from('contact_suggestions')
@@ -35,7 +36,7 @@ export async function rejectContactSuggestion(id: string) {
 }
 
 export async function ignoreContactForever(id: string, email: string) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('deals:edit');
     const supabase = createAdminClient();
 
     // 1. Inserir na Blacklist
@@ -65,7 +66,7 @@ export async function approveContactSuggestion(
     isCreatingNewAccount: boolean,
     newAccountData: { name: string; cnpj: string; ie: string; }
 ) {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('deals:edit');
     const supabase = createAdminClient();
     let accountId = accountIdToBind;
 

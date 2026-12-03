@@ -15,7 +15,7 @@ Pedido do proprietário (03/12/2026): depois de cada atendimento, ou no fim do d
 
 - Administradores.
 - Usuários marcados em Configurações → Agenda → Anotações de atendimento.
-- O próprio profissional, só as anotações dele, quando o telefone do seu usuário no CRM é o mesmo WhatsApp do cadastro de Profissionais.
+- O próprio profissional, só as anotações dele, quando um administrador liga o cadastro do profissional ao usuário dele no CRM (Configurações → Agenda → Anotações de atendimento → Usuário de cada profissional). O telefone do perfil não dá acesso: qualquer usuário pode digitá-lo.
 - Mais ninguém: a seção nem aparece. Cada leitura e cada áudio aberto ficam na auditoria (`clinical.session_notes.view` / `.audio`).
 - Exportação LGPD inclui as anotações; exclusão LGPD apaga os áudios do bucket e as linhas.
 - Áudios pendentes sem resposta por 72 horas são descartados (com o arquivo) pela rotina diária das 9h.
