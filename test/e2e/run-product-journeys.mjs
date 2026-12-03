@@ -81,7 +81,7 @@ async function login(page, account) {
     await page.goto(base + '/login', { waitUntil:'networkidle' });
     await page.locator('input[name="email"]').fill(account.email);
     await page.locator('input[name="password"]').fill(account.password);
-    await page.getByRole('button', { name:'Entrar no Sistema' }).click();
+    await page.getByRole('button', { name:'Entrar', exact:true }).click();
     await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout:20000 });
 }
 async function capture(page,name) {

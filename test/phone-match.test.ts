@@ -64,7 +64,7 @@ describe('one person, one lead', () => {
         expect(mark).toContain(".eq('status', LEAD_STATUS_NEW)");
         expect(mark).toContain("kind: 'stage', fromStatus: LEAD_STATUS_NEW, toStatus: LEAD_STATUS_CONTACTED");
         expect(service).toMatch(/storeOutbound\(organizationId, conversationId, 'human'[\s\S]{0,200}markAnswered/);
-        const automated = service.slice(service.indexOf('static async sendAutomated('), service.indexOf('private static async handToTeam('));
+        const automated = service.slice(service.indexOf('static async sendAutomated('), service.indexOf('static async handToTeam('));
         expect(automated).not.toContain('markAnswered');
     });
 

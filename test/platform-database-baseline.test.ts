@@ -38,6 +38,7 @@ const platformProduct = [
     '20261211000000_platform_conversation_flow_state.sql',
     '20261212000000_platform_payment_policy.sql',
     '20261213000000_platform_session_notes.sql',
+    '20261214000000_platform_security_hardening.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

@@ -2,7 +2,7 @@
 
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { getSession } from '@/lib/session';
+import { getSession, SESSION_TTL_SECONDS } from '@/lib/session';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
@@ -67,7 +67,7 @@ export async function login(formData: FormData) {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 7 // 1 week
+        maxAge: SESSION_TTL_SECONDS // same life as the sign-in session
     });
 
     revalidatePath('/', 'layout');
