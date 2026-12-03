@@ -364,7 +364,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} />{/* Sales deal stages; the care layout has no sales pipeline. */}{initialWorkspace.layout !== 'care' && <PipelineSettings />}</TabsContent>
                     <TabsContent value="assistant" className="mt-0 outline-none"><ServiceAgentSettings initial={initialServiceAgent} initialDocuments={initialAgentDocuments} initialLlm={initialAgentLlm} organizationName={initialOrgSettings.name} /></TabsContent>
                     <TabsContent value="channels" className="mt-0 outline-none"><div className="space-y-6"><ChannelSettings initialWhatsApp={initialWhatsApp} canManage={can('integrations:manage')} /><InboxSlaSettings initial={initialSla} canManage={can('settings:manage_organization')} /></div></TabsContent>
-                    <TabsContent value="scheduling" className="mt-0 outline-none"><SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} /></TabsContent>
+                    <TabsContent value="scheduling" className="mt-0 outline-none"><SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} units={initialServiceAgent.units.map((unit) => unit.name)} /></TabsContent>
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>
                     <TabsContent value="audit" className="mt-0 outline-none"><AuditLogTab /></TabsContent>

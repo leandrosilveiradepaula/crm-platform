@@ -22,7 +22,22 @@ export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
 export const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
 
 export interface SchedulingServiceItem { id: string; name: string; durationMinutes: number }
-export interface SchedulingProfessional { id: string; name: string; serviceIds: string[] }
+/**
+ * Who attends. `units` (names from Agente de IA → Unidades) and the age range
+ * pick the professional of a first appointment; empty means no restriction.
+ */
+export interface SchedulingProfessional {
+    id: string;
+    name: string;
+    serviceIds: string[];
+    /** WhatsApp of the professional: when it writes to the clinic, the team answers, never the assistant. */
+    phone: string;
+    units: string[];
+    /** Youngest and oldest age attended, in years; null leaves that end open. */
+    ageMin: number | null;
+    ageMax: number | null;
+}
+export const PROFESSIONAL_MAX_AGE = 120;
 export interface TimeInterval { start: string; end: string }
 
 export interface SchedulingSettings {
@@ -133,7 +148,16 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         if (!id || !label || seen.has(id) || professionals.length >= SCHEDULING_LIMITS.professionals) continue;
         seen.add(id);
         const offered = [...new Set((Array.isArray(row.serviceIds) ? row.serviceIds : []).filter((value): value is string => typeof value === 'string' && serviceIds.has(value)))];
-        professionals.push({ id, name: label, serviceIds: offered });
+        const units = [...new Set((Array.isArray(row.units) ? row.units : [])
+            .map((value) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '').filter(Boolean))].slice(0, 10);
+        const age = (value: unknown) => value === null || value === undefined || value === '' ? null : int(value, 0, PROFESSIONAL_MAX_AGE, -1);
+        let ageMin = age(row.ageMin);
+        let ageMax = age(row.ageMax);
+        if (ageMin === -1) ageMin = null;
+        if (ageMax === -1) ageMax = null;
+        if (ageMin !== null && ageMax !== null && ageMin > ageMax) [ageMin, ageMax] = [ageMax, ageMin];
+        const phone = typeof row.phone === 'string' ? row.phone.replace(/[^\d+()\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 25) : '';
+        professionals.push({ id, name: label, serviceIds: offered, phone, units, ageMin, ageMax });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
     return {
@@ -406,4 +430,36 @@ export function rescheduleMessage(item: { start: string; serviceName: string; pr
 /** Message the team may send to the contact after booking. */
 export function bookingMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
     return `Seu horário está marcado: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}.`;
+}
+
+/** "3 a 12 anos", "a partir de 18 anos", "até 12 anos" or "Todas as idades". */
+export function professionalAgeLabel(professional: Pick<SchedulingProfessional, 'ageMin' | 'ageMax'>): string {
+    const { ageMin, ageMax } = professional;
+    if (ageMin !== null && ageMax !== null) return ageMin === ageMax ? `${ageMin} anos` : `${ageMin} a ${ageMax} anos`;
+    if (ageMin !== null) return `A partir de ${ageMin} anos`;
+    if (ageMax !== null) return `Até ${ageMax} anos`;
+    return 'Todas as idades';
+}
+
+const sameText = (a: string, b: string) =>
+    a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === b.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+/**
+ * Professionals who may attend a person: everything known must match
+ * (service, unit, age). A criterion left unknown (null) does not filter; a
+ * professional without units or age range attends any.
+ */
+export function matchingProfessionals(
+    settings: Pick<SchedulingSettings, 'professionals'>,
+    need: { serviceId?: string | null; unit?: string | null; age?: number | null },
+): SchedulingProfessional[] {
+    return settings.professionals.filter((professional) => {
+        if (need.serviceId && !professional.serviceIds.includes(need.serviceId)) return false;
+        if (need.unit && professional.units.length && !professional.units.some((unit) => sameText(unit, need.unit!))) return false;
+        if (typeof need.age === 'number') {
+            if (professional.ageMin !== null && need.age < professional.ageMin) return false;
+            if (professional.ageMax !== null && need.age > professional.ageMax) return false;
+        }
+        return true;
+    });
 }

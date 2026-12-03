@@ -11,7 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
-    DEFAULT_SCHEDULING_SETTINGS, REMINDER_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
+    DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, REMINDER_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
     schedulingIssues, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
@@ -40,7 +40,7 @@ function Block({ id, icon: Icon, title, description, children }: { id: string; i
     );
 }
 
-export function SchedulingSettings({ initial, canManage }: { initial: Settings | null; canManage: boolean }) {
+export function SchedulingSettings({ initial, canManage, units = [] }: { initial: Settings | null; canManage: boolean; units?: string[] }) {
     const [settings, setSettings] = useState<Settings>(initial ?? DEFAULT_SCHEDULING_SETTINGS);
     const [saving, setSaving] = useState(false);
     const [running, setRunning] = useState(false);
@@ -150,7 +150,7 @@ export function SchedulingSettings({ initial, canManage }: { initial: Settings |
                 </Button>
             </Block>
 
-            <Block id="scheduling-professionals" icon={UserRound} title="Profissionais" description="Quem atende e quais serviços cada pessoa faz. Todos seguem os horários abaixo.">
+            <Block id="scheduling-professionals" icon={UserRound} title="Profissionais" description="Quem atende, quais serviços faz, em que unidades e para que idades: isso escolhe o profissional da triagem. Pelo WhatsApp cadastrado, o profissional fala direto com a equipe, sem o assistente. Todos seguem os horários abaixo.">
                 {settings.professionals.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum profissional ainda.</p>}
                 <ul className="space-y-3">
                     {settings.professionals.map((professional, index) => (
@@ -182,11 +182,51 @@ export function SchedulingSettings({ initial, canManage }: { initial: Settings |
                                     })}
                                 </fieldset>
                             ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços para ligar ao profissional.</p>}
+                            <div className="grid gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)]">
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`professional-${professional.id}-phone`} className={labelClass}>WhatsApp</Label>
+                                    <Input id={`professional-${professional.id}-phone`} type="tel" inputMode="tel" className="sm:w-44" value={professional.phone} maxLength={25} placeholder="(11) 98888-7777"
+                                        onChange={(event) => setProfessional(professional.id, { phone: event.target.value })} />
+                                </div>
+                                <fieldset className="space-y-1">
+                                    <legend className={labelClass}>Idades que atende</legend>
+                                    <div className="flex items-center gap-2">
+                                        <Label htmlFor={`professional-${professional.id}-age-min`} className="sr-only">Idade mínima</Label>
+                                        <Input id={`professional-${professional.id}-age-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
+                                            value={professional.ageMin ?? ''} onChange={(event) => setProfessional(professional.id, { ageMin: event.target.value === '' ? null : Math.max(0, Math.min(PROFESSIONAL_MAX_AGE, Math.trunc(Number(event.target.value)))) })} />
+                                        <span className="text-metadata-ui text-muted-foreground">a</span>
+                                        <Label htmlFor={`professional-${professional.id}-age-max`} className="sr-only">Idade máxima</Label>
+                                        <Input id={`professional-${professional.id}-age-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
+                                            value={professional.ageMax ?? ''} onChange={(event) => setProfessional(professional.id, { ageMax: event.target.value === '' ? null : Math.max(0, Math.min(PROFESSIONAL_MAX_AGE, Math.trunc(Number(event.target.value)))) })} />
+                                        <span className="text-metadata-ui text-muted-foreground">anos</span>
+                                    </div>
+                                    <p className="text-metadata-ui text-muted-foreground">Em branco: sem limite.</p>
+                                </fieldset>
+                                <fieldset className="space-y-1">
+                                    <legend className={labelClass}>Unidades</legend>
+                                    {units.length > 0 ? (
+                                        <div className="flex flex-wrap gap-x-4 gap-y-2">
+                                            {units.map((unit) => {
+                                                const id = `professional-${professional.id}-unit-${unit.replace(/[^a-z0-9]+/gi, '-')}`;
+                                                return (
+                                                    <span key={unit} className="flex items-center gap-2">
+                                                        <Checkbox id={id} checked={professional.units.includes(unit)} onCheckedChange={(value) => setProfessional(professional.id, {
+                                                            units: value === true ? [...professional.units, unit] : professional.units.filter((item) => item !== unit),
+                                                        })} />
+                                                        <Label htmlFor={id} className="text-metadata-ui text-foreground">{unit}</Label>
+                                                    </span>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agente de IA → Base de conhecimento.</p>}
+                                    {units.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
+                                </fieldset>
+                            </div>
                         </li>
                     ))}
                 </ul>
                 <Button type="button" variant="outline" size="sm" disabled={settings.professionals.length >= SCHEDULING_LIMITS.professionals}
-                    onClick={() => update({ professionals: [...settings.professionals, { id: newId('p'), name: '', serviceIds: settings.services.map((item) => item.id) }] })}>
+                    onClick={() => update({ professionals: [...settings.professionals, { id: newId('p'), name: '', serviceIds: settings.services.map((item) => item.id), phone: '', units: [], ageMin: null, ageMax: null }] })}>
                     <Plus className="h-4 w-4" /> Adicionar profissional
                 </Button>
             </Block>
