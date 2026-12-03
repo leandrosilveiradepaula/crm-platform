@@ -18,6 +18,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'service_agent.documents.manage': 'settings:manage_organization',
   'service_agent.llm.manage': 'settings:manage_organization',
   'service_agent.test': 'settings:manage_organization',
+  'service_flows.save': 'settings:manage_organization',
   'leads.data_export': 'leads:delete',
   'leads.data_erase': 'leads:delete',
   'scheduling.save': 'settings:manage_organization',

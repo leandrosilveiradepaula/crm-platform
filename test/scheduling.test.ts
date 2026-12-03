@@ -153,9 +153,9 @@ describe('Appointment reminders', () => {
     it('keeps reminder settings in safe values', async () => {
         const { sanitizeSchedulingSettings: clean } = await import('../src/config/scheduling');
         expect(clean({ reminder: { enabled: true, hoursBefore: 24, templateName: ' Lembrete_Consulta ', templateLanguage: 'pt_BR' } }).reminder)
-            .toEqual({ enabled: true, hoursBefore: 24, templateName: 'lembrete_consulta', templateLanguage: 'pt_BR' });
+            .toEqual({ enabled: true, hoursBefore: 24, sendHour: 9, templateName: 'lembrete_consulta', templateLanguage: 'pt_BR' });
         expect(clean({ reminder: { enabled: 'yes', hoursBefore: 7, templateName: 'bad name!', templateLanguage: 'portuguese' } }).reminder)
-            .toEqual({ enabled: false, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' });
+            .toEqual({ enabled: false, hoursBefore: 24, sendHour: 9, templateName: null, templateLanguage: 'pt_BR' });
     });
 
     it('recognizes a short confirmation and nothing that asks to change', async () => {

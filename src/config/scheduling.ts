@@ -22,7 +22,22 @@ export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
 export const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
 
 export interface SchedulingServiceItem { id: string; name: string; durationMinutes: number }
-export interface SchedulingProfessional { id: string; name: string; serviceIds: string[] }
+/**
+ * Who attends. `units` (names from Agente de IA → Unidades) and the age range
+ * pick the professional of a first appointment; empty means no restriction.
+ */
+export interface SchedulingProfessional {
+    id: string;
+    name: string;
+    serviceIds: string[];
+    /** WhatsApp of the professional: when it writes to the clinic, the team answers, never the assistant. */
+    phone: string;
+    units: string[];
+    /** Youngest and oldest age attended, in years; null leaves that end open. */
+    ageMin: number | null;
+    ageMax: number | null;
+}
+export const PROFESSIONAL_MAX_AGE = 120;
 export interface TimeInterval { start: string; end: string }
 
 export interface SchedulingSettings {
@@ -41,9 +56,18 @@ export interface SchedulingSettings {
 }
 
 export const REMINDER_HOURS = [2, 12, 24, 48] as const;
+/** Hour of the daily Vercel run in São Paulo (12:00 UTC); the default send hour. */
+export const REMINDER_DEFAULT_HOUR = 9;
+export const REMINDER_SEND_HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const;
 export interface ReminderSettings {
     enabled: boolean;
     hoursBefore: number;
+    /**
+     * Local hour the reminders go out. The free Vercel plan calls the job
+     * once a day (9h in São Paulo); other hours need a scheduler calling it
+     * every hour. Each appointment is reminded once, whatever the calls.
+     */
+    sendHour: number;
     /**
      * Approved WhatsApp message template used when the contact's 24-hour
      * window is closed. Its body takes three values: service, professional
@@ -63,7 +87,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     minNoticeHours: 2,
     horizonDays: 14,
     agentCanBook: false,
-    reminder: { enabled: false, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' },
+    reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
 }) as SchedulingSettings;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -106,6 +130,7 @@ function sanitizeReminder(input: unknown): ReminderSettings {
     return {
         enabled: raw.enabled === true,
         hoursBefore: REMINDER_HOURS.includes(raw.hoursBefore as typeof REMINDER_HOURS[number]) ? raw.hoursBefore as number : 24,
+        sendHour: REMINDER_SEND_HOURS.includes(raw.sendHour as typeof REMINDER_SEND_HOURS[number]) ? raw.sendHour as number : REMINDER_DEFAULT_HOUR,
         templateName: /^[a-z0-9_]{1,512}$/.test(template) ? template : null,
         templateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : 'pt_BR',
     };
@@ -133,7 +158,16 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         if (!id || !label || seen.has(id) || professionals.length >= SCHEDULING_LIMITS.professionals) continue;
         seen.add(id);
         const offered = [...new Set((Array.isArray(row.serviceIds) ? row.serviceIds : []).filter((value): value is string => typeof value === 'string' && serviceIds.has(value)))];
-        professionals.push({ id, name: label, serviceIds: offered });
+        const units = [...new Set((Array.isArray(row.units) ? row.units : [])
+            .map((value) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '').filter(Boolean))].slice(0, 10);
+        const age = (value: unknown) => value === null || value === undefined || value === '' ? null : int(value, 0, PROFESSIONAL_MAX_AGE, -1);
+        let ageMin = age(row.ageMin);
+        let ageMax = age(row.ageMax);
+        if (ageMin === -1) ageMin = null;
+        if (ageMax === -1) ageMax = null;
+        if (ageMin !== null && ageMax !== null && ageMin > ageMax) [ageMin, ageMax] = [ageMax, ageMin];
+        const phone = typeof row.phone === 'string' ? row.phone.replace(/[^\d+()\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 25) : '';
+        professionals.push({ id, name: label, serviceIds: offered, phone, units, ageMin, ageMax });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
     return {
@@ -194,6 +228,16 @@ export function reminderCutoff(settings: Pick<SchedulingSettings, 'timeZone' | '
     const today = zonedParts(now, settings.timeZone);
     const target = new Date(Date.UTC(today.year, today.month - 1, today.day + days + 1));
     return zonedTimeToUtc(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate(), 0, 0, settings.timeZone);
+}
+
+/**
+ * Whether a scheduler call at `now` sends the organization's reminders: from
+ * the chosen hour on, in its time zone. Later calls the same day find the
+ * reminders already sent (one per appointment), so the hour only says when
+ * they start.
+ */
+export function reminderDue(settings: Pick<SchedulingSettings, 'timeZone' | 'reminder'>, now: number): boolean {
+    return zonedParts(now, settings.timeZone).hour >= settings.reminder.sendHour;
 }
 
 /** How the daily run reads the reminder lead time, in the team's words. */
@@ -406,4 +450,36 @@ export function rescheduleMessage(item: { start: string; serviceName: string; pr
 /** Message the team may send to the contact after booking. */
 export function bookingMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
     return `Seu horário está marcado: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}.`;
+}
+
+/** "3 a 12 anos", "a partir de 18 anos", "até 12 anos" or "Todas as idades". */
+export function professionalAgeLabel(professional: Pick<SchedulingProfessional, 'ageMin' | 'ageMax'>): string {
+    const { ageMin, ageMax } = professional;
+    if (ageMin !== null && ageMax !== null) return ageMin === ageMax ? `${ageMin} anos` : `${ageMin} a ${ageMax} anos`;
+    if (ageMin !== null) return `A partir de ${ageMin} anos`;
+    if (ageMax !== null) return `Até ${ageMax} anos`;
+    return 'Todas as idades';
+}
+
+const sameText = (a: string, b: string) =>
+    a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === b.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+/**
+ * Professionals who may attend a person: everything known must match
+ * (service, unit, age). A criterion left unknown (null) does not filter; a
+ * professional without units or age range attends any.
+ */
+export function matchingProfessionals(
+    settings: Pick<SchedulingSettings, 'professionals'>,
+    need: { serviceId?: string | null; unit?: string | null; age?: number | null },
+): SchedulingProfessional[] {
+    return settings.professionals.filter((professional) => {
+        if (need.serviceId && !professional.serviceIds.includes(need.serviceId)) return false;
+        if (need.unit && professional.units.length && !professional.units.some((unit) => sameText(unit, need.unit!))) return false;
+        if (typeof need.age === 'number') {
+            if (professional.ageMin !== null && need.age < professional.ageMin) return false;
+            if (professional.ageMax !== null && need.age > professional.ageMax) return false;
+        }
+        return true;
+    });
 }

@@ -14,7 +14,7 @@ import {
     CARE_FLOW_REMINDER_HOURS, CARE_FLOW_STATE_LABELS, careFlows, type CareFlow, type CareFlowFacts, type CareFlowStep,
 } from '@/config/care-flows';
 import { LEAD_INACTIVITY_DAY_OPTIONS, type StoredLeadFunnelSettings } from '@/config/lead-funnel';
-import { reminderTimingLabel, type SchedulingSettings } from '@/config/scheduling';
+import { DEFAULT_SCHEDULING_SETTINGS, REMINDER_SEND_HOURS, reminderTimingLabel, type SchedulingSettings } from '@/config/scheduling';
 
 const STEP_ICONS = { trigger: Zap, wait: Clock, action: MessageCircle, branch: GitBranch, outcome: CheckCircle2 } as const;
 const STEP_LABELS = { trigger: 'Quando', wait: 'Espera', action: 'Faz', branch: 'Se', outcome: 'Resultado' } as const;
@@ -93,7 +93,7 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
     const [funnel, setFunnel] = useState(initialFunnel);
     const [saving, setSaving] = useState<'reminder' | 'inactivity' | null>(null);
 
-    const reminder = useMemo(() => scheduling?.reminder ?? { enabled: false, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' }, [scheduling]);
+    const reminder = useMemo(() => scheduling?.reminder ?? DEFAULT_SCHEDULING_SETTINGS.reminder, [scheduling]);
     const flows = useMemo(() => careFlows({ ...facts, reminder, inactivityDays: funnel.inactivityDays ?? null }), [facts, reminder, funnel.inactivityDays]);
 
     const saveReminder = async (patch: Partial<SchedulingSettings['reminder']>) => {
@@ -104,7 +104,7 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
         setSaving(null);
         if (!result.success) { toast.error(result.error); return; }
         setScheduling(result.value);
-        toast.success(result.value.reminder.enabled ? `Confirmação ligada: ${reminderTimingLabel(result.value.reminder.hoursBefore).toLowerCase()}.` : 'Confirmação desligada.');
+        toast.success(result.value.reminder.enabled ? `Confirmação ligada: ${reminderTimingLabel(result.value.reminder.hoursBefore).toLowerCase()}, às ${result.value.reminder.sendHour}h.` : 'Confirmação desligada.');
     };
     const saveInactivity = async (days: number | null) => {
         setSaving('inactivity');
@@ -143,6 +143,11 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
                                 <select id="flow-reminder-timing" value={CARE_FLOW_REMINDER_HOURS.includes(reminder.hoursBefore as 24) ? reminder.hoursBefore : 24} disabled={saving !== null}
                                     onChange={(event) => void saveReminder({ hoursBefore: Number(event.target.value) })} className={SELECT_CLASS}>
                                     {CARE_FLOW_REMINDER_HOURS.map((hours) => <option key={hours} value={hours}>{reminderTimingLabel(hours)}</option>)}
+                                </select>
+                                <label htmlFor="flow-reminder-hour" className="sr-only">Horário do envio</label>
+                                <select id="flow-reminder-hour" value={reminder.sendHour} disabled={saving !== null}
+                                    onChange={(event) => void saveReminder({ sendHour: Number(event.target.value) })} className={SELECT_CLASS}>
+                                    {REMINDER_SEND_HOURS.map((hour) => <option key={hour} value={hour}>às {hour}h</option>)}
                                 </select>
                                 {busy('reminder')}
                             </>

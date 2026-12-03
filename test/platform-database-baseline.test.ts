@@ -35,6 +35,7 @@ const platformProduct = [
     '20261208000000_platform_lead_temperature_tags.sql',
     '20261209000000_platform_team_chat_channels.sql',
     '20261210000000_platform_service_agent_llm_openai.sql',
+    '20261211000000_platform_conversation_flow_state.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

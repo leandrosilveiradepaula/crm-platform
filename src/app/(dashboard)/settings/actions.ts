@@ -298,6 +298,20 @@ export async function saveServiceAgentSettings(settings: unknown) {
     return result;
 }
 
+// ─── SERVICE FLOWS (Fluxos de atendimento) ──────────────────────────────────
+
+export async function getServiceFlowsSettings() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return await SettingsService.getServiceFlowsSettings(organizationId);
+}
+
+export async function saveServiceFlowsSettings(settings: unknown) {
+    const { organizationId } = await requireAuditedAdminAction('service_flows.save');
+    const result = await SettingsService.saveServiceFlowsSettings(organizationId, settings);
+    if (result.success) revalidatePath('/fluxos');
+    return result;
+}
+
 // ─── PIPELINE STAGES ─────────────────────────────────────────────────────────
 
 export async function getPipelineStages(): Promise<PipelineStage[]> {

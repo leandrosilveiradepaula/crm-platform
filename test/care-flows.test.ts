@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { careFlows, dailyRunLabel, type CareFlowFacts } from '../src/config/care-flows';
-import { DEFAULT_SCHEDULING_SETTINGS, reminderCutoff, reminderTimingLabel } from '../src/config/scheduling';
+import { DEFAULT_SCHEDULING_SETTINGS, reminderCutoff, reminderDue, reminderTimingLabel, sanitizeSchedulingSettings } from '../src/config/scheduling';
 
 const facts = (over: Partial<CareFlowFacts> = {}): CareFlowFacts => ({
-    reminder: { enabled: true, hoursBefore: 24, templateName: null, templateLanguage: 'pt_BR' },
+    reminder: { enabled: true, hoursBefore: 24, sendHour: 9, templateName: null, templateLanguage: 'pt_BR' },
     agendaReady: true, inactivityDays: 5, inactivityWatched: ['Novo contato', 'Em atendimento'], inactivityExit: 'Não agendou',
     returnMonths: 3, assistantReady: true, agentCanBook: false, channelConnected: false, dailyRunLabel: '9h', ...over,
 });
@@ -38,13 +38,31 @@ describe('Fluxos', () => {
 
     it('draws the confirmation with its daily timing and the "Confirmo" branch', () => {
         const flow = careFlows(facts({ reminder: { ...facts().reminder, hoursBefore: 48, templateName: 'lembrete_consulta' } })).find((item) => item.key === 'confirmation')!;
-        expect(flow.stateNote).toBe('Dois dias antes, na rodada diária das 9h.');
+        expect(flow.stateNote).toBe('Dois dias antes, às 9h, sozinho, sem a equipe.');
+        // Another hour needs the hourly scheduler; without it the daily run still sends.
+        const late = careFlows(facts({ reminder: { ...facts().reminder, sendHour: 18 } })).find((item) => item.key === 'confirmation')!;
+        expect(late.stateNote).toBe('Na véspera, às 18h, se o agendador de hora em hora estiver ligado; sem ele, sai na rodada diária das 9h.');
+        const hourly = careFlows(facts({ hourlyRuns: true, reminder: { ...facts().reminder, sendHour: 18 } })).find((item) => item.key === 'confirmation')!;
+        expect(hourly.stateNote).toBe('Na véspera, às 18h, sozinho, sem a equipe.');
         expect(flow.steps.map((step) => step.kind)).toEqual(['trigger', 'wait', 'action', 'branch']);
         expect(flow.steps[2].detail).toContain('lembrete_consulta');
         expect(flow.steps[3].branches?.map((branch) => branch.label)).toEqual(['Sim', 'Não']);
         const noAnswer = careFlows(facts()).find((item) => item.key === 'no-answer')!;
         expect(noAnswer.steps[0].detail).toContain('"Novo contato" ou "Em atendimento"');
         expect(noAnswer.steps.at(-1)!.title).toBe('Vai para "Não agendou"');
+    });
+
+    it('starts the reminders at the hour the team chose, in the clinic time zone', () => {
+        const settings = (sendHour: number) => ({ timeZone: 'America/Sao_Paulo', reminder: { ...DEFAULT_SCHEDULING_SETTINGS.reminder, sendHour } });
+        const at = (utcHour: number) => Date.UTC(2026, 11, 2, utcHour, 0);
+        expect(DEFAULT_SCHEDULING_SETTINGS.reminder.sendHour).toBe(9);
+        // 12:00 UTC is 9h in São Paulo: the daily Vercel run.
+        expect(reminderDue(settings(9), at(12))).toBe(true);
+        expect(reminderDue(settings(18), at(12))).toBe(false);
+        expect(reminderDue(settings(18), at(21))).toBe(true);
+        expect(reminderDue(settings(7), at(12))).toBe(true);
+        expect(sanitizeSchedulingSettings({ reminder: { sendHour: 3 } }).reminder.sendHour).toBe(9);
+        expect(sanitizeSchedulingSettings({ reminder: { sendHour: 18 } }).reminder.sendHour).toBe(18);
     });
 
     it('schedules the reminders once a day on the free hosting plan', () => {

@@ -8,6 +8,8 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { leadInterestOptions, leadOwnerName, leadSourceOf } from '../../../config/lead-journey';
 import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { ServiceFlowService } from '@/services/ServiceFlowService';
+import { serviceFlowSummary, type ServiceFlowSummary } from '../../../config/service-flow-runtime';
 import { SettingsService } from '@/services/SettingsService';
 import { quickRepliesFrom, type QuickReply } from '../../../config/quick-replies';
 import { cleanOutgoingText } from '../../../config/whatsapp';
@@ -214,4 +216,26 @@ export async function updateInboxLeadDetails(leadId: string, details: { interest
     } catch {
         return { success: false, error: 'Não foi possível salvar.' };
     }
+}
+
+/** Where the conversation is in the Fluxo de atendimento, and the answers recorded so far. */
+export async function getConversationFlow(conversationId: string): Promise<ServiceFlowSummary | null> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(conversationId)) return null;
+    const [settings, state] = await Promise.all([
+        SettingsService.getServiceFlowsSettings(organizationId),
+        ServiceFlowService.readState(organizationId, conversationId),
+    ]);
+    return serviceFlowSummary(settings, state);
+}
+
+/** The flow answers of the lead's latest conversation, for the record. */
+export async function getLeadFlow(leadId: string): Promise<ServiceFlowSummary | null> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(leadId)) return null;
+    const [settings, state] = await Promise.all([
+        SettingsService.getServiceFlowsSettings(organizationId),
+        ServiceFlowService.answersForLead(organizationId, leadId),
+    ]);
+    return serviceFlowSummary(settings, state);
 }

@@ -3,6 +3,7 @@ import { WORKSPACE_SETTINGS_KEY, sanitizeWorkspaceSettings, type StoredWorkspace
 import { defaultVocabularyPresetFor, sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
 import { sanitizeLeadFunnelSettings, type LeadFunnelSettings, type StoredLeadFunnelSettings } from '../config/lead-funnel';
 import { SERVICE_AGENT_SETTINGS_KEY, sanitizeServiceAgentSettings, type ServiceAgentSettings } from '../config/service-agent';
+import { SERVICE_FLOWS_SETTINGS_KEY, sanitizeServiceFlowsSettings, type ServiceFlowsSettings } from '../config/service-flows';
 
 export interface PipelineStage {
     id: string;
@@ -149,6 +150,34 @@ export class SettingsService {
             .eq('organization_id', organizationId)
             .maybeSingle();
         return sanitizeServiceAgentSettings(error || !data ? null : data.value, healthModeDefault);
+    }
+
+    /** Fluxos de atendimento; the ready-made flows (turned off) until the organization saves its own. */
+    static async getServiceFlowsSettings(organizationId: string): Promise<ServiceFlowsSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', SERVICE_FLOWS_SETTINGS_KEY)
+            .eq('organization_id', organizationId)
+            .maybeSingle();
+        return sanitizeServiceFlowsSettings(error || !data ? null : data.value);
+    }
+
+    static async saveServiceFlowsSettings(organizationId: string, settings: unknown) {
+        const supabase = createAdminClient();
+        const value = sanitizeServiceFlowsSettings(settings);
+        const { error } = await supabase
+            .from('app_settings')
+            .upsert({
+                key: SERVICE_FLOWS_SETTINGS_KEY,
+                value,
+                organization_id: organizationId,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'organization_id,key' });
+
+        if (error) return { success: false as const, error: 'Não foi possível salvar os fluxos.' };
+        return { success: true as const, value };
     }
 
     static async saveServiceAgentSettings(organizationId: string, settings: unknown) {
