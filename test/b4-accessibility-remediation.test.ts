@@ -102,7 +102,11 @@ describe('CRM #214 B4 authenticated accessibility remediation regressions', () =
         for (const name of ['Meta anual de', 'Meta Q1 de', 'Meta Q2 de', 'Meta Q3 de', 'Meta Q4 de'])
             expect(goals).toContain(name);
         const settings = source('src/app/(dashboard)/settings/client-page.tsx');
-        for (const name of ['Razão social ou nome fantasia', 'Email institucional', 'CNPJ da empresa', 'Inscrição estadual', 'CEP', 'Logradouro', 'Número do endereço', 'Bairro', 'Cidade', 'Estado (UF)'])
+        // The organization name, e-mail and CNPJ labels come from GENERAL_LABELS (sales and clinic wording).
+        for (const name of ['Razão social ou nome fantasia', 'Email institucional', 'CNPJ da empresa', 'Nome da clínica', 'E-mail da clínica', 'CNPJ da clínica'])
+            expect(settings).toContain("Aria: '" + name + "'");
+        for (const key of ['nameAria', 'emailAria', 'cnpjAria']) expect(settings).toContain('aria-label={text.' + key + '}');
+        for (const name of ['Inscrição estadual', 'CEP', 'Logradouro', 'Número do endereço', 'Bairro', 'Cidade', 'Estado (UF)'])
             expect(settings).toContain('aria-label="' + name + '"');
         expect(source('src/app/(dashboard)/automations/client-page.tsx')).not.toContain('opacity-60 grayscale-[0.8]');
     });

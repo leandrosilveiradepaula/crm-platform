@@ -40,4 +40,15 @@ describe('clinic organizations speak as a clinic', () => {
         const actions = read('src/app/(dashboard)/leads/actions.ts');
         expect(actions).toContain(".replace(/[,()%*\\\\]/g, ' ')");
     });
+
+    it('Configurações → Geral asks a clinic for clinic data, not a corporate name or state registration', () => {
+        const page = read('src/app/(dashboard)/settings/client-page.tsx');
+        expect(page).toContain("care={initialWorkspace.layout === 'care'}");
+        expect(page).toContain("name: 'Nome da clínica'");
+        expect(page).toContain('Responsável técnico');
+        expect(page).toContain('Registro no conselho');
+        expect(page).toContain('Telefone ou WhatsApp da recepção');
+        // The state registration only appears outside the care layout.
+        expect(page.indexOf('Inscrição Estadual (IE)')).toBeGreaterThan(page.indexOf('{care ? ('));
+    });
 });

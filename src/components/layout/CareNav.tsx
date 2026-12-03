@@ -138,7 +138,7 @@ export function CareNav({ brand, isMobileMenuOpen, setIsMobileMenuOpen }: CareNa
             </div>
 
             {isMobileMenuOpen && <h2 className="sr-only">Menu de navegação</h2>}
-            <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto px-3 py-2 lg:px-2">
+            <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto px-3 py-2 lg:px-1 lg:[scrollbar-width:thin]">
                 {navigation.sections.map((section, index) => (
                     <div key={section.label || index}
                         className={cn('space-y-1', index > 0 && 'mt-3 border-t border-border pt-3')}>
@@ -158,7 +158,8 @@ export function CareNav({ brand, isMobileMenuOpen, setIsMobileMenuOpen }: CareNa
                                         isActive ? 'text-primary lg:bg-primary/12' : 'lg:group-hover:bg-muted')}>
                                         <Icon className="size-5 shrink-0" aria-hidden="true" />
                                     </span>
-                                    <span className="truncate lg:max-w-full ds-care-nav-label">{item.label}</span>
+                                    {/* The rail is narrow: long labels break (with a hyphen) instead of being cut. */}
+                                    <span className="truncate lg:max-w-full lg:overflow-visible lg:whitespace-normal lg:text-clip lg:text-center lg:hyphens-auto lg:[overflow-wrap:anywhere] ds-care-nav-label">{item.label}</span>
                                 </Link>
                             );
                         })}
