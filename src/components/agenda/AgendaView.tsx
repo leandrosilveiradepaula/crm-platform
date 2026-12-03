@@ -16,7 +16,7 @@ import {
     type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
 import {
-    APPOINTMENT_ATTENDANCE_LABELS, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesCovers,
+    APPOINTMENT_ATTENDANCE_LABELS, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn,
     type AppointmentAttendance, type SchedulingSettings, type WeeklySeries,
 } from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
@@ -259,15 +259,14 @@ function AgendaEntry({ item, timeZone, tone, now, series, onChanged, onReschedul
     const [confirmEnd, setConfirmEnd] = useState(false);
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free') {
-        const oneOff = seriesCovers(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
-        const kind = oneOff ? 'single_date' : 'every_week';
+        const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
-            <div title={SLOT_KIND_HELP[kind]} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
+            <div title={SLOT_KIND_HELP[holes.length ? 'single_date' : 'every_week']} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>
-                <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : 'text-muted-foreground'}`}>
-                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />
-                    {SLOT_KIND_LABELS[kind]}
+                <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'text-muted-foreground'}`}>
+                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
+                    {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
                 </p>
             </div>
         );

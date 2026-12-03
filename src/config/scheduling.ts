@@ -345,6 +345,25 @@ export function seriesCovers(series: WeeklySeries[], slot: { professionalId: str
     });
 }
 
+/**
+ * Start times (HH:MM) of weekly series of the professional that fall inside a
+ * free window: those are one-off holes (the fixed patient cancelled that
+ * date); the rest of the window is free every week.
+ */
+export function seriesHolesIn(series: WeeklySeries[], window: { professionalId: string; start: number; end: number }, timeZone: string): string[] {
+    const local = zonedParts(window.start, timeZone);
+    const localDate = `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
+    const weekday = new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay();
+    const from = local.hour * 60 + local.minute;
+    const to = from + Math.round((window.end - window.start) / 60_000);
+    return series
+        .filter((item) => item.professionalId === window.professionalId && item.weekday === weekday
+            && localDate >= item.startsOn && (!item.endsOn || localDate <= item.endsOn)
+            && minutes(item.startTime) < to && minutes(item.startTime) + item.durationMinutes > from)
+        .map((item) => item.startTime)
+        .sort();
+}
+
 /** Local dates (YYYY-MM-DD) of a weekly series from `firstDate`, `weeks` long. */
 export function weeklyDates(firstDate: string, weeks: number): string[] {
     const [year, month, day] = firstDate.split('-').map(Number);

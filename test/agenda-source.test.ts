@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
     SCHEDULING_PROVIDERS, agendaIsLocal, availableSlots, isRealAgenda, sanitizeSchedulingSettings, schedulingAgentNote, seriesCovers,
-    slotsForAgent, weeklyDates, weeklyLabel, weeklyOf, type WeeklySeries,
+    seriesHolesIn, slotsForAgent, weeklyDates, weeklyLabel, weeklyOf, type WeeklySeries,
 } from '../src/config/scheduling';
 import {
     daySummary, longDayLabel, myAgendaProfessionals, pickProfessional, professionalColor, shiftDay, shortDayLabel, situationOf, validDay,
@@ -75,6 +75,12 @@ describe('Fixed weekly times', () => {
         expect(seriesCovers([{ ...series[0], startsOn: '2025-12-09' }], { professionalId: 'ana', start: Date.parse('2025-12-02T19:00:00.000Z'), end: Date.parse('2025-12-02T20:00:00.000Z') }, 'America/Sao_Paulo')).toBe(false);
         // A half-hour overlap still counts as the patient's time.
         expect(seriesCovers(series, { professionalId: 'ana', start: Date.parse('2025-12-02T19:30:00.000Z'), end: Date.parse('2025-12-02T20:30:00.000Z') }, 'America/Sao_Paulo')).toBe(true);
+    });
+
+    it('names the one-off holes inside a longer free window', () => {
+        const window = { professionalId: 'ana', start: Date.parse('2025-12-02T18:00:00.000Z'), end: Date.parse('2025-12-02T21:00:00.000Z') };
+        expect(seriesHolesIn(series, window, 'America/Sao_Paulo')).toEqual(['16:00']);
+        expect(seriesHolesIn(series, { ...window, professionalId: 'bruno' }, 'America/Sao_Paulo')).toEqual([]);
     });
 
     it('computes the weekly dates and the label', () => {
