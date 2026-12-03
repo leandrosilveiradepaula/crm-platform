@@ -33,8 +33,9 @@ describe('lead data requests (LGPD)', () => {
         const erase = slice('static async eraseLeadData', 'static async deleteLead');
         expect(erase).toContain('assertLeadInOrganization(organizationId, leadId)');
         expect(erase).toContain("from('waitlist_entries')");
-        expect(erase.match(/\.delete\(\)/g)?.length).toBe(6);
-        expect(erase.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(7);
+        expect(erase).toContain("from('appointment_series')");
+        expect(erase.match(/\.delete\(\)/g)?.length).toBe(7);
+        expect(erase.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(8);
         expect(erase.indexOf("from('omnichannel_conversations')")).toBeLessThan(erase.indexOf("from('leads')"));
     });
 

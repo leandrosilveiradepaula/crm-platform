@@ -16,6 +16,8 @@ export interface LeadDataExport {
     history: unknown[];
     tasks: unknown[];
     appointments: unknown[];
+    /** Fixed weekly times of the person. */
+    weeklyTimes: unknown[];
     waitlist: unknown[];
     teamMessages: unknown[];
     conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
@@ -368,12 +370,12 @@ export class LeadService {
         if (error || !lead) throw new Error('Lead não encontrado.');
         const { organization_id: _tenant, ...record } = lead as Record<string, unknown>;
 
-        const [events, tasks, appointments, conversations, deals, proposals, waitlist] = await Promise.all([
+        const [events, tasks, appointments, conversations, deals, proposals, waitlist, weeklyTimes] = await Promise.all([
             supabase.from('lead_events').select('kind,from_status,to_status,lost_reason,actor_type,created_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
             supabase.from('activities').select('title,status,"dueDate",created_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(5000),
-            supabase.from('appointments').select('service_name,professional_name,starts_at,ends_at,status,provider,created_at,cancelled_at')
+            supabase.from('appointments').select('service_name,professional_name,starts_at,ends_at,status,provider,modality,unit,created_at,cancelled_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('starts_at', { ascending: true }).limit(5000),
             supabase.from('omnichannel_conversations').select('id,channel,contact_name,contact_phone,status,created_at,closed_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
@@ -381,8 +383,10 @@ export class LeadService {
             supabase.from('proposals').select('id', { count: 'exact', head: true }).eq('organization_id', organizationId).eq('lead_id', leadId),
             supabase.from('waitlist_entries').select('service_name,professional_name,preference,status,created_at,resolved_at')
                 .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
+            supabase.from('appointment_series').select('service_name,professional_name,weekday,start_time,duration_minutes,modality,unit,starts_on,ends_on,created_at')
+                .eq('organization_id', organizationId).eq('lead_id', leadId).order('created_at', { ascending: true }).limit(500),
         ]);
-        if (events.error || tasks.error || appointments.error || conversations.error || waitlist.error) throw new Error('Não foi possível reunir os dados do lead.');
+        if (events.error || tasks.error || appointments.error || conversations.error || waitlist.error || weeklyTimes.error) throw new Error('Não foi possível reunir os dados do lead.');
 
         const conversationRows = (conversations.data || []) as Array<Record<string, unknown> & { id: string }>;
         const messages: Array<Record<string, unknown> & { conversation_id: string }> = [];
@@ -414,6 +418,7 @@ export class LeadService {
             history: events.data || [],
             tasks: tasks.data || [],
             appointments: appointments.data || [],
+            weeklyTimes: weeklyTimes.data || [],
             waitlist: waitlist.data || [],
             teamMessages,
             conversations: conversationRows.map(({ id, ...conversation }) => ({
@@ -451,6 +456,9 @@ export class LeadService {
         const appointments = await supabase.from('appointments').delete()
             .eq('organization_id', organizationId).eq('lead_id', leadId);
         if (appointments.error) throw new Error('Não foi possível excluir os agendamentos do lead.');
+        const weekly = await supabase.from('appointment_series').delete()
+            .eq('organization_id', organizationId).eq('lead_id', leadId);
+        if (weekly.error) throw new Error('Não foi possível excluir os horários fixos do lead.');
         const waitlist = await supabase.from('waitlist_entries').delete()
             .eq('organization_id', organizationId).eq('lead_id', leadId);
         if (waitlist.error) throw new Error('Não foi possível tirar o lead da lista de espera.');
