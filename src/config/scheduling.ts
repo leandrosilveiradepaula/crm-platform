@@ -396,6 +396,11 @@ export interface AppointmentView {
     contactConfirmed: boolean;
     /** Marked by the team after the start time: the person came or missed. */
     attendance: AppointmentAttendance | null;
+    /** First appointment paid in advance: waiting or paid (Configurações → Pagamento). */
+    payment?: 'pending' | 'paid' | null;
+    paymentDueAt?: string | null;
+    /** A cancellation made with less notice than the free period. */
+    cancelCharged?: boolean | null;
 }
 
 export const APPOINTMENT_ATTENDANCE = ['attended', 'no_show'] as const;

@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { SchedulingService } from '@/services/SchedulingService';
+import { PaymentService } from '@/services/PaymentService';
+import type { PaymentSettings } from '../../../config/payment';
 import type { SchedulingSettings } from '../../../config/scheduling';
 
 type Result<T> = { success: true; value: T } | { success: false; error: string };
@@ -38,4 +40,20 @@ export async function runSchedulingReminders(): Promise<Result<{ sent: number; f
     } catch {
         return { success: false, error: 'Não foi possível enviar os lembretes agora.' };
     }
+}
+
+/** Settings → Agenda → Pagamento: payment methods, first appointment and cancellation rule. */
+export async function getPaymentSettings(): Promise<PaymentSettings> {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return PaymentService.settings(organizationId);
+}
+
+export async function savePaymentSettings(input: unknown): Promise<Result<PaymentSettings>> {
+    const { organizationId } = await requireAuditedAdminAction('payment.save');
+    const result = await PaymentService.saveSettings(organizationId, input);
+    if (!result.success) return result;
+    revalidatePath('/settings');
+    revalidatePath('/atendimento');
+    revalidatePath('/agenda');
+    return result;
 }

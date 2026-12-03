@@ -12,6 +12,8 @@ import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import { formatAppointmentShort, stagePhase } from '@/config/journey-board';
 import { INBOX_CHANNEL_LABELS, INBOX_TEAM_QUEUE, type InboxConversation } from '@/config/service-inbox';
 
+const FACT_LABELS = { unit: 'Unidade', interest: 'Interesse', paymentMethod: 'Forma de pagamento' } as const;
+
 const initials = (value?: string | null) =>
     (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 
@@ -53,16 +55,16 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
     const now = profile?.at ?? 0;
 
     const origin = data ? [data.source, data.campaign].filter(Boolean).join(' · ') || null : null;
-    const save = async (field: 'interest' | 'unit', value: string) => {
+    const save = async (field: 'interest' | 'unit' | 'paymentMethod', value: string) => {
         if (!leadId || !profile || profile.leadId !== leadId || !profile.data) return;
         const before = profile.data[field];
         if ((before || '') === value) return;
         setProfile({ ...profile, data: { ...profile.data, [field]: value || null } });
-        const result = await updateInboxLeadDetails(leadId, { [field]: value });
+        const result = await updateInboxLeadDetails(leadId, { [field === 'paymentMethod' ? 'payment_method' : field]: value });
         if (!result.success) {
             toast.error(result.error);
             setProfile((current) => (current && current.leadId === leadId && current.data ? { ...current, data: { ...current.data, [field]: before } } : current));
-        } else toast.success(field === 'interest' ? 'Interesse salvo.' : 'Unidade salva.');
+        } else toast.success(field === 'interest' ? 'Interesse salvo.' : field === 'unit' ? 'Unidade salva.' : 'Forma de pagamento salva.');
     };
 
     return (
@@ -137,12 +139,12 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                             <dt className="shrink-0 text-muted-foreground">Origem</dt>
                             <dd className="min-w-0 text-right font-medium text-foreground [overflow-wrap:anywhere]">{loading ? '…' : origin || 'não informado'}</dd>
                         </div>
-                        {(['unit', 'interest'] as const).map((field) => (
+                        {(['unit', 'interest', 'paymentMethod'] as const).map((field) => (
                             <EditableFact
                                 key={`${leadId}-${field}-${data?.[field] ?? ''}`}
-                                label={field === 'unit' ? 'Unidade' : 'Interesse'}
+                                label={FACT_LABELS[field]}
                                 value={data?.[field] ?? null}
-                                options={(field === 'unit' ? data?.unitOptions : data?.interestOptions) ?? []}
+                                options={(field === 'unit' ? data?.unitOptions : field === 'interest' ? data?.interestOptions : data?.paymentOptions) ?? []}
                                 disabled={loading || !data}
                                 onSave={(value) => void save(field, value)}
                             />
@@ -160,7 +162,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
 
 /** A lead field the team sets from the conversation: a list when the organization has options, else free text. */
 function EditableFact({ label, value, options, disabled, onSave }: { label: string; value: string | null; options: string[]; disabled: boolean; onSave: (value: string) => void }) {
-    const id = `contact-${label.toLowerCase()}`;
+    const id = `contact-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
     const [draft, setDraft] = useState(value || '');
     // The saved value may differ in case from the option (names are normalized on save).
     const fold = (text: string) => text.toLocaleLowerCase('pt-BR');

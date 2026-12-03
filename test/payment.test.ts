@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import {
+    DEFAULT_PAYMENT_SETTINGS, cancellationCharged, cancellationRuleText, paymentAgentNote, paymentDueAt, sanitizePaymentSettings,
+} from '../src/config/payment';
+
+const HOUR = 3_600_000;
+const now = Date.parse('2026-12-03T12:00:00Z');
+const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
+
+describe('Pagamento', () => {
+    it('starts with the clinic rule: three payment methods, first appointment on the day, cancellation free with 48 hours', () => {
+        const settings = sanitizePaymentSettings(null);
+        expect(settings.methods).toEqual(['Ao final de cada consulta', 'No agendamento', 'Mensal']);
+        expect(settings.firstVisit.mode).toBe('on_day');
+        expect(settings.cancellation).toEqual({ enabled: true, freeHours: 48 });
+        expect(DEFAULT_PAYMENT_SETTINGS.methods).toHaveLength(3);
+    });
+
+    it('cleans the methods: trims, drops blanks and repeats, caps the list', () => {
+        const settings = sanitizePaymentSettings({ methods: ['  Mensal ', 'mensal', '', 7, ...Array.from({ length: 20 }, (_, i) => `Forma ${i}`)] });
+        expect(settings.methods[0]).toBe('Mensal');
+        expect(settings.methods).toHaveLength(10);
+        expect(new Set(settings.methods.map((item) => item.toLowerCase())).size).toBe(10);
+    });
+
+    it('only asks for payment in advance when there are instructions to send', () => {
+        expect(sanitizePaymentSettings({ firstVisit: { mode: 'advance', instructions: '  ' } }).firstVisit.mode).toBe('on_day');
+        const advance = sanitizePaymentSettings({ firstVisit: { mode: 'advance', instructions: 'Pix 123, R$ 150', holdHours: 6 } });
+        expect(advance.firstVisit).toEqual({ mode: 'advance', instructions: 'Pix 123, R$ 150', holdHours: 6 });
+        // Values outside the lists fall back to the defaults.
+        expect(sanitizePaymentSettings({ firstVisit: { mode: 'later', holdHours: 5 }, cancellation: { freeHours: 30 } })).toMatchObject({
+            firstVisit: { mode: 'on_day', holdHours: 24 }, cancellation: { freeHours: 48 },
+        });
+    });
+
+    it('charges a cancellation made with less notice than the free period, configurable', () => {
+        const rule = sanitizePaymentSettings(null);
+        expect(cancellationCharged(rule, at(47), now)).toBe(true);
+        expect(cancellationCharged(rule, at(48), now)).toBe(false);
+        expect(cancellationCharged(rule, at(72), now)).toBe(false);
+        const day = sanitizePaymentSettings({ cancellation: { enabled: true, freeHours: 24 } });
+        expect(cancellationCharged(day, at(30), now)).toBe(false);
+        expect(cancellationCharged(day, at(10), now)).toBe(true);
+        const off = sanitizePaymentSettings({ cancellation: { enabled: false } });
+        expect(cancellationCharged(off, at(1), now)).toBe(false);
+        expect(cancellationRuleText(off)).toBeNull();
+        expect(cancellationRuleText(rule)).toContain('48 horas');
+    });
+
+    it('holds an unpaid first appointment for the chosen hours, never later than two hours before it', () => {
+        const settings = sanitizePaymentSettings({ firstVisit: { mode: 'advance', instructions: 'Pix', holdHours: 24 } });
+        expect(paymentDueAt(settings, at(72), now)).toBe(at(24));
+        expect(paymentDueAt(settings, at(10), now)).toBe(at(8));
+        // A slot starting very soon still gives half an hour.
+        expect(paymentDueAt(settings, at(1), now)).toBe(at(0.5));
+    });
+
+    it('tells the assistant the methods, the first appointment and the cancellation rule', () => {
+        const note = paymentAgentNote(sanitizePaymentSettings({ firstVisit: { mode: 'advance', instructions: 'Pix' } }));
+        expect(note).toContain('Mensal');
+        expect(note).toContain('antecipadamente');
+        expect(note).toContain('Regra de cancelamento');
+        expect(paymentAgentNote(sanitizePaymentSettings({ firstVisit: { mode: 'free' }, cancellation: { enabled: false } }))).not.toContain('cancelamento');
+    });
+
+    it('keeps payment writes inside the organization and behind the right permissions', () => {
+        const service = readFileSync('src/services/PaymentService.ts', 'utf8');
+        for (const statement of service.split(/(?=supabase\.from\()/).slice(1)) {
+            if (statement.includes(".eq('payment_status', 'pending').eq('status', 'confirmed')")) continue; // overdue(): the cron job across organizations
+            expect(statement.includes(".eq('organization_id', organizationId)") || statement.includes('organization_id: organizationId')).toBe(true);
+        }
+        const settingsActions = readFileSync('src/app/(dashboard)/settings/scheduling-actions.ts', 'utf8');
+        expect(settingsActions).toContain("requireAuditedAdminAction('payment.save')");
+        expect(readFileSync('src/lib/admin-audit.ts', 'utf8')).toContain("'payment.save': 'settings:manage_organization'");
+        const agenda = readFileSync('src/app/(dashboard)/agenda/actions.ts', 'utf8');
+        const paid = agenda.slice(agenda.indexOf('export async function markAppointmentPaid'));
+        expect(paid).toContain("requirePermission('leads:edit')");
+        expect(paid).toContain('PaymentService.markPaid(organizationId, appointmentId, userId)');
+        // A reschedule and a release for missing payment are never charged.
+        const scheduling = readFileSync('src/services/SchedulingService.ts', 'utf8');
+        expect(scheduling).toContain("SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true })");
+        expect(scheduling).toContain("'Pagamento não confirmado', { skipCharge: true }");
+    });
+
+    it('adds the payment columns in a migration', () => {
+        const sql = readFileSync('supabase/migrations/20261212000000_platform_payment_policy.sql', 'utf8');
+        for (const column of ['payment_method', 'payment_status', 'payment_due_at', 'paid_at', 'paid_by', 'cancel_charged']) expect(sql).toContain(column);
+    });
+});

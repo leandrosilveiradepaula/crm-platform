@@ -1,0 +1,119 @@
+/**
+ * Payment policy of the organization: how each patient pays (a field on the
+ * record), how the first appointment (the clinic's triage) is paid, and when
+ * a cancellation is charged. No payment gateway: the instructions are the
+ * clinic's own text (Pix key, link) and the team marks what was paid.
+ * Stored in app_settings under `payment_policy`.
+ */
+
+export const PAYMENT_SETTINGS_KEY = 'payment_policy';
+
+export const FIRST_VISIT_PAYMENT_MODES = ['advance', 'on_day', 'free'] as const;
+export type FirstVisitPaymentMode = typeof FIRST_VISIT_PAYMENT_MODES[number];
+export const FIRST_VISIT_PAYMENT_LABELS: Record<FirstVisitPaymentMode, { name: string; hint: string }> = {
+    advance: { name: 'Antecipado', hint: 'O horário fica aguardando pagamento e é liberado se não for pago no prazo.' },
+    on_day: { name: 'No dia da consulta', hint: 'Agenda normalmente; o pagamento é feito na consulta.' },
+    free: { name: 'Sem cobrança', hint: 'A primeira consulta não é cobrada.' },
+};
+
+/** How long an unpaid first appointment stays held. */
+export const PAYMENT_HOLD_HOURS = [2, 6, 12, 24, 48] as const;
+/** Notice that makes a cancellation free of charge. */
+export const CANCELLATION_FREE_HOURS = [12, 24, 48, 72] as const;
+
+export interface PaymentSettings {
+    /** Options of the "Forma de pagamento" field on the record. */
+    methods: string[];
+    firstVisit: {
+        mode: FirstVisitPaymentMode;
+        holdHours: number;
+        /** What the assistant sends to pay in advance (Pix key, link, amount). */
+        instructions: string;
+    };
+    cancellation: {
+        /** Late cancellations are charged. */
+        enabled: boolean;
+        /** At least this many hours before the appointment, cancelling is free. */
+        freeHours: number;
+    };
+}
+
+export const PAYMENT_LIMITS = { methods: 10, method: 60, instructions: 600 } as const;
+
+export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
+    methods: ['Ao final de cada consulta', 'No agendamento', 'Mensal'],
+    firstVisit: { mode: 'on_day', holdHours: 24, instructions: '' },
+    cancellation: { enabled: true, freeHours: 48 },
+}) as PaymentSettings;
+
+const record = (value: unknown): Record<string, unknown> =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const text = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '';
+const oneOf = <T extends number | string>(value: unknown, options: readonly T[], fallback: T): T =>
+    (options as readonly unknown[]).includes(value) ? value as T : fallback;
+
+export function sanitizePaymentSettings(value: unknown): PaymentSettings {
+    const raw = record(value);
+    const first = record(raw.firstVisit);
+    const cancellation = record(raw.cancellation);
+    const seen = new Set<string>();
+    const methods = Array.isArray(raw.methods)
+        ? raw.methods.map((item) => text(item, PAYMENT_LIMITS.method)).filter((item) => {
+            const key = item.toLowerCase();
+            if (!item || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        }).slice(0, PAYMENT_LIMITS.methods)
+        : [...DEFAULT_PAYMENT_SETTINGS.methods];
+    const instructions = text(first.instructions, PAYMENT_LIMITS.instructions);
+    let mode = oneOf(first.mode, FIRST_VISIT_PAYMENT_MODES, DEFAULT_PAYMENT_SETTINGS.firstVisit.mode);
+    // Paying in advance needs instructions to send; without them nothing would tell the person how to pay.
+    if (mode === 'advance' && !instructions) mode = 'on_day';
+    return {
+        methods,
+        firstVisit: { mode, holdHours: oneOf(first.holdHours, PAYMENT_HOLD_HOURS, DEFAULT_PAYMENT_SETTINGS.firstVisit.holdHours), instructions },
+        cancellation: {
+            enabled: typeof cancellation.enabled === 'boolean' ? cancellation.enabled : DEFAULT_PAYMENT_SETTINGS.cancellation.enabled,
+            freeHours: oneOf(cancellation.freeHours, CANCELLATION_FREE_HOURS, DEFAULT_PAYMENT_SETTINGS.cancellation.freeHours),
+        },
+    };
+}
+
+/** A cancellation made now is charged: the rule is on and the notice is shorter than the free period. */
+export function cancellationCharged(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string, now = Date.now()): boolean {
+    if (!settings.cancellation.enabled) return false;
+    const start = Date.parse(startsAt);
+    return Number.isFinite(start) && start - now < settings.cancellation.freeHours * 3_600_000;
+}
+
+/** The cancellation rule in the clinic's words, for the team and for the assistant. */
+export function cancellationRuleText(settings: Pick<PaymentSettings, 'cancellation'>): string | null {
+    if (!settings.cancellation.enabled) return null;
+    const hours = settings.cancellation.freeHours;
+    return `Cancelamentos com pelo menos ${hours} horas de antecedência não são cobrados; com menos de ${hours} horas, a consulta é cobrada.`;
+}
+
+/**
+ * Until when an unpaid first appointment stays held: the hold period, but
+ * never later than two hours before it starts.
+ */
+export function paymentDueAt(settings: Pick<PaymentSettings, 'firstVisit'>, startsAt: string, now = Date.now()): string {
+    const start = Date.parse(startsAt);
+    const due = Math.min(now + settings.firstVisit.holdHours * 3_600_000, start - 2 * 3_600_000);
+    return new Date(Math.max(due, now + 30 * 60_000)).toISOString();
+}
+
+/** What the assistant must know about payment, added to its instructions. */
+export function paymentAgentNote(settings: PaymentSettings): string {
+    const lines = ['', 'Pagamento:'];
+    if (settings.methods.length) lines.push(`- Formas de pagamento aceitas para quem é paciente: ${settings.methods.join('; ')}.`);
+    if (settings.firstVisit.mode === 'advance') lines.push('- A primeira consulta é paga antecipadamente. Quando agendar, o sistema devolve as instruções de pagamento: envie-as com o prazo.');
+    if (settings.firstVisit.mode === 'on_day') lines.push('- A primeira consulta é paga no dia.');
+    if (settings.firstVisit.mode === 'free') lines.push('- A primeira consulta não é cobrada.');
+    const rule = cancellationRuleText(settings);
+    if (rule) lines.push(`- Regra de cancelamento: ${rule} Informe a regra sempre que a pessoa pedir para cancelar ou remarcar.`);
+    return lines.join('\n');
+}
+
+export type AppointmentPaymentStatus = 'pending' | 'paid';
+export const APPOINTMENT_PAYMENT_LABELS: Record<AppointmentPaymentStatus, string> = { pending: 'Aguardando pagamento', paid: 'Pago' };

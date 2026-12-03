@@ -18,7 +18,10 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     }
     try {
-        return NextResponse.json(await SchedulingService.sendAllReminders());
+        const reminders = await SchedulingService.sendAllReminders();
+        // First appointments not paid in time are released on the same run.
+        const released = await SchedulingService.releaseUnpaid().catch(() => 0);
+        return NextResponse.json({ ...reminders, released });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

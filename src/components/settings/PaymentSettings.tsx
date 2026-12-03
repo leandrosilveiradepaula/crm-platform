@@ -1,0 +1,180 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Loader2, Plus, Save, Trash2, Wallet } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { getPaymentSettings, savePaymentSettings } from '@/app/(dashboard)/settings/scheduling-actions';
+import {
+    CANCELLATION_FREE_HOURS, FIRST_VISIT_PAYMENT_LABELS, FIRST_VISIT_PAYMENT_MODES, PAYMENT_HOLD_HOURS, PAYMENT_LIMITS,
+    cancellationRuleText, type PaymentSettings as Settings,
+} from '@/config/payment';
+
+const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
+
+/**
+ * Configurações → Agenda → Pagamento: the options of the "Forma de
+ * pagamento" field, how the first appointment is paid and the cancellation
+ * rule. No payment gateway: the clinic writes its own instructions (Pix key,
+ * link) and the team marks what was paid.
+ */
+export function PaymentSettings({ canManage, initial = null }: { canManage: boolean; initial?: Settings | null }) {
+    const [settings, setSettings] = useState<Settings | null>(initial);
+    const [failed, setFailed] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [newMethod, setNewMethod] = useState('');
+
+    useEffect(() => {
+        if (!canManage || initial) return;
+        let alive = true;
+        getPaymentSettings()
+            .then((value) => { if (alive) setSettings(value); })
+            .catch(() => { if (alive) setFailed(true); });
+        return () => { alive = false; };
+    }, [canManage, initial]);
+
+    if (!canManage) return null;
+    if (!settings) {
+        return (
+            <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 text-metadata-ui text-muted-foreground">
+                {failed ? 'Não foi possível carregar o pagamento.' : 'Carregando o pagamento...'}
+            </p>
+        );
+    }
+
+    const setFirst = (patch: Partial<Settings['firstVisit']>) => setSettings({ ...settings, firstVisit: { ...settings.firstVisit, ...patch } });
+    const setCancellation = (patch: Partial<Settings['cancellation']>) => setSettings({ ...settings, cancellation: { ...settings.cancellation, ...patch } });
+    const addMethod = () => {
+        const value = newMethod.replace(/\s+/g, ' ').trim();
+        if (!value) return;
+        if (settings.methods.some((item) => item.toLowerCase() === value.toLowerCase())) { toast.info('Esta forma já está na lista.'); return; }
+        setSettings({ ...settings, methods: [...settings.methods, value.slice(0, PAYMENT_LIMITS.method)] });
+        setNewMethod('');
+    };
+    const needsInstructions = settings.firstVisit.mode === 'advance' && !settings.firstVisit.instructions.trim();
+    const rule = cancellationRuleText(settings);
+
+    const save = async () => {
+        if (needsInstructions) { toast.error('Escreva como pagar (chave Pix, link e valor) para cobrar a primeira consulta antecipadamente.'); return; }
+        setSaving(true);
+        const result = await savePaymentSettings(settings);
+        setSaving(false);
+        if (!result.success) { toast.error(result.error); return; }
+        setSettings(result.value);
+        toast.success('Pagamento salvo.');
+    };
+
+    return (
+        <section aria-labelledby="payment-title" className="space-y-5 rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4" data-qa-region="payment-settings">
+            <div className="flex items-start gap-3">
+                <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Wallet className="h-4 w-4" /></span>
+                <div className="min-w-0">
+                    <h4 id="payment-title" className="ds-type-body font-semibold text-foreground">Pagamento</h4>
+                    <p className="text-metadata-ui text-muted-foreground">
+                        Sem cobrança automática: o assistente envia as instruções da clínica e a equipe marca o que foi pago.
+                    </p>
+                </div>
+            </div>
+
+            <fieldset className="space-y-2">
+                <legend className="ds-type-body font-medium text-foreground">Formas de pagamento do paciente</legend>
+                <p className="text-metadata-ui text-muted-foreground">Opções do campo “Forma de pagamento” na ficha.</p>
+                <ul className="space-y-2">
+                    {settings.methods.map((method, index) => (
+                        <li key={`${index}-${method}`} className="flex items-center gap-2">
+                            <Label htmlFor={`payment-method-${index}`} className="sr-only">{`Forma de pagamento ${index + 1}`}</Label>
+                            <Input id={`payment-method-${index}`} value={method} maxLength={PAYMENT_LIMITS.method}
+                                onChange={(event) => setSettings({ ...settings, methods: settings.methods.map((item, i) => (i === index ? event.target.value : item)) })} />
+                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${method || 'forma de pagamento'}`}
+                                onClick={() => setSettings({ ...settings, methods: settings.methods.filter((_, i) => i !== index) })}>
+                                <Trash2 className="h-4 w-4" />
+                            </Button>
+                        </li>
+                    ))}
+                </ul>
+                {settings.methods.length < PAYMENT_LIMITS.methods && (
+                    <div className="flex items-center gap-2">
+                        <Label htmlFor="payment-method-new" className="sr-only">Nova forma de pagamento</Label>
+                        <Input id="payment-method-new" value={newMethod} maxLength={PAYMENT_LIMITS.method} placeholder="Ex.: Pacote de 4 sessões"
+                            onChange={(event) => setNewMethod(event.target.value)}
+                            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addMethod(); } }} />
+                        <Button type="button" variant="outline" size="sm" onClick={addMethod} disabled={!newMethod.trim()}>
+                            <Plus className="h-4 w-4" /> Adicionar
+                        </Button>
+                    </div>
+                )}
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Primeira consulta (triagem)</legend>
+                <div role="radiogroup" aria-label="Como a primeira consulta é paga" className="grid gap-2 sm:grid-cols-3">
+                    {FIRST_VISIT_PAYMENT_MODES.map((mode) => (
+                        <label key={mode} className={`flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border p-3 ${settings.firstVisit.mode === mode ? 'border-primary bg-primary/5' : 'border-border'}`}>
+                            <input type="radio" name="payment-first-visit" value={mode} checked={settings.firstVisit.mode === mode} onChange={() => setFirst({ mode })} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" />
+                            <span className="min-w-0">
+                                <span className="block ds-type-body font-medium text-foreground">{FIRST_VISIT_PAYMENT_LABELS[mode].name}</span>
+                                <span className="block text-metadata-ui text-muted-foreground">{FIRST_VISIT_PAYMENT_LABELS[mode].hint}</span>
+                            </span>
+                        </label>
+                    ))}
+                </div>
+                {settings.firstVisit.mode === 'advance' && (
+                    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                        <div className="space-y-1">
+                            <Label htmlFor="payment-instructions" className={labelClass}>Como pagar (enviado pelo assistente)</Label>
+                            <Textarea id="payment-instructions" rows={3} value={settings.firstVisit.instructions} maxLength={PAYMENT_LIMITS.instructions}
+                                placeholder="Ex.: Pix (chave CNPJ) 00.000.000/0001-00, valor R$ 150,00. Envie o comprovante aqui."
+                                aria-invalid={needsInstructions || undefined} aria-describedby="payment-instructions-help"
+                                onChange={(event) => setFirst({ instructions: event.target.value })} />
+                            <p id="payment-instructions-help" className={`text-metadata-ui ${needsInstructions ? 'text-destructive' : 'text-muted-foreground'}`}>
+                                {needsInstructions ? 'Obrigatório para cobrar antecipadamente.' : 'Chave Pix ou link de pagamento e o valor. Só a primeira consulta de cada pessoa é cobrada assim.'}
+                            </p>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="payment-hold" className={labelClass}>Prazo para pagar</Label>
+                            <ThemeSelect id="payment-hold" value={String(settings.firstVisit.holdHours)} onChange={(event) => setFirst({ holdHours: Number(event.target.value) })} className="h-10 w-full">
+                                {PAYMENT_HOLD_HOURS.map((hours) => <option key={hours} value={hours}>{`${hours} horas`}</option>)}
+                            </ThemeSelect>
+                            <p className="text-metadata-ui text-muted-foreground">Sem pagamento no prazo, o horário é liberado e vira tarefa para a equipe. Nunca passa de 2 horas antes da consulta.</p>
+                        </div>
+                    </div>
+                )}
+            </fieldset>
+
+            <fieldset className="space-y-3 border-t border-border pt-4">
+                <legend className="sr-only">Cancelamento</legend>
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="payment-cancel-on" className="ds-type-body font-medium text-foreground">Cobrar cancelamento em cima da hora</Label>
+                        <p id="payment-cancel-help" className="text-metadata-ui text-muted-foreground">
+                            Ao cancelar, a equipe vê se a consulta é cobrada, e o assistente informa a regra a quem pede para cancelar ou remarcar.
+                        </p>
+                    </div>
+                    <Switch id="payment-cancel-on" aria-describedby="payment-cancel-help" checked={settings.cancellation.enabled} onCheckedChange={(checked) => setCancellation({ enabled: checked })} />
+                </div>
+                {settings.cancellation.enabled && (
+                    <div className="grid gap-2 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-end">
+                        <div className="space-y-1">
+                            <Label htmlFor="payment-free-hours" className={labelClass}>Grátis com antecedência de</Label>
+                            <ThemeSelect id="payment-free-hours" value={String(settings.cancellation.freeHours)} onChange={(event) => setCancellation({ freeHours: Number(event.target.value) })} className="h-10 w-full">
+                                {CANCELLATION_FREE_HOURS.map((hours) => <option key={hours} value={hours}>{`${hours} horas`}</option>)}
+                            </ThemeSelect>
+                        </div>
+                        {rule && <p className="text-metadata-ui text-muted-foreground">{rule}</p>}
+                    </div>
+                )}
+            </fieldset>
+
+            <div className="flex justify-end">
+                <Button type="button" onClick={save} disabled={saving}>
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar pagamento
+                </Button>
+            </div>
+        </section>
+    );
+}
