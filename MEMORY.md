@@ -71,3 +71,7 @@ Pedido aprovado pelo proprietário ("Começa"): o profissional manda áudio no W
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.
+
+## 03/12/2026 — revisão geral de defeitos e segurança (Claude Code, PR #31)
+
+Crítico achado: `updateUserGoals` gravava qualquer campo do perfil (papel) com o cliente de serviço. Regra a manter: ação do servidor nunca repassa objeto do navegador a `.update()`/`.insert()`; usar `pickFields`/`withoutProtected` (`src/lib/pick-fields.ts`) e `requirePermission` (nova `goals:manage`, admin e gerente). Anotações de atendimento: o profissional lê as próprias só pelo vínculo profissional → usuário em `app_settings.session_notes.professionalUsers` (feito pelo admin), nunca pelo telefone do perfil. Convites gravam `vendedor` (a tela chama de `sales`). Next.js 16.4.6, cabeçalhos anti-clickjacking (exceto `/chat/*`), sessão de 12 h, funções em `gru1`, limite de respostas da IA no chat do site. Migration `20261214000000_platform_security_hardening` (aplicar no crm-homologacao depois do merge). Pendentes: proteção de senhas vazadas (só o proprietário liga), `xlsx` sem correção, revisão visual das telas internas logado, 105 chaves estrangeiras sem índice e 13 políticas lentas (desempenho).
