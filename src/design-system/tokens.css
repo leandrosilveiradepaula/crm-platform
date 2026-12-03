@@ -290,7 +290,7 @@
   /* Shared shell and operating workspace geometry. */
   --ds-nav-rail-width: 4.5rem;
   /* Service layout: narrow light rail, canvas behind one rounded content sheet. */
-  --ds-care-rail-width: 5.5rem;
+  --ds-care-rail-width: 6.25rem; /* fits "Configurações" even with the rail scrollbar */
   --ds-care-sheet-radius: 1rem;
   --ds-care-canvas: var(--surface-subtle);
   --ds-nav-expanded-width: 15.5rem;
