@@ -122,7 +122,24 @@ function BrandingSettings({ initial }: { initial: OrgSettings }) {
     );
 }
 
-function GeneralSettings({ initial }: { initial: OrgSettings }) {
+/** Labels of Configurações → Geral: a clinic is not asked for a corporate name or a state registration. */
+const GENERAL_LABELS = {
+    sales: {
+        title: 'Dados da Instituição', help: 'Informações cadastrais e fiscais da organização.',
+        name: 'Razão Social / Nome Fantasia', nameAria: 'Razão social ou nome fantasia', namePlaceholder: 'Nome da sua empresa',
+        email: 'Email Institucional', emailAria: 'Email institucional', emailPlaceholder: 'suporte@empresa.com',
+        cnpjAria: 'CNPJ da empresa', address: 'Endereço Sede',
+    },
+    care: {
+        title: 'Dados da clínica', help: 'Nome, contatos e responsável técnico. O assistente usa o nome da clínica ao se apresentar.',
+        name: 'Nome da clínica', nameAria: 'Nome da clínica', namePlaceholder: 'Ex.: Clínica de Psicologia Bem-Estar',
+        email: 'E-mail da clínica', emailAria: 'E-mail da clínica', emailPlaceholder: 'contato@suaclinica.com.br',
+        cnpjAria: 'CNPJ da clínica', address: 'Endereço da sede',
+    },
+} as const;
+
+function GeneralSettings({ initial, care = false }: { initial: OrgSettings; care?: boolean }) {
+    const text = GENERAL_LABELS[care ? 'care' : 'sales'];
     const { theme, setTheme } = useTheme();
     const [mounted, setMounted] = useState(false);
     const [form, setForm] = useState<OrgSettings>(initial);
@@ -145,35 +162,35 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                     <Building2 className="h-5 w-5 text-primary" />
                 </div>
                 <div>
-                    <h3 className="text-section-title font-black text-foreground tracking-tight">Dados da Instituição</h3>
-                    <p className="text-metadata-ui text-muted-foreground font-medium">Informações cadastrais e fiscais da organização.</p>
+                    <h3 className="text-section-title font-black text-foreground tracking-tight">{text.title}</h3>
+                    <p className="text-metadata-ui text-muted-foreground font-medium">{text.help}</p>
                 </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Razão Social / Nome Fantasia</Label>
+                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">{text.name}</Label>
                     <div className="relative group">
                         <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                         <Input
-                            aria-label="Razão social ou nome fantasia"
+                            aria-label={text.nameAria}
                             value={form.name}
                             onChange={e => setForm({ ...form, name: e.target.value })}
                             className="pl-10 h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui"
-                            placeholder="Nome da sua empresa"
+                            placeholder={text.namePlaceholder}
                         />
                     </div>
                 </div>
                 <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Email Institucional</Label>
+                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">{text.email}</Label>
                     <div className="relative group">
                         <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                         <Input
-                            aria-label="Email institucional"
+                            aria-label={text.emailAria}
                             value={form.support_email}
                             onChange={e => setForm({ ...form, support_email: e.target.value })}
                             className="pl-10 h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui"
-                            placeholder="suporte@empresa.com"
+                            placeholder={text.emailPlaceholder}
                         />
                     </div>
                 </div>
@@ -183,31 +200,66 @@ function GeneralSettings({ initial }: { initial: OrgSettings }) {
                 <div className="space-y-2">
                     <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">CNPJ</Label>
                     <Input
-                        aria-label="CNPJ da empresa"
+                        aria-label={text.cnpjAria}
                             value={form.cnpj || ''}
                         onChange={e => setForm({ ...form, cnpj: e.target.value })}
                         className="h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-mono text-body-ui font-bold"
                         placeholder="00.000.000/0000-00"
                     />
                 </div>
-                <div className="space-y-2">
-                    <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Inscrição Estadual (IE)</Label>
-                    <Input
-                        aria-label="Inscrição estadual"
-                            value={form.ie || ''}
-                        onChange={e => setForm({ ...form, ie: e.target.value })}
-                        className="h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-mono text-body-ui font-bold"
-                        placeholder="IE da empresa"
-                    />
-                </div>
+                {care ? (
+                    <div className="space-y-2">
+                        <Label htmlFor="org-phone" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Telefone ou WhatsApp da recepção</Label>
+                        <Input id="org-phone" type="tel" inputMode="tel"
+                            value={form.phone || ''}
+                            onChange={e => setForm({ ...form, phone: e.target.value })}
+                            className="h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui"
+                            placeholder="(11) 3333-4444"
+                        />
+                    </div>
+                ) : (
+                    <div className="space-y-2">
+                        <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Inscrição Estadual (IE)</Label>
+                        <Input
+                            aria-label="Inscrição estadual"
+                                value={form.ie || ''}
+                            onChange={e => setForm({ ...form, ie: e.target.value })}
+                            className="h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-mono text-body-ui font-bold"
+                            placeholder="IE da empresa"
+                        />
+                    </div>
+                )}
             </div>
+
+            {care && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-2">
+                        <Label htmlFor="org-technical-lead" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Responsável técnico</Label>
+                        <Input id="org-technical-lead"
+                            value={form.technical_lead || ''}
+                            onChange={e => setForm({ ...form, technical_lead: e.target.value })}
+                            className="h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui"
+                            placeholder="Nome do psicólogo responsável"
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="org-technical-registry" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Registro no conselho</Label>
+                        <Input id="org-technical-registry"
+                            value={form.technical_registry || ''}
+                            onChange={e => setForm({ ...form, technical_registry: e.target.value })}
+                            className="h-[38px] bg-surface-raised border-border focus:bg-background rounded-[var(--radius-panel)] font-bold text-body-ui"
+                            placeholder="CRP 06/123456"
+                        />
+                    </div>
+                </div>
+            )}
 
             <Separator className="bg-border/50" />
 
             <div className="space-y-4">
                 <h4 className="text-metadata-ui font-black text-muted-foreground tracking-normal flex items-center gap-2">
                     <span className="w-6 h-[1px] bg-border" />
-                    Endereço Sede
+                    {text.address}
                     <span className="flex-1 h-[1px] bg-border" />
                 </h4>
 
@@ -359,7 +411,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                 </TabsList>
 
                 <div className="min-h-[600px] rounded-[var(--radius-panel)] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
-                    <TabsContent value="general" className="mt-0 outline-none"><GeneralSettings initial={initialOrgSettings} /></TabsContent>
+                    <TabsContent value="general" className="mt-0 outline-none"><GeneralSettings initial={initialOrgSettings} care={initialWorkspace.layout === 'care'} /></TabsContent>
                     <TabsContent value="branding" className="mt-0 outline-none space-y-8"><WorkspaceAppearanceSettings initial={initialWorkspace} canManage={can('settings:manage_organization')} /><BrandingSettings initial={initialOrgSettings} /></TabsContent>
                     <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>

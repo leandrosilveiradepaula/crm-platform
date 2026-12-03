@@ -25,6 +25,11 @@ export interface OrgSettings {
     support_email: string;
     cnpj?: string;
     ie?: string;
+    /** Phone or WhatsApp of the front desk (care workspace). */
+    phone?: string;
+    /** Technical lead of a clinic and their council registration (e.g. CRP 06/123456). */
+    technical_lead?: string;
+    technical_registry?: string;
     street?: string;
     number?: string;
     complement?: string;
