@@ -20,6 +20,8 @@ export interface LeadDataExport {
     teamMessages: unknown[];
     conversations: Array<Record<string, unknown> & { messages: unknown[] }>;
     linked: { deals: number; proposals: number };
+    /** Anotações de atendimento (text, date, professional), added by the export action. */
+    sessionNotes?: unknown[];
 }
 
 export type PhoneMatch = Pick<Lead, 'id' | 'contact_name' | 'company' | 'phone' | 'status' | 'source' | 'created_at'>;

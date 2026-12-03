@@ -5,6 +5,9 @@ import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { SchedulingService } from '@/services/SchedulingService';
 import { PaymentService } from '@/services/PaymentService';
+import { SessionNoteService } from '@/services/SessionNoteService';
+import { createAdminClient } from '@/lib/supabase/admin';
+import type { SessionNotesSettings } from '../../../config/session-notes';
 import type { PaymentSettings } from '../../../config/payment';
 import type { SchedulingSettings } from '../../../config/scheduling';
 
@@ -55,5 +58,26 @@ export async function savePaymentSettings(input: unknown): Promise<Result<Paymen
     revalidatePath('/settings');
     revalidatePath('/atendimento');
     revalidatePath('/agenda');
+    return result;
+}
+
+/** Configurações → Agenda → Anotações de atendimento: on/off and who reads every note besides administrators. */
+export async function getSessionNotesSettings(): Promise<{ settings: SessionNotesSettings; members: Array<{ id: string; name: string; role: string | null }> }> {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    const supabase = createAdminClient();
+    const [settings, { data }] = await Promise.all([
+        SessionNoteService.settings(organizationId),
+        supabase.from('profiles').select('id,full_name,email,role').eq('organization_id', organizationId).eq('status', 'active')
+            .order('full_name', { ascending: true }).limit(500),
+    ]);
+    const members = ((data || []) as Array<{ id: string; full_name: string | null; email: string | null; role: string | null }>)
+        .map((row) => ({ id: row.id, name: row.full_name?.trim() || row.email?.split('@')[0] || 'Usuário', role: row.role }));
+    return { settings, members };
+}
+
+export async function saveSessionNotesSettings(input: unknown): Promise<Result<SessionNotesSettings>> {
+    const { organizationId } = await requireAuditedAdminAction('session_notes.save');
+    const result = await SessionNoteService.saveSettings(organizationId, input);
+    if (result.success) revalidatePath('/settings');
     return result;
 }

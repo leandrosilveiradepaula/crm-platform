@@ -6,6 +6,8 @@ import { WhatsAppService } from '@/services/WhatsAppService';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// Audio notes are downloaded and transcribed after the answer to Meta.
+export const maxDuration = 60;
 
 /**
  * WhatsApp Cloud API webhook (public). GET answers Meta's subscription check
@@ -37,6 +39,7 @@ export async function POST(request: Request) {
     let accepted = 0;
     let failed = 0;
     const replies: Array<{ organizationId: string; conversationId: string }> = [];
+    const notes: Array<{ organizationId: string; noteId: string; mediaId: string }> = [];
     for (const delivery of deliveries) {
         const connection = await ChannelConnectionService.byExternalId('whatsapp', delivery.phoneNumberId);
         const secrets = connection ? ChannelConnectionService.secrets(connection) : null;
@@ -47,7 +50,8 @@ export async function POST(request: Request) {
         for (const inbound of delivery.inbound) {
             try {
                 const result = await WhatsAppService.receive(connection.organization_id, inbound);
-                if (!result.duplicate && result.handledBy === 'agent') replies.push({ organizationId: connection.organization_id, conversationId: result.conversationId });
+                if (result.sessionNoteId && inbound.media) notes.push({ organizationId: connection.organization_id, noteId: result.sessionNoteId, mediaId: inbound.media.id });
+                else if (!result.duplicate && result.handledBy === 'agent') replies.push({ organizationId: connection.organization_id, conversationId: result.conversationId });
             } catch {
                 failed++;
                 console.error('[whatsapp] message not stored');
@@ -60,6 +64,17 @@ export async function POST(request: Request) {
 
     // Answer Meta right away; the assistant replies after the response is sent.
     const unique = [...new Map(replies.map((item) => [item.conversationId, item])).values()];
+    if (notes.length) {
+        after(async () => {
+            for (const note of notes) {
+                try {
+                    await WhatsAppService.processSessionNote(note.organizationId, note.noteId, {
+                        kind: 'cloud', download: () => WhatsAppService.downloadMedia(note.organizationId, note.mediaId),
+                    });
+                } catch { console.error('[whatsapp] audio note not processed'); }
+            }
+        });
+    }
     if (unique.length) {
         after(async () => {
             for (const item of unique) {

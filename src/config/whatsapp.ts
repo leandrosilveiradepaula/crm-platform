@@ -31,7 +31,11 @@ export interface WhatsAppInbound {
     timestamp: string;
     text: string;
     referral: WhatsAppReferral | null;
+    /** Audio (voice note or file): its media id, downloaded only when the CRM uses it. */
+    media?: WhatsAppInboundMedia | null;
 }
+
+export interface WhatsAppInboundMedia { kind: 'audio'; id: string; mimeType: string | null }
 
 export interface WhatsAppStatus { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed' }
 
@@ -66,6 +70,16 @@ function messageText(message: Record<string, unknown>): string {
         return caption ? `${MEDIA_LABELS[type]} ${caption}` : MEDIA_LABELS[type];
     }
     return '[Mensagem não suportada]';
+}
+
+/** Audio messages carry a media id; the file is fetched from Meta with the number's token. */
+function mediaOf(message: Record<string, unknown>): WhatsAppInboundMedia | null {
+    if (message.type !== 'audio') return null;
+    const audio = record(message.audio);
+    const id = typeof audio.id === 'string' && /^[A-Za-z0-9_.-]{1,200}$/.test(audio.id) ? audio.id : null;
+    if (!id) return null;
+    const mime = clean(audio.mime_type, 100);
+    return { kind: 'audio', id, mimeType: mime && /^audio\/[\w.+-]+(;\s*codecs=[\w.+-]+)?$/i.test(mime) ? mime : null };
 }
 
 function referralOf(value: unknown): WhatsAppReferral | null {
@@ -116,6 +130,7 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
                     timestamp: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : new Date().toISOString(),
                     text: messageText(message),
                     referral: referralOf(message.referral),
+                    media: mediaOf(message),
                 });
             }
             for (const item of Array.isArray(value.statuses) ? value.statuses : []) {

@@ -11,6 +11,7 @@ import { SettingsService } from '@/services/SettingsService';
 import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
 import { LeadService, type LeadDataExport } from '@/services/LeadService';
+import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
@@ -132,13 +133,19 @@ export async function deleteLead(id: string) {
 export async function exportLeadData(id: string): Promise<LeadDataExport> {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_export');
-    return LeadService.exportLeadData(organizationId, id);
+    const [data, sessionNotes] = await Promise.all([
+        LeadService.exportLeadData(organizationId, id),
+        SessionNoteService.exportForLead(organizationId, id),
+    ]);
+    return sessionNotes ? { ...data, sessionNotes } : data;
 }
 
 /** LGPD request: erase the lead, its conversations, tasks and history. Audited; admins and managers only. */
 export async function eraseLeadData(id: string) {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_erase');
+    // Audio files of the anotações de atendimento first: storage does not go with the row.
+    await SessionNoteService.eraseForLead(organizationId, id);
     await LeadService.eraseLeadData(organizationId, id);
     revalidatePath('/leads');
     revalidatePath('/atendimento');
