@@ -130,11 +130,11 @@ export function ProfessionalAudioSimulator() {
                                     {recording
                                         ? <Button type="button" variant="destructive" onClick={() => recorder.current?.stop()}><Square className="h-4 w-4" /> Parar gravação</Button>
                                         : <Button type="button" variant="outline" onClick={() => void startRecording()}><Mic className="h-4 w-4" /> Gravar</Button>}
-                                    <Label htmlFor="sim-audio-file" className="cursor-pointer rounded-[var(--radius-control)] border border-border px-3 py-2 ds-type-body text-foreground hover:bg-surface-subtle">
+                                    <label className="cursor-pointer rounded-[var(--radius-control)] border border-border px-3 py-2 ds-type-body text-foreground hover:bg-surface-subtle focus-within:ring-[3px] focus-within:ring-ring/50">
                                         Enviar arquivo
-                                    </Label>
-                                    <input id="sim-audio-file" type="file" accept="audio/*" className="sr-only"
-                                        onChange={(event) => { const file = event.target.files?.[0]; if (file) takeBlob(file, file.name); event.target.value = ''; }} />
+                                        <input type="file" accept="audio/*" className="sr-only"
+                                            onChange={(event) => { const file = event.target.files?.[0]; if (file) takeBlob(file, file.name); event.target.value = ''; }} />
+                                    </label>
                                 </div>
                             )}
                         </div>
