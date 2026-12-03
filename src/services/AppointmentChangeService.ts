@@ -9,6 +9,7 @@ import type { AgentTools } from './ServiceAgentLlmService';
 import { LeadService } from './LeadService';
 import { SchedulingService } from './SchedulingService';
 import { ServiceFlowService } from './ServiceFlowService';
+import { WaitlistOfferService } from './WaitlistOfferService';
 
 type Row = { id: string; lead_id: string; service_id: string | null; service_name: string; professional_name: string; professional_id: string | null; starts_at: string };
 type Item = UpcomingAppointment & { id: string; leadId: string; serviceId: string | null; professionalId: string | null };
@@ -145,6 +146,7 @@ export class AppointmentChangeService {
                             if (item.professionalId && parseSlotRef(slotRef)?.professionalId !== item.professionalId) return { text: `Use um horário de ${T.slots} para este agendamento.`, isError: true };
                             const result = await SchedulingService.reschedule(organizationId, item.id, { serviceId: item.serviceId, slotRef, actor: { type: 'agent' } });
                             items = null;
+                            if (result.ok) await WaitlistOfferService.offerFreedTime(organizationId, scheduling, item, item.leadId).catch(() => 0);
                             return result.ok
                                 ? { text: `Remarcado: ${item.patientName}, ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.` }
                                 : { text: result.message, isError: true };
@@ -154,6 +156,7 @@ export class AppointmentChangeService {
                             const result = await SchedulingService.cancel(organizationId, item.id, cleanPreference(args.motivo) || 'Cancelado pela pessoa no WhatsApp.', { skipCharge: true });
                             items = null;
                             if (!result.ok) return request(item, 'cancel', cleanPreference(args.motivo), 'failed');
+                            await WaitlistOfferService.offerFreedTime(organizationId, scheduling, item, item.leadId).catch(() => 0);
                             return { text: `Cancelado: consulta de ${item.patientName}, ${format(item.start)}.` };
                         }
                     } catch {

@@ -134,7 +134,12 @@ function DoNowPanel({ overview, onRebook }: { overview: TodayOverview; onRebook:
         if (item.kind === 'reply') return <Button asChild className={big}><Link href={`/atendimento?conversa=${item.conversationId}`}><MessagesSquare className="h-4 w-4" /> Responder</Link></Button>;
         if (item.kind === 'task') return <Button asChild variant="outline" className={big}><Link href={item.leadId ? `/leads?lead=${item.leadId}` : '/activities'}><ClipboardList className="h-4 w-4" /> Abrir</Link></Button>;
         if (item.kind === 'reminders') return <Button type="button" variant="outline" className={big} disabled={sending} onClick={() => void sendReminders()}><BellRing className="h-4 w-4" /> {sending ? 'Enviando…' : 'Enviar'}</Button>;
-        return <Button type="button" variant="outline" className={big} onClick={() => onRebook({ leadId: item.leadId, leadName: item.leadName })}><CalendarClock className="h-4 w-4" /> Remarcar</Button>;
+        return (
+            <span className="flex shrink-0 flex-wrap gap-2">
+                <Button asChild variant="outline" className={big}><Link href={`/atendimento?lead=${item.leadId}&rascunho=faltou`}><MessagesSquare className="h-4 w-4" /> Mensagem pronta</Link></Button>
+                <Button type="button" variant="outline" className={big} onClick={() => onRebook({ leadId: item.leadId, leadName: item.leadName })}><CalendarClock className="h-4 w-4" /> Remarcar</Button>
+            </span>
+        );
     };
     return (
         <section aria-labelledby="today-do-now" data-qa-region="today-do-now" className="rounded-[var(--radius-panel)] border-2 border-primary/30 bg-card shadow-card-ui">
@@ -337,9 +342,14 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                                 <span className="block truncate ds-type-label text-muted-foreground">Faltou {missedAt(item.start)} · {item.serviceName} com {item.professionalName}</span>
                                             </span>
                                         </span>
-                                        <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={() => setRebooking(item)}>
-                                            <CalendarClock className="h-4 w-4" /> Remarcar
-                                        </Button>
+                                        <span className="flex shrink-0 gap-2">
+                                            <Button asChild size="sm" variant="outline">
+                                                <Link href={`/atendimento?lead=${item.leadId}&rascunho=faltou`}><MessagesSquare className="h-4 w-4" /> Mensagem pronta</Link>
+                                            </Button>
+                                            <Button type="button" size="sm" variant="outline" onClick={() => setRebooking(item)}>
+                                                <CalendarClock className="h-4 w-4" /> Remarcar
+                                            </Button>
+                                        </span>
                                     </li>
                                 ))}
                             </ul>
@@ -363,8 +373,11 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                                 </span>
                                             </span>
                                             <span className="flex shrink-0 gap-2">
+                                                {/* A ready message only for who authorized a new contact; the others are checked on the record first. */}
                                                 <Button asChild size="sm" variant="outline">
-                                                    <Link href={`/leads?lead=${item.leadId}`}><MessagesSquare className="h-4 w-4" /> Retomar contato</Link>
+                                                    <Link href={item.authorized ? `/atendimento?lead=${item.leadId}&rascunho=voltar` : `/leads?lead=${item.leadId}`}>
+                                                        <MessagesSquare className="h-4 w-4" /> {item.authorized ? 'Mensagem pronta' : 'Retomar contato'}
+                                                    </Link>
                                                 </Button>
                                                 {overview.agendaConfigured && (
                                                     <Button type="button" size="sm" variant="outline" onClick={() => setRebooking({ leadId: item.leadId, leadName: item.leadName })}>

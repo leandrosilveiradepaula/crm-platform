@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bell, BellOff, Bot, CalendarPlus, Check, Sparkles, WandSparkles, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bell, BellOff, Mic, Square, Bot, CalendarPlus, Check, Sparkles, WandSparkles, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,7 @@ import {
 } from '@/config/service-inbox';
 import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
 import { useWaitingAlert } from './useWaitingAlert';
+import { useDictation } from './useDictation';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
 
 const initials = (value?: string | null) =>
@@ -64,6 +65,8 @@ interface ServiceInboxProps {
     serverNow?: string;
     /** Conversation to open on arrival, from a link such as /atendimento?conversa=<id>. */
     initialConversationId?: string | null;
+    /** A ready message for the conversation opened from a link, to read, edit and send. */
+    initialDraft?: string | null;
 }
 
 type SlaState = { minutes: number; late: boolean; soon: boolean } | null;
@@ -71,7 +74,7 @@ type SlaState = { minutes: number; late: boolean; soon: boolean } | null;
 const VIEW_ICONS: Record<InboxView, LucideIcon> = { all: Inbox, mine: User, unassigned: UserX, agent: Bot, team: Users, closed: Archive };
 const CHANNEL_ICONS: Record<InboxChannel, LucideIcon> = { whatsapp: MessageCircle, instagram: Instagram, webchat: Globe, email: Mail, linkedin: Globe, phone: Phone };
 
-export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow, initialConversationId = null }: ServiceInboxProps) {
+export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow, initialConversationId = null, initialDraft = null }: ServiceInboxProps) {
     const [conversations, setConversations] = useState(initialConversations);
     const [view, setView] = useState<InboxView>('all');
     const [queue, setQueue] = useState<string | null>(null);
@@ -436,6 +439,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                     <ConversationPane
                         key={selected.id}
                         conversation={selected}
+                        draft={selected.id === initialConversationId ? initialDraft : null}
                         messages={messages[selected.id]}
                         loading={loadingId === selected.id}
                         userId={userId}
@@ -579,17 +583,19 @@ interface ConversationPaneProps {
     /** Reception view: every button named, everyday words, no simulator. */
     simple?: boolean;
     sla: SlaState;
+    /** Ready message put in the box when the conversation opens (from "Hoje"). */
+    draft?: string | null;
 }
 
 type ComposerMode = 'reply' | 'note' | 'contact';
 
-function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onResume, onShowPanel, onAskTeam, onSchedule = null, simple = false, sla }: ConversationPaneProps) {
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onResume, onShowPanel, onAskTeam, onSchedule = null, simple = false, sla, draft = null }: ConversationPaneProps) {
     const words = RECEPTION_INBOX_WORDS;
     const canReply = conversation.channel === 'whatsapp' || conversation.channel === 'webchat';
     // The site chat has no 24-hour rule: the reply waits for the visitor on the page.
     const webchat = conversation.channel === 'webchat';
     const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
-    const [note, setNote] = useState('');
+    const [note, setNote] = useState(draft ?? '');
     const [saving, setSaving] = useState(false);
     const insideWindow = webchat || isInsideCustomerWindow(conversation.lastInboundAt);
     const logRef = useRef<HTMLDivElement>(null);
@@ -603,7 +609,12 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
     const [summary, setSummary] = useState<{ text: string; crisis: boolean } | null>(null);
     const [summaryState, setSummaryState] = useState<'idle' | 'loading' | 'error'>('idle');
     const [aiBusy, setAiBusy] = useState<'suggest' | 'polish' | null>(null);
-    const [suggested, setSuggested] = useState(false);
+    const [suggested, setSuggested] = useState(Boolean(draft));
+    const dictation = useDictation((text) => {
+        setNote((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+        setPolished(null);
+        requestAnimationFrame(() => composerRef.current?.focus());
+    });
     const [polished, setPolished] = useState<{ text: string; changed: string[] } | null>(null);
     const loadSummary = async () => {
         setSummaryState('loading');
@@ -825,6 +836,13 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             <Button type="button" size="sm" variant="ghost" disabled={Boolean(aiBusy) || !note.trim()} onClick={() => void polish()}>
                                 <WandSparkles className="h-4 w-4" /> {aiBusy === 'polish' ? 'Arrumando...' : 'Arrumar meu texto'}
                             </Button>
+                            {dictation.supported && (
+                                <Button type="button" size="sm" variant={dictation.state === 'recording' ? 'destructive' : 'ghost'} data-qa-control="inbox-dictation"
+                                    disabled={dictation.state === 'working'} onClick={() => (dictation.state === 'recording' ? dictation.stop() : void dictation.start())}>
+                                    {dictation.state === 'recording' ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                                    {dictation.state === 'recording' ? 'Parar e escrever' : dictation.state === 'working' ? 'Escrevendo...' : 'Falar'}
+                                </Button>
+                            )}
                         </div>
                     )}
                     {mode === 'reply' && (
@@ -854,7 +872,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                 {mode === 'reply' && suggested && note.trim() && (
                     <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] bg-info-subtle px-2.5 py-1.5 ds-type-label text-foreground">
                         <Sparkles aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        Sugestão da IA: leia, corrija o que precisar e só depois aperte Enviar.
+                        {draft && note === draft ? 'Mensagem pronta: leia, corrija o que precisar e só depois aperte Enviar.' : 'Sugestão da IA: leia, corrija o que precisar e só depois aperte Enviar.'}
                     </p>
                 )}
                 {mode === 'reply' && polished && (

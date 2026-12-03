@@ -3,13 +3,14 @@
 import { cleanCancelReason } from '@/config/agenda-insights';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
+import { WaitlistOfferService } from '@/services/WaitlistOfferService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
 import { ServiceFlowService } from '@/services/ServiceFlowService';
 import type { PaymentSettings } from '../../../config/payment';
-import { waitlistForTime, type WaitlistEntry } from '../../../config/waitlist';
+import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
     SCHEDULING_PROVIDER_LABELS, bookingMessage, rescheduleMessage,
@@ -158,11 +159,9 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId), charged: Boolean(result.charged) } };
 }
 
+/** How many people of the waiting list fit the freed time; the first one gets an offer task for the team. */
 async function fitsFor(organizationId: string, settings: Awaited<ReturnType<typeof SchedulingService.settings>>, appointment: AppointmentView, exceptLeadId: string | null): Promise<number> {
-    if (!appointment.professionalId || Date.parse(appointment.start) <= Date.now()) return 0;
-    const entries = await WaitlistService.list(organizationId).catch(() => []);
-    return waitlistForTime(entries.filter((entry) => entry.leadId !== exceptLeadId),
-        { professionalId: appointment.professionalId, start: appointment.start, end: appointment.end }, settings).length;
+    return WaitlistOfferService.offerFreedTime(organizationId, settings, appointment, exceptLeadId);
 }
 
 /** Puts the target's lead on the waiting list, optionally for one service and one professional. */

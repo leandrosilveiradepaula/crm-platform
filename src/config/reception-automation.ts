@@ -107,3 +107,27 @@ export function changeRequestLine(kind: AppointmentChangeKind, item: Pick<Upcomi
 export function cleanPreference(value: unknown): string {
     return typeof value === 'string' ? value.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, APPOINTMENT_CHANGE_LIMITS.preference) : '';
 }
+
+// ── Phase 3: freed times, missed appointments and people who can come back ──
+
+/**
+ * Task for the first person of the waiting list who fits a time that just
+ * opened. One person at a time: the next one gets the offer only when the
+ * team removes or books the first, or another time opens.
+ */
+export function waitlistOfferTaskTitle(time: { start: string; serviceName: string; professionalName: string }, format: (iso: string) => string): string {
+    return `Oferecer a vaga de ${format(time.start)} (${time.serviceName} com ${time.professionalName}): 1º da lista de espera`.slice(0, 200);
+}
+
+/** Ready messages the reception reads, edits and sends; no dates or values, so nothing can be wrong. */
+export const RECEPTION_DRAFTS = ['faltou', 'voltar'] as const;
+export type ReceptionDraft = typeof RECEPTION_DRAFTS[number];
+
+export function receptionDraft(kind: unknown, contactName: string | null): string | null {
+    if (!(RECEPTION_DRAFTS as readonly unknown[]).includes(kind)) return null;
+    const first = (contactName || '').replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || '';
+    const hello = first ? `Oi, ${first}! Tudo bem?` : 'Oi! Tudo bem?';
+    return kind === 'faltou'
+        ? `${hello} Sentimos sua falta na última consulta. Quer marcar um novo horário? Posso ver os horários livres para você.`
+        : `${hello} Aqui é da recepção da clínica. Lembramos de você e temos horários disponíveis. Se quiser retomar o acompanhamento, é só responder esta mensagem.`;
+}
