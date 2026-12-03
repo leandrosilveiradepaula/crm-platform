@@ -20,7 +20,7 @@ export default async function ServiceInboxPage({ searchParams }: { searchParams:
         <div className="flex-1 space-y-4 pb-10">
             <PageHeader
                 title="Conversas"
-                description="O assistente virtual responde primeiro; a equipe assume quando precisar."
+                description="A IA responde primeiro; a recepção atende quando a IA pedir ajuda."
             />
             {typeof inbox === 'object' ? (
                 <ServiceInbox initialConversations={inbox.conversations} userId={inbox.userId} userName={inbox.userName} funnel={funnel} slaMinutes={inbox.slaMinutes} serverNow={inbox.serverNow} initialConversationId={initialConversationId} />

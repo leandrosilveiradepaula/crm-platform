@@ -10,6 +10,7 @@ import { leadInterestOptions, leadOwnerName, leadSourceOf } from '../../../confi
 import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { ServiceFlowService } from '@/services/ServiceFlowService';
+import { ReceptionAiService } from '@/services/ReceptionAiService';
 import { serviceFlowSummary, type ServiceFlowSummary } from '../../../config/service-flow-runtime';
 import { SettingsService } from '@/services/SettingsService';
 import { quickRepliesFrom, type QuickReply } from '../../../config/quick-replies';
@@ -250,4 +251,29 @@ export async function getLeadFlow(leadId: string): Promise<ServiceFlowSummary | 
         ServiceFlowService.answersForLead(organizationId, leadId),
     ]);
     return serviceFlowSummary(settings, state);
+}
+
+// ─── AI help for the reception (summary, suggestion, "Arrumar meu texto") ────
+// Nothing here sends a message: the answer goes back to the screen and the
+// reception decides. Only the conversation's messages go to the model.
+
+export async function summarizeInboxConversation(conversationId: string): Promise<Result<{ text: string; crisis: boolean }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(conversationId)) return { success: false, error: 'Conversa inválida.' };
+    const result = await ReceptionAiService.summary(organizationId, conversationId).catch(() => ({ ok: false as const, message: 'Não foi possível resumir agora.' }));
+    return result.ok ? { success: true, data: { text: result.text, crisis: result.crisis } } : { success: false, error: result.message };
+}
+
+export async function suggestInboxReply(conversationId: string): Promise<Result<{ text: string }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(conversationId)) return { success: false, error: 'Conversa inválida.' };
+    const result = await ReceptionAiService.suggestion(organizationId, conversationId).catch(() => ({ ok: false as const, message: 'Não foi possível sugerir agora.' }));
+    return result.ok ? { success: true, data: { text: result.text } } : { success: false, error: result.message };
+}
+
+export async function polishInboxText(text: string): Promise<Result<{ text: string; changed: string[] }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (typeof text !== 'string') return { success: false, error: 'Texto inválido.' };
+    const result = await ReceptionAiService.polish(organizationId, text).catch(() => ({ ok: false as const, message: 'Não foi possível arrumar o texto agora.' }));
+    return result.ok ? { success: true, data: { text: result.text, changed: result.changed } } : { success: false, error: result.message };
 }

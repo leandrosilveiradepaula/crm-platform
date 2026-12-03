@@ -80,11 +80,11 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
 
             {conversation.queue === INBOX_TEAM_QUEUE ? (
                 <p className="rounded-[var(--radius-control)] border border-dashed border-border p-3 text-center ds-type-label text-muted-foreground" data-qa-region="team-contact">
-                    Pessoa da equipe. O assistente não responde esta conversa e ela fica fora da fila de clientes.
+                    Pessoa da equipe. A IA não responde esta conversa e ela fica fora da fila de clientes.
                 </p>
             ) : !lead ? (
                 <p className="rounded-[var(--radius-control)] border border-dashed border-border p-3 text-center ds-type-label text-muted-foreground">
-                    Esta conversa ainda não tem ficha na jornada.
+                    Esta conversa ainda não tem ficha.
                 </p>
             ) : (
                 <>
@@ -112,7 +112,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                     <FlowAnswers reloadKey={`${conversation.id}-${conversation.lastMessageAt ?? ''}`} load={() => getConversationFlow(conversation.id)} />
 
                     <section aria-labelledby="contact-journey" className="space-y-2">
-                        <h3 id="contact-journey" className="ds-type-label font-semibold uppercase tracking-wide text-muted-foreground">Jornada</h3>
+                        <h3 id="contact-journey" className="ds-type-label font-semibold uppercase tracking-wide text-muted-foreground">Etapa</h3>
                         {currentIndex === -1 && current && (
                             <p className="ds-type-body font-medium text-foreground">{current.label}</p>
                         )}

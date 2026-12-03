@@ -7,6 +7,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
+import { ServiceFlowService } from '@/services/ServiceFlowService';
 import type { PaymentSettings } from '../../../config/payment';
 import { waitlistForTime, type WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
@@ -46,6 +47,8 @@ export interface ConversationScheduling {
     waitlist: WaitlistEntry | null;
     /** The clinic's cancellation rule, to warn before a charged cancellation. */
     cancellation: PaymentSettings['cancellation'];
+    /** What the triage (Fluxos) already decided: the sheet opens on it. */
+    suggestion: { serviceId: string | null; professionalIds: string[] } | null;
 }
 
 type TargetConversation = { id: string | null; leadId: string | null; isSimulated: boolean; channel: string | null; lastInboundAt: string | null };
@@ -66,6 +69,17 @@ async function context(target: SchedulingTarget) {
 const notFound = (target: SchedulingTarget) => target && 'leadId' in target ? 'Lead não encontrado.' : 'Conversa não encontrada.';
 const canNotifyOn = (conversation: TargetConversation) => Boolean(conversation.id) && conversation.channel === 'whatsapp' && isInsideCustomerWindow(conversation.lastInboundAt);
 
+/** Service and professionals the triage chose, kept only when they still exist in the agenda. */
+async function triageSuggestion(organizationId: string, conversation: TargetConversation, settings: Awaited<ReturnType<typeof SchedulingService.settings>>) {
+    const state = conversation.id
+        ? await ServiceFlowService.readState(organizationId, conversation.id)
+        : conversation.leadId ? await ServiceFlowService.answersForLead(organizationId, conversation.leadId) : null;
+    if (!state) return null;
+    const serviceId = state.serviceId && settings.services.some((service) => service.id === state.serviceId) ? state.serviceId : null;
+    const professionalIds = (state.professionalIds || []).filter((id) => settings.professionals.some((professional) => professional.id === id));
+    return serviceId || professionalIds.length ? { serviceId, professionalIds } : null;
+}
+
 export async function getScheduling(target: SchedulingTarget): Promise<Result<ConversationScheduling>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
@@ -85,6 +99,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
                 loadedAt: new Date().toISOString(),
                 waitlist: conversation.leadId ? await WaitlistService.forLead(organizationId, conversation.leadId).catch(() => null) : null,
                 cancellation: (await PaymentService.settings(organizationId).catch(() => null))?.cancellation ?? { enabled: false, freeHours: 48 },
+                suggestion: await triageSuggestion(organizationId, conversation, settings).catch(() => null),
             },
         };
     } catch {
