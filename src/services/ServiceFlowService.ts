@@ -212,4 +212,3 @@ export class ServiceFlowService {
         return sanitizeServiceFlowState((data as { flow_state: unknown } | null)?.flow_state ?? null);
     }
 }
-
