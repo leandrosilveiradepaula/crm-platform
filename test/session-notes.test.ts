@@ -73,21 +73,30 @@ describe('Anotações de atendimento: who is the patient', () => {
 });
 
 describe('Anotações de atendimento: access and settings', () => {
-    const settings = sanitizeSessionNotesSettings({ viewerIds: ['11111111-1111-4111-8111-111111111111', 'x', 7] });
-    const professionals = [{ id: 'p1', phone: '(11) 98888-7777' }, { id: 'p2', phone: '' }];
+    const settings = sanitizeSessionNotesSettings({
+        viewerIds: ['11111111-1111-4111-8111-111111111111', 'x', 7],
+        professionalUsers: { p1: '33333333-3333-4333-8333-333333333333', p2: 'not-a-user', 'bad id!': '44444444-4444-4444-8444-444444444444' },
+    });
+    const professionals = [{ id: 'p1' }, { id: 'p2' }];
 
     it('is on by default and keeps only user ids', () => {
-        expect(sanitizeSessionNotesSettings(null)).toEqual({ enabled: true, viewerIds: [] });
+        expect(sanitizeSessionNotesSettings(null)).toEqual({ enabled: true, viewerIds: [], professionalUsers: {} });
         expect(settings.viewerIds).toEqual(['11111111-1111-4111-8111-111111111111']);
+        expect(settings.professionalUsers).toEqual({ p1: '33333333-3333-4333-8333-333333333333' });
     });
 
-    it('lets administrators and listed users read all, professionals their own, and nobody else', () => {
-        const base = { settings, professionals, samePhone };
-        expect(sessionNoteAccess({ ...base, role: 'admin', userId: '22222222-2222-4222-8222-222222222222', phone: null })).toEqual({ kind: 'all' });
-        expect(sessionNoteAccess({ ...base, role: 'vendedor', userId: '11111111-1111-4111-8111-111111111111', phone: null })).toEqual({ kind: 'all' });
-        expect(sessionNoteAccess({ ...base, role: 'manager', userId: '33333333-3333-4333-8333-333333333333', phone: '5511988887777' }))
+    it('lets administrators and listed users read all, linked professionals their own, and nobody else', () => {
+        const base = { settings, professionals };
+        expect(sessionNoteAccess({ ...base, role: 'admin', userId: '22222222-2222-4222-8222-222222222222' })).toEqual({ kind: 'all' });
+        expect(sessionNoteAccess({ ...base, role: 'vendedor', userId: '11111111-1111-4111-8111-111111111111' })).toEqual({ kind: 'all' });
+        expect(sessionNoteAccess({ ...base, role: 'manager', userId: '33333333-3333-4333-8333-333333333333' }))
             .toEqual({ kind: 'own', professionalIds: ['p1'] });
-        expect(sessionNoteAccess({ ...base, role: 'manager', userId: '33333333-3333-4333-8333-333333333333', phone: null })).toEqual({ kind: 'none' });
+        expect(sessionNoteAccess({ ...base, role: 'manager', userId: '55555555-5555-4555-8555-555555555555' })).toEqual({ kind: 'none' });
+    });
+
+    it('never grants access from a phone number typed on a profile', () => {
+        const unlinked = sanitizeSessionNotesSettings({});
+        expect(sessionNoteAccess({ settings: unlinked, professionals, role: 'vendedor', userId: '33333333-3333-4333-8333-333333333333' })).toEqual({ kind: 'none' });
     });
 });
 

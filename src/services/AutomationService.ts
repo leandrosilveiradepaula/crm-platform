@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { withoutProtected } from '@/lib/pick-fields';
 import { type Automation, type EmailTemplate } from '@/types/automation';
 
 export class AutomationService {
@@ -33,7 +34,7 @@ export class AutomationService {
             const { data, error } = await supabase
                 .from('automations')
                 .insert([{
-                    ...automation,
+                    ...withoutProtected(automation, ['execution_count', 'success_count', 'failure_count']),
                     organization_id: organizationId,
                     execution_count: 0,
                     success_count: 0,
@@ -79,7 +80,7 @@ export class AutomationService {
             const { error } = await supabase
                 .from('automations')
                 .update({
-                    ...automation,
+                    ...withoutProtected(automation, ['execution_count', 'success_count', 'failure_count']),
                     updated_at: new Date().toISOString()
                 })
                 .eq('id', id)

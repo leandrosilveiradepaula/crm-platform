@@ -25,30 +25,46 @@ export const SESSION_NOTE_CORRECTION_HOURS = 6;
 export interface SessionNotesSettings {
     /** Off: audios of professionals go to the team like any other message. */
     enabled: boolean;
-    /** Users who read every note, besides administrators. Professionals always read their own. */
+    /** Users who read every note, besides administrators. */
     viewerIds: string[];
+    /**
+     * The CRM user of each professional (professional id → user id), chosen by
+     * an administrator. A professional reads their own notes only through this
+     * link: a phone number on a profile is typed by its owner and proves nothing.
+     */
+    professionalUsers: Record<string, string>;
 }
 
-export const DEFAULT_SESSION_NOTES_SETTINGS: SessionNotesSettings = { enabled: true, viewerIds: [] };
+export const DEFAULT_SESSION_NOTES_SETTINGS: SessionNotesSettings = { enabled: true, viewerIds: [], professionalUsers: {} };
+
+const PROFESSIONAL_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function sanitizeSessionNotesSettings(input: unknown): SessionNotesSettings {
     const raw = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
     const viewers = Array.isArray(raw.viewerIds) ? raw.viewerIds.filter((id): id is string => typeof id === 'string' && UUID.test(id)) : [];
+    const links = raw.professionalUsers && typeof raw.professionalUsers === 'object' && !Array.isArray(raw.professionalUsers)
+        ? Object.entries(raw.professionalUsers as Record<string, unknown>)
+            .filter((entry): entry is [string, string] => PROFESSIONAL_ID.test(entry[0]) && typeof entry[1] === 'string' && UUID.test(entry[1]))
+            .slice(0, 200)
+            .map(([professional, user]) => [professional, user.toLowerCase()] as const)
+        : [];
     return {
         enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_SESSION_NOTES_SETTINGS.enabled,
         viewerIds: Array.from(new Set(viewers.map((id) => id.toLowerCase()))).slice(0, SESSION_NOTE_LIMITS.viewers),
+        professionalUsers: Object.fromEntries(links),
     };
 }
 
-/** Who reads clinical notes: administrators and the listed users read all; a professional reads their own. */
+/** Who reads clinical notes: administrators and the listed users read all; a professional linked to the user reads their own. */
 export type SessionNoteAccess = { kind: 'all' } | { kind: 'own'; professionalIds: string[] } | { kind: 'none' };
 
-export function sessionNoteAccess(input: { role: string | null; userId: string; phone: string | null; settings: SessionNotesSettings;
-    professionals: Array<{ id: string; phone: string }>; samePhone: (a: string | null, b: string | null) => boolean }): SessionNoteAccess {
-    if (input.role === 'admin' || input.settings.viewerIds.includes(input.userId.toLowerCase())) return { kind: 'all' };
-    const own = input.phone ? input.professionals.filter((item) => item.phone && input.samePhone(item.phone, input.phone)).map((item) => item.id) : [];
+export function sessionNoteAccess(input: { role: string | null; userId: string; settings: SessionNotesSettings;
+    professionals: Array<{ id: string }> }): SessionNoteAccess {
+    const userId = input.userId.toLowerCase();
+    if (input.role === 'admin' || input.settings.viewerIds.includes(userId)) return { kind: 'all' };
+    const own = input.professionals.filter((item) => input.settings.professionalUsers[item.id] === userId).map((item) => item.id);
     return own.length ? { kind: 'own', professionalIds: own } : { kind: 'none' };
 }
 

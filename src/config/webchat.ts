@@ -19,6 +19,10 @@ export const WEBCHAT_LIMITS = {
     perMinute: 5,
     /** New site conversations per organization per hour (spam guard). */
     newPerHour: 40,
+    /** Assistant answers per site conversation per hour; past it the team takes over (AI cost guard). */
+    agentPerConversationHour: 20,
+    /** Assistant answers of the whole organization per hour before site chats stop calling the AI. */
+    agentPerOrganizationHour: 300,
     /** Messages returned per poll. */
     page: 100,
 } as const;

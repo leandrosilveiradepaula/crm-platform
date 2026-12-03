@@ -487,7 +487,7 @@ export class WhatsAppService {
         return { ok: true };
     }
 
-    private static async handToTeam(organizationId: string, conversationId: string, reason: string) {
+    static async handToTeam(organizationId: string, conversationId: string, reason: string) {
         const supabase = createAdminClient();
         await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'pending' })
             .eq('id', conversationId).eq('organization_id', organizationId);

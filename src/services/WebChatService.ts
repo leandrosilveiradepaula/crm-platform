@@ -82,6 +82,21 @@ export class WebChatService {
             .map(webChatMessageFrom).filter((item): item is WebChatMessage => Boolean(item));
     }
 
+    /** Whether the assistant may still answer this site conversation in the current hour. */
+    static async agentBudgetLeft(organizationId: string, conversationId: string, now: Date): Promise<boolean> {
+        const supabase = createAdminClient();
+        const hourAgo = new Date(now.getTime() - 3_600_000).toISOString();
+        const [conversation, organization] = await Promise.all([
+            supabase.from('omnichannel_messages').select('id', { count: 'exact', head: true })
+                .eq('organization_id', organizationId).eq('conversation_id', conversationId).eq('sender_type', 'agent').gt('created_at', hourAgo),
+            supabase.from('omnichannel_messages').select('id', { count: 'exact', head: true })
+                .eq('organization_id', organizationId).eq('sender_type', 'agent').gt('created_at', hourAgo),
+        ]);
+        if (conversation.error || organization.error) return false;
+        return (conversation.count ?? 0) < WEBCHAT_LIMITS.agentPerConversationHour
+            && (organization.count ?? 0) < WEBCHAT_LIMITS.agentPerOrganizationHour;
+    }
+
     /**
      * A visitor writes. The first message opens a lead in the first column
      * (origin "Site") and a conversation in Conversas; the assistant answers
@@ -137,7 +152,13 @@ export class WebChatService {
             .eq('id', conversation.id).eq('organization_id', organizationId);
         await WhatsAppService.reopenOnReturn(organizationId, conversation.lead_id, conversation.id).catch(() => undefined);
         if (conversation.handled_by !== 'human') {
-            await WhatsAppService.agentReply(organizationId, conversation.id).catch(() => 'skipped' as const);
+            // A robot on the site must not turn into thousands of paid AI answers.
+            if (await WebChatService.agentBudgetLeft(organizationId, conversation.id, now)) {
+                await WhatsAppService.agentReply(organizationId, conversation.id).catch(() => 'skipped' as const);
+            } else {
+                await WhatsAppService.handToTeam(organizationId, conversation.id,
+                    'Muitas mensagens do site em pouco tempo: o assistente parou de responder e a conversa passou para a equipe.').catch(() => undefined);
+            }
         }
         return { conversationId: conversation.id };
     }

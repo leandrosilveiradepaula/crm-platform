@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { withoutProtected } from '@/lib/pick-fields';
 import { OWN_BILLING_ENTITY_VALUE } from '@/config/brand';
 import type { SalesOrder, SalesOrderItem } from '@/hooks/useSalesOrders';
 import type { DealProduct } from '@/types/deal';
@@ -103,7 +104,7 @@ export class SalesService {
         const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('sales_orders')
-            .update(updates)
+            .update(withoutProtected(updates))
             .eq('id', id)
             .eq('organization_id', organizationId)
             .select()

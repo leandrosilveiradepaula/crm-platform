@@ -1006,7 +1006,7 @@ async function login(page, baseUrl, account, options = {}) {
                     // Let global light/dark color transitions finish so axe
                     // audits stable computed colors, not animation midpoints.
                     await page.waitForTimeout(750);
-                    await page.getByRole('button', { name: 'Entrar no Sistema' }).waitFor({ state: 'visible' });
+                    await page.getByRole('button', { name: 'Entrar', exact: true }).waitFor({ state: 'visible' });
                     // The login page intentionally has no dashboard navigation.
                     // Its own layout gate checks clipping without requiring CRM shell.
                     const overflow = await page.evaluate(() =>
@@ -1041,7 +1041,7 @@ async function login(page, baseUrl, account, options = {}) {
     }
     await page.locator('input[name="email"]').fill(account.email);
     await page.locator('input[name="password"]').fill(account.password);
-    await page.getByRole('button', { name: 'Entrar no Sistema' }).click();
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 });
 }
 

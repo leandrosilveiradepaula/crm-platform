@@ -2,11 +2,12 @@
 
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { getSession } from '@/lib/session';
+import { getSession, SESSION_TTL_SECONDS } from '@/lib/session';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { UserService } from '@/services/UserService';
+import { invitationRole } from '@/lib/permission-matrix';
 
 export async function login(formData: FormData) {
     const email = formData.get('email') as string;
@@ -66,7 +67,7 @@ export async function login(formData: FormData) {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 7 // 1 week
+        maxAge: SESSION_TTL_SECONDS // same life as the sign-in session
     });
 
     revalidatePath('/', 'layout');
@@ -127,7 +128,8 @@ export async function signup(formData: FormData) {
             .upsert({
                 id: data.user.id,
                 full_name: name,
-                role: role,
+                // Invitations made before the fix may say "sales".
+                role: invitationRole(role) ?? 'vendedor',
                 organization_id: organization_id,
                 status: 'active',
                 updated_at: new Date().toISOString()

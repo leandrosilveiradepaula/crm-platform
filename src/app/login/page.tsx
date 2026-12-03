@@ -94,7 +94,7 @@ function LoginForm() {
                         {isLogin ? 'Bem-vindo de volta' : 'Criar nova conta'}
                     </CardTitle>
                     <CardDescription className="text-metadata-ui font-semibold text-muted-foreground tracking-normal">
-                        {isLogin ? 'Acesse o CRM Premium para continuar' : 'Preencha seus dados para começar'}
+                        {isLogin ? 'Entre com seu e-mail e senha' : 'Preencha seus dados para começar'}
                     </CardDescription>
                 </div>
             </CardHeader>
@@ -133,7 +133,7 @@ function LoginForm() {
 
                     {isLogin && (
                         <div className="space-y-2">
-                            <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">Email Corporativo</Label>
+                            <Label className="text-muted-foreground text-metadata-ui font-black tracking-normal">E-mail</Label>
                             <div className="relative group">
                                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                                 <Input
@@ -169,7 +169,7 @@ function LoginForm() {
                     >
                         {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : (
                             <>
-                                {isLogin ? 'Entrar no Sistema' : 'Criar Conta'}
+                                {isLogin ? 'Entrar' : 'Criar Conta'}
                                 <ArrowRight className="h-5 w-5 ml-2" />
                             </>
                         )}
@@ -204,7 +204,6 @@ export default function LoginPage() {
                     <div className="w-10 h-10 bg-primary rounded-[var(--radius-panel)]" />
                     {PLATFORM_PRODUCT.wordmark.lead}<span className="text-primary">{PLATFORM_PRODUCT.wordmark.accent}</span>
                 </div>
-                <div className="text-metadata-ui font-black text-muted-foreground tracking-normal mt-2">Next Gen Business Intelligence</div>
             </div>
 
             <Suspense fallback={<div className="text-muted-foreground animate-pulse font-black text-metadata-ui tracking-normal">Carregando ambiente...</div>}>

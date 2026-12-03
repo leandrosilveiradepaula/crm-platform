@@ -111,14 +111,14 @@ export async function startLeadConversation(leadId: string): Promise<{ success: 
 }
 
 export async function createLead(lead: Partial<Lead>) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:create');
     const data = await LeadService.createLead(userId, organizationId, await applyContactModel(organizationId, lead, false));
     revalidatePath('/leads');
     return data;
 }
 
 export async function updateLead(id: string, updates: Partial<Lead>) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requirePermission('leads:edit');
     await LeadService.updateLead(userId, id, organizationId, await applyContactModel(organizationId, updates, true));
     revalidatePath('/leads');
 }
