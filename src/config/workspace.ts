@@ -153,6 +153,7 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/atendimento', label: 'Conversas', icon: 'conversations' },
         { href: '/leads', label: 'Jornada', icon: 'journey' },
         { href: '/agenda', label: 'Agenda', icon: 'agenda' },
+        { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
         { href: '/atendimento/equipe', label: 'Equipe', icon: 'team-chat' },
     ] },

@@ -16,7 +16,7 @@ import {
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
 import { cancellationCharged, cancellationRuleText } from '@/config/payment';
-import { formatSlotHour, formatSlotTime, groupSlotsByDay, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
+import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -59,6 +59,9 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const [searching, setSearching] = useState(false);
     const [selected, setSelected] = useState<Slot | null>(null);
     const [notify, setNotify] = useState(true);
+    /** Book as a fixed weekly time ("toda terça às 16h"). */
+    const [weekly, setWeekly] = useState(false);
+    const [modality, setModality] = useState<AppointmentModality | ''>('');
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
     const [cancelReason, setCancelReason] = useState('');
@@ -118,9 +121,10 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         if (!selected || busy) return;
         setBusy(true);
         const notifyContact = notify && canNotify;
+        const weeklyChosen = weekly && !movingItem && Boolean(data?.weeklyAllowed);
         const result = movingItem
             ? await rescheduleSlot(target, movingItem.id, { serviceId, slotRef: selected.ref, notifyContact })
-            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact });
+            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
@@ -128,11 +132,15 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
             return;
         }
         const leadMoved = 'leadMoved' in result.data ? Boolean(result.data.leadMoved) : false;
-        toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : leadMoved ? 'Agendado. A pessoa foi para Avaliação agendada.' : 'Agendado.');
+        const fixed = 'weekly' in result.data ? result.data.weekly : null;
+        toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : fixed ? `Horário fixo marcado: ${fixed}.` : leadMoved ? 'Agendado. A pessoa foi para Avaliação agendada.' : 'Agendado.');
+        if ('skippedWeeks' in result.data && result.data.skippedWeeks.length) {
+            toast.info(`Semanas já ocupadas, não marcadas: ${result.data.skippedWeeks.map((date) => date.split('-').reverse().slice(0, 2).join('/')).join(', ')}.`);
+        }
         if (result.data.notifyError) toast.error(`O aviso ao contato não foi enviado: ${result.data.notifyError}`);
         if ('paymentNote' in result.data && result.data.paymentNote) toast.info('Primeira consulta aguardando pagamento antecipado. Envie as instruções de pagamento ao contato.');
         if ('waitlistFits' in result.data) announceWaitlist(result.data.waitlistFits);
-        setSelected(null); setSlots(null); setRescheduling(null);
+        setSelected(null); setSlots(null); setRescheduling(null); setWeekly(false);
         await reload();
         onChanged({ leadMoved });
     };
@@ -297,6 +305,10 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                         >
                                                             <span className="font-semibold">{formatSlotHour(slot.start, data.timeZone)}</span>
                                                             {!professionalId && <span className={active ? '' : 'text-muted-foreground'}> · {slot.professionalName}</span>}
+                                                            <span title={SLOT_KIND_HELP[slot.kind]} className={`mt-0.5 flex items-center gap-1 text-metadata-ui ${active ? '' : slot.kind === 'single_date' ? 'text-warning-readable' : 'text-muted-foreground'}`}>
+                                                                <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${slot.kind === 'single_date' ? 'bg-warning' : 'bg-success'}`} />
+                                                                {SLOT_KIND_LABELS[slot.kind]}
+                                                            </span>
                                                         </button>
                                                     );
                                                 })}
@@ -319,6 +331,27 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                         <p className="ds-type-body text-foreground">
                             <strong className="font-semibold">{formatSlotTime(selected.start, data.timeZone)}</strong> · {selected.serviceName} com {selected.professionalName}
                         </p>
+                        <p className="text-metadata-ui text-muted-foreground">{SLOT_KIND_HELP[selected.kind]}</p>
+                        {!movingItem && data.weeklyAllowed && (
+                            <label className={`flex items-start gap-2 ds-type-label ${selected.kind === 'every_week' ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={weekly && selected.kind === 'every_week'}
+                                    disabled={selected.kind !== 'every_week'} onChange={(event) => setWeekly(event.target.checked)} />
+                                <span>
+                                    Horário fixo: {weeklyLabel(weeklyOf(selected.start, data.timeZone)).toLowerCase()}
+                                    {selected.kind !== 'every_week' && <span className="block">Este horário é de um paciente fixo que desmarcou só esta data.</span>}
+                                </span>
+                            </label>
+                        )}
+                        {!movingItem && (
+                            <div role="group" aria-label="Online ou presencial" className="flex gap-2">
+                                {(['in_person', 'online'] as const).map((value) => (
+                                    <Button key={value} type="button" size="sm" variant={modality === value ? 'default' : 'outline'} aria-pressed={modality === value}
+                                        onClick={() => setModality((current) => (current === value ? '' : value))}>
+                                        {APPOINTMENT_MODALITY_LABELS[value]}
+                                    </Button>
+                                ))}
+                            </div>
+                        )}
                         <label className={`flex items-start gap-2 ds-type-label ${canNotify ? 'text-foreground' : 'text-muted-foreground'}`}>
                             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={notify && canNotify} disabled={!canNotify} onChange={(event) => setNotify(event.target.checked)} />
                             <span>

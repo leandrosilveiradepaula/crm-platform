@@ -92,7 +92,7 @@ describe('Free slots', () => {
         const groups = groupSlotsByDay(slots, settings.timeZone);
         expect(groups).toHaveLength(2);
         expect(groups[0].day).toMatch(/^Segunda-feira, 1 de dezembro/);
-        expect(slotsForAgent(slots, settings.timeZone).split('\n')[0]).toMatch(/^ref ana@2025-12-01T12:00:00\.000Z: seg\. 1 de dez\. às 09:00, Ana Lima, Avaliação inicial$/);
+        expect(slotsForAgent(slots, settings.timeZone).split('\n')[0]).toMatch(/^ref ana@2025-12-01T12:00:00\.000Z: seg\. 1 de dez\. às 09:00, Ana Lima, Avaliação inicial, livre toda semana$/);
         expect(slotsForAgent([], settings.timeZone)).toMatch(/Nenhum horário/);
         expect(appointmentLine('booked', slots[0], settings.timeZone, true, true)).toMatch(/^O assistente agendou: Avaliação inicial com Ana Lima, .+ \(agenda simulada\)\.$/);
         expect(bookingMessage(slots[0], settings.timeZone)).toMatch(/^Seu horário está marcado: Avaliação inicial com Ana Lima/);

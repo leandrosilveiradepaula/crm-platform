@@ -10,52 +10,97 @@ import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
     AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
-    type AppointmentAttendance, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
+    isAppointmentModality, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
+    type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
 
 /**
  * Where bookings really happen. A provider answers which periods are taken
- * and books or cancels in the official agenda. Only the simulated provider
- * exists today: it reads and writes the CRM's own appointment records. A
- * real agenda joins as another provider once its API and documentation are
- * available; nothing here guesses its endpoints.
+ * and books or cancels in the official agenda. The simulated agenda (tests)
+ * and the CRM agenda (official) keep their records in the CRM's own table.
+ * The Clínica Total joins as an external provider once its API, documentation
+ * and credentials are available; nothing here guesses its endpoints, so
+ * until then it answers that it is not connected and nothing is booked.
  */
 interface SchedulingProvider {
-    id: 'simulated';
+    id: 'simulated' | 'crm' | 'clinica_total';
     simulated: boolean;
     busy(organizationId: string, from: string, to: string): Promise<BusyPeriod[]>;
     book(organizationId: string, slot: Slot): Promise<{ externalId: string }>;
     cancel(organizationId: string, externalId: string): Promise<void>;
 }
 
+async function localBusy(organizationId: string, from: string, to: string): Promise<BusyPeriod[]> {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase.from('appointments').select('professional_id,starts_at,ends_at')
+        .eq('organization_id', organizationId).eq('status', 'confirmed').lt('starts_at', to).gt('ends_at', from).limit(2000);
+    if (error) throw new Error('AGENDA_UNAVAILABLE');
+    return ((data || []) as { professional_id: string; starts_at: string; ends_at: string }[])
+        .map((row) => ({ professionalId: row.professional_id, start: row.starts_at, end: row.ends_at }));
+}
+
 const simulatedProvider: SchedulingProvider = {
     id: 'simulated',
     simulated: true,
-    async busy(organizationId, from, to) {
-        const supabase = createAdminClient();
-        const { data, error } = await supabase.from('appointments').select('professional_id,starts_at,ends_at')
-            .eq('organization_id', organizationId).eq('status', 'confirmed').lt('starts_at', to).gt('ends_at', from).limit(2000);
-        if (error) throw new Error('AGENDA_UNAVAILABLE');
-        return ((data || []) as { professional_id: string; starts_at: string; ends_at: string }[])
-            .map((row) => ({ professionalId: row.professional_id, start: row.starts_at, end: row.ends_at }));
-    },
+    busy: localBusy,
     // The record written by SchedulingService is the simulated agenda itself.
     async book() { return { externalId: `sim-${randomUUID()}` }; },
     async cancel() { /* the record's status is the simulated agenda */ },
 };
 
+/** The CRM's own agenda: the appointment records are the official agenda. */
+const crmProvider: SchedulingProvider = {
+    id: 'crm',
+    simulated: false,
+    busy: localBusy,
+    async book() { return { externalId: `crm-${randomUUID()}` }; },
+    async cancel() { /* the record's status is the agenda */ },
+};
+
+export const CLINICA_TOTAL_NOT_CONNECTED = 'O Clínica Total ainda não está conectado ao CRM. Marque o horário no Clínica Total; o pedido fica com a recepção.';
+const clinicaTotalProvider: SchedulingProvider = {
+    id: 'clinica_total',
+    simulated: false,
+    async busy() { throw new Error('CLINICA_TOTAL_NOT_CONNECTED'); },
+    async book() { throw new Error('CLINICA_TOTAL_NOT_CONNECTED'); },
+    async cancel() { throw new Error('CLINICA_TOTAL_NOT_CONNECTED'); },
+};
+
 function providerFor(settings: SchedulingSettings): SchedulingProvider | null {
-    return settings.provider === 'simulated' ? simulatedProvider : null;
+    if (settings.provider === 'simulated') return simulatedProvider;
+    if (settings.provider === 'crm') return crmProvider;
+    if (settings.provider === 'clinica_total') return clinicaTotalProvider;
+    return null;
 }
+
+/** The provider can book right now (an external one only once connected). */
+function providerReady(provider: SchedulingProvider | null): provider is SchedulingProvider {
+    return Boolean(provider) && provider!.id !== 'clinica_total';
+}
+
+type SeriesRow = {
+    id: string; organization_id: string; lead_id: string | null; provider: 'simulated' | 'crm'; service_id: string; service_name: string;
+    professional_id: string; professional_name: string; weekday: number; start_time: string; duration_minutes: number;
+    modality: string | null; unit: string | null; starts_on: string; ends_on: string | null; booked_until: string | null; created_by: string | null;
+};
+const seriesView = (row: Pick<SeriesRow, 'id' | 'professional_id' | 'weekday' | 'start_time' | 'duration_minutes' | 'starts_on' | 'ends_on'>): WeeklySeries => ({
+    id: row.id, professionalId: row.professional_id, weekday: row.weekday, startTime: row.start_time,
+    durationMinutes: row.duration_minutes, startsOn: row.starts_on, endsOn: row.ends_on,
+});
+const localDate = (now: number, timeZone: string) => {
+    const parts = zonedParts(now, timeZone);
+    return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+};
 
 type AppointmentRow = {
     id: string; lead_id: string | null; conversation_id: string | null; provider: string; external_id: string;
     service_name: string; professional_name: string; professional_id?: string | null; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
     reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
     service_id?: string | null; attendance?: 'attended' | 'no_show' | null;
+    modality?: string | null; unit?: string | null; series_id?: string | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,series_id';
 
 const view = (row: AppointmentRow): AppointmentView => ({
     id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name, professionalId: row.professional_id ?? null,
@@ -63,6 +108,9 @@ const view = (row: AppointmentRow): AppointmentView => ({
     reminder: row.reminder_status === 'sent' || row.reminder_status === 'failed' ? row.reminder_status : null,
     contactConfirmed: Boolean(row.contact_confirmed_at),
     attendance: row.attendance === 'attended' || row.attendance === 'no_show' ? row.attendance : null,
+    modality: isAppointmentModality(row.modality) ? row.modality : null,
+    unit: row.unit ?? null,
+    seriesId: row.series_id ?? null,
 });
 
 export type BookingActor = { type: 'user'; userId: string } | { type: 'agent' };
@@ -91,16 +139,20 @@ export class SchedulingService {
     }
 
     /** Free slots of a service; never throws. */
-    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number }, known?: SchedulingSettings):
+    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null }, known?: SchedulingSettings):
         Promise<{ ok: true; slots: Slot[]; settings: SchedulingSettings } | { ok: false; message: string }> {
         const settings = known ?? await SchedulingService.settings(organizationId);
         const provider = providerFor(settings);
         if (!provider) return { ok: false, message: 'A agenda não está ligada. Veja em Configurações, Agenda.' };
+        if (!providerReady(provider)) return { ok: false, message: CLINICA_TOTAL_NOT_CONNECTED };
         if (!settings.services.some((service) => service.id === query.serviceId)) return { ok: false, message: 'Serviço não encontrado.' };
         const now = Date.now();
         try {
-            const busy = await provider.busy(organizationId, new Date(now).toISOString(), new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString());
-            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
+            const [busy, series] = await Promise.all([
+                provider.busy(organizationId, new Date(now).toISOString(), new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString()),
+                SchedulingService.activeSeries(organizationId, settings.timeZone, now),
+            ]);
+            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy, series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
         } catch {
             return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' };
         }
@@ -112,13 +164,14 @@ export class SchedulingService {
      * lead moves to the scheduled stage when the funnel has it and the lead
      * is still in an open stage.
      */
-    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor }): Promise<BookingResult> {
+    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null }): Promise<BookingResult> {
         const parsed = parseSlotRef(input.slotRef);
         if (!parsed) return { ok: false, message: 'Horário inválido.' };
         const supabase = createAdminClient();
-        const { data: lead } = await supabase.from('leads').select('id,status')
+        const { data: lead } = await supabase.from('leads').select('id,status,unit')
             .eq('id', input.leadId).eq('organization_id', organizationId).maybeSingle();
         if (!lead) return { ok: false, message: 'Lead não encontrado.' };
+        const leadUnit = typeof (lead as { unit?: unknown }).unit === 'string' ? ((lead as { unit: string }).unit.trim().slice(0, SCHEDULING_LIMITS.name) || null) : null;
         let simulatedConversation = false;
         if (input.conversationId) {
             const { data: conversation } = await supabase.from('omnichannel_conversations').select('id,is_simulated')
@@ -145,6 +198,7 @@ export class SchedulingService {
             provider: provider.id, external_id: externalId, service_id: slot.serviceId, service_name: slot.serviceName,
             professional_id: slot.professionalId, professional_name: slot.professionalName, starts_at: slot.start, ends_at: slot.end,
             booked_by_type: input.actor.type, booked_by: input.actor.type === 'user' ? input.actor.userId : null,
+            modality: isAppointmentModality(input.modality) ? input.modality : null, unit: leadUnit,
         }]).select(COLUMNS).single();
         if (error || !row) {
             if (!provider.simulated) await provider.cancel(organizationId, externalId).catch(() => undefined);
@@ -218,10 +272,13 @@ export class SchedulingService {
     }
 
     /** Appointments that start inside [from, to), with the lead's name, for the day overview. */
-    static async between(organizationId: string, from: string, to: string): Promise<Array<AppointmentView & { leadId: string | null; leadName: string | null }>> {
+    static async between(organizationId: string, from: string, to: string, professionalIds?: string[]): Promise<Array<AppointmentView & { leadId: string | null; leadName: string | null }>> {
         const supabase = createAdminClient();
-        const { data, error } = await supabase.from('appointments').select(COLUMNS)
-            .eq('organization_id', organizationId).gte('starts_at', from).lt('starts_at', to).order('starts_at', { ascending: true }).limit(300);
+        if (professionalIds && !professionalIds.length) return [];
+        let query = supabase.from('appointments').select(COLUMNS)
+            .eq('organization_id', organizationId).gte('starts_at', from).lt('starts_at', to);
+        if (professionalIds) query = query.in('professional_id', professionalIds);
+        const { data, error } = await query.order('starts_at', { ascending: true }).limit(300);
         if (error) throw new Error('Não foi possível carregar os agendamentos.');
         const rows = (data || []) as AppointmentRow[];
         const leadIds = Array.from(new Set(rows.map((row) => row.lead_id).filter(Boolean))) as string[];
@@ -243,8 +300,9 @@ export class SchedulingService {
         const row = data as AppointmentRow | null;
         if (!row) return { ok: false, message: 'Agendamento não encontrado.' };
         if (row.status === 'cancelled') return { ok: true };
-        if (row.provider !== 'simulated') return { ok: false, message: 'Cancele este horário na agenda oficial.' };
-        try { await simulatedProvider.cancel(organizationId, row.external_id); } catch {
+        const local = row.provider === 'simulated' ? simulatedProvider : row.provider === 'crm' ? crmProvider : null;
+        if (!local) return { ok: false, message: 'Cancele este horário na agenda oficial.' };
+        try { await local.cancel(organizationId, row.external_id); } catch {
             return { ok: false, message: 'A agenda não confirmou o cancelamento.' };
         }
         const now = new Date().toISOString();
@@ -257,7 +315,7 @@ export class SchedulingService {
             const settings = await SchedulingService.settings(organizationId);
             await supabase.from('omnichannel_messages').insert([{
                 organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
-                content: appointmentLine('cancelled', view(row), settings.timeZone, true) + (charged ? ' Cancelado com pouca antecedência: a consulta é cobrada pela regra da clínica.' : ''),
+                content: appointmentLine('cancelled', view(row), settings.timeZone, row.provider === 'simulated') + (charged ? ' Cancelado com pouca antecedência: a consulta é cobrada pela regra da clínica.' : ''),
             }]);
         }
         return { ok: true, charged };
@@ -311,6 +369,39 @@ export class SchedulingService {
             }]);
         }
         return { ok: true, leadMoved };
+    }
+
+    /**
+     * Online or in person, and the unit, of an appointment (or cleared).
+     * Callers check who may change it; a unit must be one of the names the
+     * organization lists, checked by the caller.
+     */
+    static async setDetails(organizationId: string, appointmentId: string, details: { modality?: AppointmentModality | null; unit?: string | null }, professionalIds?: string[]):
+        Promise<{ ok: true } | { ok: false; message: string }> {
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (details.modality !== undefined) {
+            if (details.modality !== null && !isAppointmentModality(details.modality)) return { ok: false, message: 'Opção inválida.' };
+            patch.modality = details.modality;
+        }
+        if (details.unit !== undefined) {
+            const unit = typeof details.unit === 'string' ? details.unit.replace(/\s+/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '';
+            patch.unit = unit || null;
+        }
+        const supabase = createAdminClient();
+        let query = supabase.from('appointments').update(patch).eq('id', appointmentId).eq('organization_id', organizationId);
+        if (professionalIds) query = query.in('professional_id', professionalIds);
+        const { data, error } = await query.select('id');
+        if (error) return { ok: false, message: 'Não foi possível salvar.' };
+        if (!data?.length) return { ok: false, message: 'Agendamento não encontrado.' };
+        return { ok: true };
+    }
+
+    /** One appointment's professional, to check who may act on it. */
+    static async professionalOf(organizationId: string, appointmentId: string): Promise<string | null> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointments').select('professional_id')
+            .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
+        return (data as { professional_id: string } | null)?.professional_id ?? null;
     }
 
     private static async syncNoShowTask(organizationId: string, row: AppointmentRow, missed: boolean, userId: string, now: number) {
@@ -402,7 +493,7 @@ export class SchedulingService {
      */
     static agentTools(organizationId: string, settings: SchedulingSettings, conversation: { id: string; leadId: string | null; isSimulated: boolean }): AgentTools | null {
         const provider = providerFor(settings);
-        if (!provider || !settings.agentCanBook || !conversation.leadId || schedulingIssues(settings).length) return null;
+        if (!providerReady(provider) || !settings.agentCanBook || !conversation.leadId || schedulingIssues(settings).length) return null;
         if (provider.simulated && !conversation.isSimulated) return null;
         const leadId = conversation.leadId;
         const serviceIds = settings.services.map((service) => service.id);
@@ -489,8 +580,151 @@ export class SchedulingService {
         const issues = schedulingIssues(settings);
         if (issues.length) return `A agenda ainda não está pronta: ${issues.join(' ')}`;
         if (!conversation.leadId) return 'Esta conversa não tem lead ligado.';
+        if (settings.provider === 'clinica_total') return CLINICA_TOTAL_NOT_CONNECTED;
         if (providerFor(settings)?.simulated && !conversation.isSimulated) return 'A agenda simulada só agenda contatos do simulador. Pessoas reais dependem da agenda oficial, conectada em Configurações, Agenda.';
         return null;
+    }
+
+
+    // ── Fixed weekly times ──────────────────────────────────────────────────
+
+    /** Series still running today (no end, or ending today or later). Never throws: no series means every slot is "every week". */
+    static async activeSeries(organizationId: string, timeZone: string, now = Date.now()): Promise<WeeklySeries[]> {
+        const supabase = createAdminClient();
+        const today = localDate(now, timeZone);
+        const { data, error } = await supabase.from('appointment_series')
+            .select('id,professional_id,weekday,start_time,duration_minutes,starts_on,ends_on')
+            .eq('organization_id', organizationId).or(`ends_on.is.null,ends_on.gte.${today}`).limit(2000);
+        if (error) return [];
+        return ((data || []) as SeriesRow[]).map(seriesView);
+    }
+
+    /**
+     * Books a slot as a fixed weekly time: the first date like any booking,
+     * then the same weekday and hour for the following weeks. Weeks already
+     * taken are skipped and returned, so the team can sort them out. Only the
+     * agendas kept in the CRM hold series.
+     */
+    static async bookWeekly(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null }, now = Date.now()):
+        Promise<(Extract<BookingResult, { ok: true }> & { seriesId: string; skipped: string[] }) | { ok: false; message: string }> {
+        const settings = await SchedulingService.settings(organizationId);
+        if (!agendaIsLocal(settings.provider)) return { ok: false, message: 'Horário fixo só funciona com a agenda do CRM.' };
+        const booked = await SchedulingService.book(organizationId, input);
+        if (!booked.ok) return booked;
+        const startLocal = zonedParts(Date.parse(booked.slot.start), settings.timeZone);
+        const pad = (value: number) => String(value).padStart(2, '0');
+        const startsOn = `${startLocal.year}-${pad(startLocal.month)}-${pad(startLocal.day)}`;
+        const supabase = createAdminClient();
+        const { data: series, error } = await supabase.from('appointment_series').insert([{
+            organization_id: organizationId, lead_id: input.leadId, provider: settings.provider,
+            service_id: booked.slot.serviceId, service_name: booked.slot.serviceName,
+            professional_id: booked.slot.professionalId, professional_name: booked.slot.professionalName,
+            weekday: new Date(Date.UTC(startLocal.year, startLocal.month - 1, startLocal.day)).getUTCDay(),
+            start_time: `${pad(startLocal.hour)}:${pad(startLocal.minute)}`,
+            duration_minutes: Math.round((Date.parse(booked.slot.end) - Date.parse(booked.slot.start)) / 60_000),
+            modality: booked.appointment.modality ?? null, unit: booked.appointment.unit ?? null,
+            starts_on: startsOn, booked_until: startsOn,
+            created_by: input.actor.type === 'user' ? input.actor.userId : null,
+        }]).select('*').single();
+        // The first date stays booked; without the series the team sees it as a single appointment.
+        if (error || !series) return { ...booked, seriesId: '', skipped: [] };
+        await supabase.from('appointments').update({ series_id: (series as SeriesRow).id })
+            .eq('id', booked.appointment.id).eq('organization_id', organizationId);
+        booked.appointment.seriesId = (series as SeriesRow).id;
+        const extended = await SchedulingService.extendSeries(organizationId, series as SeriesRow, settings.timeZone, now);
+        return { ...booked, seriesId: (series as SeriesRow).id, skipped: extended.skipped };
+    }
+
+    /**
+     * Books the dates of a series up to some weeks ahead of today. A week
+     * whose time is already taken is skipped (it stays a conflict for the
+     * team, never a double booking). Idempotent: runs daily.
+     */
+    static async extendSeries(organizationId: string, series: SeriesRow, timeZone: string, now = Date.now()): Promise<{ booked: number; skipped: string[] }> {
+        const supabase = createAdminClient();
+        const today = localDate(now, timeZone);
+        const horizon = weeklyDates(today, WEEKLY_SERIES_WEEKS_AHEAD + 1)[WEEKLY_SERIES_WEEKS_AHEAD];
+        const last = series.booked_until ?? series.starts_on;
+        const dates = weeklyDates(series.starts_on, 520)
+            .filter((date) => date > last && date >= today && date <= horizon && (!series.ends_on || date <= series.ends_on));
+        const skipped: string[] = [];
+        let booked = 0;
+        const [hour, minute] = series.start_time.split(':').map(Number);
+        for (const date of dates) {
+            const [year, month, day] = date.split('-').map(Number);
+            const start = zonedTimeToUtc(year, month, day, hour, minute, timeZone);
+            const end = start + series.duration_minutes * 60_000;
+            const busy = await localBusy(organizationId, new Date(start).toISOString(), new Date(end).toISOString()).catch(() => null);
+            if (!busy || busy.some((item) => item.professionalId === series.professional_id)) { skipped.push(date); continue; }
+            const { error } = await supabase.from('appointments').insert([{
+                organization_id: organizationId, lead_id: series.lead_id, provider: series.provider,
+                external_id: `${series.provider === 'simulated' ? 'sim' : 'crm'}-${randomUUID()}`,
+                service_id: series.service_id, service_name: series.service_name,
+                professional_id: series.professional_id, professional_name: series.professional_name,
+                starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(),
+                booked_by_type: 'user', booked_by: series.created_by, modality: series.modality, unit: series.unit, series_id: series.id,
+            }]);
+            if (error) skipped.push(date); else booked++;
+        }
+        if (dates.length) {
+            await supabase.from('appointment_series').update({ booked_until: dates[dates.length - 1], updated_at: new Date().toISOString() })
+                .eq('id', series.id).eq('organization_id', organizationId);
+        }
+        return { booked, skipped };
+    }
+
+    /** Daily: every running series of every organization keeps its weeks booked ahead. */
+    static async extendAllSeries(now = Date.now()): Promise<number> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointment_series').select('*').is('ends_on', null).limit(5000);
+        if (error) return 0;
+        const zones = new Map<string, string>();
+        let booked = 0;
+        for (const row of (data || []) as SeriesRow[]) {
+            if (!zones.has(row.organization_id)) zones.set(row.organization_id, (await SchedulingService.settings(row.organization_id)).timeZone);
+            booked += (await SchedulingService.extendSeries(row.organization_id, row, zones.get(row.organization_id)!, now).catch(() => ({ booked: 0 }))).booked;
+        }
+        return booked;
+    }
+
+    /** The series of an appointment, for the screens ("Toda terça às 16:00"). */
+    static async seriesOf(organizationId: string, seriesIds: string[]): Promise<Map<string, WeeklySeries>> {
+        const ids = [...new Set(seriesIds.filter(Boolean))];
+        if (!ids.length) return new Map();
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointment_series')
+            .select('id,professional_id,weekday,start_time,duration_minutes,starts_on,ends_on')
+            .eq('organization_id', organizationId).in('id', ids);
+        return new Map(((data || []) as SeriesRow[]).map((row) => [row.id, seriesView(row)]));
+    }
+
+    /**
+     * Ends a fixed weekly time from today: the future dates are cancelled
+     * (no late-cancellation charge) and the time is free every week again.
+     */
+    static async endSeries(organizationId: string, seriesId: string, now = Date.now()): Promise<{ ok: true; cancelled: number } | { ok: false; message: string }> {
+        const supabase = createAdminClient();
+        const settings = await SchedulingService.settings(organizationId);
+        const { data: row } = await supabase.from('appointment_series').select('*').eq('id', seriesId).eq('organization_id', organizationId).maybeSingle();
+        if (!row) return { ok: false, message: 'Horário fixo não encontrado.' };
+        const today = localDate(now, settings.timeZone);
+        const series = row as SeriesRow;
+        const endsOn = today < series.starts_on ? series.starts_on : today;
+        const { error } = await supabase.from('appointment_series').update({ ends_on: endsOn, updated_at: new Date(now).toISOString() })
+            .eq('id', seriesId).eq('organization_id', organizationId);
+        if (error) return { ok: false, message: 'Não foi possível encerrar o horário fixo.' };
+        const at = new Date(now).toISOString();
+        const { data: cancelled } = await supabase.from('appointments')
+            .update({ status: 'cancelled', cancelled_at: at, updated_at: at })
+            .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', at).select('id');
+        return { ok: true, cancelled: cancelled?.length ?? 0 };
+    }
+
+    /** Series of a professional's own appointment, to check who may end it. */
+    static async seriesProfessional(organizationId: string, seriesId: string): Promise<string | null> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointment_series').select('professional_id').eq('id', seriesId).eq('organization_id', organizationId).maybeSingle();
+        return (data as { professional_id: string } | null)?.professional_id ?? null;
     }
 
     // ── Reminders ───────────────────────────────────────────────────────────

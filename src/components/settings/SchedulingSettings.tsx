@@ -21,9 +21,14 @@ const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 const PROVIDER_HELP: Record<Settings['provider'], string> = {
-    none: 'Ninguém agenda pelo CRM. O assistente coleta o pedido e passa para a equipe.',
+    crm: 'A agenda do próprio CRM é a oficial. Recepção, assistente e profissionais marcam e acompanham tudo aqui, com os horários das regras abaixo.',
+    clinica_total: 'O Clínica Total continua sendo a agenda oficial. A conexão por API ainda não está ativa: enquanto isso, o CRM não marca horários e os pedidos ficam com a recepção.',
     simulated: 'Horários gerados pelas regras abaixo, para testar o atendimento. Só agenda em conversas simuladas e nada vai para a agenda oficial.',
+    none: 'Ninguém agenda pelo CRM. O assistente coleta o pedido e passa para a equipe.',
 };
+/** Official agendas first, then the test one and off. */
+const PROVIDER_ORDER: Settings['provider'][] = ['crm', 'clinica_total', 'simulated', 'none'];
+const PROVIDER_BADGE: Partial<Record<Settings['provider'], string>> = { clinica_total: 'Aguardando conexão' };
 
 function Block({ id, icon: Icon, title, description, children }: { id: string; icon: typeof Clock; title: string; description: string; children: ReactNode }) {
     return (
@@ -105,17 +110,20 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
             <div>
                 <h3 className="ds-type-section-title text-foreground">Agenda</h3>
                 <p className="text-metadata-ui text-muted-foreground">
-                    O sistema de agenda da organização é a fonte oficial dos horários. A conexão com ele entra quando a API e a documentação estiverem disponíveis; até lá, a agenda simulada testa o atendimento.
+                    Escolha qual é a agenda oficial. No dia da troca do Clínica Total para a agenda do CRM, basta marcar Agenda do CRM e salvar.
                 </p>
             </div>
 
-            <Block id="scheduling-provider" icon={CalendarClock} title="Agenda usada" description="Onde os horários são consultados e marcados.">
+            <Block id="scheduling-provider" icon={CalendarClock} title="Agenda oficial" description="Onde os horários são consultados e marcados.">
                 <div role="radiogroup" aria-labelledby="scheduling-provider-title" className="grid gap-2 sm:grid-cols-2">
-                    {SCHEDULING_PROVIDERS.map((provider) => (
+                    {PROVIDER_ORDER.filter((provider) => SCHEDULING_PROVIDERS.includes(provider)).map((provider) => (
                         <label key={provider} className={`flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border p-3 ${settings.provider === provider ? 'border-primary bg-primary/5' : 'border-border'}`}>
                             <input type="radio" name="scheduling-provider" value={provider} checked={settings.provider === provider} onChange={() => update({ provider })} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" />
                             <span className="min-w-0">
-                                <span className="block ds-type-body font-medium text-foreground">{SCHEDULING_PROVIDER_LABELS[provider]}</span>
+                                <span className="flex flex-wrap items-center gap-2 ds-type-body font-medium text-foreground">
+                                    {SCHEDULING_PROVIDER_LABELS[provider]}
+                                    {PROVIDER_BADGE[provider] && <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-metadata-ui font-semibold text-warning-readable">{PROVIDER_BADGE[provider]}</span>}
+                                </span>
                                 <span className="block text-metadata-ui text-muted-foreground">{PROVIDER_HELP[provider]}</span>
                             </span>
                         </label>
