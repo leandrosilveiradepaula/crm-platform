@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bot, CalendarPlus, Check, Sparkles, WandSparkles, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bell, BellOff, Bot, CalendarPlus, Check, Sparkles, WandSparkles, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,7 @@ import {
     type InboxChannel, type InboxConversation, type InboxListTab, type InboxMessage, type InboxView, type ReceptionInboxTab,
 } from '@/config/service-inbox';
 import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
+import { useWaitingAlert } from './useWaitingAlert';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
 
 const initials = (value?: string | null) =>
@@ -90,6 +91,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const [receptionTab, setReceptionTab] = useState<ReceptionInboxTab>('waiting');
     const [advanced, setAdvanced] = useState(false);
     const reception = simple && !advanced;
+    const waitingAlert = useWaitingAlert(conversations, userId, simple);
 
     // Waiting times tick every 30 seconds; the list itself refreshes every minute.
     useEffect(() => {
@@ -358,6 +360,13 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                                 </button>
                             ))}
                         </div>
+                    )}
+                    {simple && (
+                        <button type="button" aria-pressed={waitingAlert.enabled} onClick={waitingAlert.toggle} data-qa-control="waiting-alert"
+                            className="focus-ring inline-flex items-center gap-1.5 self-start rounded-[var(--radius-control)] ds-type-label font-medium text-muted-foreground hover:text-foreground">
+                            {waitingAlert.enabled ? <Bell className="size-4" aria-hidden="true" /> : <BellOff className="size-4" aria-hidden="true" />}
+                            {waitingAlert.enabled ? 'Aviso com som ligado' : 'Aviso com som desligado'}
+                        </button>
                     )}
                     {simple && (
                         <button type="button" aria-expanded={advanced} onClick={() => { setAdvanced((value) => !value); setView('all'); setQueue(null); setTab('all'); }}

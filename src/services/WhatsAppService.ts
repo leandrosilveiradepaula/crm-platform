@@ -17,6 +17,7 @@ import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
 import { ServiceFlowService, TEAM_QUEUE } from './ServiceFlowService';
+import { AppointmentChangeService, mergeAgentTools } from './AppointmentChangeService';
 import { startServiceFlowState } from '@/config/service-flow-runtime';
 import { whatsappDigits } from '@/utils/whatsapp';
 import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
@@ -536,11 +537,15 @@ export class WhatsAppService {
         // The organization's Fluxo de atendimento, when one is on for this person: it adds the current step and its recording tool.
         const flow = await ServiceFlowService.prepare(organizationId, { id: conversation.id, leadId: conversation.lead_id }, { agent: settings, scheduling, schedulingTools })
             .catch(() => null);
-        const tools = flow?.tools ?? schedulingTools;
+        // Remarcar e cancelar pelo assistente, when the clinic turned it on (Agente de IA, Diretrizes).
+        const changes = AppointmentChangeService.agentTools(organizationId, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated },
+            { mode: settings.appointmentChanges, scheduling, payment });
+        const tools = mergeAgentTools(flow?.tools ?? schedulingTools, changes?.tools);
         const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
             + '\n\n' + whatsappAgentNote(schedulingTools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) })
             + (flow ? `\n${flow.note}` : '')
-            + (payment ? `\n${paymentAgentNote(payment)}` : '');
+            + (payment ? `\n${paymentAgentNote(payment)}` : '')
+            + (changes?.note ? `\n${changes.note}` : '');
         const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {
             await WhatsAppService.handToTeam(organizationId, conversationId, `O assistente não conseguiu responder (${answer.message}) e passou a conversa para a equipe.`);
@@ -557,7 +562,7 @@ export class WhatsAppService {
             }
         }
         if (text) await WhatsAppService.markAnswered(organizationId, conversation.lead_id, { type: 'agent' }).catch(() => undefined);
-        const flowHandoff = flow?.handoffNote() ?? null;
+        const flowHandoff = [flow?.handoffNote(), changes?.handoffNote()].filter(Boolean).join(' ') || null;
         if (handoff || flowHandoff) {
             await WhatsAppService.handToTeam(organizationId, conversationId, flowHandoff
                 ? `O assistente passou a conversa para a equipe: ${flowHandoff}`

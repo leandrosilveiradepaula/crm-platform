@@ -1,3 +1,4 @@
+import { sanitizeAppointmentChangeMode, type AppointmentChangeMode } from './reception-automation';
 /**
  * Virtual assistant (service agent) configuration per organization, stored in
  * app_settings under `service_agent`. This is the knowledge base and the
@@ -56,6 +57,8 @@ export interface ServiceAgentSettings {
     handoffTopics: string[];
     /** Health-care organizations: no clinical care and the crisis protocol. */
     healthMode: boolean;
+    /** Remarcar e cancelar pelo assistente (off by default). */
+    appointmentChanges: AppointmentChangeMode;
 }
 
 export const SERVICE_AGENT_LIMITS = {
@@ -105,6 +108,7 @@ export function defaultServiceAgentSettings(healthMode = false): ServiceAgentSet
         faq: [],
         handoffTopics: ['Pedido para falar com uma pessoa', 'Reclamação ou insatisfação'],
         healthMode,
+        appointmentChanges: 'off',
     };
 }
 
@@ -165,6 +169,7 @@ export function sanitizeServiceAgentSettings(value: unknown, healthModeDefault =
         }),
         handoffTopics: Object.prototype.hasOwnProperty.call(raw, 'handoffTopics') ? strings(raw.handoffTopics, L.handoffTopics, L.short) : defaults.handoffTopics,
         healthMode: defaults.healthMode,
+        appointmentChanges: sanitizeAppointmentChangeMode(raw.appointmentChanges),
     };
 }
 

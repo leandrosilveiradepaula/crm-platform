@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
+import { ActivityService } from '@/services/ActivityService';
 import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
@@ -10,7 +11,7 @@ import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import {
     TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, returningLeads, sourceCounts, tomorrowReminders, stalledStages, summarizeConversations, todaysAppointments,
-    type ConversationSummary, type PendingNoShow, type ReturningLead, type StalledStage, type TomorrowAppointment, type TodayAppointment,
+    type ConversationSummary, type TodayTask, type PendingNoShow, type ReturningLead, type StalledStage, type TomorrowAppointment, type TodayAppointment,
 } from '../../../config/today';
 
 export interface TodayOverview {
@@ -33,6 +34,10 @@ export interface TodayOverview {
     stages: StalledStage[] | null;
     sources: { source: string; count: number }[];
     newLeads: number;
+    /** Pending tasks due today or earlier, for "Fazer agora"; null when unavailable. */
+    tasks: TodayTask[] | null;
+    /** Today in the clinic's time zone (YYYY-MM-DD). */
+    today: string;
 }
 
 /**
@@ -54,12 +59,15 @@ export async function getTodayOverview(): Promise<TodayOverview> {
 
     const tomorrowRange = dayRange(Date.parse(range.to) + 3_600_000, timeZone);
     const missedFrom = new Date(now - TODAY_LIMITS.noShowDays * 86_400_000).toISOString();
-    const [inbox, appointments, journey, recent, tomorrow] = await Promise.all([
+    const parts = zonedParts(now, timeZone);
+    const today = `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+    const [inbox, appointments, journey, recent, tomorrow, tasks] = await Promise.all([
         Promise.all([InboxService.listConversations(organizationId), InboxService.slaSettings(organizationId)]).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, range.from, range.to).catch(() => null),
         LeadService.getTodayJourneyRows(organizationId).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, missedFrom, new Date(now + 365 * 86_400_000).toISOString()).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, tomorrowRange.from, tomorrowRange.to).catch(() => null),
+        ActivityService.dueTasks(organizationId, today).catch(() => null),
     ]);
     const statusOf = new Map((journey?.leads ?? []).map((lead) => [lead.id, lead.status]));
     const noShows = recent
@@ -92,6 +100,8 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         stages: journey ? stalledStages(funnel, journey.leads, journey.events, now) : null,
         sources,
         newLeads: sources.reduce((sum, item) => sum + item.count, 0),
+        tasks,
+        today,
     };
 }
 

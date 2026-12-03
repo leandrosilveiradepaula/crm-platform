@@ -135,7 +135,7 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
     let notified = false;
     let notifyError: string | null = null;
     if (input?.notifyContact === true && conversation.id && conversation.channel === 'whatsapp') {
-        const sent = await WhatsAppService.sendTeamReply(organizationId, conversation.id, userId, bookingMessage(result.slot, result.timeZone));
+        const sent = await WhatsAppService.sendTeamReply(organizationId, conversation.id, userId, bookingMessage(result.slot, result.timeZone) + (result.paymentNote ? `\n\n${result.paymentNote}` : ''));
         notified = sent.ok;
         notifyError = sent.ok ? null : sent.message;
     }

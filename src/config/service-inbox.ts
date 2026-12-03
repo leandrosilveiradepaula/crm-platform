@@ -273,3 +273,14 @@ export function latestHandoffNote(messages: readonly InboxMessage[] | undefined)
     }
     return null;
 }
+
+/**
+ * Conversations that started waiting for the reception since the last
+ * refresh. The alert they raise never carries the message or the name: a
+ * screen or a lock-screen notification can be seen by anyone nearby.
+ */
+export function newlyWaiting(previous: ReadonlySet<string>, conversations: readonly Pick<InboxConversation, 'id' | 'status' | 'handledBy' | 'assignedTo'>[], userId: string | null): string[] {
+    return conversations.filter((conversation) => matchesReceptionTab(conversation, 'waiting', userId) && !previous.has(conversation.id)).map((conversation) => conversation.id);
+}
+
+export const WAITING_ALERT_TEXT = { title: 'Uma pessoa está esperando você', body: 'Abra Conversas no CRM para responder.' } as const;
