@@ -115,18 +115,20 @@ describe('Care indicators by channel', () => {
     });
 });
 
-describe('Interest and unit from the conversation', () => {
-    it('saves only these two fields of a lead of the organization', () => {
+describe('Interest, unit and payment method from the conversation', () => {
+    it('saves only these fields of a lead of the organization', () => {
         const actions = read('src/app/(dashboard)/atendimento/actions.ts');
         const update = actions.slice(actions.indexOf('export async function updateInboxLeadDetails'));
         expect(update).toContain("requirePermission('leads:edit')");
         expect(update).toContain('LeadService.getLeadProfile(organizationId, leadId)');
         expect(update).toContain('.slice(0, 120)');
-        expect(update).toContain("hasOwnProperty.call(details, 'interest')");
-        expect(update).toContain("hasOwnProperty.call(details, 'unit')");
+        expect(update).toContain("Object.prototype.hasOwnProperty.call(details, key)");
+        expect(update).toContain("if (has('interest')) updates.interest");
+        expect(update).toContain("if (has('unit')) updates.unit");
+        expect(update).toContain('PaymentService.setLeadMethod(organizationId, leadId, details.payment_method)');
         expect(update).not.toContain('status');
         const panel = read('src/components/inbox/ContactPanel.tsx');
-        expect(panel).toContain('updateInboxLeadDetails(leadId, { [field]: value })');
+        expect(panel).toContain("updateInboxLeadDetails(leadId, { [field === 'paymentMethod' ? 'payment_method' : field]: value })");
         expect(panel).toContain('function EditableFact');
         expect(actions).toContain('unitOptions: leadInterestOptions(agent?.units ?? [])');
     });

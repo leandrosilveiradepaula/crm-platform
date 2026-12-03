@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
     CalendarCheck, CalendarClock, CheckCircle2, ExternalLink, Send, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, MoreHorizontal, Phone, Bot, CalendarX, StickyNote, UserX,
-    Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, X, XCircle,
+    Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, Wallet, X, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
@@ -286,6 +286,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         )}
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
+                        <DetailRow icon={Wallet} label="Forma de pagamento" value={lead.payment_method} />
                     </DetailSection>
 
                     {can('leads:edit') && <FlowAnswers reloadKey={lead.id} load={() => getLeadFlow(lead.id)} />}

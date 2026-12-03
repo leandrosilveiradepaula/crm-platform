@@ -3,6 +3,7 @@ import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
+import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
 import { cleanCancelReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import { SettingsService } from '@/services/SettingsService';
@@ -65,7 +66,7 @@ const view = (row: AppointmentRow): AppointmentView => ({
 });
 
 export type BookingActor = { type: 'user'; userId: string } | { type: 'agent' };
-export type BookingResult = { ok: true; appointment: AppointmentView; slot: Slot; timeZone: string; leadMoved: boolean } | { ok: false; message: string };
+export type BookingResult = { ok: true; appointment: AppointmentView; slot: Slot; timeZone: string; leadMoved: boolean; paymentNote: string | null } | { ok: false; message: string };
 
 /**
  * Agenda of an organization. The admin client bypasses RLS, so every
@@ -155,13 +156,17 @@ export class SchedulingService {
         // The booked service fills the lead's interest when nobody set one.
         await supabase.from('leads').update({ interest: slot.serviceName })
             .eq('id', input.leadId).eq('organization_id', organizationId).or('interest.is.null,interest.eq.');
+        // First appointment paid in advance (Configurações → Pagamento): it waits for payment until the deadline.
+        const paymentNote = await PaymentService.afterBooking(organizationId, appointment, input.leadId, found.settings.timeZone).catch(() => null);
+        if (paymentNote) { appointment.payment = 'pending'; }
         if (input.conversationId) {
             await supabase.from('omnichannel_messages').insert([{
                 organization_id: organizationId, conversation_id: input.conversationId, direction: 'outbound', sender_type: 'system',
-                content: appointmentLine('booked', appointment, found.settings.timeZone, provider.simulated, input.actor.type === 'agent'),
+                content: appointmentLine('booked', appointment, found.settings.timeZone, provider.simulated, input.actor.type === 'agent')
+                    + (paymentNote ? ' Aguardando pagamento antecipado.' : ''),
             }]);
         }
-        return { ok: true, appointment, slot, timeZone: found.settings.timeZone, leadMoved };
+        return { ok: true, appointment, slot, timeZone: found.settings.timeZone, leadMoved, paymentNote };
     }
 
     private static async moveLead(organizationId: string, lead: { id: string; status: string }, actor: BookingActor): Promise<boolean> {
@@ -186,7 +191,7 @@ export class SchedulingService {
         const { data, error } = await supabase.from('appointments').select(COLUMNS)
             .eq('organization_id', organizationId).eq('lead_id', leadId).order('starts_at', { ascending: false }).limit(50);
         if (error) throw new Error('Não foi possível carregar os agendamentos.');
-        return ((data || []) as AppointmentRow[]).map(view);
+        return PaymentService.decorate(organizationId, ((data || []) as AppointmentRow[]).map(view));
     }
 
     /** Every appointment of one lead with its dates, for the lead's timeline. */
@@ -228,10 +233,10 @@ export class SchedulingService {
                 names.set(lead.id, lead.contact_name?.trim() || lead.company?.trim() || 'Contato');
             }
         }
-        return rows.map((row) => ({ ...view(row), leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null }));
+        return PaymentService.decorate(organizationId, rows.map((row) => ({ ...view(row), leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null })));
     }
 
-    static async cancel(organizationId: string, appointmentId: string, reason: string | null = null): Promise<{ ok: true } | { ok: false; message: string }> {
+    static async cancel(organizationId: string, appointmentId: string, reason: string | null = null, options: { skipCharge?: boolean } = {}): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
@@ -246,14 +251,16 @@ export class SchedulingService {
         const { error } = await supabase.from('appointments').update({ status: 'cancelled', cancelled_at: now, cancel_reason: cleanCancelReason(reason), updated_at: now })
             .eq('id', appointmentId).eq('organization_id', organizationId);
         if (error) return { ok: false, message: 'Não foi possível cancelar.' };
+        // The clinic's rule: a late cancellation is charged (not for a reschedule nor a release for missing payment).
+        const charged = options.skipCharge ? false : await PaymentService.recordCancellation(organizationId, appointmentId, row.starts_at).catch(() => false);
         if (row.conversation_id) {
             const settings = await SchedulingService.settings(organizationId);
             await supabase.from('omnichannel_messages').insert([{
                 organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
-                content: appointmentLine('cancelled', view(row), settings.timeZone, true),
+                content: appointmentLine('cancelled', view(row), settings.timeZone, true) + (charged ? ' Cancelado com pouca antecedência: a consulta é cobrada pela regra da clínica.' : ''),
             }]);
         }
-        return { ok: true };
+        return { ok: true, charged };
     }
 
     /**
@@ -383,7 +390,7 @@ export class SchedulingService {
         if (!booked.ok) return booked;
         await supabase.from('appointments').update({ rescheduled_from: old.id })
             .eq('id', booked.appointment.id).eq('organization_id', organizationId);
-        const cancelled = await SchedulingService.cancel(organizationId, old.id);
+        const cancelled = await SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true });
         if (!cancelled.ok) return { ok: false, message: `O novo horário foi marcado, mas o anterior não foi cancelado: ${cancelled.message}` };
         return booked;
     }
@@ -440,7 +447,7 @@ export class SchedulingService {
                         serviceId, slotRef: typeof args.ref === 'string' ? args.ref : '', leadId, conversationId: conversation.id, actor: { type: 'agent' },
                     });
                     return result.ok
-                        ? { text: `Agendado: ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.` }
+                        ? { text: `Agendado: ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.${result.paymentNote ? ` ${result.paymentNote} Envie essas instruções à pessoa.` : ''}` }
                         : { text: result.message, isError: true };
                 }
                 return { text: 'Ferramenta desconhecida.', isError: true };
@@ -563,6 +570,31 @@ export class SchedulingService {
             }
         }
         return total;
+    }
+
+    /**
+     * First appointments still unpaid after their deadline are released:
+     * cancelled with the reason "Pagamento não confirmado" and a task for the
+     * team to call. Runs with the reminders job.
+     */
+    static async releaseUnpaid(now = Date.now()): Promise<number> {
+        let released = 0;
+        for (const row of await PaymentService.overdue(now)) {
+            const organizationId = row.organization_id;
+            const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { skipCharge: true }).catch(() => null);
+            if (!result?.ok) continue;
+            released++;
+            if (!row.lead_id) continue;
+            const supabase = createAdminClient();
+            const { data: lead } = await supabase.from('leads').select('owner_id').eq('id', row.lead_id).eq('organization_id', organizationId).maybeSingle();
+            const at = new Date(now).toISOString();
+            await supabase.from('activities').insert([{
+                title: 'Pagamento não confirmado: horário liberado, retomar contato', type: 'task', status: 'pending', priority: 'high', "dueDate": at.slice(0, 10),
+                "assignedTo": (lead as { owner_id: string | null } | null)?.owner_id ?? null, lead_id: row.lead_id,
+                organization_id: organizationId, source: 'automation', created_at: at, updated_at: at,
+            }]);
+        }
+        return released;
     }
 
     /** A short "Confirmo" after a reminder marks the next appointment as confirmed by the contact. */

@@ -4,18 +4,18 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { Bot, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, UserX } from 'lucide-react';
+import { BadgeCheck, Bot, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { markAppointmentAttendance, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import {
     AGENDA_WEEKDAY_SHORT, agendaDays, agendaItems, agendaWeekLabel, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
     type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
-import { APPOINTMENT_ATTENDANCE_LABELS, DEFAULT_SCHEDULING_SETTINGS, canMarkAttendance, formatSlotHour, type AppointmentAttendance, type SchedulingSettings } from '@/config/scheduling';
+import { APPOINTMENT_ATTENDANCE_LABELS, DEFAULT_SCHEDULING_SETTINGS, canMarkAttendance, formatSlotHour, formatSlotTime, type AppointmentAttendance, type SchedulingSettings } from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
 
 /** One colour per professional, from the person palette (same hue in both themes). */
@@ -270,6 +270,17 @@ function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
             toast.error('Não foi possível registrar agora.');
         } finally { setSaving(false); }
     };
+    const confirmPayment = async () => {
+        setSaving(true);
+        try {
+            const result = await markAppointmentPaid(appointment.id);
+            if (!result.success) { toast.error(result.error); return; }
+            toast.success('Pagamento confirmado.');
+            onChanged();
+        } catch {
+            toast.error('Não foi possível registrar agora.');
+        } finally { setSaving(false); }
+    };
     return (
         <article className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card px-2.5 py-2 shadow-[var(--shadow-card)] ${tone}`}>
             <p className="flex items-baseline justify-between gap-2 ds-type-label">
@@ -292,6 +303,22 @@ function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
                     {appointment.contactConfirmed && <span className="inline-flex items-center gap-1 text-success-readable"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />confirmou</span>}
                     {appointment.bookedBy === 'agent' && <span className="inline-flex items-center gap-1 text-muted-foreground"><Bot aria-hidden="true" className="h-3.5 w-3.5" />pelo assistente</span>}
                 </p>
+            )}
+            {appointment.status === 'confirmed' && appointment.payment === 'pending' && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ds-type-label">
+                    <span className="font-medium text-warning-readable">
+                        {`Aguardando pagamento${appointment.paymentDueAt ? ` até ${formatSlotTime(appointment.paymentDueAt, timeZone)}` : ''}`}
+                    </span>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
+                        <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
+                    </Button>
+                </div>
+            )}
+            {appointment.status === 'confirmed' && appointment.payment === 'paid' && (
+                <p className="mt-1 ds-type-label font-medium text-success-readable">Pago</p>
+            )}
+            {appointment.status === 'cancelled' && appointment.cancelCharged && (
+                <p className="mt-1 ds-type-label font-medium text-destructive">Cancelado em cima da hora: cobrado</p>
             )}
             {markable && !appointment.attendance && (
                 <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Presença de ${person}`}>

@@ -21,6 +21,8 @@ export interface Lead {
     utm_content?: string | null;
     /** Organization unit that serves the lead. */
     unit?: string | null;
+    /** How the patient pays (Configurações → Pagamento). */
+    payment_method?: string | null;
     interest?: string;
     cnpj?: string;
     ie?: string;

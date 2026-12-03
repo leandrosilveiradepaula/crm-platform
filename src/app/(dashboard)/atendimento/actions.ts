@@ -5,6 +5,7 @@ import type { Lead } from '@/types/lead';
 import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
+import { PaymentService } from '@/services/PaymentService';
 import { leadInterestOptions, leadOwnerName, leadSourceOf } from '../../../config/lead-journey';
 import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
@@ -153,6 +154,9 @@ export interface InboxLeadProfile {
     /** Choices for editing in the panel: services and units of the organization. */
     interestOptions: string[];
     unitOptions: string[];
+    /** Forma de pagamento of the patient and the clinic's options (Configurações → Agenda → Pagamento). */
+    paymentMethod: string | null;
+    paymentOptions: string[];
 }
 
 /** The side panel of a conversation: where the person came from, who owns them and what is booked. */
@@ -160,11 +164,13 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
     const { organizationId } = await requirePermission('leads:edit');
     if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
     try {
-        const [lead, members, scheduling, agent] = await Promise.all([
+        const [lead, members, scheduling, agent, payment, paymentMethod] = await Promise.all([
             LeadService.getLeadProfile(organizationId, leadId),
             LeadService.getMembers(organizationId).catch(() => []),
             SchedulingService.settings(organizationId).catch(() => null),
             SettingsService.getServiceAgentSettings(organizationId).catch(() => null),
+            PaymentService.settings(organizationId).catch(() => null),
+            PaymentService.leadMethod(organizationId, leadId).catch(() => null),
         ]);
         if (!lead) return { success: false, error: 'Ficha não encontrada.' };
         const appointments = scheduling && scheduling.provider !== 'none'
@@ -182,6 +188,8 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
                 timeZone: scheduling?.timeZone || 'America/Sao_Paulo',
                 interestOptions: leadInterestOptions(scheduling?.services ?? [], agent?.services ?? []),
                 unitOptions: leadInterestOptions(agent?.units ?? []),
+                paymentMethod,
+                paymentOptions: payment?.methods ?? [],
             },
         };
     } catch {
@@ -199,19 +207,23 @@ export async function getQuickReplies(): Promise<QuickReply[]> {
     return settings ? quickRepliesFrom(settings) : [];
 }
 
-/** The side panel edits the lead's interest and unit without opening the lead sheet. */
-export async function updateInboxLeadDetails(leadId: string, details: { interest?: string | null; unit?: string | null }): Promise<Result> {
+/** The side panel edits the lead's interest, unit and payment method without opening the lead sheet. */
+export async function updateInboxLeadDetails(leadId: string, details: { interest?: string | null; unit?: string | null; payment_method?: string | null }): Promise<Result> {
     const { userId, organizationId } = await requirePermission('leads:edit');
     if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
     const clean = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 120) : '') || null;
+    const has = (key: string) => Boolean(details) && Object.prototype.hasOwnProperty.call(details, key);
     const updates: { interest?: string | null; unit?: string | null } = {};
-    if (details && Object.prototype.hasOwnProperty.call(details, 'interest')) updates.interest = clean(details.interest);
-    if (details && Object.prototype.hasOwnProperty.call(details, 'unit')) updates.unit = clean(details.unit);
-    if (!Object.keys(updates).length) return { success: false, error: 'Nada para salvar.' };
+    if (has('interest')) updates.interest = clean(details.interest);
+    if (has('unit')) updates.unit = clean(details.unit);
+    if (!Object.keys(updates).length && !has('payment_method')) return { success: false, error: 'Nada para salvar.' };
     try {
         const lead = await LeadService.getLeadProfile(organizationId, leadId);
         if (!lead) return { success: false, error: 'Ficha não encontrada.' };
-        await LeadService.updateLead(userId, leadId, organizationId, updates as Partial<Lead>);
+        if (Object.keys(updates).length) await LeadService.updateLead(userId, leadId, organizationId, updates as Partial<Lead>);
+        if (has('payment_method') && !(await PaymentService.setLeadMethod(organizationId, leadId, details.payment_method))) {
+            return { success: false, error: 'Não foi possível salvar a forma de pagamento.' };
+        }
         return { success: true };
     } catch {
         return { success: false, error: 'Não foi possível salvar.' };

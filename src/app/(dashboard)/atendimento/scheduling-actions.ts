@@ -6,6 +6,8 @@ import { requirePermission } from '@/lib/server-authorization';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { WaitlistService } from '@/services/WaitlistService';
+import { PaymentService } from '@/services/PaymentService';
+import type { PaymentSettings } from '../../../config/payment';
 import { waitlistForTime, type WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
@@ -42,6 +44,8 @@ export interface ConversationScheduling {
     loadedAt: string;
     /** The contact's open entry on the waiting list, if any. */
     waitlist: WaitlistEntry | null;
+    /** The clinic's cancellation rule, to warn before a charged cancellation. */
+    cancellation: PaymentSettings['cancellation'];
 }
 
 type TargetConversation = { id: string | null; leadId: string | null; isSimulated: boolean; channel: string | null; lastInboundAt: string | null };
@@ -80,6 +84,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
                 canNotify: canNotifyOn(conversation),
                 loadedAt: new Date().toISOString(),
                 waitlist: conversation.leadId ? await WaitlistService.forLead(organizationId, conversation.leadId).catch(() => null) : null,
+                cancellation: (await PaymentService.settings(organizationId).catch(() => null))?.cancellation ?? { enabled: false, freeHours: 48 },
             },
         };
     } catch {
@@ -100,7 +105,7 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
 }
 
 export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean }):
-    Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null }>> {
+    Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null; paymentNote: string | null }>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
     const { organizationId, userId, conversation, settings } = ready;
@@ -122,11 +127,11 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
     revalidatePath('/atendimento');
     revalidatePath('/leads');
     revalidatePath('/agenda');
-    return { success: true, data: { appointment: result.appointment, leadMoved: result.leadMoved, notified, notifyError } };
+    return { success: true, data: { appointment: result.appointment, leadMoved: result.leadMoved, notified, notifyError, paymentNote: result.paymentNote } };
 }
 
 /** Cancels one of the target's appointments and says how many people on the waiting list fit the time that opened. */
-export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null): Promise<Result<{ waitlistFits: number }>> {
+export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null): Promise<Result<{ waitlistFits: number; charged: boolean }>> {
     const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
     const own = await SchedulingService.forLead(ready.organizationId, ready.conversation.leadId).catch(() => []);
@@ -135,7 +140,7 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     const result = await SchedulingService.cancel(ready.organizationId, appointmentId, cleanCancelReason(reason));
     revalidatePath('/agenda');
     if (!result.ok) return { success: false, error: result.message };
-    return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId) } };
+    return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId), charged: Boolean(result.charged) } };
 }
 
 async function fitsFor(organizationId: string, settings: Awaited<ReturnType<typeof SchedulingService.settings>>, appointment: AppointmentView, exceptLeadId: string | null): Promise<number> {

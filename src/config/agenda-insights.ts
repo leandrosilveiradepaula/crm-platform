@@ -8,7 +8,7 @@ import { agendaDays, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgend
 import { zonedParts, type SchedulingSettings } from './scheduling';
 
 export const CANCEL_REASONS = [
-    'Valor', 'Horário não serve mais', 'Imprevisto ou saúde', 'Desistiu do atendimento', 'Vai procurar outro lugar', 'Outro',
+    'Valor', 'Horário não serve mais', 'Imprevisto ou saúde', 'Desistiu do atendimento', 'Vai procurar outro lugar', 'Pagamento não confirmado', 'Outro',
 ] as const;
 export const CANCEL_REASON_UNKNOWN = 'Sem motivo informado';
 export const LOAD_DAYS = 7;

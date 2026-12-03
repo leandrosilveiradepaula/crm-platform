@@ -67,7 +67,8 @@ describe('Rescheduling', () => {
         expect(move).toContain("old.status !== 'confirmed'");
         const book = move.indexOf('SchedulingService.book(');
         const link = move.indexOf('rescheduled_from: old.id');
-        const cancel = move.indexOf('SchedulingService.cancel(organizationId, old.id)');
+        // The old time is cancelled without the late-cancellation charge: a reschedule is not a cancellation.
+        const cancel = move.indexOf('SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true })');
         expect(book).toBeGreaterThan(-1);
         expect(link).toBeGreaterThan(book);
         expect(cancel).toBeGreaterThan(link);

@@ -3,6 +3,7 @@
 import { requirePermission } from '@/lib/server-authorization';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WaitlistService } from '@/services/WaitlistService';
+import { PaymentService } from '@/services/PaymentService';
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment } from '../../../config/agenda';
 import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings } from '../../../config/scheduling';
@@ -67,4 +68,14 @@ export async function markAppointmentAttendance(appointmentId: string, attendanc
     revalidatePath('/leads');
     revalidatePath('/hoje');
     return { success: true, leadMoved: result.leadMoved };
+}
+
+/** The reception confirms the payment of an appointment waiting for it (first appointment paid in advance). */
+export async function markAppointmentPaid(appointmentId: string): Promise<{ success: true } | { success: false; error: string }> {
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
+    if (!(await PaymentService.markPaid(organizationId, appointmentId, userId))) return { success: false, error: 'Este agendamento não está aguardando pagamento.' };
+    revalidatePath('/agenda');
+    revalidatePath('/atendimento');
+    return { success: true };
 }

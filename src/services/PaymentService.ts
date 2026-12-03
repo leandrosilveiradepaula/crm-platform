@@ -1,0 +1,110 @@
+import { createAdminClient } from '@/lib/supabase/admin';
+import {
+    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
+} from '@/config/payment';
+import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
+
+type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null };
+
+/**
+ * Payment policy and the payment fields of appointments. The admin client
+ * bypasses RLS, so every statement is keyed by organization. Before the
+ * payment migration the reads return nothing and the writes are skipped, so
+ * the agenda keeps working.
+ */
+export class PaymentService {
+    static async settings(organizationId: string): Promise<PaymentSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('app_settings').select('value')
+            .eq('key', PAYMENT_SETTINGS_KEY).eq('organization_id', organizationId).maybeSingle();
+        return sanitizePaymentSettings(error || !data ? null : (data as { value: unknown }).value);
+    }
+
+    static async saveSettings(organizationId: string, input: unknown): Promise<{ success: true; value: PaymentSettings } | { success: false; error: string }> {
+        const supabase = createAdminClient();
+        const value = sanitizePaymentSettings(input);
+        const { error } = await supabase.from('app_settings').upsert({
+            key: PAYMENT_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
+        }, { onConflict: 'organization_id,key' });
+        return error ? { success: false, error: 'Não foi possível salvar o pagamento.' } : { success: true, value };
+    }
+
+    /** Adds the payment fields to appointments already loaded. */
+    static async decorate<T extends AppointmentView>(organizationId: string, items: T[]): Promise<T[]> {
+        if (!items.length) return items;
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments').select('id,payment_status,payment_due_at,cancel_charged')
+            .eq('organization_id', organizationId).in('id', items.map((item) => item.id));
+        if (error) return items;
+        const rows = new Map(((data || []) as PaymentRow[]).map((row) => [row.id, row]));
+        return items.map((item) => {
+            const row = rows.get(item.id);
+            if (!row) return item;
+            const payment = row.payment_status === 'pending' || row.payment_status === 'paid' ? row.payment_status : null;
+            return { ...item, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, cancelCharged: row.cancel_charged };
+        });
+    }
+
+    /**
+     * After a booking: the first appointment of a person waits for payment
+     * when the clinic asks for it in advance. Returns what to tell the person
+     * (instructions and deadline), or null when nothing is due now.
+     */
+    static async afterBooking(organizationId: string, appointment: Pick<AppointmentView, 'id' | 'start'>, leadId: string, timeZone: string, now = Date.now()): Promise<string | null> {
+        const settings = await PaymentService.settings(organizationId);
+        if (settings.firstVisit.mode !== 'advance') return null;
+        const supabase = createAdminClient();
+        const { data: others } = await supabase.from('appointments').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).neq('id', appointment.id).limit(1);
+        if (others?.length) return null;
+        const due = paymentDueAt(settings, appointment.start, now);
+        const { error } = await supabase.from('appointments').update({ payment_status: 'pending', payment_due_at: due, updated_at: new Date(now).toISOString() })
+            .eq('id', appointment.id).eq('organization_id', organizationId);
+        if (error) return null;
+        return `Pagamento antecipado da primeira consulta: ${settings.firstVisit.instructions} O horário fica reservado até ${formatSlotTime(due, timeZone)}; sem o pagamento, ele é liberado.`;
+    }
+
+    /** The team confirms the payment of an appointment waiting for it. */
+    static async markPaid(organizationId: string, appointmentId: string, userId: string): Promise<boolean> {
+        const supabase = createAdminClient();
+        const now = new Date().toISOString();
+        const { data, error } = await supabase.from('appointments').update({ payment_status: 'paid', paid_at: now, paid_by: userId, payment_due_at: null, updated_at: now })
+            .eq('id', appointmentId).eq('organization_id', organizationId).eq('payment_status', 'pending').select('id');
+        return !error && Boolean(data?.length);
+    }
+
+    /** Records whether a cancellation made now is charged by the clinic's rule; returns it. */
+    static async recordCancellation(organizationId: string, appointmentId: string, startsAt: string, now = Date.now()): Promise<boolean> {
+        const settings = await PaymentService.settings(organizationId);
+        const charged = cancellationCharged(settings, startsAt, now);
+        const supabase = createAdminClient();
+        await supabase.from('appointments').update({ cancel_charged: charged, ...(charged ? {} : { payment_status: null, payment_due_at: null }) })
+            .eq('id', appointmentId).eq('organization_id', organizationId);
+        return charged;
+    }
+
+    /** The patient's payment method (field on the record); null before the migration or when unset. */
+    static async leadMethod(organizationId: string, leadId: string): Promise<string | null> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('leads').select('payment_method')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || !data) return null;
+        return (data as { payment_method: string | null }).payment_method?.trim() || null;
+    }
+
+    static async setLeadMethod(organizationId: string, leadId: string, value: unknown): Promise<boolean> {
+        const method = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, PAYMENT_LIMITS.method) : '';
+        const supabase = createAdminClient();
+        const { error } = await supabase.from('leads').update({ payment_method: method || null })
+            .eq('id', leadId).eq('organization_id', organizationId);
+        return !error;
+    }
+
+    /** Appointments still waiting for payment after their deadline, across organizations. */
+    static async overdue(now = Date.now()): Promise<{ id: string; organization_id: string; lead_id: string | null }[]> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments').select('id,organization_id,lead_id')
+            .eq('payment_status', 'pending').eq('status', 'confirmed').lt('payment_due_at', new Date(now).toISOString()).limit(500);
+        return error ? [] : (data || []) as { id: string; organization_id: string; lead_id: string | null }[];
+    }
+}

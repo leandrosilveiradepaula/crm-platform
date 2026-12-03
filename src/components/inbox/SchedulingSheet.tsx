@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
+import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import type { WaitlistEntry } from '@/config/waitlist';
 import { CANCEL_REASONS } from '@/config/agenda-insights';
@@ -14,6 +14,8 @@ import {
     bookSlot, cancelAppointment, getScheduling, joinWaitlist, leaveWaitlist, rescheduleSlot, searchSlots,
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
+import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
+import { cancellationCharged, cancellationRuleText } from '@/config/payment';
 import { formatSlotHour, formatSlotTime, groupSlotsByDay, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
@@ -128,6 +130,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         const leadMoved = 'leadMoved' in result.data ? Boolean(result.data.leadMoved) : false;
         toast.success(movingItem ? 'Remarcado. O horário anterior foi cancelado.' : leadMoved ? 'Agendado. A pessoa foi para Avaliação agendada.' : 'Agendado.');
         if (result.data.notifyError) toast.error(`O aviso ao contato não foi enviado: ${result.data.notifyError}`);
+        if ('paymentNote' in result.data && result.data.paymentNote) toast.info('Primeira consulta aguardando pagamento antecipado. Envie as instruções de pagamento ao contato.');
         if ('waitlistFits' in result.data) announceWaitlist(result.data.waitlistFits);
         setSelected(null); setSlots(null); setRescheduling(null);
         await reload();
@@ -141,8 +144,18 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         setConfirmCancel(null);
         setCancelReason('');
         if (!result.success) { toast.error(result.error); return; }
-        toast.success('Agendamento cancelado.');
+        toast.success(result.data.charged ? 'Agendamento cancelado. Pela regra da clínica, esta consulta é cobrada.' : 'Agendamento cancelado.');
         announceWaitlist(result.data.waitlistFits);
+        await reload();
+        onChanged({ leadMoved: false });
+    };
+
+    const markPaid = async (appointment: AppointmentView) => {
+        setBusy(true);
+        const result = await markAppointmentPaid(appointment.id);
+        setBusy(false);
+        if (!result.success) { toast.error(result.error); return; }
+        toast.success('Pagamento confirmado.');
         await reload();
         onChanged({ leadMoved: false });
     };
@@ -177,10 +190,23 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                             {item.bookedBy === 'agent' ? ' · pelo assistente' : ''}
                                             {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' ? ' · Faltou' : ''}
                                             {item.contactConfirmed ? ' · Contato confirmou' : item.reminder === 'sent' ? ' · Lembrete enviado' : item.reminder === 'failed' ? ' · Lembrete não enviado' : ''}
+                                            {item.status === 'cancelled' && item.cancelCharged ? ' · Cobrado' : ''}
                                         </p>
+                                        {item.status === 'confirmed' && item.payment && (
+                                            <p className={`mt-1 ds-type-label font-medium ${item.payment === 'paid' ? 'text-success-readable' : 'text-warning-readable'}`}>
+                                                {item.payment === 'paid' ? 'Pago' : `Aguardando pagamento${item.paymentDueAt ? ` até ${formatSlotTime(item.paymentDueAt, data.timeZone)}` : ''}`}
+                                            </p>
+                                        )}
                                         {upcoming.includes(item) && (confirmCancel === item.id ? (
                                             <div className="mt-2 flex flex-wrap items-center gap-2">
                                                 <span className="ds-type-label text-foreground">Cancelar este horário?</span>
+                                                {data.cancellation.enabled && (
+                                                    <span role="note" className={`w-full ds-type-label ${cancellationCharged(data, item.start) ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
+                                                        {cancellationCharged(data, item.start)
+                                                            ? `Faltam menos de ${data.cancellation.freeHours} horas: pela regra da clínica, esta consulta é cobrada.`
+                                                            : cancellationRuleText(data)}
+                                                    </span>
+                                                )}
                                                 <label htmlFor={`cancel-reason-${item.id}`} className="sr-only">Motivo do cancelamento</label>
                                                 <ThemeSelect id={`cancel-reason-${item.id}`} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} className="h-8 w-full sm:w-auto">
                                                     <option value="">Motivo (opcional)</option>
@@ -194,6 +220,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                 {!data.blocked && (
                                                     <Button type="button" size="sm" variant={rescheduling === item.id ? 'secondary' : 'ghost'} onClick={() => startRescheduling(item)} aria-pressed={rescheduling === item.id}>
                                                         <CalendarClock className="h-4 w-4" /> Remarcar
+                                                    </Button>
+                                                )}
+                                                {item.payment === 'pending' && (
+                                                    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void markPaid(item)}>
+                                                        <BadgeCheck className="h-4 w-4" /> Marcar pago
                                                     </Button>
                                                 )}
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(item.id)}>

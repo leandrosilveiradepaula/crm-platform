@@ -10,6 +10,8 @@ import {
 import { ChannelConnectionService } from './ChannelConnectionService';
 import { LeadService } from './LeadService';
 import { SchedulingService } from './SchedulingService';
+import { PaymentService } from './PaymentService';
+import { paymentAgentNote } from '@/config/payment';
 import { schedulingAgentNote } from '@/config/scheduling';
 import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
@@ -429,11 +431,12 @@ export class WhatsAppService {
         if (!history) return 'skipped';
 
         const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
-        const [settings, org, documents, scheduling] = await Promise.all([
+        const [settings, org, documents, scheduling, payment] = await Promise.all([
             SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic'),
             SettingsService.getOrgSettings(organizationId).catch(() => null),
             ServiceAgentDocumentService.enabledContents(organizationId),
             SchedulingService.settings(organizationId),
+            PaymentService.settings(organizationId).catch(() => null),
         ]);
         const schedulingTools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
         // The organization's Fluxo de atendimento, when one is on for this person: it adds the current step and its recording tool.
@@ -442,7 +445,8 @@ export class WhatsAppService {
         const tools = flow?.tools ?? schedulingTools;
         const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
             + '\n\n' + whatsappAgentNote(schedulingTools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) })
-            + (flow ? `\n${flow.note}` : '');
+            + (flow ? `\n${flow.note}` : '')
+            + (payment ? `\n${paymentAgentNote(payment)}` : '');
         const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {
             await WhatsAppService.handToTeam(organizationId, conversationId, `O assistente não conseguiu responder (${answer.message}) e passou a conversa para a equipe.`);
