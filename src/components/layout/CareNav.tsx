@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LogOut, Moon, Search, Sun, X } from 'lucide-react';
@@ -62,7 +63,7 @@ function UserMenu({ placement }: { placement: 'rail' | 'drawer' }) {
             <DropdownMenuTrigger aria-label={`Conta de ${name}`} title={name}
                 className={cn('focus-ring flex items-center gap-3 rounded-[var(--radius-control)] text-left hover:bg-muted',
                     placement === 'rail' ? 'justify-center p-1' : 'w-full p-2')}>
-                <Avatar className="size-9">
+                <Avatar className={placement === 'rail' ? 'size-8' : 'size-9'}>
                     <AvatarImage src={profile?.avatar_url || ''} alt="" />
                     <AvatarFallback className="bg-primary/12 font-semibold text-primary">{name.charAt(0)}</AvatarFallback>
                 </Avatar>
@@ -92,7 +93,7 @@ function ThemeButton({ withLabel }: { withLabel: boolean }) {
     return (
         <button type="button" onClick={toggleTheme} aria-label="Alternar tema claro e escuro" title="Alternar tema"
             className={cn('focus-ring relative flex items-center gap-3 rounded-[var(--radius-control)] text-muted-foreground hover:bg-muted hover:text-foreground',
-                withLabel ? 'min-h-[var(--ds-nav-target-size)] w-full px-3 ds-type-body' : 'size-10 justify-center')}>
+                withLabel ? 'min-h-[var(--ds-nav-target-size)] w-full px-3 ds-type-body' : 'size-9 justify-center')}>
             <Sun className="size-5 dark:hidden" aria-hidden="true" />
             <Moon className="hidden size-5 dark:block" aria-hidden="true" />
             {withLabel && <span>Tema claro ou escuro</span>}
@@ -111,7 +112,7 @@ interface CareNavProps {
 /**
  * Service layout navigation. On a computer it is a light, narrow rail: the
  * organization's mark on top, one icon with a short name per destination and,
- * at the bottom, search, theme and the account menu. On a phone the same
+ * at the bottom, search and theme side by side above the account menu. On a phone the same
  * destinations open as a drawer from the "Menu" button of the bottom bar.
  */
 export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMobileMenuOpen }: CareNavProps) {
@@ -124,6 +125,28 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
     const reception = usesReceptionMenu(profile?.role, receptionMenu, professionalOnly);
     const activeHref = activeNavHref(navigation, pathname);
     const close = () => setIsMobileMenuOpen(false);
+    // On short screens the rail list may still not fit: it scrolls without a
+    // visible bar (which would squeeze the names) and fades at the edge that
+    // has more items, so nothing looks cut off by the search and theme buttons.
+    const navRef = useRef<HTMLElement>(null);
+    const [moreBelow, setMoreBelow] = useState(false);
+    const [moreAbove, setMoreAbove] = useState(false);
+    useEffect(() => {
+        const el = navRef.current;
+        if (!el) return;
+        const update = () => {
+            setMoreAbove(el.scrollTop > 1);
+            setMoreBelow(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+        };
+        update();
+        el.addEventListener('scroll', update, { passive: true });
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+        observer?.observe(el);
+        return () => {
+            el.removeEventListener('scroll', update);
+            observer?.disconnect();
+        };
+    }, [navigation]);
 
     return (
         <aside id="crm-sidebar" role={isMobileMenuOpen ? 'dialog' : undefined}
@@ -135,7 +158,7 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
                 'fixed inset-y-0 left-0 z-50 flex h-full flex-col border-r border-border bg-card text-foreground transition-transform duration-200 lg:static lg:w-[var(--ds-care-rail-width)] lg:translate-x-0 lg:border-r-0 lg:bg-transparent',
                 isMobileMenuOpen ? 'visible w-[var(--ds-nav-expanded-width)] max-w-full translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0',
             )}>
-            <div className="flex items-center gap-3 px-3 pb-2 pt-3 lg:justify-center lg:px-0 lg:pt-4">
+            <div className="flex items-center gap-3 px-3 pb-2 pt-3 lg:justify-center lg:px-0 lg:pb-1 lg:pt-3">
                 <Link href={navigation.home} aria-label={`${brand.name}: início`} onClick={close}
                     className="focus-ring flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-control)] lg:flex-none">
                     <span className="lg:hidden"><BrandMark brand={brand} size="drawer" /></span>
@@ -147,10 +170,12 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
             </div>
 
             {isMobileMenuOpen && <h2 className="sr-only">Menu de navegação</h2>}
-            <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto px-3 py-2 lg:px-1 lg:[scrollbar-width:thin]">
+            <nav ref={navRef} aria-label="Navegação principal" data-slot="crm-care-nav-list"
+                data-more-above={moreAbove || undefined} data-more-below={moreBelow || undefined}
+                className="min-h-0 flex-1 overflow-y-auto px-3 py-2 lg:px-1 lg:py-1">
                 {navigation.sections.map((section, index) => (
                     <div key={section.label || index}
-                        className={cn('space-y-1', index > 0 && 'mt-3 border-t border-border pt-3')}>
+                        className={cn('space-y-1 lg:space-y-0.5', index > 0 && 'mt-3 border-t border-border pt-3 lg:mt-2 lg:pt-2')}>
                         {section.label && <p className="px-3 pb-1 ds-type-label font-semibold text-muted-foreground lg:sr-only">{section.label}</p>}
                         {section.items.map((item) => {
                             const Icon = NAV_ICONS[item.icon];
@@ -160,10 +185,10 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
                                     data-slot="crm-care-nav-item"
                                     className={cn(
                                         'focus-ring group flex items-center gap-3 rounded-[var(--radius-control)] transition-colors',
-                                        'min-h-[var(--ds-nav-target-size)] px-3 ds-type-body lg:min-h-0 lg:flex-col lg:gap-1 lg:px-0 lg:py-1.5',
+                                        'min-h-[var(--ds-nav-target-size)] px-3 ds-type-body lg:min-h-0 lg:flex-col lg:gap-0.5 lg:px-0 lg:py-1',
                                         isActive ? 'font-semibold text-foreground max-lg:bg-primary/10' : 'text-muted-foreground hover:text-foreground max-lg:hover:bg-muted',
                                     )}>
-                                    <span className={cn('flex items-center justify-center rounded-[var(--radius-control)] transition-colors lg:h-8 lg:w-12',
+                                    <span data-slot="crm-care-nav-icon" className={cn('flex items-center justify-center rounded-[var(--radius-control)] transition-colors lg:h-7 lg:w-12',
                                         isActive ? 'text-primary lg:bg-primary/12' : 'lg:group-hover:bg-muted')}>
                                         <Icon className="size-5 shrink-0" aria-hidden="true" />
                                     </span>
@@ -176,14 +201,17 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
                 ))}
             </nav>
 
-            <div className="space-y-1 border-t border-border p-3 lg:flex lg:flex-col lg:items-center lg:border-t-0 lg:px-0 lg:pb-4">
-                <button type="button" onClick={() => { close(); openShellSearch(); }} aria-label="Buscar pessoa (Ctrl+K)" title="Buscar pessoa (Ctrl+K)"
-                    className="focus-ring flex min-h-[var(--ds-nav-target-size)] w-full items-center gap-3 rounded-[var(--radius-control)] px-3 ds-type-body text-muted-foreground hover:bg-muted hover:text-foreground lg:size-10 lg:min-h-0 lg:justify-center lg:px-0">
-                    <Search className="size-5" aria-hidden="true" />
-                    <span className="lg:sr-only">Buscar pessoa</span>
-                </button>
-                <span className="lg:hidden"><ThemeButton withLabel /></span>
-                <span className="hidden lg:block"><ThemeButton withLabel={false} /></span>
+            {/* Fixed footer: on a computer, search and theme share one row above the account, separated from the list by a line. */}
+            <div data-slot="crm-care-nav-footer" className="shrink-0 space-y-1 border-t border-border p-3 lg:mx-2 lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0 lg:px-0 lg:pb-3 lg:pt-2">
+                <div className="space-y-1 lg:flex lg:items-center lg:justify-center lg:gap-1 lg:space-y-0">
+                    <button type="button" onClick={() => { close(); openShellSearch(); }} aria-label="Buscar pessoa (Ctrl+K)" title="Buscar pessoa (Ctrl+K)"
+                        className="focus-ring flex min-h-[var(--ds-nav-target-size)] w-full items-center gap-3 rounded-[var(--radius-control)] px-3 ds-type-body text-muted-foreground hover:bg-muted hover:text-foreground lg:size-9 lg:min-h-0 lg:justify-center lg:px-0">
+                        <Search className="size-5" aria-hidden="true" />
+                        <span className="lg:sr-only">Buscar pessoa</span>
+                    </button>
+                    <span className="block lg:hidden"><ThemeButton withLabel /></span>
+                    <span className="hidden lg:block"><ThemeButton withLabel={false} /></span>
+                </div>
                 <span className="block lg:hidden"><UserMenu placement="drawer" /></span>
                 <span className="hidden lg:block"><UserMenu placement="rail" /></span>
             </div>
