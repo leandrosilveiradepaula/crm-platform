@@ -147,7 +147,6 @@ export const fullyMigratedModules = Object.freeze([
   'src/components/proposals/ProposalsTab.tsx',
   'src/components/proposals/ProposalRow.tsx',
   'src/components/proposals/editor/ClientLogoUpload.tsx',
-  'src/components/settings/UsersTab.tsx',
   'src/components/settings/UsersSettings.tsx',
   'src/components/settings/AuditLogTab.tsx',
   'src/components/settings/ProfileSettings.tsx',

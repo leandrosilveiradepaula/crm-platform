@@ -36,6 +36,10 @@ export async function middleware(request: NextRequest) {
     // Inject userId for BFF security layer
     requestHeaders.set('X-User-Id', session.userId)
 
+    // The dashboard layout reads the path to keep a therapist on "Minha agenda".
+    // Display routing only: the server actions enforce the same rule.
+    requestHeaders.set('X-Crm-Pathname', pathname)
+
     // Inject the Supabase JWT from cookie so Server Actions can build an authenticated client
     const accessToken = request.cookies.get('crm_access_token')?.value
     if (accessToken) {

@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import { getSession } from './session';
 import { createAdminClient } from './supabase/admin';
+import { isOwnAgendaOnlyRole } from './permission-matrix';
 
 export interface AuthorizedSessionContext {
     userId: string;
@@ -17,7 +18,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Never use JWT user_metadata, an X-User-Id supplied by a client or the old
  * organizationId cached in an Iron Session for authorization.
  */
-export async function requireSessionContext(): Promise<AuthorizedSessionContext> {
+export interface SessionContextOptions {
+    /**
+     * The request belongs to "Minha agenda" or to the shell every signed-in
+     * person needs (theme, own profile, vocabulary). Only then may a role
+     * confined to its own agenda (Terapeuta) pass.
+     */
+    allowOwnAgendaOnly?: boolean;
+}
+
+export async function requireSessionContext(options: SessionContextOptions = {}): Promise<AuthorizedSessionContext> {
     const session = await getSession();
 
     if (!session.isLoggedIn || !session.userId || !UUID.test(session.userId)) {
@@ -27,7 +37,7 @@ export async function requireSessionContext(): Promise<AuthorizedSessionContext>
     const admin = createAdminClient();
     const { data: profile, error } = await admin
         .from('profiles')
-        .select('organization_id,status')
+        .select('organization_id,status,role')
         .eq('id', session.userId)
         .maybeSingle();
 
@@ -35,6 +45,11 @@ export async function requireSessionContext(): Promise<AuthorizedSessionContext>
         typeof profile.organization_id !== 'string' ||
         !UUID.test(profile.organization_id)) {
         throw new Error('Unauthorized: Profile unavailable, inactive or without organization');
+    }
+    // A therapist sees only their own agenda: patients, conversations and
+    // every other screen stay closed to them on the server, not just hidden.
+    if (!options.allowOwnAgendaOnly && isOwnAgendaOnlyRole((profile as { role?: string | null }).role)) {
+        throw new Error('Forbidden: this profile only opens its own agenda');
     }
 
     return {

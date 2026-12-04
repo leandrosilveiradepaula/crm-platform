@@ -12,6 +12,7 @@ import { brandInitials, type WorkspaceLayout } from '@/config/workspace';
 import { OPEN_SEARCH_EVENT } from './CareNav';
 import type { ShellBrand } from './Sidebar';
 import { cn } from '@/lib/utils';
+import { useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
 
 interface HeaderProps {
     /** The care layout searches people and hides the sales assistant. */
@@ -27,8 +28,11 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
     const { profile } = useAuth();
     const [isAiOpen, setIsAiOpen] = useState(false);
     const [isCommandOpen, setIsCommandOpen] = useState(false);
+    // Someone who only sees their own agenda has no people search.
+    const professionalOnly = useProfessionalOnly();
 
     useEffect(() => {
+        if (professionalOnly) return;
         const onGlobalKeyDown = (event: KeyboardEvent) => {
             if (!isMobileMenuOpen && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
                 event.preventDefault();
@@ -42,7 +46,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
             window.removeEventListener('keydown', onGlobalKeyDown);
             window.removeEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
         };
-    }, [isMobileMenuOpen]);
+    }, [isMobileMenuOpen, professionalOnly]);
     
     const care = layout === 'care';
     const firstName = profile?.full_name?.split(' ')[0] || 'Usuário';
@@ -63,15 +67,17 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
                     <span className={cn('truncate ds-type-body font-semibold text-foreground', brand?.logoUrl && 'sr-only')}>{brand?.name}</span>
                 </span>
                 <span className="flex items-center gap-1">
-                    <Button variant="ghost" size="icon" aria-label="Buscar pessoa" onClick={() => setIsCommandOpen(true)}>
-                        <Search className="h-5 w-5" />
-                    </Button>
+                    {!professionalOnly && (
+                        <Button variant="ghost" size="icon" aria-label="Buscar pessoa" onClick={() => setIsCommandOpen(true)}>
+                            <Search className="h-5 w-5" />
+                        </Button>
+                    )}
                     <Button variant="ghost" size="icon" onClick={toggleTheme} title="Alternar Tema" aria-label="Alternar tema">
                         <Sun className="h-5 w-5 dark:hidden" aria-hidden="true" />
                         <Moon className="hidden h-5 w-5 dark:block" aria-hidden="true" />
                     </Button>
                 </span>
-                <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />
+                {!professionalOnly && <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />}
             </header>
         );
     }

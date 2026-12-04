@@ -21,7 +21,7 @@ async function audit(organizationId: string, userId: string, action: string, det
 }
 
 export async function getLeadSessionNotes(leadId: string): Promise<{ allowed: false } | { allowed: true; notes: SessionNoteView[] } | { allowed: true; error: string }> {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true });
     if (!isId(leadId)) return { allowed: false };
     const access = await SessionNoteService.access(organizationId, userId).catch(() => ({ kind: 'none' as const }));
     if (access.kind === 'none') return { allowed: false };
@@ -35,7 +35,7 @@ export async function getLeadSessionNotes(leadId: string): Promise<{ allowed: fa
 }
 
 export async function getSessionNoteAudio(noteId: string): Promise<{ url: string } | { error: string }> {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true });
     if (!isId(noteId)) return { error: 'Anotação inválida.' };
     const access = await SessionNoteService.access(organizationId, userId).catch(() => ({ kind: 'none' as const }));
     try {

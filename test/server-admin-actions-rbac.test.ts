@@ -29,7 +29,6 @@ vi.mock('@/services/LeadInactivityService', () => ({ LeadInactivityService: {} }
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}));
 
 import * as settings from '../src/app/(dashboard)/settings/actions';
-import * as users from '../src/app/(dashboard)/settings/users-actions';
 import * as integrations from '../src/app/(dashboard)/integrations/actions';
 import * as apiKeys from '../src/app/(dashboard)/integrations/apikey-actions';
 import * as webhooks from '../src/app/(dashboard)/integrations/webhook-actions';
@@ -49,8 +48,10 @@ const directWrites: Array<[string,()=>Promise<unknown>]> = [
   ['saveOrgSettings',()=>settings.saveOrgSettings({name:'x'})],
   ['saveOrganizationLogo',()=>settings.saveOrganizationLogo({dataUrl:null})],
   ['savePipelineStages',()=>settings.savePipelineStages([])],
-  ['updateUserAction alternate',()=>users.updateUserAction(ID,{role:'admin'})],
-  ['archiveUserAction alternate',()=>users.archiveUserAction(ID)],
+  ['updateTeamMember',()=>settings.updateTeamMember(ID,{role:'admin'})],
+  ['setTeamMemberActive off',()=>settings.setTeamMemberActive(ID,false)],
+  ['setTeamMemberActive on',()=>settings.setTeamMemberActive(ID,true)],
+  ['revokeInvitationAction',()=>settings.revokeInvitationAction(ID)],
   ['toggleIntegrationStatus',()=>integrations.toggleIntegrationStatus(ID,'connected')],
   ['createApiKey combined',()=>integrations.createApiKey('test')],
   ['revokeApiKey combined',()=>integrations.revokeApiKey(ID)],
@@ -66,7 +67,7 @@ const directWrites: Array<[string,()=>Promise<unknown>]> = [
 
 const directReads: Array<[string,()=>Promise<unknown>]> = [
   ['settings getUsers',()=>settings.getUsers()],
-  ['alternate getUsers',()=>users.getUsers()],
+  ['settings getTeam',()=>settings.getTeam()],
   ['integrations',()=>integrations.getIntegrations()],
   ['combined API keys',()=>integrations.getApiKeys()],
   ['dedicated API keys',()=>apiKeys.getApiKeys()],
@@ -75,11 +76,12 @@ const directReads: Array<[string,()=>Promise<unknown>]> = [
   ['audit log viewer',()=>audit.getAuditLogs()],
 ];
 
-function query(result: { data?: unknown; error?: unknown }) {
+function query(result: { data?: unknown; error?: unknown; count?: number }) {
   const chain: any = {
     select: vi.fn(() => chain),
     update: vi.fn(() => chain),
     eq: vi.fn(() => chain),
+    neq: vi.fn(() => chain),
     maybeSingle: vi.fn(async () => result),
     then: (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve),
   };
@@ -145,7 +147,6 @@ describe('direct Server Action RBAC, not UI hiding',()=>{
   it('rejects self-archive even for a privileged caller',async ()=>{
     mocked.requireAuditedAdminAction.mockResolvedValue({userId:ID,organizationId:ORG});
     await expect(settings.archiveUserAction(ID)).rejects.toThrow('cannot archive');
-    await expect(users.archiveUserAction(ID)).rejects.toThrow('cannot archive');
     expect(mocked.createAdminClient).not.toHaveBeenCalled();
   });
 
@@ -175,82 +176,98 @@ describe('direct Server Action RBAC, not UI hiding',()=>{
   });
 });
 
-describe('tenant-scoped user mutation receipts', () => {
+describe('tenant-scoped team mutations (Equipe)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocked.requireAuditedAdminAction.mockResolvedValue({ userId: OTHER_ID, organizationId: ORG });
   });
 
-  it.each(['missing target', 'cross-tenant target'])('fails an update with an empty receipt for a %s', async () => {
-    const update = query({ data: null, error: null });
-    mocked.createAdminClient.mockReturnValue(adminClient(update));
-
-    await expect(users.updateUserAction(ID, { role: 'admin' })).resolves.toMatchObject({ success: false });
-    expect(update.update).toHaveBeenCalledWith({ role: 'admin' });
-    expect(update.select).toHaveBeenCalledWith('id');
-    expect(update.maybeSingle).toHaveBeenCalled();
-  });
-
-  it('fails an update when its database mutation returns an error', async () => {
-    const update = query({ data: null, error: new Error('database unavailable') });
-    mocked.createAdminClient.mockReturnValue(adminClient(update));
-
-    await expect(users.updateUserAction(ID, { role: 'admin' })).resolves.toMatchObject({
-      success: false,
-      error: 'database unavailable',
-    });
-  });
-
-  it('keeps role mapping and returns success only for the requested update receipt', async () => {
-    const update = query({ data: { id: ID }, error: null });
-    mocked.createAdminClient.mockReturnValue(adminClient(update));
-
-    await expect(users.updateUserAction(ID, { roles: ['sales', 'manager'] })).resolves.toEqual({ success: true });
-    expect(update.update).toHaveBeenCalledWith({ roles: ['vendedor', 'manager'], role: 'vendedor' });
-  });
-
-  it.each(['missing target', 'cross-tenant target'])('does not transfer deals when archive target is a %s', async () => {
+  it.each(['missing target', 'cross-tenant target'])('changes nothing for a %s', async () => {
     const target = query({ data: null, error: null });
     const client = adminClient(target);
     mocked.createAdminClient.mockReturnValue(client);
 
-    await expect(users.archiveUserAction(ID, OTHER_ID)).resolves.toMatchObject({ success: false });
+    await expect(settings.updateTeamMember(ID, { role: 'admin' })).resolves.toMatchObject({ success: false });
+    expect(target.eq).toHaveBeenCalledWith('organization_id', ORG);
+    expect(target.update).not.toHaveBeenCalled();
     expect(client.from).toHaveBeenCalledTimes(1);
-    expect(client.from).toHaveBeenCalledWith('profiles');
+  });
+
+  it('refuses fields the screen never sends (status, organization, e-mail) before any query', async () => {
+    mocked.createAdminClient.mockReturnValue(adminClient());
+    for (const bad of [{ status: 'active' }, { organization_id: ORG }, { email: 'x@example.invalid' }, { role: 'owner' }]) {
+      await expect(settings.updateTeamMember(ID, bad as Parameters<typeof settings.updateTeamMember>[1])).resolves.toMatchObject({ success: false });
+    }
+    expect(mocked.createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it('stores the seller / reception role as vendedor, in role and roles, keyed by organization', async () => {
+    const target = query({ data: { id: ID, role: 'support', status: 'active' }, error: null });
+    const admins = query({ count: 1, error: null });
+    const update = query({ data: { id: ID }, error: null });
+    mocked.createAdminClient.mockReturnValue(adminClient(target, admins, update));
+
+    await expect(settings.updateTeamMember(ID, { role: 'sales', name: ' Ana ' })).resolves.toEqual({ success: true });
+    expect(update.update).toHaveBeenCalledWith(expect.objectContaining({ role: 'vendedor', roles: ['vendedor'], full_name: 'Ana' }));
+    expect(update.eq).toHaveBeenCalledWith('organization_id', ORG);
+  });
+
+  it('never removes the last active administrator', async () => {
+    const target = query({ data: { id: ID, role: 'admin', status: 'active' }, error: null });
+    const admins = query({ count: 0, error: null });
+    const update = query({ data: { id: ID }, error: null });
+    mocked.createAdminClient.mockReturnValue(adminClient(target, admins, update));
+
+    await expect(settings.updateTeamMember(ID, { role: 'therapist' })).resolves.toMatchObject({ success: false });
+    expect(update.update).not.toHaveBeenCalled();
+  });
+
+  it('does not let anyone change their own role', async () => {
+    mocked.requireAuditedAdminAction.mockResolvedValue({ userId: ID, organizationId: ORG });
+    const target = query({ data: { id: ID, role: 'admin', status: 'active' }, error: null });
+    mocked.createAdminClient.mockReturnValue(adminClient(target));
+
+    await expect(settings.updateTeamMember(ID, { role: 'manager' })).resolves.toMatchObject({ success: false });
     expect(target.update).not.toHaveBeenCalled();
   });
 
-  it('fails archive when target lookup reports a database error without transferring deals', async () => {
-    const target = query({ data: null, error: new Error('database unavailable') });
-    const client = adminClient(target);
+  it('does not transfer deals to someone outside the organization', async () => {
+    const target = query({ data: { id: ID, role: 'vendedor', status: 'active' }, error: null });
+    const admins = query({ count: 1, error: null });
+    const owner = query({ data: null, error: null });
+    const client = adminClient(target, admins, owner);
     mocked.createAdminClient.mockReturnValue(client);
 
-    await expect(users.archiveUserAction(ID, OTHER_ID)).resolves.toMatchObject({
-      success: false,
-      error: 'database unavailable',
-    });
-    expect(client.from).toHaveBeenCalledTimes(1);
+    await expect(settings.archiveUserAction(ID, OTHER_ID.replace('2222', '3333'))).resolves.toMatchObject({ success: false });
+    expect(owner.eq).toHaveBeenCalledWith('organization_id', ORG);
+    expect(owner.eq).toHaveBeenCalledWith('status', 'active');
+    expect(client.from).not.toHaveBeenCalledWith('deals');
   });
 
-  it('preserves a legitimate transfer and archive only when both target receipts are valid', async () => {
-    const target = query({ data: { id: ID }, error: null });
-    const owner = query({ data: { id: OTHER_ID }, error: null });
+  it('transfers then turns the access off, and turns it back on, with receipts', async () => {
+    const third = '33333333-3333-4333-8333-333333333333';
+    const target = query({ data: { id: ID, role: 'vendedor', status: 'active' }, error: null });
+    const admins = query({ count: 1, error: null });
+    const owner = query({ data: { id: third }, error: null });
     const transfer = query({ error: null });
     const archive = query({ data: { id: ID }, error: null });
-    mocked.createAdminClient.mockReturnValue(adminClient(target, owner, transfer, archive));
+    mocked.createAdminClient.mockReturnValue(adminClient(target, admins, owner, transfer, archive));
 
-    await expect(users.archiveUserAction(ID, OTHER_ID)).resolves.toEqual({ success: true });
-    expect(transfer.update).toHaveBeenCalledWith({ owner_id: OTHER_ID });
-    expect(archive.update).toHaveBeenCalledWith({ status: 'inactive' });
-    expect(archive.select).toHaveBeenCalledWith('id');
+    await expect(settings.setTeamMemberActive(ID, false, third)).resolves.toEqual({ success: true });
+    expect(transfer.update).toHaveBeenCalledWith({ owner_id: third });
+    expect(archive.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'inactive' }));
+
+    const again = query({ data: { id: ID, role: 'vendedor', status: 'inactive' }, error: null });
+    const reactivate = query({ data: { id: ID }, error: null });
+    mocked.createAdminClient.mockReturnValue(adminClient(again, reactivate));
+    await expect(settings.setTeamMemberActive(ID, true)).resolves.toEqual({ success: true });
+    expect(reactivate.update).toHaveBeenCalledWith(expect.objectContaining({ status: 'active' }));
   });
 
-  it('fails archive when the final archive mutation has no target receipt', async () => {
-    const target = query({ data: { id: ID }, error: null });
-    const archive = query({ data: null, error: null });
-    mocked.createAdminClient.mockReturnValue(adminClient(target, archive));
-
-    await expect(users.archiveUserAction(ID)).resolves.toMatchObject({ success: false });
-    expect(archive.update).toHaveBeenCalledWith({ status: 'inactive' });
+  it('refuses to deactivate oneself', async () => {
+    mocked.requireAuditedAdminAction.mockResolvedValue({ userId: ID, organizationId: ORG });
+    mocked.createAdminClient.mockReturnValue(adminClient());
+    await expect(settings.setTeamMemberActive(ID, false)).resolves.toMatchObject({ success: false });
+    expect(mocked.createAdminClient).not.toHaveBeenCalled();
   });
 });

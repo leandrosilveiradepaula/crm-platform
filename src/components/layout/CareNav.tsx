@@ -177,11 +177,14 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
             </nav>
 
             <div className="space-y-1 border-t border-border p-3 lg:flex lg:flex-col lg:items-center lg:border-t-0 lg:px-0 lg:pb-4">
+                {/* Someone who only sees their own agenda does not search the clinic's patients. */}
+                {!professionalOnly && (
                 <button type="button" onClick={() => { close(); openShellSearch(); }} aria-label="Buscar pessoa (Ctrl+K)" title="Buscar pessoa (Ctrl+K)"
                     className="focus-ring flex min-h-[var(--ds-nav-target-size)] w-full items-center gap-3 rounded-[var(--radius-control)] px-3 ds-type-body text-muted-foreground hover:bg-muted hover:text-foreground lg:size-10 lg:min-h-0 lg:justify-center lg:px-0">
                     <Search className="size-5" aria-hidden="true" />
                     <span className="lg:sr-only">Buscar pessoa</span>
                 </button>
+                )}
                 <span className="lg:hidden"><ThemeButton withLabel /></span>
                 <span className="hidden lg:block"><ThemeButton withLabel={false} /></span>
                 <span className="block lg:hidden"><UserMenu placement="drawer" /></span>

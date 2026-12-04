@@ -1,102 +1,64 @@
 import React from 'react';
-import { Shield, Briefcase, User, Headphones } from 'lucide-react';
+import { Shield, Briefcase, User, Stethoscope, Eye } from 'lucide-react';
 import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+import { teamRoles, type TeamRoleIcon, type TeamRoleTone } from '@/config/team-roles';
 
 interface RoleSelectProps {
-    value: string[];
-    onChange: (roles: string[]) => void;
+    /** Screen id of the chosen role ("sales" for reception / seller). */
+    value: string;
+    onChange: (role: string) => void;
+    disabled?: boolean;
 }
 
-export const RoleSelect: React.FC<RoleSelectProps> = ({ value, onChange }) => {
-    // In the service layout the front-desk role is the reception (same permissions).
+const ICONS: Record<TeamRoleIcon, React.ComponentType<{ className?: string }>> = {
+    shield: Shield, briefcase: Briefcase, user: User, stethoscope: Stethoscope, eye: Eye,
+};
+
+const TONES: Record<TeamRoleTone, { icon: string; selected: string }> = {
+    info: { icon: 'text-info', selected: 'border-info bg-info/10 ring-info' },
+    primary: { icon: 'text-primary', selected: 'border-primary bg-primary/10 ring-primary' },
+    success: { icon: 'text-success-readable', selected: 'border-success bg-success/10 ring-success' },
+    accent: { icon: 'text-foreground', selected: 'border-person-3 bg-person-3/10 ring-person-3' },
+    warning: { icon: 'text-warning-readable', selected: 'border-warning bg-warning/10 ring-warning' },
+};
+
+/**
+ * One access profile per person: permissions come from a single role, so the
+ * choice is a radio group (choosing two never added permissions).
+ */
+export const RoleSelect: React.FC<RoleSelectProps> = ({ value, onChange, disabled = false }) => {
     const care = useWorkspaceLayout() === 'care';
-    const roles = [
-        {
-            id: 'admin',
-            label: 'Administrador',
-            description: 'Acesso total a todas as configurações e dados.',
-            icon: Shield,
-            color: 'text-info',
-            bg: 'bg-info/10',
-            border: 'border-info/20',
-            activeBorder: 'border-info',
-            ring: 'ring-info'
-        },
-        {
-            id: 'manager',
-            label: 'Gerente',
-            description: 'Visão geral da equipe e relatórios completos.',
-            icon: Briefcase,
-            color: 'text-primary',
-            bg: 'bg-primary/10',
-            border: 'border-primary/20',
-            activeBorder: 'border-primary',
-            ring: 'ring-primary'
-        },
-        {
-            id: 'sales',
-            label: care ? 'Recepção' : 'Vendedor',
-            description: care ? 'Atende conversas, agenda e tarefas. Vê o menu simples da recepção.' : 'Acesso focado em seus próprios leads e deals.',
-            icon: User,
-            color: 'text-success-readable',
-            bg: 'bg-success/10',
-            border: 'border-success/20',
-            activeBorder: 'border-success',
-            ring: 'ring-success'
-        },
-        {
-            id: 'support',
-            label: 'Suporte',
-            description: 'Acesso para visualização de clientes e contratos.',
-            icon: Headphones,
-            color: 'text-warning-readable',
-            bg: 'bg-warning/10',
-            border: 'border-warning/20',
-            activeBorder: 'border-warning',
-            ring: 'ring-warning'
-        }
-    ];
+    const roles = teamRoles(care);
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div role="radiogroup" aria-label="Perfil de acesso" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {roles.map((role) => {
-                const isSelected = value.includes(role.id);
+                const isSelected = value === role.id;
+                const tone = TONES[role.tone];
+                const Icon = ICONS[role.icon];
                 return (
                     <button
                         key={role.id}
                         type="button"
-                        onClick={() => {
-                            if (isSelected) {
-                                onChange(value.filter(v => v !== role.id));
-                            } else {
-                                onChange([...value, role.id]);
-                            }
-                        }}
-                        className={`
-                            relative p-4 rounded-[var(--radius-panel)] border text-left transition-all duration-200 group
-                            ${isSelected
-                                ? `${role.activeBorder} ${role.bg} ring-1 ${role.ring}`
-                                : 'border-border bg-card hover:border-foreground/20 hover:bg-muted/50'
-                            }
-                        `}
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={disabled}
+                        onClick={() => onChange(role.id)}
+                        className={`group relative rounded-[var(--radius-panel)] border p-4 text-left transition-all duration-200 focus-ring disabled:cursor-not-allowed disabled:opacity-60 ${isSelected
+                            ? `${tone.selected} ring-1`
+                            : 'border-border bg-card hover:border-foreground/20 hover:bg-muted/50'}`}
                     >
                         <div className="flex items-start gap-3">
-                            <div className={`p-2 rounded-[var(--radius-control)] ${isSelected ? 'bg-black/20 dark:bg-black/20' : 'bg-muted/50 group-hover:bg-muted'} transition-colors`}>
-                                <role.icon className={`h-5 w-5 ${isSelected ? role.color : 'text-muted-foreground group-hover:text-foreground'}`} />
+                            <div className={`rounded-[var(--radius-control)] p-2 transition-colors ${isSelected ? 'bg-card' : 'bg-muted/50 group-hover:bg-muted'}`}>
+                                <Icon className={`h-5 w-5 ${isSelected ? tone.icon : 'text-muted-foreground group-hover:text-foreground'}`} />
                             </div>
                             <div>
-                                <div className={`font-bold text-body-ui ${isSelected ? 'text-foreground' : 'text-muted-foreground'}`}>
-                                    {role.label}
-                                </div>
-                                <div className={`text-metadata-ui mt-1 leading-relaxed ${isSelected ? 'text-foreground/80' : 'text-muted-foreground/80'}`}>
+                                <div className="text-body-ui font-bold text-foreground">{role.label}</div>
+                                <div className={`mt-1 text-metadata-ui leading-relaxed ${isSelected ? 'text-foreground/80' : 'text-muted-foreground'}`}>
                                     {role.description}
                                 </div>
                             </div>
                         </div>
-
-                        {isSelected && (
-                            <div className={`absolute top-2 right-2 w-2 h-2 rounded-full ${role.color.replace('text-', 'bg-')}`} />
-                        )}
                     </button>
                 );
             })}

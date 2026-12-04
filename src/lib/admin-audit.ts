@@ -8,6 +8,8 @@ const ADMIN_EVENT_PERMISSIONS = {
   'users.update': 'settings:manage_users',
   'users.archive': 'settings:manage_users',
   'users.invite': 'settings:manage_users',
+  'users.invite_revoke': 'settings:manage_users',
+  'users.reactivate': 'settings:manage_users',
   'organization.save': 'settings:manage_organization',
   'vocabulary.save': 'settings:manage_organization',
   'workspace.save': 'settings:manage_organization',
