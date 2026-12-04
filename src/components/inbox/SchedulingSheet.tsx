@@ -79,7 +79,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
             setLoadedAt(Date.parse(result.data.loadedAt));
             const moving = rescheduleId ? result.data.appointments.find((item) => item.id === rescheduleId) : null;
             const sameService = moving ? result.data.services.find((service) => service.name === moving.serviceName)?.id : undefined;
-            setServiceId((current) => sameService || (result.data.services.some((service) => service.id === current) ? current : result.data.services[0]?.id || ''));
+            // Opens on what the triage chose: service, and the professional when only one fits.
+            const triage = result.data.suggestion;
+            const triageService = !moving ? triage?.serviceId ?? undefined : undefined;
+            setServiceId((current) => sameService || triageService || (result.data.services.some((service) => service.id === current) ? current : result.data.services[0]?.id || ''));
+            if (!moving && triage?.professionalIds.length === 1) setProfessionalId(triage.professionalIds[0]);
         });
         return () => { alive = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the target changes
@@ -89,16 +93,32 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const upcoming = useMemo(() => (data?.appointments || []).filter((item) => item.status === 'confirmed' && Date.parse(item.end) > loadedAt)
         .sort((a, b) => a.start.localeCompare(b.start)), [data, loadedAt]);
     const past = useMemo(() => (data?.appointments || []).filter((item) => !upcoming.includes(item)).slice(0, 5), [data, upcoming]);
-    const groups = useMemo(() => (slots && data ? groupSlotsByDay(slots, data.timeZone) : []), [slots, data]);
+    /** Triage chose several professionals: offer only their times when none was picked. */
+    const triageProfessionals = useMemo(() => data?.suggestion?.professionalIds ?? [], [data]);
+    const fitting = useMemo(() => (slots && !professionalId && triageProfessionals.length > 1
+        ? slots.filter((slot) => triageProfessionals.includes(slot.professionalId))
+        : slots), [slots, professionalId, triageProfessionals]);
+    const [showAll, setShowAll] = useState(false);
+    const NEXT_SLOTS = 6;
+    const shown = useMemo(() => (fitting ? (showAll ? fitting : fitting.slice(0, NEXT_SLOTS)) : null), [fitting, showAll]);
+    const groups = useMemo(() => (shown && data ? groupSlotsByDay(shown, data.timeZone) : []), [shown, data]);
 
     const search = async () => {
         if (!serviceId || searching) return;
-        setSearching(true); setSelected(null);
+        setSearching(true); setSelected(null); setShowAll(false);
         const result = await searchSlots(target, serviceId, professionalId || null);
         setSearching(false);
         if (result.success) setSlots(result.data);
         else { setSlots(null); toast.error(result.error); }
     };
+
+    // The next free times show by themselves: no "search" click needed.
+    useEffect(() => {
+        if (!data || data.blocked || !serviceId) return;
+        const timer = window.setTimeout(() => void search(), 0);
+        return () => window.clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- search when the choice changes
+    }, [Boolean(data), data?.blocked, serviceId, professionalId]);
 
     const reload = async () => {
         const result = await getScheduling(target);
@@ -274,10 +294,16 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                 </label>
                             </div>
                             <Button type="button" variant="outline" onClick={search} disabled={!serviceId || searching}>
-                                {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Ver horários livres
+                                {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} {searching ? 'Buscando horários...' : 'Atualizar horários'}
                             </Button>
 
-                            {slots && slots.length === 0 && <p className="ds-type-label text-muted-foreground">Nenhum horário livre no período da agenda.</p>}
+                            {data.suggestion && !movingItem && (
+                                <p data-qa-region="scheduling-triage" className="rounded-[var(--radius-control)] bg-info-subtle px-3 py-2 ds-type-label text-foreground">
+                                    Serviço e profissional já vêm da triagem. Se precisar, troque acima.
+                                </p>
+                            )}
+                            {fitting && fitting.length === 0 && <p className="ds-type-label text-muted-foreground">Nenhum horário livre no período da agenda.</p>}
+                            {fitting && fitting.length > 0 && <p className="ds-type-body font-semibold text-foreground">{showAll ? 'Todos os horários livres' : 'Próximos horários livres'}</p>}
                             {groups.length > 0 && (
                                 <div role="radiogroup" aria-label="Horários livres" className="space-y-3">
                                     {groups.map((group) => (
@@ -293,7 +319,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                             role="radio"
                                                             aria-checked={active}
                                                             onClick={() => setSelected(slot)}
-                                                            className={`focus-ring min-h-10 rounded-[var(--radius-control)] border px-3 py-1.5 text-left ds-type-label transition-colors ${active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted'}`}
+                                                            className={`focus-ring min-h-12 rounded-[var(--radius-control)] border px-3 py-2 text-left ds-type-body transition-colors ${active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted'}`}
                                                         >
                                                             <span className="font-semibold">{formatSlotHour(slot.start, data.timeZone)}</span>
                                                             {!professionalId && <span className={active ? '' : 'text-muted-foreground'}> · {slot.professionalName}</span>}
@@ -304,6 +330,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                         </div>
                                     ))}
                                 </div>
+                            )}
+                            {fitting && fitting.length > NEXT_SLOTS && (
+                                <Button type="button" variant="ghost" onClick={() => setShowAll((value) => !value)}>
+                                    {showAll ? 'Mostrar só os próximos' : `Ver mais horários (${fitting.length - NEXT_SLOTS})`}
+                                </Button>
                             )}
                         </section>
                     )}

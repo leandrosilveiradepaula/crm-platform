@@ -118,6 +118,26 @@ export class ActivityService {
         }));
     }
 
+    /** Pending tasks due on or before a day (YYYY-MM-DD), with the lead's name, for "Fazer agora". */
+    static async dueTasks(organizationId: string, day: string, limit = 20): Promise<Array<{ id: string; title: string; leadId: string | null; leadName: string | null; dueDate: string | null; priority: string | null }>> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('activities').select('id,title,lead_id,"dueDate",priority')
+            .eq('organization_id', organizationId).eq('status', 'pending').lte('dueDate', day)
+            .order('dueDate', { ascending: true }).limit(limit);
+        if (error) throw new Error('Não foi possível carregar as tarefas.');
+        const rows = (data || []) as unknown as { id: string; title: string | null; lead_id: string | null; dueDate: string | null; priority: string | null }[];
+        const leadIds = Array.from(new Set(rows.map((row) => row.lead_id).filter(Boolean))) as string[];
+        const names = new Map<string, string>();
+        if (leadIds.length) {
+            const { data: leads } = await supabase.from('leads').select('id,contact_name,company').eq('organization_id', organizationId).in('id', leadIds);
+            for (const lead of (leads || []) as { id: string; contact_name: string | null; company: string | null }[]) names.set(lead.id, lead.contact_name?.trim() || lead.company?.trim() || 'Contato');
+        }
+        return rows.map((row) => ({
+            id: row.id, title: row.title?.trim() || 'Tarefa', leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null,
+            dueDate: row.dueDate ? String(row.dueDate).slice(0, 10) : null, priority: row.priority,
+        }));
+    }
+
     static async createActivity(userId: string, organizationId: string, activity: Partial<Activity>) {
         const supabase = createAdminClient();
 

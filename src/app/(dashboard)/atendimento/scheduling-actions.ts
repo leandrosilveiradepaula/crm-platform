@@ -3,12 +3,14 @@
 import { cleanCancelReason } from '@/config/agenda-insights';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
+import { WaitlistOfferService } from '@/services/WaitlistOfferService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
+import { ServiceFlowService } from '@/services/ServiceFlowService';
 import type { PaymentSettings } from '../../../config/payment';
-import { waitlistForTime, type WaitlistEntry } from '../../../config/waitlist';
+import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
     SCHEDULING_PROVIDER_LABELS, bookingMessage, rescheduleMessage,
@@ -46,6 +48,8 @@ export interface ConversationScheduling {
     waitlist: WaitlistEntry | null;
     /** The clinic's cancellation rule, to warn before a charged cancellation. */
     cancellation: PaymentSettings['cancellation'];
+    /** What the triage (Fluxos) already decided: the sheet opens on it. */
+    suggestion: { serviceId: string | null; professionalIds: string[] } | null;
 }
 
 type TargetConversation = { id: string | null; leadId: string | null; isSimulated: boolean; channel: string | null; lastInboundAt: string | null };
@@ -66,6 +70,17 @@ async function context(target: SchedulingTarget) {
 const notFound = (target: SchedulingTarget) => target && 'leadId' in target ? 'Lead não encontrado.' : 'Conversa não encontrada.';
 const canNotifyOn = (conversation: TargetConversation) => Boolean(conversation.id) && conversation.channel === 'whatsapp' && isInsideCustomerWindow(conversation.lastInboundAt);
 
+/** Service and professionals the triage chose, kept only when they still exist in the agenda. */
+async function triageSuggestion(organizationId: string, conversation: TargetConversation, settings: Awaited<ReturnType<typeof SchedulingService.settings>>) {
+    const state = conversation.id
+        ? await ServiceFlowService.readState(organizationId, conversation.id)
+        : conversation.leadId ? await ServiceFlowService.answersForLead(organizationId, conversation.leadId) : null;
+    if (!state) return null;
+    const serviceId = state.serviceId && settings.services.some((service) => service.id === state.serviceId) ? state.serviceId : null;
+    const professionalIds = (state.professionalIds || []).filter((id) => settings.professionals.some((professional) => professional.id === id));
+    return serviceId || professionalIds.length ? { serviceId, professionalIds } : null;
+}
+
 export async function getScheduling(target: SchedulingTarget): Promise<Result<ConversationScheduling>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
@@ -85,6 +100,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
                 loadedAt: new Date().toISOString(),
                 waitlist: conversation.leadId ? await WaitlistService.forLead(organizationId, conversation.leadId).catch(() => null) : null,
                 cancellation: (await PaymentService.settings(organizationId).catch(() => null))?.cancellation ?? { enabled: false, freeHours: 48 },
+                suggestion: await triageSuggestion(organizationId, conversation, settings).catch(() => null),
             },
         };
     } catch {
@@ -120,7 +136,7 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
     let notified = false;
     let notifyError: string | null = null;
     if (input?.notifyContact === true && conversation.id && conversation.channel === 'whatsapp') {
-        const sent = await WhatsAppService.sendTeamReply(organizationId, conversation.id, userId, bookingMessage(result.slot, result.timeZone));
+        const sent = await WhatsAppService.sendTeamReply(organizationId, conversation.id, userId, bookingMessage(result.slot, result.timeZone) + (result.paymentNote ? `\n\n${result.paymentNote}` : ''));
         notified = sent.ok;
         notifyError = sent.ok ? null : sent.message;
     }
@@ -143,11 +159,9 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId), charged: Boolean(result.charged) } };
 }
 
+/** How many people of the waiting list fit the freed time; the first one gets an offer task for the team. */
 async function fitsFor(organizationId: string, settings: Awaited<ReturnType<typeof SchedulingService.settings>>, appointment: AppointmentView, exceptLeadId: string | null): Promise<number> {
-    if (!appointment.professionalId || Date.parse(appointment.start) <= Date.now()) return 0;
-    const entries = await WaitlistService.list(organizationId).catch(() => []);
-    return waitlistForTime(entries.filter((entry) => entry.leadId !== exceptLeadId),
-        { professionalId: appointment.professionalId, start: appointment.start, end: appointment.end }, settings).length;
+    return WaitlistOfferService.offerFreedTime(organizationId, settings, appointment, exceptLeadId);
 }
 
 /** Puts the target's lead on the waiting list, optionally for one service and one professional. */

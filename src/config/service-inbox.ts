@@ -98,6 +98,37 @@ export function matchesInboxListTab(conversation: Pick<InboxConversation, 'unrea
     return true;
 }
 
+/**
+ * Reception view of the inbox: three big tabs instead of the boxes, queues and
+ * list tabs. "Esperando você" is what the front desk must answer now: open
+ * conversations the assistant handed over that nobody else took.
+ */
+export const RECEPTION_INBOX_TABS = ['waiting', 'agent', 'all'] as const;
+export type ReceptionInboxTab = typeof RECEPTION_INBOX_TABS[number];
+export const RECEPTION_INBOX_TAB_LABELS: Record<ReceptionInboxTab, string> = { waiting: 'Esperando você', agent: 'Com a IA', all: 'Todas' };
+
+export function matchesReceptionTab(conversation: Pick<InboxConversation, 'status' | 'handledBy' | 'assignedTo'>, tab: ReceptionInboxTab, userId: string | null): boolean {
+    if (conversation.status === 'closed') return false;
+    if (tab === 'agent') return conversation.handledBy === 'agent';
+    if (tab === 'waiting') return conversation.handledBy === 'human' && (!conversation.assignedTo || conversation.assignedTo === userId);
+    return true;
+}
+
+/** Everyday words for the reception view (the full view keeps its labels). */
+export const RECEPTION_INBOX_WORDS = {
+    agent: 'IA',
+    takeOver: 'Eu atendo',
+    handBack: 'Devolver para a IA',
+    release: 'Deixar para outra pessoa',
+    askTeam: 'Pedir ajuda',
+    close: 'Finalizar conversa',
+    reopen: 'Reabrir',
+    card: 'Ver ficha',
+    schedule: 'Agendar',
+    note: 'Recado para a equipe',
+    noteLabel: 'Recado para a equipe (o paciente não vê)',
+} as const;
+
 export function isInboxView(value: unknown): value is InboxView {
     return typeof value === 'string' && (INBOX_VIEWS as readonly string[]).includes(value);
 }
@@ -242,3 +273,14 @@ export function latestHandoffNote(messages: readonly InboxMessage[] | undefined)
     }
     return null;
 }
+
+/**
+ * Conversations that started waiting for the reception since the last
+ * refresh. The alert they raise never carries the message or the name: a
+ * screen or a lock-screen notification can be seen by anyone nearby.
+ */
+export function newlyWaiting(previous: ReadonlySet<string>, conversations: readonly Pick<InboxConversation, 'id' | 'status' | 'handledBy' | 'assignedTo'>[], userId: string | null): string[] {
+    return conversations.filter((conversation) => matchesReceptionTab(conversation, 'waiting', userId) && !previous.has(conversation.id)).map((conversation) => conversation.id);
+}
+
+export const WAITING_ALERT_TEXT = { title: 'Uma pessoa está esperando você', body: 'Abra Conversas no CRM para responder.' } as const;

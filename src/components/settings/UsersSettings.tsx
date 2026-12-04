@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 import { useAuth } from '@/hooks/useAuth';
 import { getUsers, updateUserRole, archiveUserAction } from '@/app/(dashboard)/settings/actions';
 import { InviteUserModal } from './InviteUserModal';
@@ -41,6 +42,8 @@ const ROLE_COLORS: Record<string, string> = {
 };
 
 export function UsersSettings() {
+    const care = useWorkspaceLayout() === 'care';
+    const roleLabel = (role: string) => (care && (role === 'sales' || role === 'vendedor') ? 'Recepção' : ROLE_LABELS[role] || role);
     const [users, setUsers] = useState<UserRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -156,7 +159,7 @@ export function UsersSettings() {
                                                 <div className="flex flex-wrap gap-1.5 mt-0.5">
                                                     {(user.roles && user.roles.length > 0 ? user.roles : [user.role]).map((role, idx) => (
                                                         <Badge key={idx} className={`text-metadata-ui border font-black tracking-normal px-2 py-0.5 rounded-[var(--radius-control)] ${ROLE_COLORS[role] || ROLE_COLORS.sales}`}>
-                                                            {ROLE_LABELS[role] || role}
+                                                            {roleLabel(role)}
                                                         </Badge>
                                                     ))}
                                                     {user.status === 'inactive' && (

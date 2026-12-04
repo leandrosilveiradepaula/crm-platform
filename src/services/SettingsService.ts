@@ -132,7 +132,8 @@ export class SettingsService {
 
     static async saveWorkspaceSettings(organizationId: string, settings: unknown) {
         const supabase = createAdminClient();
-        const value = sanitizeWorkspaceSettings(settings);
+        // Fields the caller did not send keep their stored value.
+        const value = { ...(await SettingsService.getWorkspaceSettings(organizationId)), ...sanitizeWorkspaceSettings(settings) };
         const { error } = await supabase
             .from('app_settings')
             .upsert({

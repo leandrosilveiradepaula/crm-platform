@@ -1,5 +1,6 @@
 import React from 'react';
 import { Shield, Briefcase, User, Headphones } from 'lucide-react';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 
 interface RoleSelectProps {
     value: string[];
@@ -7,6 +8,8 @@ interface RoleSelectProps {
 }
 
 export const RoleSelect: React.FC<RoleSelectProps> = ({ value, onChange }) => {
+    // In the service layout the front-desk role is the reception (same permissions).
+    const care = useWorkspaceLayout() === 'care';
     const roles = [
         {
             id: 'admin',
@@ -32,8 +35,8 @@ export const RoleSelect: React.FC<RoleSelectProps> = ({ value, onChange }) => {
         },
         {
             id: 'sales',
-            label: 'Vendedor',
-            description: 'Acesso focado em seus próprios leads e deals.',
+            label: care ? 'Recepção' : 'Vendedor',
+            description: care ? 'Atende conversas, agenda e tarefas. Vê o menu simples da recepção.' : 'Acesso focado em seus próprios leads e deals.',
             icon: User,
             color: 'text-success-readable',
             bg: 'bg-success/10',

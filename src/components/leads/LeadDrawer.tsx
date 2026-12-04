@@ -10,6 +10,7 @@ import { Lead, LeadTask } from '@/types/lead';
 import { getLeadFlow } from '@/app/(dashboard)/atendimento/actions';
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
 import { SessionNotes } from './SessionNotes';
+import { LeadNextStep } from './LeadNextStep';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { LeadMember } from '@/config/lead-journey';
@@ -232,6 +233,8 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                             {company && <><span aria-hidden="true">·</span><span>{company}</span></>}
                         </SheetDescription>
                     </div>
+
+                    {can('leads:edit') && <LeadNextStep leadId={lead.id} stageKind={leadStageKind(funnel, stageKey)} onSchedule={() => setScheduling(true)} version={scheduling ? 1 : 0} />}
 
                     <div className="grid gap-4 rounded-[var(--radius-panel)] border border-border p-3 sm:grid-cols-2" data-qa-region="lead-qualifiers">
                         <div className="space-y-2">

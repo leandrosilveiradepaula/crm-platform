@@ -21,7 +21,7 @@ describe('workspace settings', () => {
     it('infers the service layout from a health-care funnel until the organization chooses', () => {
         expect(defaultLayoutFor('psychology_clinic')).toBe('care');
         expect(defaultLayoutFor('generic')).toBe('sales');
-        expect(resolveWorkspace(null, 'psychology_clinic')).toEqual({ layout: 'care', color: DEFAULT_BRAND_COLOR, layoutChosen: false });
+        expect(resolveWorkspace(null, 'psychology_clinic')).toEqual({ layout: 'care', color: DEFAULT_BRAND_COLOR, layoutChosen: false, receptionMenu: true });
         expect(resolveWorkspace({ layout: 'sales' }, 'psychology_clinic')).toMatchObject({ layout: 'sales', layoutChosen: true });
     });
 

@@ -9,7 +9,7 @@ import type { ShellBrand } from './Sidebar';
 import type { WorkspaceLayout } from '@/config/workspace';
 import { WorkspaceLayoutProvider } from '@/components/providers/WorkspaceLayoutProvider';
 
-export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' } }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand }) {
+export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, receptionMenu = true }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand; receptionMenu?: boolean }) {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const care = layout === 'care';
@@ -62,11 +62,11 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
     }, [isMobileMenuOpen]);
 
     return (
-        <WorkspaceLayoutProvider layout={layout}>
+        <WorkspaceLayoutProvider layout={layout} receptionMenu={receptionMenu}>
         <div data-slot="crm-dashboard-shell" data-layout={layout}
             className={`flex h-dvh overflow-hidden transition-colors ${care ? 'bg-[var(--ds-care-canvas)]' : 'bg-surface-subtle'}`}>
             {care ? (
-                <CareNav brand={brand} isMobileMenuOpen={isMobileMenuOpen} setIsMobileMenuOpen={setIsMobileMenuOpen} />
+                <CareNav brand={brand} receptionMenu={receptionMenu} isMobileMenuOpen={isMobileMenuOpen} setIsMobileMenuOpen={setIsMobileMenuOpen} />
             ) : (
                 <Sidebar
                     layout={layout}
@@ -102,7 +102,7 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
                     className={`flex-1 overflow-auto px-3 pb-24 sm:px-4 lg:px-6 lg:pb-6 w-full ${care ? 'ds-care-sheet lg:rounded-[var(--ds-care-sheet-radius)] lg:border lg:border-border lg:shadow-[var(--shadow-panel)]' : ''}`}>
                     <div className="app-content">{children}</div>
                 </div>
-                <MobileTabBar layout={layout} isMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />
+                <MobileTabBar layout={layout} receptionMenu={receptionMenu} isMenuOpen={isMobileMenuOpen} onMenuClick={() => setIsMobileMenuOpen(true)} />
             </main>
         </div>
         </WorkspaceLayoutProvider>

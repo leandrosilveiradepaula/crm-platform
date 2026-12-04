@@ -1,6 +1,7 @@
 'use server';
 
 import { Lead, LeadTask } from '@/types/lead';
+import type { AppointmentView } from '../../../config/scheduling';
 import { leadInterestOptions, type LeadEvent, type LeadMember } from '../../../config/lead-journey';
 import { computeCareByChannel, computeLeadJourneyReport, isLeadReportPeriod, leadReportCutoff, type LeadJourneyReport, type LeadReportPeriod } from '../../../config/lead-journey-report';
 import { revalidatePath } from 'next/cache';
@@ -395,4 +396,16 @@ export async function searchPeople(query: string): Promise<PersonSearchResult[]>
     if (term.length < 2) return [];
     const digits = term.replace(/\D/g, '');
     return LeadService.searchPeople(organizationId, term, digits.length >= 4 ? digits : null);
+}
+
+/** What "Próximo passo" on the record needs: appointments, open tasks and the agenda's time zone. */
+export async function getLeadNextStepData(leadId: string): Promise<{ appointments: AppointmentView[]; tasks: LeadTask[]; timeZone: string } | null> {
+    if (!isId(leadId)) return null;
+    const { organizationId } = await requirePermission('leads:edit');
+    const [settings, appointments, tasks] = await Promise.all([
+        SchedulingService.settings(organizationId),
+        SchedulingService.forLead(organizationId, leadId).catch(() => []),
+        LeadService.getLeadTasks(organizationId, leadId).catch(() => []),
+    ]);
+    return { appointments, tasks: tasks.filter((task) => task.status === 'pending' || task.status === 'in_progress'), timeZone: settings.timeZone };
 }

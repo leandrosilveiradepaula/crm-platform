@@ -224,3 +224,58 @@ export function greetingFor(hour: number): string {
     if (hour >= 12 && hour < 18) return 'Boa tarde';
     return 'Boa noite';
 }
+
+// ── "Fazer agora" (reception) ───────────────────────────────────────────────
+
+/** A pending task due today or earlier, for the reception's list. */
+export interface TodayTask {
+    id: string;
+    title: string;
+    leadId: string | null;
+    leadName: string | null;
+    dueDate: string | null;
+    priority: string | null;
+}
+
+export type DoNowItem =
+    | { kind: 'reply'; key: string; label: string; detail: string; late: boolean; conversationId: string }
+    | { kind: 'task'; key: string; label: string; detail: string; late: boolean; leadId: string | null }
+    | { kind: 'reminders'; key: string; label: string; detail: string; late: false; count: number }
+    | { kind: 'rebook'; key: string; label: string; detail: string; late: false; leadId: string; leadName: string };
+
+export const DO_NOW_LIMIT = 12;
+
+/**
+ * One list for the reception, in the order to work: people waiting (late
+ * first), today's tasks (overdue first), tomorrow's reminders still to send,
+ * then people who missed and have no new time. Every line starts with the
+ * verb of what to do. Nothing is hidden elsewhere: the full panels stay
+ * below.
+ */
+export function doNowList(input: {
+    waiting: readonly WaitingConversation[] | null;
+    tasks: readonly TodayTask[] | null;
+    tomorrow: readonly Pick<TomorrowAppointment, 'state'>[] | null;
+    noShows: readonly PendingNoShow[] | null;
+    today: string;
+    waitingLabel: (minutes: number) => string;
+}): DoNowItem[] {
+    const items: DoNowItem[] = [];
+    const waiting = [...(input.waiting ?? [])].sort((a, b) => Number(b.late) - Number(a.late) || b.minutes - a.minutes);
+    for (const item of waiting) {
+        items.push({ kind: 'reply', key: `reply-${item.id}`, label: `Responder ${item.contactName}`, detail: `Esperando há ${input.waitingLabel(item.minutes)}${item.lastMessage ? `: ${item.lastMessage}` : ''}`, late: item.late, conversationId: item.id });
+    }
+    const tasks = [...(input.tasks ?? [])].sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
+    for (const task of tasks) {
+        const overdue = Boolean(task.dueDate && task.dueDate < input.today);
+        items.push({ kind: 'task', key: `task-${task.id}`, label: task.title, detail: [task.leadName, overdue ? 'atrasada' : 'para hoje'].filter(Boolean).join(' · '), late: overdue, leadId: task.leadId });
+    }
+    const pendingReminders = (input.tomorrow ?? []).filter((item) => item.state === 'pending').length;
+    if (pendingReminders) {
+        items.push({ kind: 'reminders', key: 'reminders', label: 'Enviar lembretes de amanhã', detail: pendingReminders === 1 ? '1 pessoa ainda sem lembrete' : `${pendingReminders} pessoas ainda sem lembrete`, late: false, count: pendingReminders });
+    }
+    for (const item of input.noShows ?? []) {
+        items.push({ kind: 'rebook', key: `rebook-${item.appointmentId}`, label: `Remarcar ${item.leadName}`, detail: `Faltou · ${item.serviceName} com ${item.professionalName}`, late: false, leadId: item.leadId, leadName: item.leadName });
+    }
+    return items.slice(0, DO_NOW_LIMIT);
+}
