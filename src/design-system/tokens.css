@@ -290,7 +290,7 @@
   /* Shared shell and operating workspace geometry. */
   --ds-nav-rail-width: 4.5rem;
   /* Service layout: narrow light rail, canvas behind one rounded content sheet. */
-  --ds-care-rail-width: 6.25rem; /* fits "Configurações" even with the rail scrollbar */
+  --ds-care-rail-width: 6.25rem; /* fits "Configurações" under the icon */
   --ds-care-sheet-radius: 1rem;
   --ds-care-canvas: var(--surface-subtle);
   --ds-nav-expanded-width: 15.5rem;
@@ -961,6 +961,28 @@
 /* Names under the rail icons: small, but at least 11px. */
 @media (min-width: 1024px) {
   .ds-care-nav-label { font-size: var(--ds-type-care-nav-label-size, max(11px, 0.72rem)); line-height: 1.25; }
+}
+/* Service rail list: no visible scrollbar (it squeezed the names and looked like
+   the footer buttons were on top of the last items). When the list is taller
+   than the screen it still scrolls, and a soft fade marks the side with more. */
+@media (min-width: 1024px) {
+  [data-slot="crm-care-nav-list"] { scrollbar-width: none; }
+  [data-slot="crm-care-nav-list"]::-webkit-scrollbar { display: none; }
+  [data-slot="crm-care-nav-list"][data-more-below] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+  }
+  [data-slot="crm-care-nav-list"][data-more-above] {
+    mask-image: linear-gradient(to top, #000 calc(100% - 2rem), transparent);
+  }
+  [data-slot="crm-care-nav-list"][data-more-above][data-more-below] {
+    mask-image: linear-gradient(to bottom, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
+  }
+}
+/* Very short computer screens (browser window under ~740px tall): tighter rows so the full menu fits. */
+@media (min-width: 1024px) and (max-height: 740px) {
+  [data-slot="crm-care-nav-item"] { padding-block: 0.125rem; }
+  [data-slot="crm-care-nav-icon"] { height: 1.5rem; }
+  #crm-sidebar[data-layout="care"] [data-slot="crm-brand-logo"] { height: 2.5rem; }
 }
 /* Care layout has no top bar on a computer: the inbox fills the sheet. */
 @media (min-width: 1024px) {
