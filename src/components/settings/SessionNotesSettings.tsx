@@ -99,8 +99,8 @@ export function SessionNotesSettings({ canManage }: { canManage: boolean }) {
             <fieldset className="space-y-2 border-t border-border pt-4">
                 <legend className="ds-type-body font-medium text-foreground">Usuário de cada profissional</legend>
                 <p className="text-metadata-ui text-muted-foreground">
-                    O profissional lê as próprias anotações quando você liga o cadastro dele ao seu usuário no CRM.
-                    Sem essa ligação, só quem está marcado acima e os administradores leem.
+                    Ligue o cadastro de cada profissional ao usuário dele no CRM. Com isso ele abre a Minha agenda com os próprios pacientes
+                    e lê as próprias anotações. Sem essa ligação, só quem está marcado acima e os administradores leem.
                 </p>
                 {professionals.length ? (
                     <ul className="grid gap-3 sm:grid-cols-2">

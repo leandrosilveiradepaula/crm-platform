@@ -4,18 +4,21 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { BadgeCheck, Bot, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, UserX } from 'lucide-react';
+import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import {
     AGENDA_WEEKDAY_SHORT, agendaDays, agendaItems, agendaWeekLabel, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
     type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
-import { APPOINTMENT_ATTENDANCE_LABELS, DEFAULT_SCHEDULING_SETTINGS, canMarkAttendance, formatSlotHour, formatSlotTime, type AppointmentAttendance, type SchedulingSettings } from '@/config/scheduling';
+import {
+    APPOINTMENT_ATTENDANCE_LABELS, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn,
+    type AppointmentAttendance, type SchedulingSettings, type WeeklySeries,
+} from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
 
 /** One colour per professional, from the person palette (same hue in both themes). */
@@ -87,9 +90,18 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
     return (
         <>
             <PageHeader title="Agenda" description={`${label} · ${booked === 1 ? '1 horário marcado' : `${booked} horários marcados`}`}>
-                {navigation}
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>
+                    {navigation}
+                </div>
             </PageHeader>
 
+            {settings.provider === 'clinica_total' && (
+                <p role="note" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 ds-type-label text-muted-foreground">
+                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>A agenda oficial é o Clínica Total, que ainda não está conectado. Marque os horários lá; aqui aparecem os marcados pelo CRM. <Link href="/settings?tab=scheduling" className="font-medium underline underline-offset-4">Ver configuração</Link></span>
+                </p>
+            )}
             {settings.provider === 'simulated' && (
                 <p role="note" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle px-3 py-2 ds-type-label text-foreground">
                     <FlaskConical aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning-readable" />
@@ -137,7 +149,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                             <ol className="space-y-2">
                                 {items.map((item) => (
                                     <li key={item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`}>
-                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} onChanged={() => router.refresh()} onReschedule={setMoving} />
+                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={week.series ?? []} onChanged={() => router.refresh()} onReschedule={setMoving} />
                                     </li>
                                 ))}
                                 {items.length === 0 && (
@@ -240,16 +252,22 @@ function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
     );
 }
 
-function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
-    item: AgendaItem; timeZone: string; tone: string; now: number; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+function AgendaEntry({ item, timeZone, tone, now, series, onChanged, onReschedule }: {
+    item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
 }) {
     const [saving, setSaving] = useState(false);
+    const [confirmEnd, setConfirmEnd] = useState(false);
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free') {
+        const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
-            <div className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
+            <div title={SLOT_KIND_HELP[holes.length ? 'single_date' : 'every_week']} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>
+                <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'text-muted-foreground'}`}>
+                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
+                    {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
+                </p>
             </div>
         );
     }
@@ -270,6 +288,19 @@ function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
             onChanged();
         } catch {
             toast.error('Não foi possível registrar agora.');
+        } finally { setSaving(false); }
+    };
+    const endSeries = async () => {
+        if (!appointment.seriesId) return;
+        setSaving(true);
+        try {
+            const result = await endWeeklySeries(appointment.seriesId);
+            if (!result.success) { toast.error(result.error); return; }
+            toast.success(result.cancelled ? `Horário fixo encerrado. ${result.cancelled} ${result.cancelled === 1 ? 'data cancelada' : 'datas canceladas'}.` : 'Horário fixo encerrado.');
+            setConfirmEnd(false);
+            onChanged();
+        } catch {
+            toast.error('Não foi possível encerrar agora.');
         } finally { setSaving(false); }
     };
     const confirmPayment = async () => {
@@ -300,6 +331,18 @@ function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
                     : person}
             </p>
             <p className="ds-type-label text-muted-foreground [overflow-wrap:anywhere]">{appointment.serviceName} · {appointment.professionalName}</p>
+            {(appointment.modality || appointment.seriesId || appointment.unit) && (
+                <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label text-muted-foreground">
+                    {appointment.modality && (
+                        <span className="inline-flex items-center gap-1">
+                            {appointment.modality === 'online' ? <Video aria-hidden="true" className="h-3.5 w-3.5" /> : <Building2 aria-hidden="true" className="h-3.5 w-3.5" />}
+                            {APPOINTMENT_MODALITY_LABELS[appointment.modality]}
+                        </span>
+                    )}
+                    {appointment.unit && <span>{appointment.unit}</span>}
+                    {appointment.seriesId && <span className="inline-flex items-center gap-1"><Repeat aria-hidden="true" className="h-3.5 w-3.5" />toda semana</span>}
+                </p>
+            )}
             {(appointment.contactConfirmed || appointment.bookedBy === 'agent') && (
                 <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label">
                     {appointment.contactConfirmed && <span className="inline-flex items-center gap-1 text-success-readable"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />confirmou</span>}
@@ -341,6 +384,21 @@ function AgendaEntry({ item, timeZone, tone, now, onChanged, onReschedule }: {
                 <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2 h-7 px-2" onClick={() => onReschedule(appointment)}>
                     <CalendarClock className="h-3.5 w-3.5" /> Remarcar
                 </Button>
+            )}
+            {appointment.seriesId && appointment.status === 'confirmed' && !past && (
+                confirmEnd ? (
+                    <div className="mt-1 space-y-1 rounded-[var(--radius-control)] bg-muted/60 p-2 ds-type-label">
+                        <p className="text-foreground">Encerrar o horário fixo? As próximas datas serão canceladas e o horário fica livre toda semana.</p>
+                        <div className="flex gap-1">
+                            <Button type="button" size="sm" variant="destructive" className="h-7 px-2" disabled={saving} onClick={() => void endSeries()}>Encerrar</Button>
+                            <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => setConfirmEnd(false)}>Voltar</Button>
+                        </div>
+                    </div>
+                ) : (
+                    <button type="button" className="focus-ring mt-1 block rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" onClick={() => setConfirmEnd(true)}>
+                        Encerrar horário fixo
+                    </button>
+                )
             )}
         </article>
     );

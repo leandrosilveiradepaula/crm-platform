@@ -966,3 +966,40 @@
 @media (min-width: 1024px) {
   [data-slot="crm-dashboard-shell"][data-layout="care"] { --ds-inbox-height: calc(100dvh - 8rem); }
 }
+
+/*
+ * Agenda colours. Each situation of an appointment ("Minha agenda") has its
+ * own colour, readable in both themes. Professionals use the person palette.
+ * Pairs: a soft background and a readable ink of the same hue.
+ */
+:root {
+  --ds-agenda-booked-bg: oklch(0.94 0.04 255);
+  --ds-agenda-booked-ink: oklch(0.42 0.15 260);
+  --ds-agenda-confirmed-bg: oklch(0.94 0.045 300);
+  --ds-agenda-confirmed-ink: oklch(0.42 0.16 300);
+  --ds-agenda-attended-bg: oklch(0.94 0.06 150);
+  --ds-agenda-attended-ink: oklch(0.38 0.12 150);
+  --ds-agenda-no_show-bg: oklch(0.94 0.04 25);
+  --ds-agenda-no_show-ink: oklch(0.45 0.17 27);
+  --ds-agenda-cancelled-bg: oklch(0.94 0.005 250);
+  --ds-agenda-cancelled-ink: oklch(0.45 0.015 250);
+}
+.dark {
+  --ds-agenda-booked-bg: oklch(0.29 0.06 260);
+  --ds-agenda-booked-ink: oklch(0.86 0.08 255);
+  --ds-agenda-confirmed-bg: oklch(0.29 0.06 300);
+  --ds-agenda-confirmed-ink: oklch(0.86 0.09 300);
+  --ds-agenda-attended-bg: oklch(0.29 0.06 150);
+  --ds-agenda-attended-ink: oklch(0.86 0.1 150);
+  --ds-agenda-no_show-bg: oklch(0.3 0.07 27);
+  --ds-agenda-no_show-ink: oklch(0.86 0.09 25);
+  --ds-agenda-cancelled-bg: oklch(0.27 0.008 255);
+  --ds-agenda-cancelled-ink: oklch(0.78 0.015 250);
+}
+.ds-situation-booked { background: var(--ds-agenda-booked-bg); color: var(--ds-agenda-booked-ink); }
+.ds-situation-confirmed { background: var(--ds-agenda-confirmed-bg); color: var(--ds-agenda-confirmed-ink); }
+.ds-situation-attended { background: var(--ds-agenda-attended-bg); color: var(--ds-agenda-attended-ink); }
+.ds-situation-no_show { background: var(--ds-agenda-no_show-bg); color: var(--ds-agenda-no_show-ink); }
+.ds-situation-cancelled { background: var(--ds-agenda-cancelled-bg); color: var(--ds-agenda-cancelled-ink); }
+.ds-situation-solid-attended { background: var(--ds-agenda-attended-ink); color: var(--ds-agenda-attended-bg); }
+.ds-situation-solid-no_show { background: var(--ds-agenda-no_show-ink); color: var(--ds-agenda-no_show-bg); }

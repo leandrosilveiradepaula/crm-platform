@@ -10,3 +10,13 @@ Applicable only to the private `crm-platform` repository. Read `CLAUDE.md`, `MEM
 - Keep tests and lockfile; adapt obsolete workflow branch guards, never weaken assertions. Certify the exact candidate with real application/browser results and inspect screenshots. Document known limitations.
 - No automatic merge, production deploy, infrastructure provisioning with cost, real integration calls, original repository writes, or access to original databases.
 - Parallel research may be read-only; coordinate all edits with one integration owner. Avoid micro-PRs. Report concrete blockers with instructions, no repetitive requests for routine approval.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

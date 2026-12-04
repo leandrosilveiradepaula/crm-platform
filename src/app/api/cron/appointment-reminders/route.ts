@@ -19,12 +19,14 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     }
     try {
+        // Fixed weekly times keep their next weeks booked (before reminders, so new dates get theirs).
+        const weekly = await SchedulingService.extendAllSeries().catch(() => 0);
         const reminders = await SchedulingService.sendAllReminders();
         // First appointments not paid in time are released on the same run.
         const released = await SchedulingService.releaseUnpaid().catch(() => 0);
         // Audio notes nobody said the patient of for days are discarded with their file.
         const staleNotes = await SessionNoteService.discardStale().catch(() => 0);
-        return NextResponse.json({ ...reminders, released, staleNotes });
+        return NextResponse.json({ ...reminders, released, staleNotes, weekly });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

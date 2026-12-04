@@ -6,7 +6,7 @@ import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment } from '../../../config/agenda';
-import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings } from '../../../config/scheduling';
+import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings, type WeeklySeries } from '../../../config/scheduling';
 import { revalidatePath } from 'next/cache';
 
 export interface AgendaWeek {
@@ -17,6 +17,8 @@ export interface AgendaWeek {
     appointments: AgendaAppointment[] | null;
     /** Everyone on the waiting list; null when it did not load. */
     waitlist: WaitlistEntry[] | null;
+    /** Fixed weekly times still running: a free time inside one is a one-off hole. */
+    series: WeeklySeries[];
 }
 
 /**
@@ -34,13 +36,29 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         ? []
         : await SchedulingService.between(organizationId, range.from, range.to).catch(() => null);
     const waitlist = settings.provider === 'none' ? [] : await WaitlistService.list(organizationId).catch(() => null);
+    const series = settings.provider === 'none' ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
     return {
         weekStart,
         serverNow: new Date(now).toISOString(),
         settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals },
         appointments,
         waitlist,
+        series,
     };
+}
+
+/**
+ * Ends a fixed weekly time from today on: the next dates are cancelled
+ * (no charge) and the time is free every week again. Needs `leads:edit`.
+ */
+export async function endWeeklySeries(seriesId: string): Promise<{ success: true; cancelled: number } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (typeof seriesId !== 'string' || !/^[0-9a-f-]{36}$/i.test(seriesId)) return { success: false, error: 'Horário fixo não encontrado.' };
+    const result = await SchedulingService.endSeries(organizationId, seriesId);
+    if (!result.ok) return { success: false, error: result.message };
+    revalidatePath('/agenda');
+    revalidatePath('/minha-agenda');
+    return { success: true, cancelled: result.cancelled };
 }
 
 /** Takes someone off the waiting list from the Agenda. */

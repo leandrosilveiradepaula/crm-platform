@@ -13,8 +13,8 @@ import type { PaymentSettings } from '../../../config/payment';
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
-    SCHEDULING_PROVIDER_LABELS, bookingMessage, rescheduleMessage,
-    type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot,
+    SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, rescheduleMessage, weeklyLabel, weeklyOf,
+    type AppointmentModality, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
 /**
@@ -48,6 +48,8 @@ export interface ConversationScheduling {
     waitlist: WaitlistEntry | null;
     /** The clinic's cancellation rule, to warn before a charged cancellation. */
     cancellation: PaymentSettings['cancellation'];
+    /** The agenda keeps fixed weekly times (only the agendas kept in the CRM). */
+    weeklyAllowed: boolean;
     /** What the triage (Fluxos) already decided: the sheet opens on it. */
     suggestion: { serviceId: string | null; professionalIds: string[] } | null;
 }
@@ -100,6 +102,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
                 loadedAt: new Date().toISOString(),
                 waitlist: conversation.leadId ? await WaitlistService.forLead(organizationId, conversation.leadId).catch(() => null) : null,
                 cancellation: (await PaymentService.settings(organizationId).catch(() => null))?.cancellation ?? { enabled: false, freeHours: 48 },
+                weeklyAllowed: agendaIsLocal(settings.provider),
                 suggestion: await triageSuggestion(organizationId, conversation, settings).catch(() => null),
             },
         };
@@ -120,19 +123,25 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
     return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
 }
 
-export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean }):
-    Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null; paymentNote: string | null }>> {
+export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean; weekly?: boolean; modality?: AppointmentModality | null }):
+    Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null; paymentNote: string | null; weekly: string | null; skippedWeeks: string[] }>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
     const { organizationId, userId, conversation, settings } = ready;
     const blocked = SchedulingService.blockedReason(settings, conversation);
     if (blocked || !conversation.leadId) return { success: false, error: blocked || 'Esta conversa não tem lead ligado.' };
-    const result = await SchedulingService.book(organizationId, {
+    const booking = {
         serviceId: typeof input?.serviceId === 'string' ? input.serviceId : '',
         slotRef: typeof input?.slotRef === 'string' ? input.slotRef : '',
-        leadId: conversation.leadId, conversationId: conversation.id, actor: { type: 'user', userId },
-    });
+        leadId: conversation.leadId, conversationId: conversation.id, actor: { type: 'user' as const, userId },
+        modality: isAppointmentModality(input?.modality) ? input.modality : null,
+    };
+    const result = input?.weekly === true
+        ? await SchedulingService.bookWeekly(organizationId, booking)
+        : await SchedulingService.book(organizationId, booking);
     if (!result.ok) return { success: false, error: result.message };
+    const weekly = 'seriesId' in result && result.seriesId ? weeklyLabel(weeklyOf(result.slot.start, settings.timeZone)) : null;
+    const skippedWeeks: string[] = 'skipped' in result && Array.isArray(result.skipped) ? result.skipped as string[] : [];
     let notified = false;
     let notifyError: string | null = null;
     if (input?.notifyContact === true && conversation.id && conversation.channel === 'whatsapp') {
@@ -143,7 +152,7 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
     revalidatePath('/atendimento');
     revalidatePath('/leads');
     revalidatePath('/agenda');
-    return { success: true, data: { appointment: result.appointment, leadMoved: result.leadMoved, notified, notifyError, paymentNote: result.paymentNote } };
+    return { success: true, data: { appointment: result.appointment, leadMoved: result.leadMoved, notified, notifyError, paymentNote: result.paymentNote, weekly, skippedWeeks } };
 }
 
 /** Cancels one of the target's appointments and says how many people on the waiting list fit the time that opened. */

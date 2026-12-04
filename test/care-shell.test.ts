@@ -20,7 +20,7 @@ describe('Service (care) layout shell', () => {
         expect(nav).toContain("aria-current={isActive ? 'page' : undefined}");
         expect(nav).toContain('id="crm-sidebar"');
         expect(nav).toContain('data-slot="crm-mobile-menu-close"');
-        expect(nav).toContain('careNavigationFor(profile?.role, receptionMenu)');
+        expect(nav).toContain('careNavigationFor(profile?.role, receptionMenu, professionalOnly)');
         // Search, theme and sign-out stay reachable without the desktop header.
         expect(nav).toContain('Buscar pessoa');
         expect(nav).toContain('Sair do sistema');

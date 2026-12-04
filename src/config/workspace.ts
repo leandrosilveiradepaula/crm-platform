@@ -162,6 +162,7 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/agenda', label: 'Agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
         { href: '/atendimento/equipe', label: 'Equipe', icon: 'team-chat' },
+        { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
     ] },
     { label: 'Gestão', items: [
         { href: '/leads/indicadores', label: 'Indicadores', icon: 'indicators' },
@@ -215,13 +216,29 @@ export function isReceptionRole(role: string | null | undefined): boolean {
     return typeof role === 'string' && (RECEPTION_ROLES as readonly string[]).includes(role);
 }
 
-/** Whether this person gets the short reception menu in the service layout. */
-export function usesReceptionMenu(role: string | null | undefined, receptionMenu: boolean): boolean {
-    return receptionMenu && isReceptionRole(role);
+/**
+ * Menu of a psychologist (or any professional of the Agenda) who only sees
+ * patients: their own day, nothing else. Given to users linked to a
+ * professional whose role does not run the agenda (no `leads:edit`).
+ */
+const PROFESSIONAL_SECTIONS: readonly NavSection[] = [
+    { items: [CARE_SECTIONS[0].items.find((item) => item.href === '/minha-agenda')!] },
+];
+
+export const PROFESSIONAL_NAVIGATION: WorkspaceNavigation = Object.freeze({
+    home: '/minha-agenda',
+    sections: PROFESSIONAL_SECTIONS,
+    tabs: [PROFESSIONAL_SECTIONS[0].items[0]],
+});
+
+/** Whether this person gets the short reception menu in the service layout. A professional-only user never does. */
+export function usesReceptionMenu(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): boolean {
+    return !professionalOnly && receptionMenu && isReceptionRole(role);
 }
 
 /** Navigation of the service layout for one person. */
-export function careNavigationFor(role: string | null | undefined, receptionMenu: boolean): WorkspaceNavigation {
+export function careNavigationFor(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): WorkspaceNavigation {
+    if (professionalOnly) return PROFESSIONAL_NAVIGATION;
     return usesReceptionMenu(role, receptionMenu) ? RECEPTION_NAVIGATION : WORKSPACE_NAVIGATION.care;
 }
 

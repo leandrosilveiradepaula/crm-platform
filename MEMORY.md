@@ -68,6 +68,10 @@ Bloco seguinte (aprovado 01/12/2026): "Enviar WhatsApp" na ficha com modelo apro
 
 Pedido aprovado pelo proprietário ("Começa"): o profissional manda áudio no WhatsApp da clínica depois do atendimento; o CRM guarda o áudio (bucket privado `session-audio`), transcreve com a chave OpenAI de Agente IA → Conexão (`gpt-transcribe`, alternativa `gpt-4o-transcribe`) e salva na ficha (`session_notes`, migration `20261213000000`). Paciente pelo nome falado ou pela agenda do dia do profissional; na dúvida pergunta no WhatsApp (número, nome, 0 descarta; CORRIGIR em 6 h). Leitura: administradores, usuários marcados em Configurações → Agenda → Anotações de atendimento e o próprio profissional (telefone do usuário = WhatsApp do cadastro); cada leitura auditada. Teste pelo simulador em Configurações → Canais (WhatsApp oficial ainda não conectado). Detalhes e limites em `docs/verticals/SESSION_NOTES.md`.
 
+## 03/12/2026 — agenda oficial, Minha agenda e horário fixo (Claude Code)
+
+Pedido do proprietário: integrar o Clínica Total (agenda atual dos psicólogos, com os dias contados) e, em paralelo, agenda própria simples e colorida; uma chave troca a fonte. `scheduling.provider` ganhou `crm` e `clinica_total` (este recusa até haver API; sem documentação pública, pedida pelo proprietário ao suporte). Tela `/minha-agenda` por vínculo profissional → usuário. Horário fixo semanal em `appointment_series` (vagas "só nesta data" x "livre toda semana", também para a IA). Migration `20261215000000_platform_agenda_source` (aplicar no crm-homologacao depois do merge). Pendências: integração real do Clínica Total, menu enxuto para quem só é profissional (hoje vê o menu da clínica). Detalhes em `docs/verticals/PSYCHOLOGY_CLINIC.md`.
+
 ## Next action
 
 Complete the single authorized block in `docs/codex/CURRENT_TASK.md`. Update this memory with verified new repository SHA, actual outcomes and unresolved limitations.

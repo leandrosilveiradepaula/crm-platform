@@ -6,15 +6,21 @@ import { useAuth } from '@/hooks/useAuth';
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayout>('sales');
 const ReceptionMenuContext = createContext<boolean>(true);
+const ProfessionalOnlyContext = createContext<boolean>(false);
 
 /** The organization's shell layout, for screens shared by both layouts. */
-export function WorkspaceLayoutProvider({ layout, receptionMenu = true, children }: { layout: WorkspaceLayout; receptionMenu?: boolean; children: React.ReactNode }) {
+export function WorkspaceLayoutProvider({ layout, receptionMenu = true, professionalOnly = false, children }: { layout: WorkspaceLayout; receptionMenu?: boolean; professionalOnly?: boolean; children: React.ReactNode }) {
     return (
         <WorkspaceLayoutContext.Provider value={layout}>
-            <ReceptionMenuContext.Provider value={receptionMenu}>{children}</ReceptionMenuContext.Provider>
+            <ReceptionMenuContext.Provider value={receptionMenu}>
+                <ProfessionalOnlyContext.Provider value={layout === 'care' && professionalOnly}>{children}</ProfessionalOnlyContext.Provider>
+            </ReceptionMenuContext.Provider>
         </WorkspaceLayoutContext.Provider>
     );
 }
+
+/** The signed-in user only attends patients (linked professional without `leads:edit`): the menu shows Minha agenda alone. */
+export const useProfessionalOnly = (): boolean => useContext(ProfessionalOnlyContext);
 
 export const useWorkspaceLayout = (): WorkspaceLayout => useContext(WorkspaceLayoutContext);
 
@@ -27,6 +33,7 @@ export const useWorkspaceLayout = (): WorkspaceLayout => useContext(WorkspaceLay
 export function useReceptionMode(): boolean {
     const layout = useContext(WorkspaceLayoutContext);
     const receptionMenu = useContext(ReceptionMenuContext);
+    const professionalOnly = useContext(ProfessionalOnlyContext);
     const { profile } = useAuth();
-    return layout === 'care' && usesReceptionMenu(profile?.role, receptionMenu);
+    return layout === 'care' && usesReceptionMenu(profile?.role, receptionMenu, professionalOnly);
 }

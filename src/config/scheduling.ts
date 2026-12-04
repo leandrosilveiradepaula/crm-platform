@@ -7,12 +7,42 @@
  */
 
 export const SCHEDULING_SETTINGS_KEY = 'scheduling';
-export const SCHEDULING_PROVIDERS = ['none', 'simulated'] as const;
+export const SCHEDULING_PROVIDERS = ['none', 'simulated', 'crm', 'clinica_total'] as const;
 export type SchedulingProviderId = typeof SCHEDULING_PROVIDERS[number];
 export const SCHEDULING_PROVIDER_LABELS: Readonly<Record<SchedulingProviderId, string>> = Object.freeze({
     none: 'Nenhuma',
     simulated: 'Agenda simulada (para testes)',
+    crm: 'Agenda do CRM',
+    clinica_total: 'Clínica Total',
 });
+export const SCHEDULING_PROVIDER_DESCRIPTIONS: Readonly<Record<SchedulingProviderId, string>> = Object.freeze({
+    none: 'O CRM não mostra horários nem agenda.',
+    simulated: 'Para testar: agenda só contatos do simulador, nada chega a pessoas reais.',
+    crm: 'A agenda oficial é a do próprio CRM. A equipe, o assistente e os profissionais marcam e acompanham tudo aqui.',
+    clinica_total: 'A agenda oficial é o Clínica Total. O CRM marca e consulta por lá quando a conexão estiver ativa; até lá, os pedidos ficam com a recepção.',
+});
+
+/**
+ * Agendas whose records live in the CRM's own table: the simulated one
+ * (tests) and the CRM agenda (official). An external agenda answers for its
+ * own records through its provider.
+ */
+export function agendaIsLocal(provider: SchedulingProviderId): provider is 'simulated' | 'crm' {
+    return provider === 'simulated' || provider === 'crm';
+}
+
+/** An official agenda that books real people (not off, not the test agenda). */
+export function isRealAgenda(provider: SchedulingProviderId): provider is 'crm' | 'clinica_total' {
+    return provider === 'crm' || provider === 'clinica_total';
+}
+
+/** Online or in person, per appointment; null when nobody said. */
+export const APPOINTMENT_MODALITIES = ['in_person', 'online'] as const;
+export type AppointmentModality = typeof APPOINTMENT_MODALITIES[number];
+export const APPOINTMENT_MODALITY_LABELS: Readonly<Record<AppointmentModality, string>> = Object.freeze({ in_person: 'Presencial', online: 'Online' });
+export function isAppointmentModality(value: unknown): value is AppointmentModality {
+    return typeof value === 'string' && (APPOINTMENT_MODALITIES as readonly string[]).includes(value);
+}
 
 export const SCHEDULING_LIMITS = {
     services: 20, professionals: 30, intervalsPerDay: 4, name: 80,
@@ -258,9 +288,106 @@ export interface Slot {
     serviceName: string;
     professionalId: string;
     professionalName: string;
+    /**
+     * `single_date`: the professional has a weekly patient at this time who
+     * cancelled only this date, so the hole is free just once (good for a
+     * triage). `every_week`: no weekly patient holds this time, so it can
+     * become a new fixed weekly time.
+     */
+    kind: SlotKind;
 }
 
+export type SlotKind = 'single_date' | 'every_week';
+export const SLOT_KIND_LABELS: Readonly<Record<SlotKind, string>> = Object.freeze({
+    single_date: 'Vaga só nesta data',
+    every_week: 'Livre toda semana',
+});
+export const SLOT_KIND_HELP: Readonly<Record<SlotKind, string>> = Object.freeze({
+    single_date: 'Um paciente fixo desmarcou só esta data. Boa para triagem ou consulta avulsa.',
+    every_week: 'Nenhum paciente fixo neste horário. Pode virar horário fixo de um paciente novo.',
+});
+
 export interface BusyPeriod { professionalId: string; start: string; end: string }
+
+/**
+ * A patient's fixed weekly time with a professional ("toda terça às 16h").
+ * Its dates are booked ahead as ordinary appointments; cancelling one date
+ * leaves a one-off hole, ending the series frees the time every week.
+ */
+export interface WeeklySeries {
+    id: string;
+    professionalId: string;
+    /** 0 = Sunday. */
+    weekday: number;
+    /** Local start, HH:MM. */
+    startTime: string;
+    durationMinutes: number;
+    /** First and last local dates (YYYY-MM-DD); `endsOn` null while it goes on. */
+    startsOn: string;
+    endsOn: string | null;
+}
+
+/** Weeks of a weekly series booked ahead of today. */
+export const WEEKLY_SERIES_WEEKS_AHEAD = 8;
+
+/** Whether an active series of the professional covers this local slot (same weekday, overlapping time, inside its dates). */
+export function seriesCovers(series: WeeklySeries[], slot: { professionalId: string; start: number; end: number }, timeZone: string): boolean {
+    const local = zonedParts(slot.start, timeZone);
+    const localDate = `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
+    const weekday = new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay();
+    const startMinute = local.hour * 60 + local.minute;
+    const endMinute = startMinute + Math.round((slot.end - slot.start) / 60_000);
+    return series.some((item) => {
+        if (item.professionalId !== slot.professionalId || item.weekday !== weekday) return false;
+        if (localDate < item.startsOn || (item.endsOn && localDate > item.endsOn)) return false;
+        const from = minutes(item.startTime);
+        return from < endMinute && from + item.durationMinutes > startMinute;
+    });
+}
+
+/**
+ * Start times (HH:MM) of weekly series of the professional that fall inside a
+ * free window: those are one-off holes (the fixed patient cancelled that
+ * date); the rest of the window is free every week.
+ */
+export function seriesHolesIn(series: WeeklySeries[], window: { professionalId: string; start: number; end: number }, timeZone: string): string[] {
+    const local = zonedParts(window.start, timeZone);
+    const localDate = `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}`;
+    const weekday = new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay();
+    const from = local.hour * 60 + local.minute;
+    const to = from + Math.round((window.end - window.start) / 60_000);
+    return series
+        .filter((item) => item.professionalId === window.professionalId && item.weekday === weekday
+            && localDate >= item.startsOn && (!item.endsOn || localDate <= item.endsOn)
+            && minutes(item.startTime) < to && minutes(item.startTime) + item.durationMinutes > from)
+        .map((item) => item.startTime)
+        .sort();
+}
+
+/** Local dates (YYYY-MM-DD) of a weekly series from `firstDate`, `weeks` long. */
+export function weeklyDates(firstDate: string, weeks: number): string[] {
+    const [year, month, day] = firstDate.split('-').map(Number);
+    return Array.from({ length: Math.max(0, weeks) }, (_, index) => {
+        const date = new Date(Date.UTC(year, month - 1, day + index * 7));
+        return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+    });
+}
+
+/** Weekday and local start of an instant, as a weekly series keeps them. */
+export function weeklyOf(iso: string, timeZone: string): Pick<WeeklySeries, 'weekday' | 'startTime'> {
+    const local = zonedParts(Date.parse(iso), timeZone);
+    return {
+        weekday: new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay(),
+        startTime: `${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')}`,
+    };
+}
+
+/** "Toda terça às 16:00". */
+export function weeklyLabel(item: Pick<WeeklySeries, 'weekday' | 'startTime'>): string {
+    const name = WEEKDAY_LABELS[item.weekday] ?? '';
+    const prefix = item.weekday === 0 || item.weekday === 6 ? 'Todo' : 'Toda';
+    return `${prefix} ${name.toLowerCase()} às ${item.startTime}`;
+}
 
 export const slotRef = (professionalId: string, startIso: string) => `${professionalId}@${startIso}`;
 
@@ -281,6 +408,10 @@ export function parseSlotRef(value: unknown): { professionalId: string; start: s
  */
 export function availableSlots(settings: SchedulingSettings, query: {
     serviceId: string; professionalId?: string | null; busy?: BusyPeriod[]; now?: number; limit?: number;
+    /** Active weekly series: a free slot inside one is a one-off hole. */
+    series?: WeeklySeries[];
+    /** Only slots of this kind. */
+    kind?: SlotKind | null;
 }): Slot[] {
     const service = settings.services.find((item) => item.id === query.serviceId);
     if (!service) return [];
@@ -306,10 +437,12 @@ export function availableSlots(settings: SchedulingSettings, query: {
                 for (const professional of professionals) {
                     const end = start + duration;
                     if (busy.some((item) => item.professionalId === professional.id && item.start < end && item.end > start)) continue;
+                    const kind: SlotKind = seriesCovers(query.series || [], { professionalId: professional.id, start, end }, settings.timeZone) ? 'single_date' : 'every_week';
+                    if (query.kind && query.kind !== kind) continue;
                     const startIso = new Date(start).toISOString();
                     daySlots.push({
                         ref: slotRef(professional.id, startIso), start: startIso, end: new Date(end).toISOString(),
-                        serviceId: service.id, serviceName: service.name, professionalId: professional.id, professionalName: professional.name,
+                        serviceId: service.id, serviceName: service.name, professionalId: professional.id, professionalName: professional.name, kind,
                     });
                 }
             }
@@ -366,6 +499,7 @@ export function schedulingAgentNote(settings: SchedulingSettings): string {
         'Ofereça no máximo três horários por mensagem. Antes de marcar, confirme com o contato o horário e o profissional escolhidos.',
         `Só diga que está agendado depois que ${AGENT_SCHEDULING_TOOLS.book} confirmar. Se a ferramenta falhar, avise o contato e passe para a equipe.`,
         'Remarcações, cancelamentos e casos fora destas opções: colete o pedido e passe para a equipe.',
+        'Cada horário vem marcado como "vaga só nesta data" (um paciente fixo desmarcou só aquele dia; serve para triagem ou consulta avulsa) ou "livre toda semana" (pode virar horário fixo). Para triagem prefira as vagas só nesta data. Quem quer um horário fixo toda semana: ofereça um horário livre toda semana e diga que a equipe confirma o horário fixo.',
         `Serviços:\n${services}`,
         `Profissionais:\n${professionals}`,
     ].join('\n');
@@ -374,7 +508,7 @@ export function schedulingAgentNote(settings: SchedulingSettings): string {
 export function slotsForAgent(slots: Slot[], timeZone: string): string {
     if (!slots.length) return 'Nenhum horário livre encontrado nesse período.';
     return slots.slice(0, SCHEDULING_LIMITS.agentSlots)
-        .map((slot) => `ref ${slot.ref}: ${formatSlotTime(slot.start, timeZone)}, ${slot.professionalName}, ${slot.serviceName}`).join('\n');
+        .map((slot) => `ref ${slot.ref}: ${formatSlotTime(slot.start, timeZone)}, ${slot.professionalName}, ${slot.serviceName}, ${SLOT_KIND_LABELS[slot.kind].toLowerCase()}`).join('\n');
 }
 
 // ── Appointments ────────────────────────────────────────────────────────────
@@ -396,6 +530,12 @@ export interface AppointmentView {
     contactConfirmed: boolean;
     /** Marked by the team after the start time: the person came or missed. */
     attendance: AppointmentAttendance | null;
+    /** Online or in person; null when not informed. */
+    modality?: AppointmentModality | null;
+    /** Unit where it happens (names from Agente de IA → Unidades); null when not informed. */
+    unit?: string | null;
+    /** The fixed weekly time this date belongs to, if any. */
+    seriesId?: string | null;
     /** First appointment paid in advance: waiting or paid (Configurações → Pagamento). */
     payment?: 'pending' | 'paid' | null;
     paymentDueAt?: string | null;

@@ -11,6 +11,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { activeNavHref, brandInitials, careNavigationFor, usesReceptionMenu } from '@/config/workspace';
+import { useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
 import { NAV_ICONS } from './nav-icons';
 import type { ShellBrand } from './Sidebar';
 
@@ -118,8 +119,9 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
     const { profile } = useAuth();
     // Full menu (WORKSPACE_NAVIGATION.care) for administrators and managers;
     // the reception team gets the short one unless the organization turned it off.
-    const navigation = careNavigationFor(profile?.role, receptionMenu);
-    const reception = usesReceptionMenu(profile?.role, receptionMenu);
+    const professionalOnly = useProfessionalOnly();
+    const navigation = careNavigationFor(profile?.role, receptionMenu, professionalOnly);
+    const reception = usesReceptionMenu(profile?.role, receptionMenu, professionalOnly);
     const activeHref = activeNavHref(navigation, pathname);
     const close = () => setIsMobileMenuOpen(false);
 

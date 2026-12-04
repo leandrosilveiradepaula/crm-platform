@@ -1,0 +1,208 @@
+'use client';
+
+import { useMemo, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { Building2, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2, Repeat, Undo2, Video } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
+import {
+    MY_AGENDA_SITUATION_HELP, MY_AGENDA_SITUATION_LABELS, daySummary, longDayLabel, shiftDay, shortDayLabel, situationOf,
+    type MyAgendaSituation,
+} from '@/config/my-agenda';
+import { APPOINTMENT_MODALITY_LABELS, canMarkAttendance, formatSlotHour, type AppointmentAttendance, type AppointmentModality } from '@/config/scheduling';
+
+const SITUATION_CLASS: Record<MyAgendaSituation, string> = {
+    booked: 'ds-situation-booked',
+    confirmed: 'ds-situation-confirmed',
+    attended: 'ds-situation-attended',
+    no_show: 'ds-situation-no_show',
+    cancelled: 'ds-situation-cancelled',
+};
+const SITUATION_ORDER: MyAgendaSituation[] = ['booked', 'confirmed', 'attended', 'no_show', 'cancelled'];
+const PERSON_DOT = ['bg-person-1', 'bg-person-2', 'bg-person-3', 'bg-person-4', 'bg-person-5'] as const;
+
+const dayHref = (date: string, professionalId: string | null) =>
+    `/minha-agenda?dia=${date}${professionalId ? `&profissional=${encodeURIComponent(professionalId)}` : ''}`;
+
+function ModalityIcon({ modality, className }: { modality: AppointmentModality; className?: string }) {
+    return modality === 'online'
+        ? <Video aria-hidden="true" className={className} />
+        : <Building2 aria-hidden="true" className={className} />;
+}
+
+export function MyAgendaView({ day }: { day: MyAgendaDay }) {
+    const router = useRouter();
+    const now = useMemo(() => Date.parse(day.serverNow), [day.serverNow]);
+    const appointments = useMemo(() => day.appointments ?? [], [day.appointments]);
+    const counts = useMemo(() => daySummary(appointments), [appointments]);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [, startTransition] = useTransition();
+    const professional = day.professionals.find((item) => item.id === day.professionalId) ?? null;
+    const strip = useMemo(() => Array.from({ length: 7 }, (_, index) => shiftDay(day.date, index - 3)), [day.date]);
+    const active = appointments.filter((item) => item.status === 'confirmed').length;
+
+    const run = async (key: string, action: () => Promise<{ success: true } | { success: false; error: string }>, done: string) => {
+        setBusy(key);
+        const result = await action().catch(() => ({ success: false as const, error: 'Não foi possível salvar. Tente de novo.' }));
+        setBusy(null);
+        if (!result.success) { toast.error(result.error); return; }
+        toast.success(done);
+        startTransition(() => router.refresh());
+    };
+    const attendance = (item: MyAgendaAppointment, value: AppointmentAttendance | null) =>
+        run(`${item.id}:attendance`, () => markMyAttendance(item.id, value), value === 'attended' ? 'Marcado: veio.' : value === 'no_show' ? 'Marcado: faltou.' : 'Marcação desfeita.');
+    const modality = (item: MyAgendaAppointment, value: AppointmentModality | null) =>
+        run(`${item.id}:modality`, () => setMyAppointmentModality(item.id, value), value ? `Marcado como ${APPOINTMENT_MODALITY_LABELS[value].toLowerCase()}.` : 'Modalidade apagada.');
+
+    if (!day.professionals.length) {
+        return (
+            <section className="mx-auto flex max-w-xl flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center" data-qa-region="my-agenda-empty">
+                <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><CalendarDays aria-hidden="true" className="h-6 w-6" /></span>
+                <h1 className="ds-type-section-title font-semibold text-foreground">Sua agenda ainda não está ligada</h1>
+                <p className="ds-type-body text-muted-foreground">
+                    Peça a um administrador para ligar seu usuário ao seu nome de profissional em Configurações, Agenda, Anotações de atendimento.
+                </p>
+            </section>
+        );
+    }
+
+    return (
+        <div className="mx-auto w-full max-w-2xl space-y-4" data-qa-region="my-agenda">
+            <header className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <h1 className="ds-type-page-title font-bold text-foreground">{day.isOwn ? 'Minha agenda' : 'Agenda do profissional'}</h1>
+                        <p className="ds-type-body text-muted-foreground">{longDayLabel(day.date)}</p>
+                    </div>
+                    {day.professionals.length > 1 ? (
+                        <div className="flex items-center gap-2">
+                            <span aria-hidden="true" className={`size-3 shrink-0 rounded-full ${professional ? PERSON_DOT[professional.color - 1] : 'bg-border'}`} />
+                            <label htmlFor="my-agenda-professional" className="sr-only">Profissional</label>
+                            <ThemeSelect id="my-agenda-professional" value={day.professionalId ?? ''} className="h-11 min-w-48"
+                                onChange={(event) => router.push(dayHref(day.date, event.target.value))}>
+                                {day.professionals.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </ThemeSelect>
+                        </div>
+                    ) : professional && (
+                        <span className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 ds-type-body font-semibold text-foreground">
+                            <span aria-hidden="true" className={`size-3 rounded-full ${PERSON_DOT[professional.color - 1]}`} />
+                            {professional.name}
+                        </span>
+                    )}
+                </div>
+
+                <nav aria-label="Dias" className="flex items-center gap-1">
+                    <Button asChild variant="outline" size="icon" className="shrink-0"><Link href={dayHref(shiftDay(day.date, -1), day.professionalId)} aria-label="Dia anterior"><ChevronLeft className="h-5 w-5" /></Link></Button>
+                    <ol className="flex min-w-0 flex-1 gap-1 overflow-x-auto py-1">
+                        {strip.map((date) => {
+                            const current = date === day.date;
+                            return (
+                                <li key={date} className="flex-1">
+                                    <Link href={dayHref(date, day.professionalId)} aria-current={current ? 'date' : undefined}
+                                        className={`flex min-h-11 min-w-14 flex-col items-center justify-center rounded-[var(--radius-control)] border px-2 py-1 text-metadata-ui font-semibold ${current ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+                                        <span>{shortDayLabel(date)}</span>
+                                        {date === day.today && <span className={current ? 'text-primary-foreground' : 'text-primary'}>Hoje</span>}
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                    <Button asChild variant="outline" size="icon" className="shrink-0"><Link href={dayHref(shiftDay(day.date, 1), day.professionalId)} aria-label="Próximo dia"><ChevronRight className="h-5 w-5" /></Link></Button>
+                </nav>
+                {day.date !== day.today && (
+                    <Button asChild variant="ghost" size="sm"><Link href={dayHref(day.today, day.professionalId)}>Voltar para hoje</Link></Button>
+                )}
+            </header>
+
+            {day.provider === 'clinica_total' && (
+                <p role="note" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 text-metadata-ui text-muted-foreground">
+                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                    A agenda oficial ainda é o Clínica Total. Aqui aparecem os horários marcados pelo CRM.
+                </p>
+            )}
+
+            {day.appointments === null ? (
+                <p role="status" className="rounded-[var(--radius-panel)] border border-border bg-card p-6 ds-type-body text-muted-foreground">Não foi possível carregar a agenda agora. Tente de novo em instantes.</p>
+            ) : appointments.length === 0 ? (
+                <p className="rounded-[var(--radius-panel)] border-2 border-dashed border-border p-8 text-center ds-type-body text-muted-foreground">Nenhum paciente neste dia.</p>
+            ) : (
+                <>
+                    <p className="ds-type-body text-muted-foreground" aria-live="polite">
+                        {active === 1 ? '1 atendimento' : `${active} atendimentos`}
+                        {counts.attended ? `, ${counts.attended} ${counts.attended === 1 ? 'veio' : 'vieram'}` : ''}
+                        {counts.no_show ? `, ${counts.no_show} ${counts.no_show === 1 ? 'faltou' : 'faltaram'}` : ''}
+                    </p>
+                    <ul className="space-y-3">
+                        {appointments.map((item) => {
+                            const situation = situationOf(item);
+                            const started = canMarkAttendance(item, now);
+                            const working = busy?.startsWith(item.id) ?? false;
+                            return (
+                                <li key={item.id} className={`rounded-[var(--radius-panel)] p-4 ${SITUATION_CLASS[situation]}`} data-qa-situation={situation}>
+                                    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+                                        <span className="ds-type-section-title font-bold tabular-nums">{formatSlotHour(item.start, day.timeZone)}</span>
+                                        <span className={`min-w-0 ds-type-section-title font-bold ${situation === 'cancelled' ? 'line-through opacity-70' : ''}`}>
+                                            {item.leadName ?? 'Paciente sem cadastro'}
+                                        </span>
+                                        <span className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-metadata-ui font-medium">
+                                            <span className="rounded-full bg-background/60 px-2.5 py-0.5 font-bold">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
+                                            {item.modality && (
+                                                <span className="inline-flex items-center gap-1"><ModalityIcon modality={item.modality} className="h-4 w-4" />{APPOINTMENT_MODALITY_LABELS[item.modality]}</span>
+                                            )}
+                                            {item.unit && <span>{item.unit}</span>}
+                                            {item.seriesId && <span className="inline-flex items-center gap-1"><Repeat aria-hidden="true" className="h-4 w-4" />Toda semana</span>}
+                                            <span>{item.serviceName}</span>
+                                            {item.isSimulated && <span className="italic">simulado</span>}
+                                        </span>
+                                    </div>
+
+                                    {item.status === 'confirmed' && (
+                                        <div className="mt-3 flex flex-wrap gap-2">
+                                            {item.attendance ? (
+                                                <Button type="button" variant="outline" className="min-h-11 flex-1 border-current bg-transparent" disabled={working}
+                                                    onClick={() => attendance(item, null)}>
+                                                    {busy === `${item.id}:attendance` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Desfazer
+                                                </Button>
+                                            ) : started ? (
+                                                <>
+                                                    <button type="button" disabled={working} onClick={() => attendance(item, 'attended')}
+                                                        className="ds-situation-solid-attended min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Veio</button>
+                                                    <button type="button" disabled={working} onClick={() => attendance(item, 'no_show')}
+                                                        className="ds-situation-solid-no_show min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Faltou</button>
+                                                </>
+                                            ) : null}
+                                            <div role="group" aria-label="Online ou presencial" className="flex flex-1 basis-56 gap-1 rounded-[var(--radius-control)] bg-background/60 p-1">
+                                                {(['in_person', 'online'] as const).map((value) => (
+                                                    <button key={value} type="button" disabled={working} aria-pressed={item.modality === value}
+                                                        onClick={() => modality(item, item.modality === value ? null : value)}
+                                                        className={`flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-control)] px-3 text-metadata-ui font-semibold ${item.modality === value ? 'bg-card text-foreground shadow-[var(--shadow-card)]' : 'text-current'}`}>
+                                                        <ModalityIcon modality={value} className="h-4 w-4" />{APPOINTMENT_MODALITY_LABELS[value]}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </>
+            )}
+
+            <section aria-labelledby="my-agenda-legend" className="space-y-2 pt-2">
+                <h2 id="my-agenda-legend" className="text-metadata-ui font-semibold text-muted-foreground">O que cada cor quer dizer</h2>
+                <ul className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
+                    {SITUATION_ORDER.map((situation) => (
+                        <li key={situation} className={`rounded-[var(--radius-control)] px-3 py-2 ${SITUATION_CLASS[situation]}`}>
+                            <span className="block text-metadata-ui font-bold">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
+                            <span className="block text-metadata-ui">{MY_AGENDA_SITUATION_HELP[situation]}</span>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        </div>
+    );
+}
