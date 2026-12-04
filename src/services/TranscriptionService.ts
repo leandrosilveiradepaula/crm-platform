@@ -19,15 +19,15 @@ type Fetcher = typeof fetch;
  * Patient names help the model spell them.
  */
 export class TranscriptionService {
-    static async transcribe(organizationId: string, audio: Uint8Array, mimeType: string | null, hints: string[] = [], fetcher: Fetcher = fetch): Promise<TranscriptionResult> {
+    static async transcribe(organizationId: string, audio: Uint8Array, mimeType: string | null, hints: string[] = [], fetcher: Fetcher = fetch, purpose: 'note' | 'message' = 'note'): Promise<TranscriptionResult> {
         const key = await ServiceAgentLlmService.openAiKey(organizationId);
         if ('error' in key) return { ok: false, reason: key.error === 'not_openai' ? 'not_openai' : 'no_key' };
-        const prompt = ['Anotação de um atendimento de psicologia, em português do Brasil.',
+        const prompt = [purpose === 'message' ? 'Mensagem de WhatsApp da recepção de uma clínica para uma pessoa, em português do Brasil.' : 'Anotação de um atendimento de psicologia, em português do Brasil.',
             hints.length ? `Nomes que podem aparecer: ${hints.slice(0, 30).join(', ')}.` : ''].filter(Boolean).join(' ');
         for (const model of TRANSCRIPTION_MODELS) {
             const form = new FormData();
             const type = (mimeType || 'audio/ogg').split(';')[0];
-            form.append('file', new Blob([audio as unknown as ArrayBuffer], { type }), `anotacao.${audioExtension(mimeType)}`);
+            form.append('file', new Blob([audio as unknown as ArrayBuffer], { type }), `${purpose === 'message' ? 'mensagem' : 'anotacao'}.${audioExtension(mimeType)}`);
             form.append('model', model);
             form.append('language', 'pt');
             form.append('response_format', 'json');

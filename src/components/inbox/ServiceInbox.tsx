@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bot, Check, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
+import { AlarmClock, AlertTriangle, Archive, ArrowLeft, Bell, BellOff, Mic, Square, Bot, CalendarPlus, Check, Sparkles, WandSparkles, CheckCheck, CheckCircle2, FlaskConical, Globe, Hand, IdCard, Inbox, Info, Instagram, Layers, Mail, MessageCircle, MessagesSquare, Phone, RotateCcw, Search, Send, StickyNote, User, UserCheck, UserMinus, UserX, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, resumeInboxConversation, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
+    addInboxNote, assignInboxConversation, getInboxConversations, getInboxMessages, polishInboxText, resumeInboxConversation, sendInboxReply, setInboxHandler, setInboxStatus, simulateContactMessage,
+    suggestInboxReply, summarizeInboxConversation,
 } from '@/app/(dashboard)/atendimento/actions';
 import { isInsideCustomerWindow } from '@/config/whatsapp';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
@@ -21,8 +22,12 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import {
     INBOX_CHANNEL_LABELS, INBOX_HANDLER_LABELS, INBOX_LIST_TABS, INBOX_LIST_TAB_LABELS, INBOX_STATUS_LABELS, INBOX_VIEWS, INBOX_VIEW_GROUPS, INBOX_VIEW_LABELS,
     DEFAULT_INBOX_SLA_MINUTES, countInboxViews, latestHandoffNote, filterInboxConversations, formatWaiting, inboxQueues, inboxSlaState, matchesInboxListTab,
-    type InboxChannel, type InboxConversation, type InboxListTab, type InboxMessage, type InboxView,
+    RECEPTION_INBOX_TABS, RECEPTION_INBOX_TAB_LABELS, RECEPTION_INBOX_WORDS, matchesReceptionTab,
+    type InboxChannel, type InboxConversation, type InboxListTab, type InboxMessage, type InboxView, type ReceptionInboxTab,
 } from '@/config/service-inbox';
+import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
+import { useWaitingAlert } from './useWaitingAlert';
+import { useDictation } from './useDictation';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
 
 const initials = (value?: string | null) =>
@@ -60,6 +65,8 @@ interface ServiceInboxProps {
     serverNow?: string;
     /** Conversation to open on arrival, from a link such as /atendimento?conversa=<id>. */
     initialConversationId?: string | null;
+    /** A ready message for the conversation opened from a link, to read, edit and send. */
+    initialDraft?: string | null;
 }
 
 type SlaState = { minutes: number; late: boolean; soon: boolean } | null;
@@ -67,7 +74,7 @@ type SlaState = { minutes: number; late: boolean; soon: boolean } | null;
 const VIEW_ICONS: Record<InboxView, LucideIcon> = { all: Inbox, mine: User, unassigned: UserX, agent: Bot, team: Users, closed: Archive };
 const CHANNEL_ICONS: Record<InboxChannel, LucideIcon> = { whatsapp: MessageCircle, instagram: Instagram, webchat: Globe, email: Mail, linkedin: Globe, phone: Phone };
 
-export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow, initialConversationId = null }: ServiceInboxProps) {
+export function ServiceInbox({ initialConversations, userId, userName, funnel, slaMinutes = DEFAULT_INBOX_SLA_MINUTES, serverNow, initialConversationId = null, initialDraft = null }: ServiceInboxProps) {
     const [conversations, setConversations] = useState(initialConversations);
     const [view, setView] = useState<InboxView>('all');
     const [queue, setQueue] = useState<string | null>(null);
@@ -82,6 +89,12 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const [chatAttached, setChatAttached] = useState<{ id: string; contactName: string } | null>(null);
     const [schedulingId, setSchedulingId] = useState<string | null>(null);
     const [panelOpen, setPanelOpen] = useState(false);
+    // Reception: three big tabs; "Mais filtros" brings back boxes, queues and list tabs.
+    const simple = useReceptionMode();
+    const [receptionTab, setReceptionTab] = useState<ReceptionInboxTab>('waiting');
+    const [advanced, setAdvanced] = useState(false);
+    const reception = simple && !advanced;
+    const waitingAlert = useWaitingAlert(conversations, userId, simple);
 
     // Waiting times tick every 30 seconds; the list itself refreshes every minute.
     useEffect(() => {
@@ -104,7 +117,11 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const lateCount = useMemo(() => [...sla.values()].filter((state) => state?.late).length, [sla]);
     const inBox = useMemo(() => filterInboxConversations(conversations, { view, queue, search, userId })
         .filter((conversation) => !onlyLate || sla.get(conversation.id)?.late), [conversations, view, queue, search, userId, onlyLate, sla]);
-    const visible = useMemo(() => inBox.filter((conversation) => matchesInboxListTab(conversation, tab)), [inBox, tab]);
+    const openNow = useMemo(() => filterInboxConversations(conversations, { view: 'all', queue: null, search, userId }), [conversations, search, userId]);
+    const receptionCounts = useMemo(() => Object.fromEntries(RECEPTION_INBOX_TABS.map((item) => [item, openNow.filter((conversation) => matchesReceptionTab(conversation, item, userId)).length])) as Record<ReceptionInboxTab, number>, [openNow, userId]);
+    const visible = useMemo(() => reception
+        ? openNow.filter((conversation) => matchesReceptionTab(conversation, receptionTab, userId) && (!onlyLate || sla.get(conversation.id)?.late))
+        : inBox.filter((conversation) => matchesInboxListTab(conversation, tab)), [reception, openNow, receptionTab, userId, onlyLate, sla, inBox, tab]);
     const tabCounts = useMemo(() => Object.fromEntries(INBOX_LIST_TABS.map((item) => [item, inBox.filter((conversation) => matchesInboxListTab(conversation, item)).length])) as Record<InboxListTab, number>, [inBox]);
     const queueCounts = useMemo(() => new Map(queues.map((item) => [item, conversations.filter((conversation) => conversation.status !== 'closed' && conversation.queue === item).length])), [conversations, queues]);
     const selected = selectedId ? conversations.find((conversation) => conversation.id === selectedId) || null : null;
@@ -278,10 +295,13 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
         <section
             data-qa-region="service-inbox"
             aria-label="Central de atendimento"
-            className="grid min-h-[var(--ds-inbox-min-height)] grid-cols-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)] lg:h-[var(--ds-inbox-height)] lg:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)] 2xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)_var(--ds-inbox-panel-width)]"
+            data-inbox-mode={simple ? 'reception' : 'full'}
+            className={simple
+                ? 'grid min-h-[var(--ds-inbox-min-height)] grid-cols-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)] lg:h-[var(--ds-inbox-height)] lg:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)] 2xl:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)_var(--ds-inbox-panel-width)]'
+                : 'grid min-h-[var(--ds-inbox-min-height)] grid-cols-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card shadow-[var(--shadow-card)] lg:h-[var(--ds-inbox-height)] lg:grid-cols-[var(--ds-inbox-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)] 2xl:grid-cols-[var(--ds-inbox-filters-width)_var(--ds-inbox-list-width)_minmax(0,1fr)_var(--ds-inbox-panel-width)]'}
         >
             {/* Column 1 (wide screens): boxes, the assistant and queues */}
-            <nav aria-label="Caixas de conversa" data-qa-region="inbox-boxes" className="hidden min-h-0 flex-col overflow-y-auto border-r border-border bg-surface-subtle p-2 xl:flex">
+            {!simple && <nav aria-label="Caixas de conversa" data-qa-region="inbox-boxes" className="hidden min-h-0 flex-col overflow-y-auto border-r border-border bg-surface-subtle p-2 xl:flex">
                 {INBOX_VIEW_GROUPS.map((group) => (
                     <div key={group.label} className="mb-3">
                         <p className="px-2 pb-1 pt-1 ds-type-label font-semibold text-muted-foreground">{group.label}</p>
@@ -321,7 +341,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                     </div>
                 )}
                 <div className="mt-auto px-1 pt-2">{teamChat}</div>
-            </nav>
+            </nav>}
 
             {/* Column 2: conversation list */}
             <div className={`min-h-0 flex-col border-r border-border ${selected ? 'hidden lg:flex' : 'flex'}`}>
@@ -331,10 +351,35 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                             <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                             <ThemeInput aria-label="Buscar conversas" placeholder="Buscar nome, telefone ou mensagem" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 w-full pl-9" />
                         </div>
-                        <span className="shrink-0 xl:hidden">{teamChat}</span>
+                        <span className={simple ? 'shrink-0' : 'shrink-0 xl:hidden'}>{teamChat}</span>
                     </div>
+                    {reception && (
+                        <div role="tablist" aria-label="Conversas" data-qa-region="reception-inbox-tabs" className="grid grid-cols-3 gap-1 rounded-[var(--radius-control)] bg-muted p-1">
+                            {RECEPTION_INBOX_TABS.map((item) => (
+                                <button key={item} type="button" role="tab" aria-selected={receptionTab === item} onClick={() => setReceptionTab(item)}
+                                    className={`focus-ring flex min-h-11 flex-col items-center justify-center rounded-[calc(var(--radius-control)-2px)] px-1 py-1 text-center ds-type-body font-semibold leading-tight transition-colors ${receptionTab === item ? 'bg-card text-foreground shadow-[var(--shadow-panel)]' : 'text-muted-foreground hover:text-foreground'}`}>
+                                    <span>{RECEPTION_INBOX_TAB_LABELS[item]}</span>
+                                    <span className={`tabular-nums ds-type-label ${item === 'waiting' && receptionCounts.waiting > 0 ? 'text-destructive-readable' : ''}`}>{receptionCounts[item]}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {simple && (
+                        <button type="button" aria-pressed={waitingAlert.enabled} onClick={waitingAlert.toggle} data-qa-control="waiting-alert"
+                            className="focus-ring inline-flex items-center gap-1.5 self-start rounded-[var(--radius-control)] ds-type-label font-medium text-muted-foreground hover:text-foreground">
+                            {waitingAlert.enabled ? <Bell className="size-4" aria-hidden="true" /> : <BellOff className="size-4" aria-hidden="true" />}
+                            {waitingAlert.enabled ? 'Aviso com som ligado' : 'Aviso com som desligado'}
+                        </button>
+                    )}
+                    {simple && (
+                        <button type="button" aria-expanded={advanced} onClick={() => { setAdvanced((value) => !value); setView('all'); setQueue(null); setTab('all'); }}
+                            className="focus-ring rounded-[var(--radius-control)] ds-type-label font-medium text-primary underline-offset-4 hover:underline">
+                            {advanced ? 'Voltar para as 3 abas' : 'Mais filtros (encerradas, filas, não lidas)'}
+                        </button>
+                    )}
+                    {!reception && <>
                     {/* Narrower screens: the boxes as chips and the queue as a list. */}
-                    <div role="group" aria-label="Caixas de conversa" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:thin] xl:hidden">
+                    <div role="group" aria-label="Caixas de conversa" className={`-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 [scrollbar-width:thin] ${simple ? '' : 'xl:hidden'}`}>
                         {INBOX_VIEWS.map((item) => (
                             <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}
                                 className={`focus-ring shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 ds-type-label font-semibold transition-colors ${view === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
@@ -343,7 +388,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         ))}
                     </div>
                     {queues.length > 0 && (
-                        <ThemeSelect aria-label="Fila" value={queue ?? ''} onChange={(event) => setQueue(event.target.value || null)} className="h-9 w-full min-w-0 xl:hidden">
+                        <ThemeSelect aria-label="Fila" value={queue ?? ''} onChange={(event) => setQueue(event.target.value || null)} className={`h-9 w-full min-w-0 ${simple ? '' : 'xl:hidden'}`}>
                             <option value="">Todas as filas</option>
                             {queues.map((item) => <option key={item} value={item}>{item}</option>)}
                         </ThemeSelect>
@@ -357,6 +402,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                             </button>
                         ))}
                     </div>
+                    </>}
                     {(lateCount > 0 || onlyLate) && (
                         <button
                             type="button"
@@ -373,13 +419,17 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         </button>
                     )}
                 </div>
-                <ul aria-label={`${queue ? `Fila ${queue}` : INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+                <ul aria-label={`${reception ? RECEPTION_INBOX_TAB_LABELS[receptionTab] : queue ? `Fila ${queue}` : INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 overflow-y-auto p-1.5">
                     {visible.map((conversation) => (
                         <li key={conversation.id}>
                             <ConversationRow conversation={conversation} active={conversation.id === selectedId} onOpen={openConversation} sla={sla.get(conversation.id) ?? null} />
                         </li>
                     ))}
-                    {visible.length === 0 && <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">Nenhuma conversa aqui.</li>}
+                    {visible.length === 0 && (
+                        <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">
+                            {reception && receptionTab === 'waiting' ? 'Ninguém esperando você agora. A IA está cuidando das conversas.' : 'Nenhuma conversa aqui.'}
+                        </li>
+                    )}
                 </ul>
             </div>
 
@@ -389,6 +439,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                     <ConversationPane
                         key={selected.id}
                         conversation={selected}
+                        draft={selected.id === initialConversationId ? initialDraft : null}
                         messages={messages[selected.id]}
                         loading={loadingId === selected.id}
                         userId={userId}
@@ -403,6 +454,8 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         onResume={resumeConversation}
                         onShowPanel={() => setPanelOpen(true)}
                         onAskTeam={askTeam}
+                        onSchedule={selected.lead ? () => setSchedulingId(selected.id) : null}
+                        simple={simple}
                         sla={sla.get(selected.id) ?? null}
                     />
                 ) : (
@@ -525,17 +578,24 @@ interface ConversationPaneProps {
     onResume: (conversation: InboxConversation) => Promise<boolean>;
     onShowPanel: () => void;
     onAskTeam: (conversation: InboxConversation) => void;
+    /** Opens the booking sheet; null when the conversation has no person yet. */
+    onSchedule?: (() => void) | null;
+    /** Reception view: every button named, everyday words, no simulator. */
+    simple?: boolean;
     sla: SlaState;
+    /** Ready message put in the box when the conversation opens (from "Hoje"). */
+    draft?: string | null;
 }
 
 type ComposerMode = 'reply' | 'note' | 'contact';
 
-function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onResume, onShowPanel, onAskTeam, sla }: ConversationPaneProps) {
+function ConversationPane({ conversation, messages, loading, userId, funnel, onBack, onAssign, onHandOver, onStatus, onNote, onReply, onSimulate, onResume, onShowPanel, onAskTeam, onSchedule = null, simple = false, sla, draft = null }: ConversationPaneProps) {
+    const words = RECEPTION_INBOX_WORDS;
     const canReply = conversation.channel === 'whatsapp' || conversation.channel === 'webchat';
     // The site chat has no 24-hour rule: the reply waits for the visitor on the page.
     const webchat = conversation.channel === 'webchat';
     const [mode, setMode] = useState<ComposerMode>(canReply ? 'reply' : 'note');
-    const [note, setNote] = useState('');
+    const [note, setNote] = useState(draft ?? '');
     const [saving, setSaving] = useState(false);
     const insideWindow = webchat || isInsideCustomerWindow(conversation.lastInboundAt);
     const logRef = useRef<HTMLDivElement>(null);
@@ -543,6 +603,51 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
     const mine = conversation.assignedTo === userId;
     const closed = conversation.status === 'closed';
     const handoff = useMemo(() => latestHandoffNote(messages), [messages]);
+
+    // AI help: summary of what the person wants, a suggested reply and "Arrumar meu texto".
+    // Nothing is sent by the AI: the reception reads, edits and presses Enviar.
+    const [summary, setSummary] = useState<{ text: string; crisis: boolean } | null>(null);
+    const [summaryState, setSummaryState] = useState<'idle' | 'loading' | 'error'>('idle');
+    const [aiBusy, setAiBusy] = useState<'suggest' | 'polish' | null>(null);
+    const [suggested, setSuggested] = useState(Boolean(draft));
+    const dictation = useDictation((text) => {
+        setNote((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text));
+        setPolished(null);
+        requestAnimationFrame(() => composerRef.current?.focus());
+    });
+    const [polished, setPolished] = useState<{ text: string; changed: string[] } | null>(null);
+    const loadSummary = async () => {
+        setSummaryState('loading');
+        const result = await summarizeInboxConversation(conversation.id);
+        if (result.success && result.data) { setSummary(result.data); setSummaryState('idle'); }
+        else { setSummaryState('error'); toast.error(result.success ? 'Não foi possível resumir agora.' : result.error); }
+    };
+    // The reception gets the summary as soon as it opens a conversation the IA handed over.
+    const autoSummary = simple && conversation.handledBy === 'human' && conversation.status !== 'closed' && Boolean(handoff);
+    useEffect(() => {
+        if (!autoSummary || summary || summaryState !== 'idle') return;
+        const timer = window.setTimeout(() => void loadSummary(), 0);
+        return () => window.clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opened conversation
+    }, [autoSummary]);
+    const suggest = async () => {
+        if (aiBusy) return;
+        setAiBusy('suggest'); setPolished(null);
+        const result = await suggestInboxReply(conversation.id);
+        setAiBusy(null);
+        if (!result.success || !result.data) { toast.error(result.success ? 'A IA não sugeriu nada desta vez.' : result.error); return; }
+        setNote(result.data.text); setSuggested(true);
+        requestAnimationFrame(() => composerRef.current?.focus());
+    };
+    const polish = async () => {
+        if (aiBusy || !note.trim()) return;
+        setAiBusy('polish');
+        const result = await polishInboxText(note);
+        setAiBusy(null);
+        if (!result.success || !result.data) { toast.error(result.success ? 'Não foi possível arrumar o texto agora.' : result.error); return; }
+        if (result.data.text.trim() === note.trim()) { toast.success('Seu texto já está bom.'); return; }
+        setPolished(result.data);
+    };
 
     useEffect(() => {
         const log = logRef.current;
@@ -567,22 +672,25 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
         const action = mode === 'reply' ? onReply : mode === 'contact' ? onSimulate : onNote;
         const ok = await action(conversation, note);
         setSaving(false);
-        if (ok) setNote('');
+        if (ok) { setNote(''); setSuggested(false); setPolished(null); }
     };
     const modes: Array<{ key: ComposerMode; label: string; icon: typeof Send }> = [
         ...(canReply ? [{ key: 'reply' as const, label: 'Responder', icon: Send }] : []),
-        { key: 'note', label: 'Nota interna', icon: StickyNote },
-        ...(conversation.isSimulated ? [{ key: 'contact' as const, label: 'Como o contato', icon: FlaskConical }] : []),
+        { key: 'note', label: simple ? words.note : 'Nota interna', icon: StickyNote },
+        // The simulator is a test tool: administrators keep it, the reception does not see it.
+        ...(conversation.isSimulated && !simple ? [{ key: 'contact' as const, label: 'Como o contato', icon: FlaskConical }] : []),
     ];
     const composer = {
         reply: {
             label: 'Mensagem para o contato',
-            placeholder: conversation.handledBy === 'agent' ? 'Ao enviar, você assume a conversa e o assistente pausa.' : 'Escreva a resposta para o contato.',
+            placeholder: conversation.handledBy === 'agent'
+                ? (simple ? 'Ao enviar, você passa a atender e a IA para de responder.' : 'Ao enviar, você assume a conversa e o assistente pausa.')
+                : (simple ? 'Escreva a resposta para a pessoa.' : 'Escreva a resposta para o contato.'),
             help: webchat ? 'Aparece no chat do site para a pessoa.' : conversation.isSimulated ? 'Conversa simulada: a mensagem não sai do CRM.' : 'Vai pelo WhatsApp oficial da organização.',
             button: 'Enviar',
         },
         note: {
-            label: 'Nota interna (só a equipe vê)',
+            label: simple ? words.noteLabel : 'Nota interna (só a equipe vê)',
             placeholder: 'Registre um combinado ou um aviso para a equipe. Não registre informações clínicas.',
             help: 'Não é enviada ao contato.',
             button: 'Salvar nota',
@@ -607,7 +715,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                         <h2 className="truncate ds-type-section-title font-semibold text-foreground">{conversation.contactName}</h2>
                         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 ds-type-label text-muted-foreground">
                             <span className="[overflow-wrap:anywhere]">{[INBOX_CHANNEL_LABELS[conversation.channel], conversation.contactPhone].filter(Boolean).join(' · ')}</span>
-                            <span>· {INBOX_HANDLER_LABELS[conversation.handledBy]}{conversation.assignedName ? `, com ${conversation.assignedName}` : ''}</span>
+                            <span>· {simple && conversation.handledBy === 'agent' ? words.agent : INBOX_HANDLER_LABELS[conversation.handledBy]}{conversation.assignedName ? `, com ${conversation.assignedName}` : ''}</span>
                             {closed && <span>· {INBOX_STATUS_LABELS[conversation.status]}</span>}
                             <WaitingBadge state={sla} />
                             {conversation.lead && (
@@ -617,6 +725,38 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             )}
                         </p>
                     </div>
+                    {simple ? (
+                        <div data-qa-region="reception-conversation-actions" className="flex w-full flex-wrap items-center gap-1.5">
+                            {conversation.handledBy === 'agent' ? (
+                                <Button type="button" size="sm" disabled={closed} onClick={() => onHandOver(conversation, 'human')}>
+                                    <Hand className="h-4 w-4" /> {words.takeOver}
+                                </Button>
+                            ) : (
+                                <Button type="button" size="sm" variant="outline" disabled={closed} onClick={() => onHandOver(conversation, 'agent')}>
+                                    <Bot className="h-4 w-4" /> {words.handBack}
+                                </Button>
+                            )}
+                            {onSchedule && !closed && (
+                                <Button type="button" size="sm" variant="outline" onClick={onSchedule}>
+                                    <CalendarPlus className="h-4 w-4" /> {words.schedule}
+                                </Button>
+                            )}
+                            <Button type="button" size="sm" variant="outline" onClick={() => onAskTeam(conversation)}>
+                                <MessagesSquare className="h-4 w-4" /> {words.askTeam}
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" className="2xl:hidden" onClick={onShowPanel}>
+                                <IdCard className="h-4 w-4" /> {words.card}
+                            </Button>
+                            <Button type="button" size="sm" variant="ghost" onClick={() => onStatus(conversation, closed ? 'active' : 'closed')}>
+                                {closed ? <RotateCcw className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />} {closed ? words.reopen : words.close}
+                            </Button>
+                            {mine && !closed && (
+                                <Button type="button" size="sm" variant="ghost" onClick={() => onAssign(conversation, false)}>
+                                    <UserMinus className="h-4 w-4" /> {words.release}
+                                </Button>
+                            )}
+                        </div>
+                    ) : (
                     <div className="ml-auto flex shrink-0 items-center gap-1">
                         {conversation.handledBy === 'agent' ? (
                             <Button type="button" size="sm" disabled={closed} onClick={() => onHandOver(conversation, 'human')}>
@@ -640,25 +780,41 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             <IdCard className="h-4 w-4" />
                         </Button>
                     </div>
+                    )}
                 </div>
                 {conversation.handledBy === 'human' && handoff && (
                     <p className="mt-2 flex items-start gap-2 rounded-[var(--radius-control)] bg-info-subtle px-2.5 py-1.5 ds-type-label text-foreground">
                         <Bot aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {handoff}
                     </p>
                 )}
+                {summary ? (
+                    <div data-qa-region="inbox-ai-summary" role={summary.crisis ? 'alert' : undefined}
+                        className={`mt-2 rounded-[var(--radius-control)] border px-3 py-2 ${summary.crisis ? 'border-destructive bg-destructive-subtle' : 'border-border bg-surface-subtle'}`}>
+                        <p className="flex items-center gap-1.5 ds-type-label font-semibold text-foreground">
+                            {summary.crisis ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-destructive-readable" /> : <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
+                            Resumo da IA <span className="font-normal text-muted-foreground">· confira na conversa antes de agir</span>
+                        </p>
+                        <p className="mt-1 whitespace-pre-line ds-type-body text-foreground">{summary.text}</p>
+                    </div>
+                ) : !closed && (messages?.length ?? 0) > 0 && (
+                    <button type="button" onClick={() => void loadSummary()} disabled={summaryState === 'loading'}
+                        className="focus-ring mt-2 inline-flex items-center gap-1.5 rounded-[var(--radius-control)] ds-type-label font-medium text-primary underline-offset-4 hover:underline disabled:opacity-60">
+                        <Sparkles aria-hidden="true" className="h-3.5 w-3.5" /> {summaryState === 'loading' ? 'A IA está resumindo...' : 'Resumo da conversa pela IA'}
+                    </button>
+                )}
             </header>
 
             <div ref={logRef} role="log" aria-label={`Mensagens com ${conversation.contactName}`} tabIndex={0} className="focus-ring min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-4">
                 {loading && <p className="text-center ds-type-label text-muted-foreground">Carregando mensagens...</p>}
                 {!loading && messages?.length === 0 && <p className="text-center ds-type-label text-muted-foreground">Sem mensagens nesta conversa.</p>}
-                {messages?.map((message) => <MessageBubble key={message.id} message={message} />)}
+                {messages?.map((message) => <MessageBubble key={message.id} message={message} simple={simple} />)}
             </div>
 
             {!closed && !conversation.assignedTo && conversation.handledBy === 'human' && (
                 <div data-qa-region="inbox-assign-bar" className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-subtle px-3 py-2">
-                    <p className="flex items-center gap-2 ds-type-label text-muted-foreground"><Info aria-hidden="true" className="size-4 shrink-0" />Ninguém da equipe está com esta conversa.</p>
+                    <p className="flex items-center gap-2 ds-type-label text-muted-foreground"><Info aria-hidden="true" className="size-4 shrink-0" />{simple ? 'A IA passou esta conversa para a recepção. Ninguém pegou ainda.' : 'Ninguém da equipe está com esta conversa.'}</p>
                     <Button type="button" size="sm" onClick={() => onAssign(conversation, true)}>
-                        <UserCheck className="h-4 w-4" /> Atribuir a mim
+                        <UserCheck className="h-4 w-4" /> {simple ? words.takeOver : 'Atribuir a mim'}
                     </Button>
                 </div>
             )}
@@ -672,6 +828,23 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                             </button>
                         ))}
                     </div>
+                    {mode === 'reply' && !closed && insideWindow && (
+                        <div className="flex flex-wrap gap-1" data-qa-region="inbox-ai-tools">
+                            <Button type="button" size="sm" variant="ghost" disabled={Boolean(aiBusy)} onClick={() => void suggest()}>
+                                <Sparkles className="h-4 w-4" /> {aiBusy === 'suggest' ? 'Pensando...' : 'Sugerir resposta'}
+                            </Button>
+                            <Button type="button" size="sm" variant="ghost" disabled={Boolean(aiBusy) || !note.trim()} onClick={() => void polish()}>
+                                <WandSparkles className="h-4 w-4" /> {aiBusy === 'polish' ? 'Arrumando...' : 'Arrumar meu texto'}
+                            </Button>
+                            {dictation.supported && (
+                                <Button type="button" size="sm" variant={dictation.state === 'recording' ? 'destructive' : 'ghost'} data-qa-control="inbox-dictation"
+                                    disabled={dictation.state === 'working'} onClick={() => (dictation.state === 'recording' ? dictation.stop() : void dictation.start())}>
+                                    {dictation.state === 'recording' ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                                    {dictation.state === 'recording' ? 'Parar e escrever' : dictation.state === 'working' ? 'Escrevendo...' : 'Falar'}
+                                </Button>
+                            )}
+                        </div>
+                    )}
                     {mode === 'reply' && (
                         <QuickReplyPicker
                             disabled={!insideWindow || closed}
@@ -696,6 +869,30 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                         )}
                     </div>
                 )}
+                {mode === 'reply' && suggested && note.trim() && (
+                    <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] bg-info-subtle px-2.5 py-1.5 ds-type-label text-foreground">
+                        <Sparkles aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        {draft && note === draft ? 'Mensagem pronta: leia, corrija o que precisar e só depois aperte Enviar.' : 'Sugestão da IA: leia, corrija o que precisar e só depois aperte Enviar.'}
+                    </p>
+                )}
+                {mode === 'reply' && polished && (
+                    <div data-qa-region="inbox-ai-polish" className="space-y-2 rounded-[var(--radius-control)] border border-primary/40 bg-primary/5 p-2.5">
+                        <p className="ds-type-label font-semibold text-foreground">Texto arrumado pela IA</p>
+                        <p className="whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{polished.text}</p>
+                        {polished.changed.length > 0 && (
+                            <p role="alert" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle px-2 py-1 ds-type-label text-foreground">
+                                <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                Confira: a IA mexeu em {polished.changed.join(', ')}. Datas, horários, valores e nomes têm que ficar iguais aos seus.
+                            </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" size="sm" onClick={() => { setNote(polished.text); setPolished(null); requestAnimationFrame(() => composerRef.current?.focus()); }}>
+                                <Check className="h-4 w-4" /> Usar o texto arrumado
+                            </Button>
+                            <Button type="button" size="sm" variant="outline" onClick={() => setPolished(null)}>Manter o meu</Button>
+                        </div>
+                    </div>
+                )}
                 <label htmlFor="inbox-note" className="sr-only">{composer.label}</label>
                 <Textarea
                     ref={composerRef}
@@ -705,7 +902,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
                     rows={2}
                     disabled={mode === 'reply' && (!insideWindow || closed)}
                     placeholder={composer.placeholder}
-                    onChange={(event) => setNote(event.target.value)}
+                    onChange={(event) => { setNote(event.target.value); if (polished) setPolished(null); }}
                     onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submitNote(); } }}
                 />
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -720,7 +917,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
     );
 }
 
-function MessageBubble({ message }: { message: InboxMessage }) {
+function MessageBubble({ message, simple = false }: { message: InboxMessage; simple?: boolean }) {
     const time = formatMessageTime(message.createdAt);
     if (message.senderType === 'system') {
         return (
@@ -734,14 +931,14 @@ function MessageBubble({ message }: { message: InboxMessage }) {
     if (message.senderType === 'note') {
         return (
             <div className="mx-auto max-w-[var(--ds-inbox-bubble-max-width)] rounded-[var(--radius-control)] border border-warning bg-warning-subtle px-3 py-2">
-                <p className="flex items-center gap-1.5 ds-type-label font-semibold text-warning-readable"><StickyNote aria-hidden="true" className="h-3.5 w-3.5" /> Nota interna{message.senderName ? ` · ${message.senderName}` : ''}</p>
+                <p className="flex items-center gap-1.5 ds-type-label font-semibold text-warning-readable"><StickyNote aria-hidden="true" className="h-3.5 w-3.5" /> {simple ? RECEPTION_INBOX_WORDS.note : 'Nota interna'}{message.senderName ? ` · ${message.senderName}` : ''}</p>
                 <p className="mt-1 whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{message.content}</p>
                 <p className="mt-1 ds-type-label text-muted-foreground">{time}</p>
             </div>
         );
     }
     const outbound = message.senderType !== 'contact';
-    const author = message.senderType === 'agent' ? 'Assistente virtual' : message.senderType === 'human' ? message.senderName || 'Equipe' : null;
+    const author = message.senderType === 'agent' ? (simple ? RECEPTION_INBOX_WORDS.agent : 'Assistente virtual') : message.senderType === 'human' ? message.senderName || 'Equipe' : null;
     return (
         <div className={`flex ${outbound ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[var(--ds-inbox-bubble-max-width)] rounded-[var(--radius-control)] px-3 py-2 ${outbound ? (message.senderType === 'agent' ? 'bg-info-subtle' : 'bg-primary/10') : 'border border-border bg-card'}`}>

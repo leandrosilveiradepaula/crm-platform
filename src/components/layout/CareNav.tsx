@@ -10,7 +10,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/components/providers/ThemeProvider';
-import { WORKSPACE_NAVIGATION, activeNavHref, brandInitials } from '@/config/workspace';
+import { activeNavHref, brandInitials, careNavigationFor, usesReceptionMenu } from '@/config/workspace';
+import { useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
 import { NAV_ICONS } from './nav-icons';
 import type { ShellBrand } from './Sidebar';
 
@@ -21,7 +22,7 @@ export const openShellSearch = () => window.dispatchEvent(new Event(OPEN_SEARCH_
 const ROLE_LABELS: Record<string, string> = {
     admin: 'Administrador',
     manager: 'Gestor',
-    vendedor: 'Equipe',
+    vendedor: 'Recepção',
     support: 'Suporte',
 };
 
@@ -101,6 +102,8 @@ function ThemeButton({ withLabel }: { withLabel: boolean }) {
 
 interface CareNavProps {
     brand: ShellBrand;
+    /** Organization switch: the reception team gets the short menu. */
+    receptionMenu?: boolean;
     isMobileMenuOpen: boolean;
     setIsMobileMenuOpen: (open: boolean) => void;
 }
@@ -111,9 +114,14 @@ interface CareNavProps {
  * at the bottom, search, theme and the account menu. On a phone the same
  * destinations open as a drawer from the "Menu" button of the bottom bar.
  */
-export function CareNav({ brand, isMobileMenuOpen, setIsMobileMenuOpen }: CareNavProps) {
+export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMobileMenuOpen }: CareNavProps) {
     const pathname = usePathname();
-    const navigation = WORKSPACE_NAVIGATION.care;
+    const { profile } = useAuth();
+    // Full menu (WORKSPACE_NAVIGATION.care) for administrators and managers;
+    // the reception team gets the short one unless the organization turned it off.
+    const professionalOnly = useProfessionalOnly();
+    const navigation = careNavigationFor(profile?.role, receptionMenu, professionalOnly);
+    const reception = usesReceptionMenu(profile?.role, receptionMenu, professionalOnly);
     const activeHref = activeNavHref(navigation, pathname);
     const close = () => setIsMobileMenuOpen(false);
 
@@ -122,6 +130,7 @@ export function CareNav({ brand, isMobileMenuOpen, setIsMobileMenuOpen }: CareNa
             aria-modal={isMobileMenuOpen ? true : undefined}
             aria-label={isMobileMenuOpen ? 'Menu de navegação' : undefined}
             data-layout="care"
+            data-menu={reception ? 'reception' : 'full'}
             className={cn(
                 'fixed inset-y-0 left-0 z-50 flex h-full flex-col border-r border-border bg-card text-foreground transition-transform duration-200 lg:static lg:w-[var(--ds-care-rail-width)] lg:translate-x-0 lg:border-r-0 lg:bg-transparent',
                 isMobileMenuOpen ? 'visible w-[var(--ds-nav-expanded-width)] max-w-full translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0',

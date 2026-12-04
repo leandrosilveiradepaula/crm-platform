@@ -280,9 +280,11 @@ function AgendaEntry({ item, timeZone, tone, now, series, onChanged, onReschedul
         try {
             const result = await markAppointmentAttendance(appointment.id, attendance);
             if (!result.success) { toast.error(result.error); return; }
-            toast.success(attendance === 'attended'
+            const message = attendance === 'attended'
                 ? (result.leadMoved ? 'Presença registrada. A pessoa avançou na jornada.' : 'Presença registrada.')
-                : attendance === 'no_show' ? 'Falta registrada.' : 'Marcação desfeita.');
+                : attendance === 'no_show' ? 'Falta registrada.' : (result.leadMoved ? 'Marcação desfeita. A pessoa voltou para a etapa anterior.' : 'Marcação desfeita.');
+            // A wrong tap is undone from the same message, without looking for the button.
+            toast.success(message, attendance ? { duration: 10_000, action: { label: 'Desfazer', onClick: () => void mark(null) } } : undefined);
             onChanged();
         } catch {
             toast.error('Não foi possível registrar agora.');

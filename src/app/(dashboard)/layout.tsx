@@ -19,7 +19,7 @@ export default async function DashboardLayout({
 
     return (
         <VocabularyProvider vocabulary={vocabulary}>
-            <DashboardShell layout={shell.workspace.layout} brand={shell.brand}>
+            <DashboardShell layout={shell.workspace.layout} brand={shell.brand} receptionMenu={shell.workspace.receptionMenu} professionalOnly={shell.professionalOnly}>
                 {children}
             </DashboardShell>
         </VocabularyProvider>

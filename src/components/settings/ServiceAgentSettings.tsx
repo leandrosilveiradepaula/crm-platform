@@ -17,6 +17,7 @@ import { ServiceAgentDocuments } from '@/components/settings/ServiceAgentDocumen
 import { ServiceAgentLlm } from '@/components/settings/ServiceAgentLlm';
 import { ServiceAgentTestChat } from '@/components/settings/ServiceAgentTestChat';
 import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
+import { APPOINTMENT_CHANGE_MODES, APPOINTMENT_CHANGE_MODE_LABELS } from '@/config/reception-automation';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     SERVICE_AGENT_LIMITS as L,
@@ -310,6 +311,23 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                     </div>
                     <Switch id="agent-health" checked={settings.healthMode} disabled={disabled} onCheckedChange={(checked) => set('healthMode', checked)} />
                 </div>
+                <fieldset className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3" data-qa-region="agent-appointment-changes" disabled={disabled}>
+                    <legend className="px-1 ds-type-body font-semibold text-foreground">Remarcar e cancelar pelo WhatsApp</legend>
+                    <p className="text-metadata-ui text-muted-foreground">O assistente confere a consulta marcada, pergunta de qual paciente é quando o telefone tem mais de um e só muda depois do &quot;sim&quot;. Dentro do prazo de cancelamento grátis (Configurações, Pagamento), sempre passa para a recepção.</p>
+                    <div className="grid gap-2 md:grid-cols-3">
+                        {APPOINTMENT_CHANGE_MODES.map((mode) => (
+                            <label key={mode} className={cn('flex cursor-pointer gap-2 rounded-[var(--radius-control)] border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
+                                settings.appointmentChanges === mode ? 'border-primary bg-primary/5' : 'border-border')}>
+                                <input type="radio" name="agent-appointment-changes" value={mode} checked={settings.appointmentChanges === mode} onChange={() => set('appointmentChanges', mode)} className="mt-1 accent-[var(--primary)]" />
+                                <span>
+                                    <span className="block ds-type-body font-semibold text-foreground">{APPOINTMENT_CHANGE_MODE_LABELS[mode].name}</span>
+                                    <span className="block text-metadata-ui text-muted-foreground">{APPOINTMENT_CHANGE_MODE_LABELS[mode].description}</span>
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                    {settings.appointmentChanges === 'auto' && <p role="note" className="text-metadata-ui text-muted-foreground">Enquanto a agenda oficial não estiver ligada, pessoas reais continuam no modo &quot;A recepção aprova&quot;. Só o simulador muda a agenda de teste.</p>}
+                </fieldset>
                 <div>
                     <p className="flex items-center gap-1.5 text-metadata-ui font-semibold text-muted-foreground"><Lock aria-hidden="true" className="h-3.5 w-3.5" /> Regras obrigatórias (não editáveis)</p>
                     <ul className="mt-2 space-y-1.5">

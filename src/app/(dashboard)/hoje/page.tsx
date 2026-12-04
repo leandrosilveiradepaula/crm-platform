@@ -1,4 +1,6 @@
+import { redirect } from 'next/navigation';
 import { TodayView } from '@/components/today/TodayView';
+import { loadWorkspaceShell } from '@/lib/workspace-shell';
 import { getTodayOverview } from './actions';
 
 export const metadata = {
@@ -6,6 +8,9 @@ export const metadata = {
 };
 
 export default async function TodayPage() {
+    // A psychologist who only attends patients starts on their own day.
+    const shell = await loadWorkspaceShell();
+    if (shell.workspace.layout === 'care' && shell.professionalOnly) redirect('/minha-agenda');
     const overview = await getTodayOverview().catch((error: unknown) =>
         error instanceof Error && error.message.startsWith('Forbidden') ? 'forbidden' as const : 'unavailable' as const);
 

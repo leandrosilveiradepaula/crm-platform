@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, Clock, MessagesSquare, RotateCcw, Route, Sun, UserX } from 'lucide-react';
+import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, CircleCheckBig, ClipboardList, Clock, MessagesSquare, RotateCcw, Route, Sun, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
-import { TODAY_LIMITS, type TomorrowReminderState } from '@/config/today';
+import { TODAY_LIMITS, doNowList, type DoNowItem, type TomorrowReminderState } from '@/config/today';
+import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
 import { sendTomorrowReminders } from '@/app/(dashboard)/hoje/actions';
 import type { TodayOverview } from '@/app/(dashboard)/hoje/actions';
 
@@ -106,6 +107,70 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
 }
 
 /**
+ * "Fazer agora": the reception's whole day in one numbered list, each line
+ * starting with what to do and one button. The full panels stay below.
+ */
+function DoNowPanel({ overview, onRebook }: { overview: TodayOverview; onRebook: (item: { leadId: string; leadName: string }) => void }) {
+    const router = useRouter();
+    const [sending, setSending] = useState(false);
+    const items = doNowList({
+        waiting: overview.conversations?.waiting ?? null, tasks: overview.tasks, tomorrow: overview.tomorrow, noShows: overview.noShows,
+        today: overview.today, waitingLabel: formatWaiting,
+    });
+    const sendReminders = async () => {
+        setSending(true);
+        try {
+            const result = await sendTomorrowReminders();
+            if (!result.success) toast.error(result.error);
+            else if (result.failed === 0) toast.success(result.sent === 1 ? '1 lembrete enviado.' : `${result.sent} lembretes enviados.`);
+            else toast.warning(`${result.sent} enviados, ${result.failed} não enviados. O motivo aparece na conversa de cada pessoa.`);
+            router.refresh();
+        } finally {
+            setSending(false);
+        }
+    };
+    const action = (item: DoNowItem) => {
+        const big = 'h-11 shrink-0 px-4';
+        if (item.kind === 'reply') return <Button asChild className={big}><Link href={`/atendimento?conversa=${item.conversationId}`}><MessagesSquare className="h-4 w-4" /> Responder</Link></Button>;
+        if (item.kind === 'task') return <Button asChild variant="outline" className={big}><Link href={item.leadId ? `/leads?lead=${item.leadId}` : '/activities'}><ClipboardList className="h-4 w-4" /> Abrir</Link></Button>;
+        if (item.kind === 'reminders') return <Button type="button" variant="outline" className={big} disabled={sending} onClick={() => void sendReminders()}><BellRing className="h-4 w-4" /> {sending ? 'Enviando…' : 'Enviar'}</Button>;
+        return (
+            <span className="flex shrink-0 flex-wrap gap-2">
+                <Button asChild variant="outline" className={big}><Link href={`/atendimento?lead=${item.leadId}&rascunho=faltou`}><MessagesSquare className="h-4 w-4" /> Mensagem pronta</Link></Button>
+                <Button type="button" variant="outline" className={big} onClick={() => onRebook({ leadId: item.leadId, leadName: item.leadName })}><CalendarClock className="h-4 w-4" /> Remarcar</Button>
+            </span>
+        );
+    };
+    return (
+        <section aria-labelledby="today-do-now" data-qa-region="today-do-now" className="rounded-[var(--radius-panel)] border-2 border-primary/30 bg-card shadow-card-ui">
+            <header className="flex flex-wrap items-baseline gap-x-3 px-4 pb-3 pt-4">
+                <h2 id="today-do-now" className="ds-type-section-title font-semibold text-foreground">Fazer agora</h2>
+                <span className="ds-type-label text-muted-foreground">{items.length ? 'De cima para baixo. O mais urgente está em primeiro.' : ''}</span>
+            </header>
+            {items.length === 0 ? (
+                <p className="flex items-center justify-center gap-2 border-t border-border px-4 py-6 ds-type-body text-muted-foreground">
+                    <CircleCheckBig className="size-5 text-success-readable" aria-hidden="true" /> Tudo em dia. A IA está cuidando das conversas.
+                </p>
+            ) : (
+                <ol>
+                    {items.map((item, index) => (
+                        <li key={item.key} className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3">
+                            <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center rounded-full ds-type-body font-bold tabular-nums',
+                                item.late ? 'bg-destructive-subtle text-destructive-readable' : 'bg-primary/10 text-primary')}>{index + 1}</span>
+                            <span className="min-w-[12rem] flex-1">
+                                <span className="block ds-type-body font-semibold text-foreground">{item.label}{item.late && <span className="ml-2 rounded-full bg-destructive-subtle px-2 ds-type-metadata font-semibold text-destructive-readable">Atrasado</span>}</span>
+                                <span className="block truncate ds-type-label text-muted-foreground">{item.detail}</span>
+                            </span>
+                            {action(item)}
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </section>
+    );
+}
+
+/**
  * Service layout home: who waits for the team, who comes today and where the
  * journey stalled. Every block links to the screen where the work happens.
  */
@@ -113,6 +178,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
     const now = useClock(overview.serverNow);
     const router = useRouter();
     const [rebooking, setRebooking] = useState<{ leadId: string; leadName: string } | null>(null);
+    const simple = useReceptionMode();
     const rawDate = new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(now));
     const dateLabel = rawDate.charAt(0).toUpperCase() + rawDate.slice(1);
     const missedAt = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
@@ -151,6 +217,8 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                     ))}
                 </ul>
             </div>
+
+            {simple && <DoNowPanel overview={overview} onRebook={setRebooking} />}
 
             <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-[1.15fr_1fr_0.9fr]">
                 <Panel region="waiting" title="Precisam de você" meta={conversations ? `prazo da equipe: ${overview.slaMinutes} min` : undefined} href="/atendimento" linkLabel="Abrir conversas">
@@ -274,9 +342,14 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                                 <span className="block truncate ds-type-label text-muted-foreground">Faltou {missedAt(item.start)} · {item.serviceName} com {item.professionalName}</span>
                                             </span>
                                         </span>
-                                        <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={() => setRebooking(item)}>
-                                            <CalendarClock className="h-4 w-4" /> Remarcar
-                                        </Button>
+                                        <span className="flex shrink-0 gap-2">
+                                            <Button asChild size="sm" variant="outline">
+                                                <Link href={`/atendimento?lead=${item.leadId}&rascunho=faltou`}><MessagesSquare className="h-4 w-4" /> Mensagem pronta</Link>
+                                            </Button>
+                                            <Button type="button" size="sm" variant="outline" onClick={() => setRebooking(item)}>
+                                                <CalendarClock className="h-4 w-4" /> Remarcar
+                                            </Button>
+                                        </span>
                                     </li>
                                 ))}
                             </ul>
@@ -300,8 +373,11 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                                 </span>
                                             </span>
                                             <span className="flex shrink-0 gap-2">
+                                                {/* A ready message only for who authorized a new contact; the others are checked on the record first. */}
                                                 <Button asChild size="sm" variant="outline">
-                                                    <Link href={`/leads?lead=${item.leadId}`}><MessagesSquare className="h-4 w-4" /> Retomar contato</Link>
+                                                    <Link href={item.authorized ? `/atendimento?lead=${item.leadId}&rascunho=voltar` : `/leads?lead=${item.leadId}`}>
+                                                        <MessagesSquare className="h-4 w-4" /> {item.authorized ? 'Mensagem pronta' : 'Retomar contato'}
+                                                    </Link>
                                                 </Button>
                                                 {overview.agendaConfigured && (
                                                     <Button type="button" size="sm" variant="outline" onClick={() => setRebooking({ leadId: item.leadId, leadName: item.leadName })}>

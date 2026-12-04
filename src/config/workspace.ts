@@ -38,11 +38,14 @@ export const BRAND_COLOR_OPTIONS: Readonly<Record<BrandColor, { name: string; sw
 export interface WorkspaceSettings {
     layout?: WorkspaceLayout | string | null;
     color?: BrandColor | string | null;
+    receptionMenu?: boolean | null;
 }
 
 export interface StoredWorkspaceSettings {
     layout?: WorkspaceLayout;
     color?: BrandColor;
+    /** False turns the short reception menu off; absent means on. */
+    receptionMenu?: boolean;
 }
 
 export interface Workspace {
@@ -50,6 +53,8 @@ export interface Workspace {
     color: BrandColor;
     /** True when the organization chose the layout; false when it was inferred. */
     layoutChosen: boolean;
+    /** Service layout: the reception team gets the short menu (on unless turned off). */
+    receptionMenu: boolean;
 }
 
 const isLayout = (value: unknown): value is WorkspaceLayout =>
@@ -63,6 +68,7 @@ export function sanitizeWorkspaceSettings(input: unknown): StoredWorkspaceSettin
     const stored: StoredWorkspaceSettings = {};
     if (isLayout(raw.layout)) stored.layout = raw.layout;
     if (isBrandColor(raw.color)) stored.color = raw.color;
+    if (typeof raw.receptionMenu === 'boolean') stored.receptionMenu = raw.receptionMenu;
     return stored;
 }
 
@@ -77,6 +83,7 @@ export function resolveWorkspace(settings: unknown, funnelPreset?: LeadFunnelPre
         layout: stored.layout ?? defaultLayoutFor(funnelPreset),
         color: stored.color ?? DEFAULT_BRAND_COLOR,
         layoutChosen: Boolean(stored.layout),
+        receptionMenu: stored.receptionMenu !== false,
     });
 }
 
@@ -153,9 +160,9 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/atendimento', label: 'Conversas', icon: 'conversations' },
         { href: '/leads', label: 'Jornada', icon: 'journey' },
         { href: '/agenda', label: 'Agenda', icon: 'agenda' },
-        { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
         { href: '/atendimento/equipe', label: 'Equipe', icon: 'team-chat' },
+        { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
     ] },
     { label: 'Gestão', items: [
         { href: '/leads/indicadores', label: 'Indicadores', icon: 'indicators' },
@@ -178,6 +185,62 @@ export const WORKSPACE_NAVIGATION: Readonly<Record<WorkspaceLayout, WorkspaceNav
         tabs: [CARE_SECTIONS[0].items[0], CARE_SECTIONS[0].items[1], CARE_SECTIONS[0].items[2], CARE_SECTIONS[0].items[3]],
     },
 });
+
+/**
+ * Reception menu of the service layout: the few places the front desk works
+ * in every day. Nothing is removed: the other screens keep their addresses,
+ * the search (Ctrl+K) still lists every destination, and administrators and
+ * managers keep the full menu. Hiding an item is not access control: every
+ * route and server action checks permissions on its own.
+ */
+const RECEPTION_SECTIONS: readonly NavSection[] = [
+    { items: [
+        CARE_SECTIONS[0].items[0], // Hoje
+        CARE_SECTIONS[0].items[1], // Conversas
+        CARE_SECTIONS[0].items[3], // Agenda
+        CARE_SECTIONS[0].items[4], // Tarefas
+        CARE_SECTIONS[0].items[5], // Equipe (chat da equipe)
+    ] },
+];
+
+export const RECEPTION_NAVIGATION: WorkspaceNavigation = Object.freeze({
+    home: '/hoje',
+    sections: RECEPTION_SECTIONS,
+    tabs: [RECEPTION_SECTIONS[0].items[0], RECEPTION_SECTIONS[0].items[1], RECEPTION_SECTIONS[0].items[2], RECEPTION_SECTIONS[0].items[3]],
+});
+
+/** Roles that do the front-desk work; administrators and managers are never in it. */
+export const RECEPTION_ROLES = ['vendedor', 'support'] as const;
+
+export function isReceptionRole(role: string | null | undefined): boolean {
+    return typeof role === 'string' && (RECEPTION_ROLES as readonly string[]).includes(role);
+}
+
+/**
+ * Menu of a psychologist (or any professional of the Agenda) who only sees
+ * patients: their own day, nothing else. Given to users linked to a
+ * professional whose role does not run the agenda (no `leads:edit`).
+ */
+const PROFESSIONAL_SECTIONS: readonly NavSection[] = [
+    { items: [CARE_SECTIONS[0].items.find((item) => item.href === '/minha-agenda')!] },
+];
+
+export const PROFESSIONAL_NAVIGATION: WorkspaceNavigation = Object.freeze({
+    home: '/minha-agenda',
+    sections: PROFESSIONAL_SECTIONS,
+    tabs: [PROFESSIONAL_SECTIONS[0].items[0]],
+});
+
+/** Whether this person gets the short reception menu in the service layout. A professional-only user never does. */
+export function usesReceptionMenu(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): boolean {
+    return !professionalOnly && receptionMenu && isReceptionRole(role);
+}
+
+/** Navigation of the service layout for one person. */
+export function careNavigationFor(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): WorkspaceNavigation {
+    if (professionalOnly) return PROFESSIONAL_NAVIGATION;
+    return usesReceptionMenu(role, receptionMenu) ? RECEPTION_NAVIGATION : WORKSPACE_NAVIGATION.care;
+}
 
 const belongs = (prefix: string, pathname: string) => pathname === prefix || pathname.startsWith(prefix + '/');
 

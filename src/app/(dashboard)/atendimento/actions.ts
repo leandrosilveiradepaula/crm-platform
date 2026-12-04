@@ -10,6 +10,8 @@ import { leadInterestOptions, leadOwnerName, leadSourceOf } from '../../../confi
 import { nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { ServiceFlowService } from '@/services/ServiceFlowService';
+import { ReceptionAiService } from '@/services/ReceptionAiService';
+import { TranscriptionService } from '@/services/TranscriptionService';
 import { serviceFlowSummary, type ServiceFlowSummary } from '../../../config/service-flow-runtime';
 import { SettingsService } from '@/services/SettingsService';
 import { quickRepliesFrom, type QuickReply } from '../../../config/quick-replies';
@@ -250,4 +252,49 @@ export async function getLeadFlow(leadId: string): Promise<ServiceFlowSummary | 
         ServiceFlowService.answersForLead(organizationId, leadId),
     ]);
     return serviceFlowSummary(settings, state);
+}
+
+// ─── AI help for the reception (summary, suggestion, "Arrumar meu texto") ────
+// Nothing here sends a message: the answer goes back to the screen and the
+// reception decides. Only the conversation's messages go to the model.
+
+export async function summarizeInboxConversation(conversationId: string): Promise<Result<{ text: string; crisis: boolean }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(conversationId)) return { success: false, error: 'Conversa inválida.' };
+    const result = await ReceptionAiService.summary(organizationId, conversationId).catch(() => ({ ok: false as const, message: 'Não foi possível resumir agora.' }));
+    return result.ok ? { success: true, data: { text: result.text, crisis: result.crisis } } : { success: false, error: result.message };
+}
+
+export async function suggestInboxReply(conversationId: string): Promise<Result<{ text: string }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isId(conversationId)) return { success: false, error: 'Conversa inválida.' };
+    const result = await ReceptionAiService.suggestion(organizationId, conversationId).catch(() => ({ ok: false as const, message: 'Não foi possível sugerir agora.' }));
+    return result.ok ? { success: true, data: { text: result.text } } : { success: false, error: result.message };
+}
+
+export async function polishInboxText(text: string): Promise<Result<{ text: string; changed: string[] }>> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (typeof text !== 'string') return { success: false, error: 'Texto inválido.' };
+    const result = await ReceptionAiService.polish(organizationId, text).catch(() => ({ ok: false as const, message: 'Não foi possível arrumar o texto agora.' }));
+    return result.ok ? { success: true, data: { text: result.text, changed: result.changed } } : { success: false, error: result.message };
+}
+
+const DICTATION_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * "Falar em vez de digitar": the reception's own voice becomes text in the
+ * message box. The audio goes only to the organization's OpenAI key and is
+ * not stored; nothing is sent until the reception presses Enviar.
+ */
+export async function dictateInboxText(form: FormData): Promise<{ success: true; data: { text: string } } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    const audio = form.get('audio');
+    if (!(audio instanceof Blob) || audio.size === 0) return { success: false, error: 'Não recebi o áudio. Tente de novo.' };
+    if (audio.size > DICTATION_MAX_BYTES) return { success: false, error: 'Áudio longo demais. Fale até 1 minuto.' };
+    if (audio.type && !audio.type.startsWith('audio/')) return { success: false, error: 'Formato de áudio não aceito.' };
+    const result = await TranscriptionService.transcribe(organizationId, new Uint8Array(await audio.arrayBuffer()), audio.type || null, [], fetch, 'message');
+    if (!result.ok) {
+        return { success: false, error: result.reason === 'failed' ? 'Não consegui entender o áudio. Tente de novo.' : 'Falar em vez de digitar precisa da chave da OpenAI em Agente de IA, Conexão.' };
+    }
+    return { success: true, data: { text: result.text.slice(0, 2000) } };
 }

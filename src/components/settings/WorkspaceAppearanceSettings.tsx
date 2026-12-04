@@ -21,12 +21,13 @@ export function WorkspaceAppearanceSettings({ initial, canManage }: { initial: W
     const router = useRouter();
     const [layout, setLayout] = useState<WorkspaceLayout>(initial.layout);
     const [color, setColor] = useState<BrandColor>(initial.color);
+    const [receptionMenu, setReceptionMenu] = useState(initial.receptionMenu);
     const [saving, setSaving] = useState(false);
-    const changed = layout !== initial.layout || color !== initial.color || !initial.layoutChosen;
+    const changed = layout !== initial.layout || color !== initial.color || receptionMenu !== initial.receptionMenu || !initial.layoutChosen;
 
     const save = async () => {
         setSaving(true);
-        const result = await saveWorkspaceSettings({ layout, color });
+        const result = await saveWorkspaceSettings({ layout, color, receptionMenu });
         setSaving(false);
         if (!result.success) {
             toast.error(result.error);
@@ -64,6 +65,19 @@ export function WorkspaceAppearanceSettings({ initial, canManage }: { initial: W
                     </div>
                     {!initial.layoutChosen && <p className="ds-type-label text-muted-foreground">Ainda não escolhido: o sistema usa {WORKSPACE_LAYOUT_LABELS[initial.layout].name} pelo funil de leads.</p>}
                 </fieldset>
+
+                {layout === 'care' && (
+                    <label className="flex cursor-pointer gap-3 rounded-[var(--radius-panel)] border border-border p-4 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+                        <input type="checkbox" data-qa-control="reception-menu" checked={receptionMenu} disabled={!canManage}
+                            onChange={(event) => setReceptionMenu(event.target.checked)} className="mt-1 size-4 accent-[var(--primary)]" />
+                        <span>
+                            <span className="block ds-type-body font-semibold text-foreground">Menu simples para a recepção</span>
+                            <span className="block ds-type-label text-muted-foreground">
+                                Quem tem o perfil Recepção vê só Hoje, Conversas, Agenda, Tarefas e Equipe. Administradores e gestores continuam vendo o menu completo. A busca (Ctrl+K) continua achando todas as telas e nenhuma permissão muda.
+                            </span>
+                        </span>
+                    </label>
+                )}
 
                 <fieldset disabled={!canManage}>
                     <legend className="mb-2 ds-type-body font-semibold text-foreground">Cor</legend>

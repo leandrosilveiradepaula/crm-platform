@@ -188,7 +188,8 @@ export class ServiceFlowService {
         await LeadService.recordEvent(organizationId, leadId, { kind: 'stage', fromStatus: from, toStatus: stage, actorType: 'agent' });
     }
 
-    private static async task(organizationId: string, leadId: string, title: string) {
+    /** A pending high-priority task for the lead's owner, once per title. */
+    static async task(organizationId: string, leadId: string, title: string) {
         const supabase = createAdminClient();
         const { data: existing } = await supabase.from('activities').select('id')
             .eq('organization_id', organizationId).eq('lead_id', leadId).eq('title', title).eq('status', 'pending').limit(1);

@@ -357,6 +357,10 @@ export class SchedulingService {
                 }
             }
         }
+        // Undoing "Veio" puts the person back in the evaluation step, only when that marking was the last move of the journey.
+        if (row.attendance === 'attended' && attendance !== 'attended' && row.lead_id) {
+            leadMoved = await SchedulingService.undoAttendedMove(organizationId, row.lead_id, userId).catch(() => false);
+        }
         // A miss leaves a call task for the person's owner (or whoever marked it); undoing the miss removes it while still open.
         if (row.lead_id && attendance !== row.attendance && (attendance === 'no_show' || row.attendance === 'no_show')) {
             await SchedulingService.syncNoShowTask(organizationId, row, attendance === 'no_show', userId, now).catch(() => undefined);
@@ -402,6 +406,27 @@ export class SchedulingService {
         const { data } = await supabase.from('appointments').select('professional_id')
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
         return (data as { professional_id: string } | null)?.professional_id ?? null;
+    }
+
+    private static async undoAttendedMove(organizationId: string, leadId: string, userId: string): Promise<boolean> {
+        const supabase = createAdminClient();
+        const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+        const won = funnel.stages.find((stage) => stage.kind === 'won');
+        if (!won) return false;
+        const [{ data: lead }, { data: events }] = await Promise.all([
+            supabase.from('leads').select('status').eq('id', leadId).eq('organization_id', organizationId).maybeSingle(),
+            supabase.from('lead_events').select('from_status,to_status').eq('organization_id', organizationId).eq('lead_id', leadId)
+                .eq('kind', 'stage').order('created_at', { ascending: false }).limit(1),
+        ]);
+        const status = (lead as { status: string | null } | null)?.status ?? null;
+        const last = ((events || []) as { from_status: string | null; to_status: string | null }[])[0];
+        if (!status || status !== won.key || !last || last.to_status !== status || !last.from_status) return false;
+        if (leadStageKeyFor(funnel, last.from_status) !== LEAD_STATUS_EVALUATION_SCHEDULED) return false;
+        const moved = await supabase.from('leads').update({ status: last.from_status })
+            .eq('id', leadId).eq('organization_id', organizationId).eq('status', status).select('id');
+        if (moved.error || !moved.data?.length) return false;
+        await LeadService.recordEvent(organizationId, leadId, { kind: 'stage', fromStatus: status, toStatus: last.from_status, actorId: userId });
+        return true;
     }
 
     private static async syncNoShowTask(organizationId: string, row: AppointmentRow, missed: boolean, userId: string, now: number) {
