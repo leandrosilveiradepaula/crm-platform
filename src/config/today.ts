@@ -118,6 +118,8 @@ export interface PendingNoShow {
     start: string;
     serviceName: string;
     professionalName: string;
+    /** Why the person missed, once the team talked to them. */
+    noShowReason: string | null;
 }
 
 /**
@@ -139,7 +141,7 @@ export function pendingNoShows(appointments: TodayAppointment[], leadStage: (lea
         if (rebooked || stage === 'lost' || stage === 'closed') continue;
         result.push({
             appointmentId: miss.id, leadId, leadName: miss.leadName || 'Contato', start: miss.start,
-            serviceName: miss.serviceName, professionalName: miss.professionalName,
+            serviceName: miss.serviceName, professionalName: miss.professionalName, noShowReason: miss.noShowReason ?? null,
         });
     }
     return result.sort((a, b) => b.start.localeCompare(a.start));

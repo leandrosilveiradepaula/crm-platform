@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, Clock, Info, Loader2, LogOut, Users } from 'lucide-react';
+import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -29,7 +29,7 @@ const thNum = 'px-4 py-3 text-right text-label-ui font-semibold text-foreground'
 const td = 'px-4 py-3 ds-type-body text-foreground';
 const tdNum = 'px-4 py-3 text-right ds-type-body tabular-nums text-foreground';
 
-function Panel({ title, description, children, region }: { title: string; description: string; children: ReactNode; region: string }) {
+export function Panel({ title, description, children, region }: { title: string; description: string; children: ReactNode; region: string }) {
     return (
         <section aria-labelledby={`report-${region}`} data-qa-report-section={region} className="min-w-0 space-y-3 rounded-[var(--radius-panel)] border border-border bg-card p-4">
             <div>
@@ -42,7 +42,7 @@ function Panel({ title, description, children, region }: { title: string; descri
 }
 
 /** A horizontal bar inside a table cell; the number beside it carries the value. */
-function Bar({ value, max, label }: { value: number; max: number; label: string }) {
+export function Bar({ value, max, label }: { value: number; max: number; label: string }) {
     const width = max > 0 ? Math.max(value > 0 ? 2 : 0, Math.round((value / max) * 100)) : 0;
     return (
         <div className="flex min-w-[8rem] items-center gap-2" title={label}>
@@ -53,7 +53,7 @@ function Bar({ value, max, label }: { value: number; max: number; label: string 
     );
 }
 
-function Empty({ children }: { children: ReactNode }) {
+export function Empty({ children }: { children: ReactNode }) {
     return <p className="rounded-[var(--radius-control)] border border-dashed border-border p-4 text-center text-metadata-ui text-muted-foreground">{children}</p>;
 }
 
@@ -111,7 +111,7 @@ const hours = (minutes: number) => {
 };
 
 /** Booked and free time in the next days and misses in the period, per professional. */
-function ProfessionalTable({ rows }: { rows: ProfessionalLoadRow[] }) {
+function ProfessionalTable({ rows, detailed }: { rows: ProfessionalLoadRow[]; detailed: boolean }) {
     if (!rows.length) return <Empty>Nenhum profissional cadastrado na Agenda.</Empty>;
     return (
         <>
@@ -125,8 +125,8 @@ function ProfessionalTable({ rows }: { rows: ProfessionalLoadRow[] }) {
                     <dl className="grid grid-cols-2 gap-2 text-metadata-ui">
                         <div><dt className="text-muted-foreground">Marcado</dt><dd className="tabular-nums text-foreground">{hours(row.bookedMinutes)}</dd></div>
                         <div><dt className="text-muted-foreground">Livre</dt><dd className="tabular-nums text-foreground">{hours(row.freeMinutes)}</dd></div>
-                        <div><dt className="text-muted-foreground">Vieram</dt><dd className="tabular-nums text-foreground">{number(row.attended)}</dd></div>
-                        <div><dt className="text-muted-foreground">Faltaram</dt><dd className="tabular-nums text-foreground">{number(row.noShow)} <span className="text-muted-foreground">({row.noShowRate === null ? '—' : percent(row.noShowRate)})</span></dd></div>
+                        {detailed && <div><dt className="text-muted-foreground">Vieram</dt><dd className="tabular-nums text-foreground">{number(row.attended)}</dd></div>}
+                        {detailed && <div><dt className="text-muted-foreground">Faltaram</dt><dd className="tabular-nums text-foreground">{number(row.noShow)} <span className="text-muted-foreground">({row.noShowRate === null ? '—' : percent(row.noShowRate)})</span></dd></div>}
                     </dl>
                 </li>
             ))}
@@ -139,8 +139,8 @@ function ProfessionalTable({ rows }: { rows: ProfessionalLoadRow[] }) {
                     <th scope="col" className={thNum}>Marcado</th>
                     <th scope="col" className={thNum}>Livre</th>
                     <th scope="col" className={thNum}>Ocupação</th>
-                    <th scope="col" className={thNum}>Vieram</th>
-                    <th scope="col" className={thNum}>Faltaram</th>
+                    {detailed && <th scope="col" className={thNum}>Vieram</th>}
+                    {detailed && <th scope="col" className={thNum}>Faltaram</th>}
                 </tr></thead>
                 <tbody>
                     {rows.map((row) => (
@@ -149,8 +149,8 @@ function ProfessionalTable({ rows }: { rows: ProfessionalLoadRow[] }) {
                             <td className={tdNum}>{hours(row.bookedMinutes)}</td>
                             <td className={tdNum}>{hours(row.freeMinutes)}</td>
                             <td className={tdNum}>{row.occupancy === null ? '—' : percent(row.occupancy)}</td>
-                            <td className={tdNum}>{number(row.attended)}</td>
-                            <td className={tdNum}>{number(row.noShow)} <span className="text-metadata-ui text-muted-foreground">{row.noShowRate === null ? '' : percent(row.noShowRate)}</span></td>
+                            {detailed && <td className={tdNum}>{number(row.attended)}</td>}
+                            {detailed && <td className={tdNum}>{number(row.noShow)} <span className="text-metadata-ui text-muted-foreground">{row.noShowRate === null ? '' : percent(row.noShowRate)}</span></td>}
                         </tr>
                     ))}
                 </tbody>
@@ -242,6 +242,11 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
     return (
         <div className="flex-1 space-y-6 pb-10" data-qa-region="lead-journey-report">
             <PageHeader title={care ? 'Indicadores' : 'Indicadores de leads'} description={care ? 'De onde as pessoas vêm, até onde chegam na jornada e por que saem.' : 'De onde os leads vêm, até onde chegam na jornada e por que saem.'}>
+                {report.attendanceReport && (
+                    <Button asChild variant="outline" size="lg">
+                        <Link href="/leads/indicadores/cancelamentos"><CalendarX /> Cancelamentos e faltas</Link>
+                    </Button>
+                )}
                 <Button asChild variant="outline" size="lg">
                     <Link href="/leads"><ArrowLeft /> {care ? 'Voltar à jornada' : 'Voltar ao quadro'}</Link>
                 </Button>
@@ -319,11 +324,11 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
             )}
 
             {report.agenda !== undefined && (
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]">
-                    <Panel region="professionals" title="Agenda por profissional" description={`Ocupação nos próximos ${LOAD_DAYS} dias e faltas no período, entre as presenças marcadas na Agenda.`}>
-                        {report.agenda === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <ProfessionalTable rows={report.agenda.professionals} />}
+                <div className={`grid grid-cols-1 gap-6 ${report.agenda?.detailed === false ? '' : 'xl:grid-cols-[1.4fr_1fr]'}`}>
+                    <Panel region="professionals" title="Agenda por profissional" description={report.agenda?.detailed === false ? `Horas marcadas e livres nos próximos ${LOAD_DAYS} dias.` : `Ocupação nos próximos ${LOAD_DAYS} dias e faltas no período, entre as presenças marcadas na Agenda.`}>
+                        {report.agenda === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <ProfessionalTable rows={report.agenda.professionals} detailed={report.agenda.detailed} />}
                     </Panel>
-                    <Panel region="cancel-reasons" title="Por que cancelaram" description="Horários cancelados no período, pelo motivo escolhido ao cancelar. Remarcações não contam.">
+                    {report.agenda?.detailed !== false && <Panel region="cancel-reasons" title="Por que cancelaram" description="Horários cancelados no período, pelo motivo escolhido ao cancelar. Remarcações não contam.">
                         {report.agenda === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty>
                             : report.agenda.cancelReasons.length === 0 ? <Empty>Nenhum cancelamento no período.</Empty> : (() => {
                                 const reasons = report.agenda.cancelReasons;
@@ -343,7 +348,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                                     </ul>
                                 );
                             })()}
-                    </Panel>
+                    </Panel>}
                 </div>
             )}
 

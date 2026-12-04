@@ -80,11 +80,11 @@ export function appointmentChangeAgentNote(mode: AppointmentChangeMode, canChang
     if (mode === 'auto' && canChange) {
         lines.push(
             `Para remarcar: use ${T.slots}, ofereça até três horários e, depois que a pessoa escolher, pergunte "Posso remarcar para ...?". Só use ${T.reschedule} com confirmado=true depois do "sim".`,
-            `Para cancelar: pergunte "Posso cancelar a consulta de ...?" e só use ${T.cancel} com confirmado=true depois do "sim". Antes, ofereça remarcar.`,
+            `Para cancelar: antes, ofereça remarcar. Se a pessoa quiser mesmo cancelar, pergunte com gentileza o motivo, uma vez só (ex.: "Se puder contar, qual o motivo? Isso ajuda a gente a achar um horário melhor para você."). Se ela não quiser dizer, tudo bem: não insista. Não peça detalhes de saúde. Depois pergunte "Posso cancelar a consulta de ...?" e só use ${T.cancel} com confirmado=true depois do "sim", com motivo_categoria e motivo.`,
             'Só diga que remarcou ou cancelou depois que a ferramenta confirmar.',
         );
     } else {
-        lines.push(`Entenda o que a pessoa quer (remarcar ou cancelar, e a preferência de dia e horário) e use ${T.request}. Diga que a recepção vai confirmar. Não diga que já mudou.`);
+        lines.push(`Entenda o que a pessoa quer (remarcar ou cancelar, e a preferência de dia e horário) e use ${T.request}. Se for cancelar, pergunte com gentileza o motivo, uma vez só, sem insistir e sem pedir detalhes de saúde, e coloque-o em preferencia. Diga que a recepção vai confirmar. Não diga que já mudou.`);
     }
     return lines.join('\n');
 }
@@ -99,7 +99,7 @@ export function changeRequestTaskTitle(kind: AppointmentChangeKind, item: Pick<U
 /** The line the team sees in the conversation. */
 export function changeRequestLine(kind: AppointmentChangeKind, item: Pick<UpcomingAppointment, 'patientName' | 'serviceName' | 'start'>, format: (iso: string) => string, preference: string, reason: 'approve' | 'notice' | 'failed'): string {
     const why = reason === 'notice' ? ' Está dentro do prazo de cancelamento: a recepção decide.' : reason === 'failed' ? ' A agenda não confirmou a mudança.' : '';
-    const wish = preference ? ` Preferência: ${preference}.` : '';
+    const wish = preference ? (kind === 'cancel' ? ` Motivo: ${preference}.` : ` Preferência: ${preference}.`) : '';
     return `Pedido para ${KIND_WORDS[kind].toLowerCase()} a consulta de ${item.patientName} (${item.serviceName}, ${format(item.start)}).${wish}${why} Uma tarefa foi criada.`;
 }
 
@@ -120,14 +120,15 @@ export function waitlistOfferTaskTitle(time: { start: string; serviceName: strin
 }
 
 /** Ready messages the reception reads, edits and sends; no dates or values, so nothing can be wrong. */
-export const RECEPTION_DRAFTS = ['faltou', 'voltar'] as const;
+export const RECEPTION_DRAFTS = ['faltou', 'voltar', 'risco', 'sumiu'] as const;
 export type ReceptionDraft = typeof RECEPTION_DRAFTS[number];
 
 export function receptionDraft(kind: unknown, contactName: string | null): string | null {
     if (!(RECEPTION_DRAFTS as readonly unknown[]).includes(kind)) return null;
     const first = (contactName || '').replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || '';
     const hello = first ? `Oi, ${first}! Tudo bem?` : 'Oi! Tudo bem?';
-    return kind === 'faltou'
-        ? `${hello} Sentimos sua falta na última consulta. Quer marcar um novo horário? Posso ver os horários livres para você.`
-        : `${hello} Aqui é da recepção da clínica. Lembramos de você e temos horários disponíveis. Se quiser retomar o acompanhamento, é só responder esta mensagem.`;
+    if (kind === 'faltou') return `${hello} Sentimos sua falta na última consulta. Quer marcar um novo horário? Posso ver os horários livres para você.`;
+    if (kind === 'risco') return `${hello} Percebemos que alguns horários não têm dado certo para você. Quer que a gente procure um dia ou horário que fique melhor? É só me dizer o que funciona.`;
+    if (kind === 'sumiu') return `${hello} Sentimos sua falta por aqui. Quer marcar um horário para continuar o acompanhamento? Posso ver os horários livres para você.`;
+    return `${hello} Aqui é da recepção da clínica. Lembramos de você e temos horários disponíveis. Se quiser retomar o acompanhamento, é só responder esta mensagem.`;
 }
