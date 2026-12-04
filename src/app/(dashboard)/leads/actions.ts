@@ -16,6 +16,10 @@ import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
+import {
+    ATTENDANCE_HISTORY_DAYS, ATTENDANCE_RULES, attendancePeriodDays, computeAttendanceReport, frequencyLine, frequencyOf, isAtRisk, isAttendanceReportPeriod,
+    type AttendanceReport, type AttendanceReportPeriod, type Frequency,
+} from '../../../config/attendance-insights';
 import { LEAD_TIMELINE_LIMITS, buildLeadTimeline, type LeadTimelineEntry } from '../../../config/lead-timeline';
 import { lastStageMoves, nextAppointments, type UpcomingAppointment } from '../../../config/journey-board';
 import { LEAD_BULK_LIMIT, addLeadTag, cleanLeadTag, isLeadTemperature, sanitizeLeadTags, type LeadBulkChange } from '../../../config/lead-tags';
@@ -372,9 +376,16 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
             SchedulingService.reportRows(organizationId, cutoff, now).catch(() => null),
             SchedulingService.between(organizationId, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString()).catch(() => null),
         ]);
+        // Comparing professionals (who came, who missed) and the reasons stay with administrators.
+        const detailed = await isOrganizationAdmin();
         report.agenda = period && upcoming
-            ? { cancelReasons: cancelReasonCounts(period, cutoff), professionals: professionalLoad(scheduling, upcoming, period, now) }
+            ? {
+                cancelReasons: detailed ? cancelReasonCounts(period, cutoff) : [],
+                professionals: professionalLoad(scheduling, upcoming, period, now).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null }),
+                detailed,
+            }
             : null;
+        report.attendanceReport = detailed;
     }
     return report;
 }
@@ -408,4 +419,58 @@ export async function getLeadNextStepData(leadId: string): Promise<{ appointment
         LeadService.getLeadTasks(organizationId, leadId).catch(() => []),
     ]);
     return { appointments, tasks: tasks.filter((task) => task.status === 'pending' || task.status === 'in_progress'), timeZone: settings.timeZone };
+}
+
+// ── Cancellations, misses and patients who stop coming ──────────────────────
+
+async function isOrganizationAdmin(): Promise<boolean> {
+    try { await requirePermission('settings:manage_organization'); return true; } catch { return false; }
+}
+
+export interface LeadAttendanceSummary {
+    line: string;
+    frequency: Frequency;
+    risk: boolean;
+}
+
+/** Frequency of the person in the last 12 months, for the line on the record; null without an agenda or sessions. */
+export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceSummary | null> {
+    if (!isId(leadId)) return null;
+    const { organizationId } = await requirePermission('leads:edit');
+    const settings = await SchedulingService.settings(organizationId);
+    if (settings.provider === 'none') return null;
+    const now = Date.now();
+    const rows = await SchedulingService.attendanceRows(organizationId, new Date(now - ATTENDANCE_RULES.recordDays * 86_400_000).toISOString(), { leadIds: [leadId] });
+    const frequency = frequencyOf(rows, now);
+    if (frequency.sessions === 0 && frequency.clinicCancelled === 0) return null;
+    const recent = frequencyOf(rows, now, now - ATTENDANCE_RULES.riskDays * 86_400_000);
+    return { line: frequencyLine(frequency), frequency, risk: isAtRisk(recent) };
+}
+
+/**
+ * Leads → Indicadores → Cancelamentos e faltas. Administrators only: it
+ * compares professionals and shows what patients said when cancelling.
+ */
+export async function getAttendanceReport(period: AttendanceReportPeriod = '90'): Promise<AttendanceReport | null> {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    const safePeriod: AttendanceReportPeriod = isAttendanceReportPeriod(period) ? period : '90';
+    const settings = await SchedulingService.settings(organizationId);
+    if (settings.provider === 'none') return null;
+    const now = Date.now();
+    const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
+    const closedKeys = funnel.stages.filter((stage) => stage.kind === 'closed').map((stage) => stage.key);
+    const since = new Date(now - attendancePeriodDays(safePeriod) * 86_400_000).toISOString();
+    const [rows, ended] = await Promise.all([
+        SchedulingService.attendanceRows(organizationId, new Date(now - ATTENDANCE_HISTORY_DAYS * 86_400_000).toISOString(), { withNotes: true }),
+        LeadService.endedSince(organizationId, closedKeys, since).catch(() => []),
+    ]);
+    const leadIds = Array.from(new Set(rows.map((row) => row.lead_id).filter((id): id is string => Boolean(id))));
+    const names = await LeadService.namesOf(organizationId, leadIds).catch(() => new Map<string, string>());
+    const report = computeAttendanceReport({
+        period: safePeriod, rows, now, timeZone: settings.timeZone,
+        leadNames: (leadId) => names.get(leadId) ?? null,
+        professionalNames: new Map(settings.professionals.map((professional) => [professional.id, professional.name])),
+        endReasons: ended.map((lead) => lead.reason),
+    });
+    return { ...report, partialSource: settings.provider !== 'crm' };
 }

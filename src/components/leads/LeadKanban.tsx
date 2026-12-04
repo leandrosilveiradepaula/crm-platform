@@ -51,7 +51,7 @@ export function createLeadMover(funnel: LeadFunnel, leads: Lead[], onStatusChang
             const label = funnel.stages.find((stage) => stage.key === status)?.label || status;
             const who = funnel.contactModel === 'person' ? 'Contato' : 'Lead';
             if (sameColumn) toast.success('Motivo registrado.');
-            else if (leadStageKind(funnel, status) === 'lost') toast.success(`${who} movido para ${label}. Registre o motivo na ficha.`);
+            else if (leadStageKind(funnel, status) === 'lost' || (leadStageKind(funnel, status) === 'closed' && funnel.endReasons.length > 0)) toast.success(`${who} movido para ${label}. Registre o motivo na ficha.`);
             else toast.success(`${who} movido para ${label}.`);
         } catch {
             onStatusChange(leadId, previous.status, previous.reason);
@@ -117,7 +117,7 @@ export function LeadKanban({ funnel, leads, onOpen, onCreate, onMove, members = 
                                             className={`min-h-[var(--ds-kanban-column-min-height)] flex-1 space-y-2 rounded-[var(--radius-control)] transition-colors ${snapshot.isDraggingOver ? 'bg-primary/5 ring-2 ring-primary/30' : ''}`}
                                         >
                                             {stageLeads.map((lead, index) => (
-                                                <LeadKanbanCard key={lead.id} lead={lead} index={index} ownerName={leadOwnerName(lead, members)} lostReasonMissing={stage.kind === 'lost' && !lead.lost_reason} onOpen={onOpen} />
+                                                <LeadKanbanCard key={lead.id} lead={lead} index={index} ownerName={leadOwnerName(lead, members)} lostReasonMissing={(stage.kind === 'lost' || (stage.kind === 'closed' && funnel.endReasons.length > 0)) && !lead.lost_reason} onOpen={onOpen} />
                                             ))}
                                             {provided.placeholder}
                                             {stageLeads.length === 0 && !snapshot.isDraggingOver && (

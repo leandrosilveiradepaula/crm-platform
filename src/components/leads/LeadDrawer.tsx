@@ -11,6 +11,7 @@ import { getLeadFlow } from '@/app/(dashboard)/atendimento/actions';
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
 import { SessionNotes } from './SessionNotes';
 import { LeadNextStep } from './LeadNextStep';
+import { LeadFrequency } from './LeadFrequency';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { LeadMember } from '@/config/lead-journey';
@@ -94,6 +95,8 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
     const wonStage = funnel.stages.find((item) => item.kind === 'won');
     const lostStage = funnel.stages.find((item) => item.kind === 'lost');
     const isLost = leadStageKind(funnel, stageKey) === 'lost';
+    // "Encerrado / alta": why care ended (agreed discharge, stopped coming...), for the indicators.
+    const isClosed = leadStageKind(funnel, stageKey) === 'closed' && funnel.endReasons.length > 0;
     const name = lead.contact_name || lead.company || 'Lead sem nome';
     const company = lead.company && lead.company !== lead.contact_name ? lead.company : null;
     const phone = lead.mobile_phone || lead.phone;
@@ -235,6 +238,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     </div>
 
                     {can('leads:edit') && <LeadNextStep leadId={lead.id} stageKind={leadStageKind(funnel, stageKey)} onSchedule={() => setScheduling(true)} version={scheduling ? 1 : 0} />}
+                    {can('leads:edit') && <LeadFrequency leadId={lead.id} version={scheduling ? 1 : 0} />}
 
                     <div className="grid gap-4 rounded-[var(--radius-panel)] border border-border p-3 sm:grid-cols-2" data-qa-region="lead-qualifiers">
                         <div className="space-y-2">
@@ -249,9 +253,9 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         </div>
                     </div>
 
-                    {isLost && (
+                    {(isLost || isClosed) && (
                         <div className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-surface-subtle p-3">
-                            <label htmlFor="lead-drawer-reason" className="ds-type-label font-medium text-foreground">Motivo de saída</label>
+                            <label htmlFor="lead-drawer-reason" className="ds-type-label font-medium text-foreground">{isClosed ? 'Por que o acompanhamento terminou?' : 'Motivo de saída'}</label>
                             <select
                                 id="lead-drawer-reason"
                                 value={lead.lost_reason || ''}
@@ -259,7 +263,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                                 className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 ds-type-body text-foreground"
                             >
                                 <option value="">Escolher motivo…</option>
-                                {funnel.lossReasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                                {(isClosed ? funnel.endReasons : funnel.lossReasons).map((reason) => <option key={reason} value={reason}>{reason}</option>)}
                             </select>
                         </div>
                     )}

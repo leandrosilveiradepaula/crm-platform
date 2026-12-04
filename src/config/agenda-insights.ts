@@ -7,15 +7,52 @@
 import { agendaDays, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgendaWeek, type AgendaAppointment } from './agenda';
 import { zonedParts, type SchedulingSettings } from './scheduling';
 
-export const CANCEL_REASONS = [
-    'Valor', 'Horário não serve mais', 'Imprevisto ou saúde', 'Desistiu do atendimento', 'Vai procurar outro lugar', 'Pagamento não confirmado', 'Outro',
+/**
+ * Why an appointment was cancelled, in groups: the patient's own reasons,
+ * the clinic's or the professional's, and dissatisfaction or giving up.
+ * The group says whose side the cancellation is on: a time the clinic or
+ * the professional called off never counts against the patient.
+ */
+export const CANCEL_REASON_GROUPS = [
+    { key: 'patient', label: 'Do paciente', reasons: ['Trabalho ou horário', 'Viagem', 'Saúde ou imprevisto', 'Dinheiro', 'Distância ou transporte', 'Esqueceu'] },
+    { key: 'clinic', label: 'Da clínica ou do profissional', reasons: ['Profissional desmarcou', 'Clínica precisou desmarcar', 'Pagamento não confirmado'] },
+    { key: 'dissatisfaction', label: 'Insatisfação ou desistência', reasons: ['Não se adaptou ao profissional', 'Pediu troca de profissional', 'Não viu resultado', 'Desistiu do atendimento', 'Vai procurar outro lugar'] },
+    { key: 'other', label: 'Outro', reasons: ['Paciente não disse', 'Outro'] },
 ] as const;
+export type CancelReasonGroup = typeof CANCEL_REASON_GROUPS[number]['key'];
+export const CANCEL_REASONS: readonly string[] = CANCEL_REASON_GROUPS.flatMap((group) => group.reasons);
 export const CANCEL_REASON_UNKNOWN = 'Sem motivo informado';
+/** Future dates cancelled when a fixed weekly time ends: not a cancelled session. */
+export const CANCEL_REASON_FIXED_END = 'Horário fixo encerrado';
 export const LOAD_DAYS = 7;
 
-/** One of the known reasons, or null. */
+/** Older names of three reasons (renamed in 20261217000000). */
+const LEGACY_CANCEL_REASONS: Readonly<Record<string, string>> = Object.freeze({
+    Valor: 'Dinheiro', 'Horário não serve mais': 'Trabalho ou horário', 'Imprevisto ou saúde': 'Saúde ou imprevisto',
+});
+
+/** One of the known reasons (older names give the new one), or null. */
 export function cleanCancelReason(value: unknown): string | null {
-    return typeof value === 'string' && (CANCEL_REASONS as readonly string[]).includes(value) ? value : null;
+    if (typeof value !== 'string') return null;
+    const name = LEGACY_CANCEL_REASONS[value] ?? value;
+    return CANCEL_REASONS.includes(name) ? name : null;
+}
+
+/** Group of a stored reason; null when none was given. */
+export function cancelReasonGroup(reason: string | null | undefined): CancelReasonGroup | null {
+    const name = cleanCancelReason(reason);
+    if (!name) return null;
+    return CANCEL_REASON_GROUPS.find((group) => (group.reasons as readonly string[]).includes(name))?.key ?? null;
+}
+
+/** Reasons the reception picks after talking to someone who missed. */
+export const NO_SHOW_REASONS = [
+    'Esqueceu', 'Trabalho ou horário', 'Viagem', 'Saúde ou imprevisto', 'Dinheiro', 'Distância ou transporte',
+    'Problema na conexão (online)', 'Não quer continuar', 'Não conseguimos falar', 'Outro',
+] as const;
+
+export function cleanNoShowReason(value: unknown): string | null {
+    return typeof value === 'string' && (NO_SHOW_REASONS as readonly string[]).includes(value) ? value : null;
 }
 
 export interface AgendaReportAppointment {
@@ -39,9 +76,9 @@ export function cancelReasonCounts(rows: readonly AgendaReportAppointment[], sin
     const from = since ? Date.parse(since) : -Infinity;
     const counts = new Map<string, number>();
     for (const row of rows) {
-        if (row.status !== 'cancelled' || moved.has(row.id)) continue;
+        if (row.status !== 'cancelled' || moved.has(row.id) || row.cancel_reason === CANCEL_REASON_FIXED_END) continue;
         if (since && !(Date.parse(row.cancelled_at || row.starts_at) >= from)) continue;
-        const reason = row.cancel_reason || CANCEL_REASON_UNKNOWN;
+        const reason = cleanCancelReason(row.cancel_reason) || CANCEL_REASON_UNKNOWN;
         counts.set(reason, (counts.get(reason) || 0) + 1);
     }
     return Array.from(counts, ([reason, count]) => ({ reason, count }))

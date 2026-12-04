@@ -96,8 +96,9 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
         const refused = await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: false });
         expect(refused.isError).toBe(true);
         expect(cancel).not.toHaveBeenCalled();
-        await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true });
-        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', expect.any(String), { skipCharge: true });
+        await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true, motivo_categoria: 'Viagem', motivo: 'vou viajar a trabalho' });
+        // The reason the person gave goes with it; their words only for administrators.
+        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', 'Viagem', { skipCharge: true, by: { type: 'agent' }, note: 'vou viajar a trabalho' });
         // Inside the free period: a request for the team, never a cancellation.
         await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A2', confirmado: true });
         expect(cancel).toHaveBeenCalledTimes(1);

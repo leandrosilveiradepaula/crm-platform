@@ -55,7 +55,13 @@ export interface LeadJourneyReport {
     /** Care funnel by channel (agenda on); added by the server action. */
     care?: CareReportRow[] | null;
     /** Cancellation reasons and load per professional (agenda on); added by the server action. */
-    agenda?: { cancelReasons: { reason: string; count: number }[]; professionals: ProfessionalLoadRow[] } | null;
+    /**
+     * Agenda by professional; `detailed` (administrators) adds who came and
+     * missed per professional and the cancellation reasons.
+     */
+    agenda?: { cancelReasons: { reason: string; count: number }[]; professionals: ProfessionalLoadRow[]; detailed: boolean } | null;
+    /** The viewer may open "Cancelamentos e faltas" (administrators). */
+    attendanceReport?: boolean;
 }
 
 const DAY = 86_400_000;

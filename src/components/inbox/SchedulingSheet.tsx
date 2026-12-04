@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import type { WaitlistEntry } from '@/config/waitlist';
-import { CANCEL_REASONS } from '@/config/agenda-insights';
+import { CANCEL_REASON_GROUPS, cancelReasonGroup } from '@/config/agenda-insights';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -214,9 +214,9 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                         <p className="ds-type-body font-medium text-foreground">{formatSlotTime(item.start, data.timeZone)}</p>
                                         <p className="ds-type-label text-muted-foreground">
                                             {item.serviceName} · {item.professionalName}
-                                            {item.status === 'cancelled' ? ' · Cancelado' : Date.parse(item.end) <= loadedAt ? ' · Passou' : ''}
+                                            {item.status === 'cancelled' ? ` · Cancelado${item.cancelReason ? ` (${item.cancelReason})` : ''}` : Date.parse(item.end) <= loadedAt ? ' · Passou' : ''}
                                             {item.bookedBy === 'agent' ? ' · pelo assistente' : ''}
-                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' ? ' · Faltou' : ''}
+                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' ? ` · Faltou${item.noShowReason ? ` (${item.noShowReason})` : ''}` : ''}
                                             {item.contactConfirmed ? ' · Contato confirmou' : item.reminder === 'sent' ? ' · Lembrete enviado' : item.reminder === 'failed' ? ' · Lembrete não enviado' : ''}
                                             {item.status === 'cancelled' && item.cancelCharged ? ' · Cobrado' : ''}
                                         </p>
@@ -229,18 +229,25 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                             <div className="mt-2 flex flex-wrap items-center gap-2">
                                                 <span className="ds-type-label text-foreground">Cancelar este horário?</span>
                                                 {data.cancellation.enabled && (
-                                                    <span role="note" className={`w-full ds-type-label ${cancellationCharged(data, item.start) ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
-                                                        {cancellationCharged(data, item.start)
+                                                    <span role="note" className={`w-full ds-type-label ${cancellationCharged(data, item.start) && cancelReasonGroup(cancelReason) !== 'clinic' ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
+                                                        {cancelReasonGroup(cancelReason) === 'clinic'
+                                                            ? 'Desmarcado pela clínica ou pelo profissional: não é cobrado do paciente.'
+                                                            : cancellationCharged(data, item.start)
                                                             ? `Faltam menos de ${data.cancellation.freeHours} horas: pela regra da clínica, esta consulta é cobrada.`
                                                             : cancellationRuleText(data)}
                                                     </span>
                                                 )}
                                                 <label htmlFor={`cancel-reason-${item.id}`} className="sr-only">Motivo do cancelamento</label>
-                                                <ThemeSelect id={`cancel-reason-${item.id}`} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} className="h-8 w-full sm:w-auto">
-                                                    <option value="">Motivo (opcional)</option>
-                                                    {CANCEL_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                                                <ThemeSelect id={`cancel-reason-${item.id}`} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} className="h-8 w-full sm:w-auto" aria-describedby={`cancel-reason-hint-${item.id}`}>
+                                                    <option value="">Por que vai cancelar?</option>
+                                                    {CANCEL_REASON_GROUPS.map((group) => (
+                                                        <optgroup key={group.key} label={group.label}>
+                                                            {group.reasons.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                                                        </optgroup>
+                                                    ))}
                                                 </ThemeSelect>
-                                                <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => cancel(item)}>Cancelar horário</Button>
+                                                <span id={`cancel-reason-hint-${item.id}`} className="sr-only">Escolha um motivo para cancelar. Se a pessoa não disse, escolha “Paciente não disse”.</span>
+                                                <Button type="button" size="sm" variant="destructive" disabled={busy || !cancelReason} title={cancelReason ? undefined : 'Escolha o motivo primeiro'} onClick={() => cancel(item)}>Cancelar horário</Button>
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirmCancel(null); setCancelReason(''); }}>Manter</Button>
                                             </div>
                                         ) : (
