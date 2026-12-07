@@ -19,6 +19,7 @@ import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import { ChannelSettings } from '@/components/settings/ChannelSettings';
 import { SchedulingSettings } from '@/components/settings/SchedulingSettings';
 import { PaymentSettings } from '@/components/settings/PaymentSettings';
+import { PatientSurveySettings } from '@/components/settings/PatientSurveySettings';
 import { SessionNotesSettings } from '@/components/settings/SessionNotesSettings';
 import { InboxSlaSettings } from '@/components/settings/InboxSlaSettings';
 import { WorkspaceAppearanceSettings } from '@/components/settings/WorkspaceAppearanceSettings';
@@ -34,7 +35,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Bot, Settings, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle, CalendarClock } from 'lucide-react';
+import { Bot, Settings, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle, CalendarClock, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from 'next-themes';
 import { saveOrgSettings } from '@/app/(dashboard)/settings/actions';
@@ -361,7 +362,7 @@ function GeneralSettings({ initial, care = false }: { initial: OrgSettings; care
     );
 }
 
-const SETTINGS_TABS = ['general', 'branding', 'vocabulary', 'profile', 'pipeline', 'assistant', 'channels', 'scheduling', 'users', 'security', 'audit'];
+const SETTINGS_TABS = ['general', 'branding', 'vocabulary', 'profile', 'pipeline', 'assistant', 'channels', 'scheduling', 'survey', 'users', 'security', 'audit'];
 
 export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialWorkspace = DEFAULT_WORKSPACE }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null; initialWorkspace?: Workspace }) {
     const { can } = usePermissions();
@@ -399,6 +400,11 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsTrigger value="scheduling">
                         <CalendarClock className="h-4 w-4" /> Agenda
                     </TabsTrigger>
+                    {initialWorkspace.layout === 'care' && (
+                        <TabsTrigger value="survey">
+                            <Smile className="h-4 w-4" /> Pesquisa
+                        </TabsTrigger>
+                    )}
                     <TabsTrigger value="users">
                         <Users className="h-4 w-4" /> Equipe
                     </TabsTrigger>
@@ -423,6 +429,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                         <PaymentSettings canManage={can('settings:manage_organization')} />
                         <SessionNotesSettings canManage={can('settings:manage_organization')} />
                     </TabsContent>
+                    {initialWorkspace.layout === 'care' && <TabsContent value="survey" className="mt-0 outline-none"><PatientSurveySettings canManage={can('settings:manage_organization')} /></TabsContent>}
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>
                     <TabsContent value="audit" className="mt-0 outline-none"><AuditLogTab /></TabsContent>

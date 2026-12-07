@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SessionNoteService } from '@/services/SessionNoteService';
+import { PatientSurveyService } from '@/services/PatientSurveyService';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,9 @@ export async function GET(request: Request) {
         const released = await SchedulingService.releaseUnpaid().catch(() => 0);
         // Audio notes nobody said the patient of for days are discarded with their file.
         const staleNotes = await SessionNoteService.discardStale().catch(() => 0);
-        return NextResponse.json({ ...reminders, released, staleNotes, weekly });
+        // Satisfaction surveys after appointments, and last month's summary of the comments.
+        const surveys = await PatientSurveyService.runAll().catch(() => null);
+        return NextResponse.json({ ...reminders, released, staleNotes, weekly, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

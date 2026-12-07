@@ -8,7 +8,7 @@ import { verifyVercelPreview } from './verify-vercel-preview.mjs';
 const require = createRequire(import.meta.url);
 const REQUIRED_ENV = ['CRM_E2E_BASE_URL', 'CRM_E2E_TEST_TARGET'];
 const defaultRoutes = [
-    '/dashboard', '/pipeline', '/leads', '/leads/indicadores', '/leads/indicadores/cancelamentos', '/contacts', '/customers', '/activities',
+    '/dashboard', '/pipeline', '/leads', '/leads/indicadores', '/leads/indicadores/cancelamentos', '/leads/indicadores/satisfacao', '/contacts', '/customers', '/activities',
     '/contracts', '/proposals', '/products', '/sales', '/sales-orders',
     '/reports', '/goals', '/goals-commissions', '/automations', '/inbox', '/atendimento',
     '/service-desk', '/service-desk/knowledge', '/integrations', '/settings',

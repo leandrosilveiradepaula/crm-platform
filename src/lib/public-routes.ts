@@ -15,6 +15,8 @@ export const PUBLIC_PATHS = new Set([
 export const PUBLIC_PATTERNS = [
     /^\/proposals\/public\/[a-f0-9]{16,32}$/i,
     /^\/portal\/[a-f0-9]{32}$/i,
+    // Patient satisfaction survey: the random token in the link opens one survey.
+    /^\/pesquisa\/[a-f0-9]{32}$/,
     /^\/api\/proposals\/public\/[a-f0-9]{16,32}$/i,
     /^\/chat\/[a-f0-9]{24}$/,
     /^\/api\/webchat\/[a-f0-9]{24}$/,

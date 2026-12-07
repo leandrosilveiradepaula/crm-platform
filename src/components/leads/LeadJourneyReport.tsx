@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Users } from 'lucide-react';
+import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Smile, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -245,6 +245,11 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
                 {report.attendanceReport && (
                     <Button asChild variant="outline" size="lg">
                         <Link href="/leads/indicadores/cancelamentos"><CalendarX /> Cancelamentos e faltas</Link>
+                    </Button>
+                )}
+                {care && (
+                    <Button asChild variant="outline" size="lg">
+                        <Link href="/leads/indicadores/satisfacao"><Smile /> Satisfação</Link>
                     </Button>
                 )}
                 <Button asChild variant="outline" size="lg">

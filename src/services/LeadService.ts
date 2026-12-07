@@ -24,6 +24,8 @@ export interface LeadDataExport {
     linked: { deals: number; proposals: number };
     /** Anotações de atendimento (text, date, professional), added by the export action. */
     sessionNotes?: unknown[];
+    /** Pesquisa de satisfação: answers, comments and whether the person asked not to get surveys. */
+    satisfactionSurveys?: { optedOut: boolean; surveys: unknown[] };
 }
 
 export type PhoneMatch = Pick<Lead, 'id' | 'contact_name' | 'company' | 'phone' | 'status' | 'source' | 'created_at'>;

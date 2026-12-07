@@ -461,7 +461,7 @@ export class WhatsAppService {
      * and without one it is not sent. Simulated conversations never leave.
      */
     static async sendAutomated(organizationId: string, conversationId: string,
-        message: { text: string; template: { name: string; language: string; values: string[] } | null; kind: 'reminder' }):
+        message: { text: string; template: { name: string; language: string; values: string[] } | null; kind: 'reminder' | 'survey' }):
         Promise<{ ok: true } | { ok: false; message: string }> {
         const text = cleanOutgoingText(message.text);
         if (!text) return { ok: false, message: 'Mensagem vazia.' };

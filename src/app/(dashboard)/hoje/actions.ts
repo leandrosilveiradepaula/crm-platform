@@ -7,6 +7,7 @@ import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SettingsService } from '@/services/SettingsService';
+import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import { ATTENDANCE_RULES, patientAlerts, type PatientAlert } from '../../../config/attendance-insights';
@@ -93,6 +94,26 @@ export async function getTodayOverview(): Promise<TodayOverview> {
             return lead ? { name: lead.contact_name?.trim() || lead.company?.trim() || 'Paciente', kind: leadStageKind(funnel, lead.status) } : null;
         })
         : null;
+
+    // A low rating on the satisfaction survey also puts the patient at risk.
+    // Only administrators see it: ratings and who gave them are theirs alone.
+    if (alerts && journey) {
+        const admin = await requirePermission('settings:manage_organization').then(() => true, () => false);
+        const low = admin ? await PatientSurveyService.lowScoreLeadIds(organizationId, new Date(now - ATTENDANCE_RULES.riskDays * 86_400_000).toISOString()).catch(() => []) : [];
+        const gone = new Set(alerts.gone.map((item) => item.leadId));
+        for (const leadId of low) {
+            const existing = alerts.risk.find((item) => item.leadId === leadId);
+            if (existing) { existing.detail = `${existing.detail} · nota baixa na pesquisa`; existing.weight += 1; continue; }
+            const lead = people.get(leadId);
+            const kind = lead ? leadStageKind(funnel, lead.status) : null;
+            if (!lead || gone.has(leadId) || kind === 'lost' || kind === 'closed') continue;
+            alerts.risk.push({
+                leadId, leadName: lead.contact_name?.trim() || lead.company?.trim() || 'Paciente', kind: 'risk',
+                detail: 'Deu nota baixa na pesquisa de satisfação', professionalName: null, topReason: null, weight: 1,
+            });
+        }
+        alerts.risk.sort((a, b) => b.weight - a.weight || a.leadName.localeCompare(b.leadName, 'pt-BR'));
+    }
 
     const slaMinutes = inbox ? inbox[1].responseMinutes : 15;
     const sourceSince = new Date(now - TODAY_LIMITS.sourceDays * 86_400_000).toISOString();

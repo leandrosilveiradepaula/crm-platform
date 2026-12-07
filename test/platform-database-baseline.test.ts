@@ -41,6 +41,7 @@ const platformProduct = [
     '20261214000000_platform_security_hardening.sql',
     '20261215000000_platform_agenda_source.sql',
     '20261217000000_platform_attendance_insights.sql',
+    '20261218000000_platform_patient_surveys.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
