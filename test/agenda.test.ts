@@ -97,6 +97,6 @@ describe('agenda wiring', () => {
     const actions = readFileSync('src/app/(dashboard)/agenda/actions.ts', 'utf8');
     it('reads the week with leads:edit, inside the caller organization', () => {
         expect(actions).toMatch(/requirePermission\('leads:edit'\)/);
-        expect(actions).toContain('SchedulingService.between(organizationId, range.from, range.to)');
+        expect(actions).toContain('SchedulingService.agendaBetween(organizationId, settings, range.from, range.to');
     });
 });

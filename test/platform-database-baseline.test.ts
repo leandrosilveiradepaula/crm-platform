@@ -43,6 +43,7 @@ const platformProduct = [
     '20261216000000_platform_team_roles.sql',
     '20261217000000_platform_attendance_insights.sql',
     '20261218000000_platform_patient_surveys.sql',
+    '20261219000000_platform_clinica_total_connection.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

@@ -29,6 +29,10 @@ export interface MyAgendaDay {
     canManageAgenda: boolean;
     /** null when the agenda did not answer. */
     appointments: MyAgendaAppointment[] | null;
+    /** Where the appointments came from: the CRM or the Clínica Total (read-only). */
+    source: 'crm' | 'clinica_total';
+    /** Read from the Clínica Total, but the professional shown is not linked to a code there yet. */
+    unlinked: boolean;
 }
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -60,9 +64,12 @@ export async function getMyAgendaDay(date?: string | null, professionalId?: stri
     const [nextYear, nextMonth, nextDay] = shiftDay(day, 1).split('-').map(Number);
     const from = new Date(zonedTimeToUtc(year, month, dayOfMonth, 0, 0, scheduling.timeZone)).toISOString();
     const to = new Date(zonedTimeToUtc(nextYear, nextMonth, nextDay, 0, 0, scheduling.timeZone)).toISOString();
-    const appointments = !chosen || scheduling.provider === 'none'
-        ? []
-        : await SchedulingService.between(organizationId, from, to, [chosen]).catch(() => null);
+    const read = !chosen || scheduling.provider === 'none'
+        ? { appointments: [], source: 'crm' as const }
+        : await SchedulingService.agendaBetween(organizationId, scheduling, from, to, { professionalIds: [chosen], now })
+            .catch(() => ({ appointments: null, source: scheduling.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const }));
+    const appointments = read.appointments;
+    const unlinked = read.source === 'clinica_total' && !scheduling.professionals.find((item) => item.id === chosen)?.clinicaTotalId;
     return {
         date: day,
         today,
@@ -75,6 +82,8 @@ export async function getMyAgendaDay(date?: string | null, professionalId?: stri
         isOwn: Boolean(chosen && allowed.own.includes(chosen)),
         canManageAgenda,
         appointments,
+        source: read.source,
+        unlinked,
     };
 }
 

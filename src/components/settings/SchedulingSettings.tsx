@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
+import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
 import {
     DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, REMINDER_HOURS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
     schedulingIssues, type SchedulingSettings as Settings,
@@ -22,13 +23,13 @@ const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 const PROVIDER_HELP: Record<Settings['provider'], string> = {
     crm: 'A agenda do próprio CRM é a oficial. Recepção, assistente e profissionais marcam e acompanham tudo aqui, com os horários das regras abaixo.',
-    clinica_total: 'O Clínica Total continua sendo a agenda oficial. A conexão por API ainda não está ativa: enquanto isso, o CRM não marca horários e os pedidos ficam com a recepção.',
+    clinica_total: 'O Clínica Total continua sendo a agenda oficial. Com a chave salva abaixo, o CRM mostra a agenda de lá; marcar e desmarcar continuam no Clínica Total e os pedidos ficam com a recepção.',
     simulated: 'Horários gerados pelas regras abaixo, para testar o atendimento. Só agenda em conversas simuladas e nada vai para a agenda oficial.',
     none: 'Ninguém agenda pelo CRM. O assistente coleta o pedido e passa para a equipe.',
 };
 /** Official agendas first, then the test one and off. */
 const PROVIDER_ORDER: Settings['provider'][] = ['crm', 'clinica_total', 'simulated', 'none'];
-const PROVIDER_BADGE: Partial<Record<Settings['provider'], string>> = { clinica_total: 'Aguardando conexão' };
+const PROVIDER_BADGE: Partial<Record<Settings['provider'], string>> = { clinica_total: 'Só leitura' };
 
 function Block({ id, icon: Icon, title, description, children }: { id: string; icon: typeof Clock; title: string; description: string; children: ReactNode }) {
     return (
@@ -129,6 +130,9 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                         </label>
                     ))}
                 </div>
+                {settings.provider === 'clinica_total' && (
+                    <ClinicaTotalConnection professionals={settings.professionals} services={settings.services} onProfessionalsChange={(professionals) => update({ professionals })} />
+                )}
             </Block>
 
             <Block id="scheduling-services" icon={Stethoscope} title="Serviços" description="O que pode ser agendado e quanto tempo ocupa na agenda.">
@@ -234,7 +238,7 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                     ))}
                 </ul>
                 <Button type="button" variant="outline" size="sm" disabled={settings.professionals.length >= SCHEDULING_LIMITS.professionals}
-                    onClick={() => update({ professionals: [...settings.professionals, { id: newId('p'), name: '', serviceIds: settings.services.map((item) => item.id), phone: '', units: [], ageMin: null, ageMax: null }] })}>
+                    onClick={() => update({ professionals: [...settings.professionals, { id: newId('p'), name: '', serviceIds: settings.services.map((item) => item.id), phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId: null }] })}>
                     <Plus className="h-4 w-4" /> Adicionar profissional
                 </Button>
             </Block>

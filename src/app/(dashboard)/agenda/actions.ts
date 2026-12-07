@@ -5,7 +5,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
 import type { WaitlistEntry } from '../../../config/waitlist';
-import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment } from '../../../config/agenda';
+import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment, type FreeWindow } from '../../../config/agenda';
 import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings, type WeeklySeries } from '../../../config/scheduling';
 import { revalidatePath } from 'next/cache';
 
@@ -19,6 +19,10 @@ export interface AgendaWeek {
     waitlist: WaitlistEntry[] | null;
     /** Fixed weekly times still running: a free time inside one is a one-off hole. */
     series: WeeklySeries[];
+    /** Free slots read from the Clínica Total; null when free time comes from the opening hours. */
+    free: FreeWindow[] | null;
+    /** Where the appointments came from: the CRM records or the Clínica Total (read-only). */
+    source: 'crm' | 'clinica_total';
 }
 
 /**
@@ -32,9 +36,11 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
     const settings = await SchedulingService.settings(organizationId);
     const weekStart = agendaWeekStart(now, settings.timeZone, requested);
     const range = agendaWeekRange(agendaDays(weekStart, settings, now));
-    const appointments = settings.provider === 'none' || !range
-        ? []
-        : await SchedulingService.between(organizationId, range.from, range.to).catch(() => null);
+    const read = settings.provider === 'none' || !range
+        ? { appointments: [], free: null, source: 'crm' as const }
+        : await SchedulingService.agendaBetween(organizationId, settings, range.from, range.to, { free: true, now })
+            .catch(() => ({ appointments: null, free: null, source: settings.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const }));
+    const appointments = read.appointments;
     const waitlist = settings.provider === 'none' ? [] : await WaitlistService.list(organizationId).catch(() => null);
     const series = settings.provider === 'none' ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
     return {
@@ -44,6 +50,8 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         appointments,
         waitlist,
         series,
+        free: read.free,
+        source: read.source,
     };
 }
 
