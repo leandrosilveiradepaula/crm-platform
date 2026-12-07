@@ -131,9 +131,10 @@ export class ClinicaTotalService {
         return result;
     }
 
+    /** Only active professionals: the inactive ones stay out of the list to link. */
     static async professionals(organizationId: string): Promise<ClinicaTotalProfessional[]> {
         const apiKey = await ClinicaTotalService.key(organizationId);
-        return clinicaTotalProfessionals(await ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S' }));
+        return clinicaTotalProfessionals(await ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S', ativo: 'S' }));
     }
 
     /**
