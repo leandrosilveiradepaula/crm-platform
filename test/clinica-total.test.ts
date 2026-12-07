@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
     CLINICA_TOTAL_BASE_URL, clinicaTotalAppointments, clinicaTotalDateRange, clinicaTotalFreeWindows, clinicaTotalInstant, clinicaTotalKeyHint,
-    clinicaTotalName, clinicaTotalProfessionals, clinicaTotalSlotMinutes, looksLikeClinicaTotalKey, type ClinicaTotalHourRow,
+    clinicaTotalName, clinicaTotalProfessionals, clinicaTotalSlotKinds, clinicaTotalSlotMinutes, looksLikeClinicaTotalKey, type ClinicaTotalHourRow,
 } from '../src/config/clinica-total';
 import { agendaItems, type AgendaDay } from '../src/config/agenda';
 import { sanitizeSchedulingSettings } from '../src/config/scheduling';
@@ -59,6 +59,32 @@ describe('Clínica Total: reading the API answers', () => {
         const day: AgendaDay = { date: '2026-12-08', weekday: 2, from: Date.parse('2026-12-08T03:00:00.000Z'), to: Date.parse('2026-12-09T03:00:00.000Z'), open: true, isToday: true };
         const items = agendaItems(settings, day, [], { now, showFree: true, free });
         expect(items.map((item) => item.kind)).toEqual(['free']);
+    });
+
+    it('tells a one-off hole from a time free every week by the weeks around it', () => {
+        // Ana: patient every Tuesday 08:00 (1 and 15 Dec), free on 8 Dec at 08:00 = cancellation of that date only.
+        // 09:00 on 8 Dec has nobody in the weeks around = free every week.
+        const booked = clinicaTotalAppointments([
+            row({ codigo_agenda: 10, data_hora_inicio: '2026-12-01T08:00:00.000Z' }),
+            row({ codigo_agenda: 11, data_hora_inicio: '2026-12-15T08:00:00.000Z' }),
+            // Same time on another weekday does not count.
+            row({ codigo_agenda: 12, data_hora_inicio: '2026-12-09T09:00:00.000Z' }),
+        ], context);
+        const free = clinicaTotalFreeWindows([
+            row({ codigo_agenda: 20, data_hora_inicio: '2026-12-08T08:00:00.000Z' }),
+            row({ codigo_agenda: 21, data_hora_inicio: '2026-12-08T09:00:00.000Z' }),
+        ], context, Date.parse('2026-12-01T00:00:00.000Z'));
+        expect(clinicaTotalSlotKinds(free, booked, TZ).map((item) => [item.start, item.kind])).toEqual([
+            ['2026-12-08T11:00:00.000Z', 'single_date'],
+            ['2026-12-08T12:00:00.000Z', 'every_week'],
+        ]);
+    });
+
+    it('reads two weeks before and after the free slots to classify them', () => {
+        const service = read('src/services/ClinicaTotalService.ts');
+        expect(service).toContain('clinicaTotalSlotKinds(free, all, settings.timeZone)');
+        expect(service).toContain('CLINICA_TOTAL_WEEKS_AROUND * 7 * 86_400_000');
+        expect(read('src/components/agenda/AgendaView.tsx')).toContain("{kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}");
     });
 
     it('lists professionals by name and covers the dates of a range', () => {

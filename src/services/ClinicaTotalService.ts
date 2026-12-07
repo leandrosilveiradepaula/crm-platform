@@ -1,8 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
 import {
-    CLINICA_TOTAL_BASE_URL, CLINICA_TOTAL_PAGE_SIZE, clinicaTotalAppointments, clinicaTotalDateRange, clinicaTotalFreeWindows, clinicaTotalKeyHint,
-    clinicaTotalProfessionals, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional,
+    CLINICA_TOTAL_BASE_URL, CLINICA_TOTAL_PAGE_SIZE, CLINICA_TOTAL_WEEKS_AROUND, clinicaTotalAppointments, clinicaTotalDateRange, clinicaTotalFreeWindows, clinicaTotalKeyHint,
+    clinicaTotalProfessionals, clinicaTotalSlotKinds, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional,
 } from '@/config/clinica-total';
 import type { AgendaAppointment, FreeWindow } from '@/config/agenda';
 import type { SchedulingSettings } from '@/config/scheduling';
@@ -153,19 +153,24 @@ export class ClinicaTotalService {
         }
         const apiKey = await ClinicaTotalService.key(organizationId);
         const filters: Record<string, string> = codes?.length === 1 ? { codigo_profissional: String(codes[0]) } : {};
+        const start = Date.parse(from);
+        const end = Date.parse(to);
+        // With free slots, the booked ones of the weeks around tell a one-off hole from a time free every week.
+        const around = CLINICA_TOTAL_WEEKS_AROUND * 7 * 86_400_000;
+        const bookedRange = options.free ? clinicaTotalDateRange(new Date(start - around).toISOString(), new Date(end + around).toISOString(), settings.timeZone) ?? range : range;
         const [hours, booked, open] = await Promise.all([
             ClinicaTotalService.all(apiKey, 'profissional_horario/', filters) as Promise<ClinicaTotalHourRow[]>,
-            ClinicaTotalService.all(apiKey, 'agenda', { ...range, ...filters, agendados: 'S' }) as Promise<ClinicaTotalAgendaRow[]>,
+            ClinicaTotalService.all(apiKey, 'agenda', { ...bookedRange, ...filters, agendados: 'S' }) as Promise<ClinicaTotalAgendaRow[]>,
             options.free ? ClinicaTotalService.all(apiKey, 'agenda', { ...range, ...filters, agendados: 'N' }) as Promise<ClinicaTotalAgendaRow[]> : Promise.resolve([]),
         ]);
         const context = { timeZone: settings.timeZone, hours, professionals: settings.professionals };
-        const start = Date.parse(from);
-        const end = Date.parse(to);
         const within = (item: { start: string }) => { const at = Date.parse(item.start); return at >= start && at < end; };
         const keep = (row: ClinicaTotalAgendaRow) => !codes || codes.includes(row.codigo_profissional);
+        const all = clinicaTotalAppointments(booked.filter(keep), context);
+        const free = clinicaTotalFreeWindows(open.filter(keep), context, options.now ?? Date.now()).filter(within);
         return {
-            appointments: clinicaTotalAppointments(booked.filter(keep), context).filter(within),
-            free: clinicaTotalFreeWindows(open.filter(keep), context, options.now ?? Date.now()).filter(within),
+            appointments: all.filter(within),
+            free: clinicaTotalSlotKinds(free, all, settings.timeZone),
         };
     }
 }
