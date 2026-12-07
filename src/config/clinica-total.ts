@@ -14,13 +14,15 @@
  *
  * This file is pure (no network): the calls live in ClinicaTotalService.
  */
-import { zonedTimeToUtc } from './scheduling';
+import { weeklyOf, zonedTimeToUtc, type SlotKind } from './scheduling';
 import type { AgendaAppointment, FreeWindow } from './agenda';
 
 export const CLINICA_TOTAL_BASE_URL = 'https://api.clinicatotal.com.br/v1/integracoes/chatbot';
 /** Slot length when the professional's hours do not say (most sessions are 50 minutes). */
 export const CLINICA_TOTAL_DEFAULT_MINUTES = 50;
 export const CLINICA_TOTAL_PAGE_SIZE = 1000;
+/** Weeks before and after a free slot looked at to tell a one-off hole from a time free every week. */
+export const CLINICA_TOTAL_WEEKS_AROUND = 2;
 /** Prefix of professional ids not yet linked to one in Configurações → Agenda. */
 export const CLINICA_TOTAL_PROFESSIONAL_PREFIX = 'ct-';
 
@@ -186,4 +188,31 @@ export function clinicaTotalDateRange(from: string, to: string, timeZone: string
     if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
     const format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
     return { de: format.format(start), ate: format.format(end) };
+}
+
+/**
+ * The Clínica Total does not say why a slot is free. A free slot whose
+ * professional has a patient at the same weekday and time in the weeks
+ * around it is a one-off hole (someone cancelled only this date); with no
+ * patient there in those weeks, the time is free every week.
+ * `booked` must cover the weeks around the free slots.
+ */
+export function clinicaTotalSlotKinds(free: readonly FreeWindow[], booked: readonly AgendaAppointment[], timeZone: string): FreeWindow[] {
+    const key = (professionalId: string, iso: string) => {
+        const { weekday, startTime } = weeklyOf(iso, timeZone);
+        return `${professionalId}|${weekday}|${startTime}`;
+    };
+    const taken = new Map<string, Set<string>>();
+    for (const item of booked) {
+        if (item.status !== 'confirmed' || !item.professionalId) continue;
+        const slot = key(item.professionalId, item.start);
+        if (!taken.has(slot)) taken.set(slot, new Set());
+        taken.get(slot)!.add(item.start.slice(0, 10));
+    }
+    return free.map((window) => {
+        const dates = taken.get(key(window.professionalId, window.start));
+        // Only another date counts: the free date itself has no one booked at that time.
+        const kind: SlotKind = dates && [...dates].some((date) => date !== window.start.slice(0, 10)) ? 'single_date' : 'every_week';
+        return { ...window, kind };
+    });
 }

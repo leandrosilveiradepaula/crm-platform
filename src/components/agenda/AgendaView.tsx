@@ -261,12 +261,17 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, onCh
     const [confirmEnd, setConfirmEnd] = useState(false);
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
-        // A free slot of the Clínica Total: it does not say whether it is a one-off hole or free every week.
+        // A free slot of the Clínica Total, classified by the weeks around it (see clinicaTotalSlotKinds).
+        const kind = item.window.kind;
+        const oneOff = kind === 'single_date';
         return (
-            <div className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
+            <div title={kind ? SLOT_KIND_HELP[kind] : undefined} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>
-                <p className="mt-0.5 text-muted-foreground">Vaga no Clínica Total</p>
+                <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : 'text-muted-foreground'}`}>
+                    {kind && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />}
+                    {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
+                </p>
             </div>
         );
     }

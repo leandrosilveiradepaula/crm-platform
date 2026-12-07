@@ -5,7 +5,7 @@
  * the appointments the server loaded for the caller's organization.
  */
 
-import { zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings } from './scheduling';
+import { zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings, type SlotKind } from './scheduling';
 
 export interface AgendaDay {
     /** Local calendar date, YYYY-MM-DD. */
@@ -78,7 +78,11 @@ export function agendaWeekRange(days: AgendaDay[]): { from: string; to: string }
 
 export type AgendaAppointment = AppointmentView & { leadId: string | null; leadName: string | null; professionalId?: string | null };
 
-export interface FreeWindow { professionalId: string; professionalName: string; start: string; end: string }
+export interface FreeWindow {
+    professionalId: string; professionalName: string; start: string; end: string;
+    /** Set when the agenda can tell: a one-off hole (only this date) or free every week. */
+    kind?: SlotKind;
+}
 
 export type AgendaItem =
     | { kind: 'appointment'; start: string; end: string; professionalKey: string; appointment: AgendaAppointment }
