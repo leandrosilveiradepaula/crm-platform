@@ -12,6 +12,7 @@ import { SettingsService } from '@/services/SettingsService';
 import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
 import { LeadService, type LeadDataExport } from '@/services/LeadService';
+import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
@@ -134,11 +135,16 @@ export async function deleteLead(id: string) {
 export async function exportLeadData(id: string): Promise<LeadDataExport> {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_export');
-    const [data, sessionNotes] = await Promise.all([
+    const [data, sessionNotes, surveys] = await Promise.all([
         LeadService.exportLeadData(organizationId, id),
         SessionNoteService.exportForLead(organizationId, id),
+        PatientSurveyService.forLead(organizationId, id).catch(() => null),
     ]);
-    return sessionNotes ? { ...data, sessionNotes } : data;
+    return {
+        ...data,
+        ...(sessionNotes ? { sessionNotes } : {}),
+        ...(surveys && (surveys.surveys.length || surveys.optedOut) ? { satisfactionSurveys: surveys } : {}),
+    };
 }
 
 /** LGPD request: erase the lead, its conversations, tasks and history. Audited; admins and managers only. */

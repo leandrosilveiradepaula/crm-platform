@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, CircleCheckBig, ClipboardList, Clock, MessagesSquare, RotateCcw, Route, Sun, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { SurveyTodayPanel } from './SurveyTodayPanel';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
 import { TODAY_LIMITS, doNowList, type DoNowItem, type TomorrowReminderState } from '@/config/today';
@@ -324,6 +325,8 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                     </div>
                 </Panel>
             </div>
+
+            {overview.agendaConfigured && <SurveyTodayPanel />}
 
             {(overview.agendaConfigured || overview.returnMonths) && (
             <div className={cn('grid gap-4', overview.agendaConfigured && 'lg:grid-cols-2', overview.agendaConfigured && overview.returnMonths && 'xl:grid-cols-3')}>

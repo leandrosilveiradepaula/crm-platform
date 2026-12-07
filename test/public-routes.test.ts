@@ -9,6 +9,14 @@ describe('public route policy', () => {
     expect(isPublicRoute('/proposals/public/abcdef1234567890')).toBe(true);
     expect(isPublicRoute('/portal/abcdef1234567890abcdef1234567890')).toBe(true);
     expect(isPublicRoute('/api/proposals/public/abcdef1234567890')).toBe(true);
+    expect(isPublicRoute('/pesquisa/abcdef1234567890abcdef1234567890')).toBe(true);
+  });
+
+  it('opens the satisfaction survey only with a full token', () => {
+    expect(isPublicRoute('/pesquisa')).toBe(false);
+    expect(isPublicRoute('/pesquisa/abc')).toBe(false);
+    expect(isPublicRoute('/pesquisa/ABCDEF1234567890ABCDEF1234567890')).toBe(false);
+    expect(isPublicRoute('/pesquisa/abcdef1234567890abcdef1234567890/extra')).toBe(false);
   });
 
   it('keeps authenticated routes protected', () => {
