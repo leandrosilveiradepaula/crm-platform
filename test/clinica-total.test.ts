@@ -91,6 +91,8 @@ describe('Clínica Total: only reads, key encrypted', () => {
         expect(service).not.toMatch(/agendamento|desmarcacao/);
         expect(service).toContain('headers: { Apikey: apiKey');
         expect(service).toContain('sealSecret(key)');
+        // Only active professionals are offered to link.
+        expect(service).toContain("{ pessoa_profissional: 'S', ativo: 'S' }");
         // Booking through the provider stays refused.
         expect(read('src/services/SchedulingService.ts')).toContain("throw new Error('CLINICA_TOTAL_NOT_CONNECTED')");
     });
