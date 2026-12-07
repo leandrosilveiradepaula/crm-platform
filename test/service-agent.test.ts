@@ -37,7 +37,7 @@ describe('service agent configuration', () => {
         expect(value.services).toEqual([{ name: 'Psicoterapia', details: 'x'.repeat(SERVICE_AGENT_LIMITS.details) }]);
         expect(value.units[0].modality).toBe('in_person');
         expect(value.insurance).toEqual(['Plano A']);
-        expect(value.faq).toEqual([{ question: 'Tem estacionamento?', answer: 'Sim.' }]);
+        expect(value.faq).toEqual([{ question: 'Tem estacionamento?', answer: 'Sim.', assistant: true }]);
         expect(value.handoffTopics).toEqual([]);
         expect(value).not.toHaveProperty('injected');
         const many = sanitizeServiceAgentSettings({ services: Array.from({ length: 50 }, (_, i) => ({ name: `S${i}` })) });
@@ -73,7 +73,7 @@ describe('service agent configuration', () => {
         expect(text).toContain('- Avaliação: 50 minutos');
         expect(text).toContain('- Zona Sul (Presencial e on-line; seg a sex, 8h às 20h)');
         expect(text).toContain('Convênios aceitos: Plano A.');
-        expect(text).toContain('Valores: informe apenas os valores descritos nos serviços acima.');
+        expect(text).toContain('Valores: informe apenas os valores descritos nos serviços e nas respostas validadas abaixo.');
         expect(text).toContain('CVV (188');
         expect(text.toLowerCase()).not.toMatch(/winnicott|infodive/);
     });
