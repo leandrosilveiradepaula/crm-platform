@@ -80,7 +80,7 @@ describe('Pagamento', () => {
         // A reschedule and a release for missing payment are never charged.
         const scheduling = readFileSync('src/services/SchedulingService.ts', 'utf8');
         expect(scheduling).toContain("SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true })");
-        expect(scheduling).toContain("'Pagamento não confirmado', { skipCharge: true }");
+        expect(scheduling).toContain("'Pagamento não confirmado', { skipCharge: true, by: { type: 'system' } }");
     });
 
     it('adds the payment columns in a migration', () => {

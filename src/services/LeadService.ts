@@ -306,6 +306,48 @@ export class LeadService {
         return events;
     }
 
+    /** Display names of some leads (contact or company), for the indicators. */
+    static async namesOf(organizationId: string, ids: string[]): Promise<Map<string, string>> {
+        const supabase = createAdminClient();
+        const names = new Map<string, string>();
+        for (let index = 0; index < ids.length; index += 200) {
+            const { data, error } = await supabase.from('leads').select('id,contact_name,company')
+                .eq('organization_id', organizationId).in('id', ids.slice(index, index + 200));
+            if (error) throw new Error('Não foi possível carregar os nomes.');
+            for (const lead of (data || []) as { id: string; contact_name: string | null; company: string | null }[]) {
+                names.set(lead.id, lead.contact_name?.trim() || lead.company?.trim() || 'Paciente');
+            }
+        }
+        return names;
+    }
+
+    /**
+     * People moved to a closed stage ("Encerrado / alta") since `since` and
+     * still there, with the reason recorded on the record.
+     */
+    static async endedSince(organizationId: string, closedKeys: string[], since: string): Promise<Array<{ id: string; reason: string | null }>> {
+        if (!closedKeys.length) return [];
+        const supabase = createAdminClient();
+        const ids = new Set<string>();
+        for (let from = 0; from < 5000; from += 1000) {
+            const { data, error } = await supabase.from('lead_events').select('lead_id')
+                .eq('organization_id', organizationId).eq('kind', 'stage').in('to_status', closedKeys).gte('created_at', since)
+                .order('created_at', { ascending: false }).range(from, from + 999);
+            if (error) throw new Error('Não foi possível carregar as saídas.');
+            for (const row of (data || []) as { lead_id: string }[]) ids.add(row.lead_id);
+            if (!data || data.length < 1000) break;
+        }
+        const list = Array.from(ids);
+        const result: Array<{ id: string; reason: string | null }> = [];
+        for (let index = 0; index < list.length; index += 200) {
+            const { data, error } = await supabase.from('leads').select('id,lost_reason')
+                .eq('organization_id', organizationId).in('id', list.slice(index, index + 200)).in('status', closedKeys);
+            if (error) throw new Error('Não foi possível carregar as saídas.');
+            result.push(...((data || []) as { id: string; lost_reason: string | null }[]).map((row) => ({ id: row.id, reason: row.lost_reason })));
+        }
+        return result;
+    }
+
     static async getTodayJourneyRows(organizationId: string) {
         const supabase = createAdminClient();
         const page = 1000, cap = 5000;

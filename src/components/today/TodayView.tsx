@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, CircleCheckBig, ClipboardList, Clock, MessagesSquare, RotateCcw, Route, Sun, UserX } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, CalendarPlus, Check, CircleCheckBig, ClipboardList, Clock, MessagesSquare, RotateCcw, Route, Sun, UserMinus, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { SurveyTodayPanel } from './SurveyTodayPanel';
@@ -12,7 +12,10 @@ import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
 import { TODAY_LIMITS, doNowList, type DoNowItem, type TomorrowReminderState } from '@/config/today';
 import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
-import { sendTomorrowReminders } from '@/app/(dashboard)/hoje/actions';
+import { sendTomorrowReminders, setNoShowReason } from '@/app/(dashboard)/hoje/actions';
+import { NO_SHOW_REASONS } from '@/config/agenda-insights';
+import { ATTENDANCE_RULES, type PatientAlert } from '@/config/attendance-insights';
+import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import type { TodayOverview } from '@/app/(dashboard)/hoje/actions';
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join('') || '?';
@@ -168,6 +171,83 @@ function DoNowPanel({ overview, onRebook }: { overview: TodayOverview; onRebook:
                 </ol>
             )}
         </section>
+    );
+}
+
+/** "Motivo da falta": picked after talking to the person; saves at once. */
+function NoShowReason({ appointmentId, initial }: { appointmentId: string; initial: string | null }) {
+    const [value, setValue] = useState(initial || '');
+    const [saving, setSaving] = useState(false);
+    const save = async (next: string) => {
+        const previous = value;
+        setValue(next);
+        setSaving(true);
+        try {
+            const result = await setNoShowReason(appointmentId, next || null);
+            if (!result.success) { setValue(previous); toast.error(result.error); }
+            else toast.success(next ? 'Motivo da falta registrado.' : 'Motivo da falta removido.');
+        } catch {
+            setValue(previous);
+            toast.error('Não foi possível salvar o motivo.');
+        } finally {
+            setSaving(false);
+        }
+    };
+    return (
+        <span className="mt-1.5 flex items-center gap-2">
+            <label htmlFor={`no-show-reason-${appointmentId}`} className="ds-type-label text-muted-foreground">Motivo</label>
+            <ThemeSelect id={`no-show-reason-${appointmentId}`} value={value} disabled={saving} onChange={(event) => void save(event.target.value)} className="h-8 w-auto max-w-full">
+                <option value="">Ainda não sei</option>
+                {NO_SHOW_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+            </ThemeSelect>
+        </span>
+    );
+}
+
+/** One patient who needs attention, with a ready message and a button to book. */
+function AlertRow({ item, onBook }: { item: PatientAlert; onBook: (item: { leadId: string; leadName: string }) => void }) {
+    const risk = item.kind === 'risk';
+    return (
+        <li className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5">
+            <span className="flex min-w-[12rem] flex-1 items-start gap-3">
+                <span className={cn('mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full', risk ? 'bg-warning-subtle text-warning-readable' : 'bg-muted text-muted-foreground')} aria-hidden="true">
+                    {risk ? <AlertTriangle className="size-4" /> : <UserMinus className="size-4" />}
+                </span>
+                <span className="min-w-0">
+                    <Link href={`/leads?lead=${item.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
+                    <span className="block ds-type-label text-muted-foreground">{item.detail}{item.professionalName ? ` · com ${item.professionalName}` : ''}</span>
+                    {item.topReason && <span className="block ds-type-label text-muted-foreground">Motivo mais comum: {item.topReason}</span>}
+                </span>
+            </span>
+            <span className="flex shrink-0 gap-2">
+                <Button asChild size="sm" variant="outline">
+                    <Link href={`/atendimento?lead=${item.leadId}&rascunho=${risk ? 'risco' : 'sumiu'}`}><MessagesSquare className="h-4 w-4" /> Mensagem pronta</Link>
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => onBook({ leadId: item.leadId, leadName: item.leadName })}>
+                    <CalendarPlus className="h-4 w-4" /> Agendar
+                </Button>
+            </span>
+        </li>
+    );
+}
+
+/** "Paciente em risco" and "Sumiu": who may be about to stop, so the reception can talk to them first. */
+function PatientAlertsPanel({ alerts, onBook }: { alerts: TodayOverview['alerts']; onBook: (item: { leadId: string; leadName: string }) => void }) {
+    return (
+        <div className="grid gap-4 lg:grid-cols-2" data-qa-region="today-patient-alerts">
+            <Panel region="risk" title="Pacientes em risco" meta={`cancelaram ou faltaram em metade das sessões dos últimos 2 meses`}>
+                {!alerts ? <Empty>Não foi possível carregar agora.</Empty>
+                    : alerts.risk.length === 0 ? <Empty>Ninguém com muitos cancelamentos ou faltas.</Empty> : (
+                        <ul>{alerts.risk.map((item) => <AlertRow key={item.leadId} item={item} onBook={onBook} />)}</ul>
+                    )}
+            </Panel>
+            <Panel region="gone" title="Sumiram" meta={`em acompanhamento, sem vir há ${ATTENDANCE_RULES.goneDays / 7} semanas ou mais e sem horário marcado`}>
+                {!alerts ? <Empty>Não foi possível carregar agora.</Empty>
+                    : alerts.gone.length === 0 ? <Empty>Ninguém sumiu.</Empty> : (
+                        <ul>{alerts.gone.map((item) => <AlertRow key={item.leadId} item={item} onBook={onBook} />)}</ul>
+                    )}
+            </Panel>
+        </div>
     );
 }
 
@@ -343,6 +423,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                             <span className="min-w-0">
                                                 <Link href={`/leads?lead=${item.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
                                                 <span className="block truncate ds-type-label text-muted-foreground">Faltou {missedAt(item.start)} · {item.serviceName} com {item.professionalName}</span>
+                                                <NoShowReason appointmentId={item.appointmentId} initial={item.noShowReason} />
                                             </span>
                                         </span>
                                         <span className="flex shrink-0 gap-2">
@@ -397,6 +478,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
             )}
             </div>
             )}
+            {overview.agendaConfigured && <PatientAlertsPanel alerts={overview.alerts} onBook={setRebooking} />}
             {rebooking && (
                 <SchedulingSheet
                     open

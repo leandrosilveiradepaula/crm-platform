@@ -5,7 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
-import { cleanCancelReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
+import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
+import type { AttendanceRow } from '@/config/attendance-insights';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -99,8 +100,9 @@ type AppointmentRow = {
     reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
     service_id?: string | null; attendance?: 'attended' | 'no_show' | null;
     modality?: string | null; unit?: string | null; series_id?: string | null;
+    cancel_reason?: string | null; no_show_reason?: string | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,series_id';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,series_id,cancel_reason,no_show_reason';
 
 const view = (row: AppointmentRow): AppointmentView => ({
     id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name, professionalId: row.professional_id ?? null,
@@ -111,9 +113,13 @@ const view = (row: AppointmentRow): AppointmentView => ({
     modality: isAppointmentModality(row.modality) ? row.modality : null,
     unit: row.unit ?? null,
     seriesId: row.series_id ?? null,
+    cancelReason: row.status === 'cancelled' ? cleanCancelReason(row.cancel_reason) : null,
+    noShowReason: row.attendance === 'no_show' ? cleanNoShowReason(row.no_show_reason) : null,
 });
 
 export type BookingActor = { type: 'user'; userId: string } | { type: 'agent' };
+/** Who cancelled: a team member, the assistant on WhatsApp or the system (payment rule). */
+export type CancelActor = BookingActor | { type: 'system' };
 export type BookingResult = { ok: true; appointment: AppointmentView; slot: Slot; timeZone: string; leadMoved: boolean; paymentNote: string | null } | { ok: false; message: string };
 
 /**
@@ -293,7 +299,13 @@ export class SchedulingService {
         return PaymentService.decorate(organizationId, rows.map((row) => ({ ...view(row), leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null })));
     }
 
-    static async cancel(organizationId: string, appointmentId: string, reason: string | null = null, options: { skipCharge?: boolean } = {}): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
+    /**
+     * Cancels one appointment with its reason (one of the known reasons),
+     * who cancelled and, from the assistant, what the person said (seen only
+     * by administrators).
+     */
+    static async cancel(organizationId: string, appointmentId: string, reason: string | null = null,
+        options: { skipCharge?: boolean; by?: CancelActor; note?: string | null } = {}): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
@@ -306,7 +318,11 @@ export class SchedulingService {
             return { ok: false, message: 'A agenda não confirmou o cancelamento.' };
         }
         const now = new Date().toISOString();
-        const { error } = await supabase.from('appointments').update({ status: 'cancelled', cancelled_at: now, cancel_reason: cleanCancelReason(reason), updated_at: now })
+        const note = typeof options.note === 'string' ? options.note.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+        const { error } = await supabase.from('appointments').update({
+            status: 'cancelled', cancelled_at: now, cancel_reason: cleanCancelReason(reason), updated_at: now,
+            cancelled_by_type: options.by?.type ?? null, cancelled_by: options.by?.type === 'user' ? options.by.userId : null, cancel_note: note || null,
+        })
             .eq('id', appointmentId).eq('organization_id', organizationId);
         if (error) return { ok: false, message: 'Não foi possível cancelar.' };
         // The clinic's rule: a late cancellation is charged (not for a reschedule nor a release for missing payment).
@@ -740,7 +756,7 @@ export class SchedulingService {
         if (error) return { ok: false, message: 'Não foi possível encerrar o horário fixo.' };
         const at = new Date(now).toISOString();
         const { data: cancelled } = await supabase.from('appointments')
-            .update({ status: 'cancelled', cancelled_at: at, updated_at: at })
+            .update({ status: 'cancelled', cancelled_at: at, updated_at: at, cancel_reason: CANCEL_REASON_FIXED_END, cancelled_by_type: 'system' })
             .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', at).select('id');
         return { ok: true, cancelled: cancelled?.length ?? 0 };
     }
@@ -750,6 +766,42 @@ export class SchedulingService {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointment_series').select('professional_id').eq('id', seriesId).eq('organization_id', organizationId).maybeSingle();
         return (data as { professional_id: string } | null)?.professional_id ?? null;
+    }
+
+    /**
+     * Appointments for the attendance analysis: every start since `from`
+     * (and after, so a reschedule finds its new time), optionally of some
+     * patients only. The patient's own words from the assistant come only
+     * when asked (administrators). Paged; at most 20,000 rows.
+     */
+    static async attendanceRows(organizationId: string, from: string, options: { leadIds?: string[]; withNotes?: boolean } = {}): Promise<AttendanceRow[]> {
+        const supabase = createAdminClient();
+        if (options.leadIds && !options.leadIds.length) return [];
+        const fields = 'id,lead_id,professional_id,professional_name,starts_at,status,attendance,cancel_reason,cancelled_by_type,rescheduled_from,no_show_reason,unit,cancelled_at'
+            + (options.withNotes ? ',cancel_note' : '');
+        const rows: AttendanceRow[] = [];
+        const page = 1000;
+        for (let offset = 0; offset < 20_000; offset += page) {
+            let query = supabase.from('appointments').select(fields).eq('organization_id', organizationId).gte('starts_at', from);
+            if (options.leadIds) query = query.in('lead_id', options.leadIds.slice(0, 200));
+            const { data, error } = await query.order('starts_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + page - 1);
+            if (error) throw new Error('Não foi possível carregar os agendamentos.');
+            rows.push(...((data || []) as unknown as AttendanceRow[]));
+            if (!data || data.length < page) break;
+        }
+        return rows;
+    }
+
+    /** Reason of a miss, chosen by the team after talking to the person (or cleared). */
+    static async setNoShowReason(organizationId: string, appointmentId: string, reason: string | null): Promise<{ ok: true } | { ok: false; message: string }> {
+        const clean = reason === null ? null : cleanNoShowReason(reason);
+        if (reason !== null && !clean) return { ok: false, message: 'Motivo inválido.' };
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments').update({ no_show_reason: clean, updated_at: new Date().toISOString() })
+            .eq('id', appointmentId).eq('organization_id', organizationId).eq('attendance', 'no_show').select('id');
+        if (error) return { ok: false, message: 'Não foi possível salvar o motivo.' };
+        if (!data?.length) return { ok: false, message: 'Falta não encontrada.' };
+        return { ok: true };
     }
 
     // ── Reminders ───────────────────────────────────────────────────────────
@@ -840,7 +892,7 @@ export class SchedulingService {
         let released = 0;
         for (const row of await PaymentService.overdue(now)) {
             const organizationId = row.organization_id;
-            const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { skipCharge: true }).catch(() => null);
+            const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { skipCharge: true, by: { type: 'system' } }).catch(() => null);
             if (!result?.ok) continue;
             released++;
             if (!row.lead_id) continue;

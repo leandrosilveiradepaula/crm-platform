@@ -231,3 +231,11 @@ describe('Pesquisa de satisfação: segurança e telas', () => {
         expect(read('src/app/(dashboard)/settings/client-page.tsx')).toContain('<PatientSurveySettings');
     });
 });
+
+describe('Pesquisa de satisfação: paciente em risco', () => {
+    it('adds low ratings to "Pacientes em risco" on Hoje, for administrators only', () => {
+        const hoje = read('src/app/(dashboard)/hoje/actions.ts');
+        expect(hoje).toContain('PatientSurveyService.lowScoreLeadIds(');
+        expect(hoje).toMatch(/const low = admin \?/);
+    });
+});

@@ -61,6 +61,8 @@ export interface LeadFunnelPreset {
     stages: readonly LeadStage[];
     /** Reasons offered when a lead leaves the funnel (stored in `leads.lost_reason`). */
     lossReasons: readonly string[];
+    /** Reasons offered when care ends (closed stage, "Encerrado / alta"); stored in `leads.lost_reason` too. */
+    endReasons?: readonly string[];
 }
 
 /** Stored values every preset understands. */
@@ -129,6 +131,10 @@ const PSYCHOLOGY_CLINIC: LeadFunnelPreset = Object.freeze({
         'Sem horário adequado', 'Solicitou valores', 'Vai avaliar', 'Sem resposta',
         'Convênio não atendido', 'Desistência', LEAD_LOSS_REASON_OTHER,
     ]),
+    endReasons: Object.freeze([
+        'Alta combinada', 'Parou de vir', 'Foi para outro lugar', 'Dinheiro', 'Trabalho ou horário', 'Mudou de cidade',
+        'Não se adaptou ao profissional', 'Não viu resultado', LEAD_LOSS_REASON_OTHER,
+    ]),
 });
 
 export const LEAD_FUNNEL_PRESET_DEFINITIONS: Readonly<Record<LeadFunnelPresetId, LeadFunnelPreset>> = Object.freeze({
@@ -173,6 +179,8 @@ export interface LeadFunnel {
     contactModel: LeadContactModel;
     stages: readonly LeadStage[];
     lossReasons: readonly string[];
+    /** Reasons for the closed stage ("Encerrado / alta"); empty when the funnel has none. */
+    endReasons: readonly string[];
     /** Days without an answer before the lead leaves the journey; null = rule off. */
     inactivityDays: number | null;
     /** Months after discharge before the person can be invited back; null = off. */
@@ -221,7 +229,7 @@ export function resolveLeadFunnel(settings?: unknown): LeadFunnel {
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
     const stages = definition.stages.map((stage) =>
         Object.freeze({ ...stage, label: labels[stage.key] || stage.label }));
-    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons, inactivityDays: inactivityDays ?? null,
+    return Object.freeze({ preset, contactModel: contactModel || definition.contactModel, stages: Object.freeze(stages), lossReasons: definition.lossReasons, endReasons: definition.endReasons ?? Object.freeze([]), inactivityDays: inactivityDays ?? null,
         returnMonths: returnMonths === 0 ? null : returnMonths ?? DEFAULT_LEAD_RETURN_MONTHS });
 }
 
@@ -299,10 +307,12 @@ export function leadStageKind(funnel: LeadFunnel, status: string): LeadStageKind
  * Reason to store with a move: only on a lost column, only a reason this
  * funnel offers; anything else clears it (null).
  */
+/** The reason kept with a move: exit reasons for the lost stage, end-of-care reasons for the closed one. */
 export function lossReasonFor(funnel: LeadFunnel, status: string, reason: unknown): string | null {
-    if (leadStageKind(funnel, status) !== 'lost' || typeof reason !== 'string') return null;
+    const kind = leadStageKind(funnel, status);
+    if ((kind !== 'lost' && kind !== 'closed') || typeof reason !== 'string') return null;
     const clean = reason.trim();
-    return funnel.lossReasons.includes(clean) ? clean : null;
+    return (kind === 'lost' ? funnel.lossReasons : funnel.endReasons).includes(clean) ? clean : null;
 }
 
 /**

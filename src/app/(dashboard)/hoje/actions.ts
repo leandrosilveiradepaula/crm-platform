@@ -7,8 +7,10 @@ import { InboxService } from '@/services/InboxService';
 import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SettingsService } from '@/services/SettingsService';
+import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
+import { ATTENDANCE_RULES, patientAlerts, type PatientAlert } from '../../../config/attendance-insights';
 import {
     TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, returningLeads, sourceCounts, tomorrowReminders, stalledStages, summarizeConversations, todaysAppointments,
     type ConversationSummary, type TodayTask, type PendingNoShow, type ReturningLead, type StalledStage, type TomorrowAppointment, type TodayAppointment,
@@ -34,6 +36,8 @@ export interface TodayOverview {
     stages: StalledStage[] | null;
     sources: { source: string; count: number }[];
     newLeads: number;
+    /** "Paciente em risco" and "Sumiu"; null when unavailable. */
+    alerts: { risk: PatientAlert[]; gone: PatientAlert[] } | null;
     /** Pending tasks due today or earlier, for "Fazer agora"; null when unavailable. */
     tasks: TodayTask[] | null;
     /** Today in the clinic's time zone (YYYY-MM-DD). */
@@ -61,13 +65,15 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     const missedFrom = new Date(now - TODAY_LIMITS.noShowDays * 86_400_000).toISOString();
     const parts = zonedParts(now, timeZone);
     const today = `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
-    const [inbox, appointments, journey, recent, tomorrow, tasks] = await Promise.all([
+    const alertsFrom = new Date(now - ATTENDANCE_RULES.goneLookbackDays * 86_400_000).toISOString();
+    const [inbox, appointments, journey, recent, tomorrow, tasks, history] = await Promise.all([
         Promise.all([InboxService.listConversations(organizationId), InboxService.slaSettings(organizationId)]).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, range.from, range.to).catch(() => null),
         LeadService.getTodayJourneyRows(organizationId).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, missedFrom, new Date(now + 365 * 86_400_000).toISOString()).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, tomorrowRange.from, tomorrowRange.to).catch(() => null),
         ActivityService.dueTasks(organizationId, today).catch(() => null),
+        scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.attendanceRows(organizationId, alertsFrom).catch(() => null),
     ]);
     const statusOf = new Map((journey?.leads ?? []).map((lead) => [lead.id, lead.status]));
     const noShows = recent
@@ -80,6 +86,34 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     const returning = returnMonths && journey
         ? returningLeads(funnel, journey.leads, journey.events, now, returnMonths, (leadId) => upcoming.has(leadId)).slice(0, TODAY_LIMITS.returning)
         : null;
+
+    const people = new Map((journey?.leads ?? []).map((lead) => [lead.id, lead]));
+    const alerts = history && journey
+        ? patientAlerts(history, now, (leadId) => {
+            const lead = people.get(leadId);
+            return lead ? { name: lead.contact_name?.trim() || lead.company?.trim() || 'Paciente', kind: leadStageKind(funnel, lead.status) } : null;
+        })
+        : null;
+
+    // A low rating on the satisfaction survey also puts the patient at risk.
+    // Only administrators see it: ratings and who gave them are theirs alone.
+    if (alerts && journey) {
+        const admin = await requirePermission('settings:manage_organization').then(() => true, () => false);
+        const low = admin ? await PatientSurveyService.lowScoreLeadIds(organizationId, new Date(now - ATTENDANCE_RULES.riskDays * 86_400_000).toISOString()).catch(() => []) : [];
+        const gone = new Set(alerts.gone.map((item) => item.leadId));
+        for (const leadId of low) {
+            const existing = alerts.risk.find((item) => item.leadId === leadId);
+            if (existing) { existing.detail = `${existing.detail} · nota baixa na pesquisa`; existing.weight += 1; continue; }
+            const lead = people.get(leadId);
+            const kind = lead ? leadStageKind(funnel, lead.status) : null;
+            if (!lead || gone.has(leadId) || kind === 'lost' || kind === 'closed') continue;
+            alerts.risk.push({
+                leadId, leadName: lead.contact_name?.trim() || lead.company?.trim() || 'Paciente', kind: 'risk',
+                detail: 'Deu nota baixa na pesquisa de satisfação', professionalName: null, topReason: null, weight: 1,
+            });
+        }
+        alerts.risk.sort((a, b) => b.weight - a.weight || a.leadName.localeCompare(b.leadName, 'pt-BR'));
+    }
 
     const slaMinutes = inbox ? inbox[1].responseMinutes : 15;
     const sourceSince = new Date(now - TODAY_LIMITS.sourceDays * 86_400_000).toISOString();
@@ -100,6 +134,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         stages: journey ? stalledStages(funnel, journey.leads, journey.events, now) : null,
         sources,
         newLeads: sources.reduce((sum, item) => sum + item.count, 0),
+        alerts: alerts ? { risk: alerts.risk.slice(0, ATTENDANCE_RULES.todayRows), gone: alerts.gone.slice(0, ATTENDANCE_RULES.todayRows) } : null,
         tasks,
         today,
     };
@@ -126,4 +161,14 @@ export async function sendTomorrowReminders(): Promise<{ success: true; sent: nu
     } catch {
         return { success: false, error: 'Não foi possível enviar os lembretes agora.' };
     }
+}
+
+/** "Motivo da falta" in the list of people who missed, after the team talked to them. */
+export async function setNoShowReason(appointmentId: string, reason: string | null): Promise<{ success: true } | { success: false; error: string }> {
+    if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Falta não encontrada.' };
+    const { organizationId } = await requirePermission('leads:edit');
+    const result = await SchedulingService.setNoShowReason(organizationId, appointmentId, typeof reason === 'string' && reason ? reason : null);
+    if (!result.ok) return { success: false, error: result.message };
+    revalidatePath('/hoje');
+    return { success: true };
 }
