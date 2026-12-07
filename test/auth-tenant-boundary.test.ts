@@ -36,6 +36,14 @@ describe('server-side CRM tenant boundary', () => {
     mocked.headers.mockResolvedValue({ get: (name: string) => name === 'X-User-Id' ? USER : null });
   });
 
+  it('keeps a therapist on their own agenda: every other server request is refused', async () => {
+    profileResult({ status: 'active', organization_id: ORG, role: 'therapist' });
+    await expect(requireSessionContext()).rejects.toThrow('Forbidden');
+    await expect(requireSessionContext({ allowOwnAgendaOnly: true })).resolves.toEqual({ userId: USER, organizationId: ORG });
+    profileResult({ status: 'active', organization_id: ORG, role: 'vendedor' });
+    await expect(requireSessionContext()).resolves.toEqual({ userId: USER, organizationId: ORG });
+  });
+
   it('always resolves from the server profile, not cached session organization', async () => {
     const actual = await requireSessionContext();
     expect(actual).toEqual({ userId: USER, organizationId: ORG });

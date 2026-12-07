@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { UserService } from '@/services/UserService';
 import { invitationRole } from '@/lib/permission-matrix';
+import { TeamService } from '@/services/TeamService';
 
 export async function login(formData: FormData) {
     const email = formData.get('email') as string;
@@ -95,7 +96,7 @@ export async function signup(formData: FormData) {
         return { error: inviteRes.error || 'Convite inválido' };
     }
 
-    const { email, role, organization_id } = inviteRes.data as any;
+    const { email, role, organization_id, professional_id } = inviteRes.data as any;
 
     const supabase = createSupabaseClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -123,13 +124,16 @@ export async function signup(formData: FormData) {
     if (data.user) {
         // 3. Create the profile in public.profiles using admin privileges
         const adminClient = createAdminClient();
+        const storedRole = invitationRole(role) ?? 'vendedor';
         const { error: profileError } = await adminClient
             .from('profiles')
             .upsert({
                 id: data.user.id,
                 full_name: name,
+                email,
                 // Invitations made before the fix may say "sales".
-                role: invitationRole(role) ?? 'vendedor',
+                role: storedRole,
+                roles: [storedRole],
                 organization_id: organization_id,
                 status: 'active',
                 updated_at: new Date().toISOString()
@@ -140,6 +144,10 @@ export async function signup(formData: FormData) {
         } else {
             // 4. Mark invite as accepted only if profile is created successfully
             await UserService.acceptInvitation(invite_token);
+            // The invitation may say which professional of the Agenda this person is.
+            if (typeof professional_id === 'string' && professional_id) {
+                await TeamService.linkProfessional(organization_id, data.user.id, professional_id).catch(() => null);
+            }
         }
     }
 

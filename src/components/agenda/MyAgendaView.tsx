@@ -63,7 +63,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                 <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><CalendarDays aria-hidden="true" className="h-6 w-6" /></span>
                 <h1 className="ds-type-section-title font-semibold text-foreground">Sua agenda ainda não está ligada</h1>
                 <p className="ds-type-body text-muted-foreground">
-                    Peça a um administrador para ligar seu usuário ao seu nome de profissional em Configurações, Agenda, Anotações de atendimento.
+                    Peça a um administrador para escolher o seu nome de profissional em Configurações, Equipe, no botão Editar ao lado do seu nome.
                 </p>
             </section>
         );

@@ -10,7 +10,7 @@ export const metadata = {
 export default async function TodayPage() {
     // A psychologist who only attends patients starts on their own day.
     const shell = await loadWorkspaceShell();
-    if (shell.workspace.layout === 'care' && shell.professionalOnly) redirect('/minha-agenda');
+    if (shell.ownAgendaOnly || (shell.workspace.layout === 'care' && shell.professionalOnly)) redirect('/minha-agenda');
     const overview = await getTodayOverview().catch((error: unknown) =>
         error instanceof Error && error.message.startsWith('Forbidden') ? 'forbidden' as const : 'unavailable' as const);
 

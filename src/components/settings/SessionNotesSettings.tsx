@@ -101,6 +101,7 @@ export function SessionNotesSettings({ canManage }: { canManage: boolean }) {
                 <p className="text-metadata-ui text-muted-foreground">
                     Ligue o cadastro de cada profissional ao usuário dele no CRM. Com isso ele abre a Minha agenda com os próprios pacientes
                     e lê as próprias anotações. Sem essa ligação, só quem está marcado acima e os administradores leem.
+                    Também dá para escolher ao convidar ou editar a pessoa em Equipe (perfil Terapeuta).
                 </p>
                 {professionals.length ? (
                     <ul className="grid gap-3 sm:grid-cols-2">

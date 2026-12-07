@@ -29,7 +29,21 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'clients:view_all',
   ],
   support: ['clients:view_all'],
+  // Therapist / psychologist: no CRM permission at all. They only reach
+  // "Minha agenda" (their own linked professional) and, through the link,
+  // their own session notes. Every other server action refuses them.
+  therapist: [],
 };
+
+/**
+ * Roles confined to their own agenda. The server refuses every other request
+ * from them (requireSessionContext) and the shell shows only "Minha agenda".
+ */
+export const OWN_AGENDA_ONLY_ROLES: readonly Role[] = ['therapist'];
+
+export function isOwnAgendaOnlyRole(role: string | null | undefined): boolean {
+  return typeof role === 'string' && (OWN_AGENDA_ONLY_ROLES as readonly string[]).includes(role);
+}
 
 export function roleAllowsPermission(role: string | null | undefined, permission: Permission): boolean {
   if (!role || !Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS, role)) return false;

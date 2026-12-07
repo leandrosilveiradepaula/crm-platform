@@ -35,7 +35,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 /** Who is asking and which professionals they may open. Any active member; what they see depends on the link. */
 async function access() {
-    const { organizationId, userId } = await requireSessionContext();
+    const { organizationId, userId } = await requireSessionContext({ allowOwnAgendaOnly: true });
     const supabase = createAdminClient();
     const [{ data: profile }, scheduling, notes] = await Promise.all([
         supabase.from('profiles').select('role,status').eq('id', userId).eq('organization_id', organizationId).maybeSingle(),

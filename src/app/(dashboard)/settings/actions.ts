@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { LOGO_MAX_BYTES, isAcceptedLogoDataUrl, isLogoTone } from '../../../config/brand';
 import { UserService } from '@/services/UserService';
+import { TeamService, type TeamOverview } from '@/services/TeamService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 import { PaymentService } from '@/services/PaymentService';
 import { paymentAgentNote } from '../../../config/payment';
@@ -25,14 +26,21 @@ import { requireAuditedAdminAction } from '@/lib/admin-audit';
 
 // ─── USERS ──────────────────────────────────────────────────────────────────
 
-export async function getUsers() {
+export async function getUsers(): Promise<{ users: TeamOverview['members']; error: string | null }> {
     const { organizationId } = await requirePermission('settings:manage_users');
-    return await UserService.getUsers(organizationId);
+    try {
+        return { users: (await TeamService.overview(organizationId)).members, error: null };
+    } catch {
+        return { users: [], error: 'Não foi possível carregar os usuários.' };
+    }
 }
 
+// The older entry points below go through the same Equipe rules (TeamService):
+// validated fields, no change to one's own role, never without an administrator.
+
 export async function updateUserRole(userId: string, role: string) {
-    const { organizationId } = await requireAuditedAdminAction('users.update_role');
-    const result = await UserService.updateUserRole(userId, organizationId, role);
+    const { organizationId, userId: actorId } = await requireAuditedAdminAction('users.update_role');
+    const result = await TeamService.updateMember(organizationId, actorId, userId, { role });
     if (result.success) revalidatePath('/settings');
     return result;
 }
@@ -40,34 +48,59 @@ export async function updateUserRole(userId: string, role: string) {
 export async function archiveUserAction(userId: string, newOwnerId?: string) {
     const { organizationId, userId: actorId } = await requireAuditedAdminAction('users.archive');
     if (actorId === userId) throw new Error('Forbidden: cannot archive your own admin identity');
-    const result = await UserService.archiveUser(userId, organizationId, newOwnerId);
+    const result = await TeamService.setActive(organizationId, actorId, userId, false, newOwnerId);
     if (result.success) revalidatePath('/settings');
     return result;
 }
 
-export async function updateUserProfile(userId: string, updates: {
-    name?: string;
-    phone?: string;
-    email?: string;
-    role?: string;
-    roles?: string[];
-}) {
-    const { organizationId } = await requireAuditedAdminAction('users.update');
-    const result = await UserService.updateUserProfile(userId, organizationId, updates);
+export async function updateUserProfile(userId: string, updates: { name?: string; phone?: string; role?: string }) {
+    const { organizationId, userId: actorId } = await requireAuditedAdminAction('users.update');
+    const result = await TeamService.updateMember(organizationId, actorId, userId, { ...updates });
     if (result.success) revalidatePath('/settings');
     return result;
 }
 
-export async function createInvitationAction(email: string, role: string) {
+export async function createInvitationAction(email: string, role: string, professionalId?: string | null) {
     const { organizationId, userId } = await requireAuditedAdminAction('users.invite');
-    return await UserService.createInvitation(email, role, organizationId, userId);
+    return await TeamService.invite(organizationId, userId, { email, role, professionalId });
+}
+
+// ─── EQUIPE ─────────────────────────────────────────────────────────────────
+
+/** Team screen: members, pending invitations and the Agenda's professionals. */
+export async function getTeam(): Promise<{ success: true; team: TeamOverview } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('settings:manage_users');
+    try {
+        return { success: true, team: await TeamService.overview(organizationId) };
+    } catch {
+        return { success: false, error: 'Não foi possível carregar a equipe.' };
+    }
+}
+
+export async function updateTeamMember(userId: string, input: { name?: string; phone?: string; role?: string; professionalId?: string | null }) {
+    const { organizationId, userId: actorId } = await requireAuditedAdminAction('users.update');
+    const result = await TeamService.updateMember(organizationId, actorId, userId, input as Record<string, unknown>);
+    if (result.success) revalidatePath('/settings');
+    return result;
+}
+
+export async function setTeamMemberActive(userId: string, active: boolean, transferTo?: string | null) {
+    const { organizationId, userId: actorId } = await requireAuditedAdminAction(active ? 'users.reactivate' : 'users.archive');
+    const result = await TeamService.setActive(organizationId, actorId, userId, active === true, transferTo);
+    if (result.success) revalidatePath('/settings');
+    return result;
+}
+
+export async function revokeInvitationAction(invitationId: string) {
+    const { organizationId } = await requireAuditedAdminAction('users.invite_revoke');
+    return await TeamService.revokeInvitation(organizationId, invitationId);
 }
 
 
 // ─── MY PROFILE ─────────────────────────────────────────────────────────────
 
 export async function updateMyProfile(data: { full_name?: string; phone?: string }) {
-    const { userId, organizationId } = await requireSessionContext();
+    const { userId, organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true });
     const result = await UserService.updateMyProfile(userId, organizationId, data);
     if (result.success) revalidatePath('/settings');
     return result;
@@ -127,7 +160,8 @@ export async function getVocabularySettings() {
 }
 
 export async function getOrganizationVocabulary(): Promise<BusinessVocabulary> {
-    const { organizationId } = await requireSessionContext();
+    // The dashboard shell reads it for everyone, the therapist included.
+    const { organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true });
     return resolveVocabulary(await SettingsService.getVocabularySettings(organizationId));
 }
 

@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 const modules = [
   "src/components/settings/SecurityTab.tsx",
-  "src/components/settings/UsersTab.tsx",
   "src/components/settings/UsersSettings.tsx",
   "src/components/settings/PipelineSettings.tsx",
   "src/components/settings/AuditLogTab.tsx",
@@ -48,6 +47,6 @@ describe('Existing operation and administration modules use centralized semantic
     expect(read('src/app/(dashboard)/settings/client-page.tsx')).toContain('saveOrgSettings(form)');
     expect(read('src/app/(dashboard)/activities/client-page.tsx')).toContain('useState');
     expect(read('src/app/(dashboard)/service-desk/service-desk-client.tsx')).toContain('useState');
-    expect(read('src/components/settings/UsersSettings.tsx')).toContain('getUsers');
+    expect(read('src/components/settings/UsersSettings.tsx')).toContain('getTeam()');
   });
 });

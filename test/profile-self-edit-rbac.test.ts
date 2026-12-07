@@ -54,25 +54,6 @@ describe('self-service profile update cannot escalate through service_role',()=>
 describe('server-side cross-tenant administrative writes',()=>{
   beforeEach(()=>{vi.resetAllMocks();});
 
-  it('denies transfer to another tenant before touching deals or archiving a user',async ()=>{
-    const maybeSingle=vi.fn().mockResolvedValue({data:null,error:null});
-    const eq=vi.fn();
-    const chain={eq,maybeSingle};
-    eq.mockReturnValue(chain);
-    const select=vi.fn().mockReturnValue(chain);
-    const from=vi.fn((table:string)=>{
-      if(table==='profiles')return {select};
-      throw new Error('Cross-tenant write reached '+table);
-    });
-    mocked.createAdminClient.mockReturnValue({from});
-    const result=await UserService.archiveUser(USER,ORG,OTHER);
-    expect(result.success).toBe(false);
-    expect(from).toHaveBeenCalledTimes(1);
-    expect(select).toHaveBeenCalledWith('id');
-    expect(eq).toHaveBeenCalledWith('organization_id',ORG);
-    expect(eq).toHaveBeenCalledWith('status','active');
-  });
-
   it('denies pipeline upsert of an ID that already belongs to another tenant',async ()=>{
     const foreignStage=OTHER;
     const select=vi.fn((columns:string)=>{

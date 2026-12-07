@@ -2,7 +2,7 @@ import { Profile } from './profile';
 
 export type { Profile };
 
-export type Role = 'admin' | 'manager' | 'vendedor' | 'support';
+export type Role = 'admin' | 'manager' | 'vendedor' | 'support' | 'therapist';
 
 export type Permission =
     | 'leads:view_all'

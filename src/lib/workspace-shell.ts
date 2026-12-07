@@ -4,7 +4,7 @@ import { SettingsService } from '@/services/SettingsService';
 import { resolveOrganizationBrand } from '@/config/brand';
 import { DEFAULT_WORKSPACE, resolveWorkspace, type Workspace } from '@/config/workspace';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { roleAllowsPermission } from '@/lib/permission-matrix';
+import { isOwnAgendaOnlyRole, roleAllowsPermission } from '@/lib/permission-matrix';
 import { SessionNoteService } from '@/services/SessionNoteService';
 
 export interface WorkspaceShell {
@@ -17,15 +17,23 @@ export interface WorkspaceShell {
      * Display only; every route checks permissions on its own.
      */
     professionalOnly: boolean;
+    /**
+     * The role itself is confined to "Minha agenda" (Terapeuta): the server
+     * refuses every other screen, so the dashboard sends them back there.
+     */
+    ownAgendaOnly: boolean;
 }
 
-const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, professionalOnly: false };
+const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, professionalOnly: false, ownAgendaOnly: false };
 
-async function isProfessionalOnly(organizationId: string, userId: string): Promise<boolean> {
+async function professionalAccess(organizationId: string, userId: string): Promise<{ professionalOnly: boolean; ownAgendaOnly: boolean }> {
     const { data } = await createAdminClient().from('profiles').select('role').eq('id', userId).eq('organization_id', organizationId).maybeSingle();
-    if (roleAllowsPermission((data as { role: string | null } | null)?.role, 'leads:edit')) return false;
+    const role = (data as { role: string | null } | null)?.role;
+    // A therapist always gets only "Minha agenda", linked to a professional or not yet.
+    if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true };
+    if (roleAllowsPermission(role, 'leads:edit')) return { professionalOnly: false, ownAgendaOnly: false };
     const notes = await SessionNoteService.settings(organizationId);
-    return Object.values(notes.professionalUsers).includes(userId.toLowerCase());
+    return { professionalOnly: Object.values(notes.professionalUsers).includes(userId.toLowerCase()), ownAgendaOnly: false };
 }
 
 /**
@@ -35,12 +43,12 @@ async function isProfessionalOnly(organizationId: string, userId: string): Promi
  */
 export const loadWorkspaceShell = cache(async (): Promise<WorkspaceShell> => {
     try {
-        const { organizationId, userId } = await requireSessionContext();
-        const [stored, funnel, org, professionalOnly] = await Promise.all([
+        const { organizationId, userId } = await requireSessionContext({ allowOwnAgendaOnly: true });
+        const [stored, funnel, org, professional] = await Promise.all([
             SettingsService.getWorkspaceSettings(organizationId),
             SettingsService.getLeadFunnelSettings(organizationId),
             SettingsService.getOrgSettings(organizationId).catch(() => null),
-            isProfessionalOnly(organizationId, userId).catch(() => false),
+            professionalAccess(organizationId, userId).catch(() => ({ professionalOnly: false, ownAgendaOnly: false })),
         ]);
         const brand = resolveOrganizationBrand(org);
         return {
@@ -50,7 +58,8 @@ export const loadWorkspaceShell = cache(async (): Promise<WorkspaceShell> => {
                 logoUrl: brand.usesDefaultLogo ? null : brand.logoUrl,
                 logoTone: org?.logo_tone === 'light' ? 'light' : 'dark',
             },
-            professionalOnly,
+            professionalOnly: professional.professionalOnly,
+            ownAgendaOnly: professional.ownAgendaOnly,
         };
     } catch {
         return FALLBACK;
