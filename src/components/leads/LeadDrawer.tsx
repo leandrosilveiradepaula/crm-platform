@@ -264,6 +264,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                                 className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 ds-type-body text-foreground"
                             >
                                 <option value="">Escolher motivo…</option>
+                                {lead.lost_reason && !(isClosed ? funnel.endReasons : funnel.lossReasons).includes(lead.lost_reason) && <option value={lead.lost_reason} disabled>{lead.lost_reason} (motivo antigo)</option>}
                                 {(isClosed ? funnel.endReasons : funnel.lossReasons).map((reason) => <option key={reason} value={reason}>{reason}</option>)}
                             </select>
                         </div>
