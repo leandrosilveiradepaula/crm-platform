@@ -14,7 +14,7 @@
  *
  * This file is pure (no network): the calls live in ClinicaTotalService.
  */
-import { weeklyOf, zonedTimeToUtc, type SlotKind } from './scheduling';
+import { SCHEDULING_LIMITS, sanitizeSchedulingSettings, weeklyOf, zonedTimeToUtc, type SchedulingSettings, type SlotKind, type TimeInterval } from './scheduling';
 import type { AgendaAppointment, FreeWindow } from './agenda';
 
 export const CLINICA_TOTAL_BASE_URL = 'https://api.clinicatotal.com.br/v1/integracoes/chatbot';
@@ -215,4 +215,75 @@ export function clinicaTotalSlotKinds(free: readonly FreeWindow[], booked: reado
         const kind: SlotKind = dates && [...dates].some((date) => date !== window.start.slice(0, 10)) ? 'single_date' : 'every_week';
         return { ...window, kind };
     });
+}
+
+export interface ClinicaTotalServiceRow {
+    codigo_servico: number;
+    nome?: string | null;
+    procedimentos?: Array<{ tempo?: number | null }> | null;
+}
+
+/** Weekly hours of one professional (Sunday first) from `profissional_horario`; null when it has none there. */
+export function clinicaTotalWeeklyHours(rows: readonly ClinicaTotalHourRow[], code: number): TimeInterval[][] | null {
+    const mine = rows.filter((row) => row?.codigo_profissional === code && Number.isInteger(row.dia_semana) && row.dia_semana >= 1 && row.dia_semana <= 7);
+    if (!mine.length) return null;
+    const time = (value: unknown) => (typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d/.test(value) ? value.slice(0, 5) : null);
+    const week: TimeInterval[][] = Array.from({ length: 7 }, () => []);
+    for (const row of mine) {
+        const start = time(row.hora_inicial);
+        const end = time(row.hora_final);
+        if (start && end && end > start) week[row.dia_semana - 1].push({ start, end });
+    }
+    return week.map((day) => day.sort((a, b) => a.start.localeCompare(b.start)));
+}
+
+const plain = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const STOP = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'para', 'com']);
+
+/**
+ * Length in minutes of a CRM service from the services of the Clínica Total
+ * (`servico`, time of its procedure): those whose name holds every word of
+ * the CRM name; the most common length among them. Null when none matches.
+ */
+export function clinicaTotalServiceMinutes(rows: readonly ClinicaTotalServiceRow[], serviceName: string): number | null {
+    const words = plain(serviceName).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !STOP.has(word));
+    if (!words.length) return null;
+    const counts = new Map<number, number>();
+    for (const row of rows) {
+        const name = plain(typeof row?.nome === 'string' ? row.nome : '');
+        if (!name || !words.every((word) => name.includes(word))) continue;
+        const minutes = Math.trunc(Number(row.procedimentos?.[0]?.tempo));
+        if (!(minutes >= SCHEDULING_LIMITS.minDuration && minutes <= SCHEDULING_LIMITS.maxDuration)) continue;
+        counts.set(minutes, (counts.get(minutes) ?? 0) + 1);
+    }
+    let best: number | null = null;
+    for (const [minutes, count] of counts) if (best === null || count > counts.get(best)! || (count === counts.get(best) && minutes > best)) best = minutes;
+    return best;
+}
+
+/**
+ * While the Clínica Total is the official agenda, it says when each linked
+ * professional attends and how long each service lasts: the settings with
+ * those copied in, and what changed.
+ */
+export function withClinicaTotalSchedule(settings: SchedulingSettings, hours: readonly ClinicaTotalHourRow[], services: readonly ClinicaTotalServiceRow[]):
+    { settings: SchedulingSettings; professionals: number; services: number } {
+    let professionals = 0;
+    let changedServices = 0;
+    const next = sanitizeSchedulingSettings({
+        ...settings,
+        professionals: settings.professionals.map((item) => {
+            const week = item.clinicaTotalId ? clinicaTotalWeeklyHours(hours, item.clinicaTotalId) : null;
+            if (!week || JSON.stringify(week) === JSON.stringify(item.hours)) return item;
+            professionals++;
+            return { ...item, hours: week };
+        }),
+        services: settings.services.map((item) => {
+            const minutes = clinicaTotalServiceMinutes(services, item.name);
+            if (minutes === null || minutes === item.durationMinutes) return item;
+            changedServices++;
+            return { ...item, durationMinutes: minutes };
+        }),
+    });
+    return { settings: next, professionals, services: changedServices };
 }

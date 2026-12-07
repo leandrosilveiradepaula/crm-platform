@@ -23,6 +23,8 @@ const ageValue = (value: string) => (value === '' ? null : Math.max(0, Math.min(
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 /** Monday first, as people read a week; settings keep Sunday at index 0. */
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+/** "Seg, Ter, Qui" for the days with hours, or "sem horários". */
+const weekSummary = (hours: Settings['hours']) => WEEK_ORDER.filter((day) => hours[day]?.length).map((day) => WEEKDAY_LABELS[day].slice(0, 3)).join(', ') || 'sem horários';
 
 const PROVIDER_HELP: Record<Settings['provider'], string> = {
     crm: 'A agenda do próprio CRM é a oficial. Recepção, assistente e profissionais marcam e acompanham tudo aqui, com os horários das regras abaixo.',
@@ -46,6 +48,45 @@ function Block({ id, icon: Icon, title, description, children }: { id: string; i
             </div>
             {children}
         </section>
+    );
+}
+
+type Week = Settings['hours'];
+/** Open intervals of each weekday (Monday first on screen), used for the clinic and for a professional's own hours. */
+function WeekHours({ hours, onChange, label = '' }: { hours: Week; onChange: (next: Week) => void; label?: string }) {
+    const setDay = (day: number, list: Week[number]) => onChange(hours.map((current, i) => (i === day ? list : current)));
+    const prefix = label ? `${label}, ` : '';
+    return (
+        <ul className="divide-y divide-border">
+            {WEEK_ORDER.map((day) => {
+                const list = hours[day] || [];
+                const last = list[list.length - 1];
+                return (
+                    <li key={day} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start">
+                        <span className="w-24 shrink-0 pt-2 ds-type-body font-medium text-foreground">{WEEKDAY_LABELS[day]}</span>
+                        <div className="min-w-0 flex-1 space-y-2">
+                            {list.length === 0 && <p className="pt-2 text-metadata-ui text-muted-foreground">Fechado</p>}
+                            {list.map((interval, index) => (
+                                <div key={index} className="flex flex-wrap items-center gap-2">
+                                    <Input type="time" aria-label={`${prefix}${WEEKDAY_LABELS[day]}, início do intervalo ${index + 1}`} value={interval.start} className="w-32"
+                                        onChange={(event) => setDay(day, list.map((item, j) => (j === index ? { ...item, start: event.target.value } : item)))} />
+                                    <span className="text-metadata-ui text-muted-foreground">até</span>
+                                    <Input type="time" aria-label={`${prefix}${WEEKDAY_LABELS[day]}, fim do intervalo ${index + 1}`} value={interval.end} className="w-32"
+                                        onChange={(event) => setDay(day, list.map((item, j) => (j === index ? { ...item, end: event.target.value } : item)))} />
+                                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remover intervalo ${index + 1} de ${WEEKDAY_LABELS[day]}${label ? ` (${label})` : ''}`} onClick={() => setDay(day, list.filter((_, j) => j !== index))}>
+                                        <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                </div>
+                            ))}
+                        </div>
+                        <Button type="button" variant="ghost" size="sm" className="self-start" disabled={list.length >= SCHEDULING_LIMITS.intervalsPerDay}
+                            onClick={() => setDay(day, [...list, last ? { start: last.end, end: last.end < '18:00' ? '18:00' : '20:00' } : { start: '08:00', end: '12:00' }])}>
+                            <Plus className="h-4 w-4" /> Intervalo
+                        </Button>
+                    </li>
+                );
+            })}
+        </ul>
     );
 }
 
@@ -75,17 +116,6 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
     });
     const setProfessional = (id: string, patch: Partial<Settings['professionals'][number]>) =>
         update({ professionals: settings.professionals.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
-    const setHour = (day: number, index: number, key: 'start' | 'end', value: string) =>
-        update({ hours: settings.hours.map((list, i) => (i === day ? list.map((item, j) => (j === index ? { ...item, [key]: value } : item)) : list)) });
-    const addInterval = (day: number) => update({
-        hours: settings.hours.map((list, i) => {
-            if (i !== day) return list;
-            const last = list[list.length - 1];
-            return [...list, last ? { start: last.end, end: last.end < '18:00' ? '18:00' : '20:00' } : { start: '08:00', end: '12:00' }];
-        }),
-    });
-    const removeInterval = (day: number, index: number) => update({ hours: settings.hours.map((list, i) => (i === day ? list.filter((_, j) => j !== index) : list)) });
-
     const save = async () => {
         if (settings.services.some((item) => !item.name.trim()) || settings.professionals.some((item) => !item.name.trim())) {
             toast.error('Dê um nome a cada serviço e profissional, ou remova a linha.');
@@ -277,6 +307,26 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                                     <Textarea id={`professional-${professional.id}-notes`} rows={2} maxLength={PROFESSIONAL_NOTES_MAX} value={professional.notes} placeholder="Ex.: experiência com autismo"
                                         onChange={(event) => setProfessional(professional.id, { notes: event.target.value })} />
                                 </div>
+                                <details className="rounded-[var(--radius-control)] border border-border sm:col-span-2 lg:col-span-4">
+                                    <summary className="cursor-pointer px-3 py-2 ds-type-label font-medium text-foreground">
+                                        Horário semanal <span className="font-normal text-muted-foreground">· {professional.hours ? weekSummary(professional.hours) : 'segue o horário da clínica'}</span>
+                                    </summary>
+                                    <div className="space-y-2 border-t border-border px-3 pb-3">
+                                        {professional.hours ? (
+                                            <>
+                                                <WeekHours hours={professional.hours} label={professional.name || 'Profissional'} onChange={(hours) => setProfessional(professional.id, { hours })} />
+                                                <Button type="button" variant="ghost" size="sm" onClick={() => setProfessional(professional.id, { hours: null })}>Voltar ao horário da clínica</Button>
+                                            </>
+                                        ) : (
+                                            <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setProfessional(professional.id, { hours: settings.hours.map((day) => [...day]) })}>
+                                                <Clock className="h-4 w-4" /> Usar horário próprio
+                                            </Button>
+                                        )}
+                                        {settings.provider === 'clinica_total' && professional.clinicaTotalId ? (
+                                            <p className="text-metadata-ui text-muted-foreground">Enquanto o Clínica Total for a agenda oficial, este horário é copiado de lá todo dia.</p>
+                                        ) : null}
+                                    </div>
+                                </details>
                             </div>
                         </li>
                     ))}
@@ -318,33 +368,8 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
 
             <ProfessionalRecords professionals={saved.professionals} clinicaTotal={saved.provider === 'clinica_total'} />
 
-            <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Os horários livres saem destes intervalos, um atrás do outro, pela duração do serviço.">
-                <ul className="divide-y divide-border">
-                    {WEEK_ORDER.map((day) => {
-                        const list = settings.hours[day] || [];
-                        return (
-                            <li key={day} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start">
-                                <span className="w-24 shrink-0 pt-2 ds-type-body font-medium text-foreground">{WEEKDAY_LABELS[day]}</span>
-                                <div className="min-w-0 flex-1 space-y-2">
-                                    {list.length === 0 && <p className="pt-2 text-metadata-ui text-muted-foreground">Fechado</p>}
-                                    {list.map((interval, index) => (
-                                        <div key={index} className="flex flex-wrap items-center gap-2">
-                                            <Input type="time" aria-label={`${WEEKDAY_LABELS[day]}, início do intervalo ${index + 1}`} value={interval.start} onChange={(event) => setHour(day, index, 'start', event.target.value)} className="w-32" />
-                                            <span className="text-metadata-ui text-muted-foreground">até</span>
-                                            <Input type="time" aria-label={`${WEEKDAY_LABELS[day]}, fim do intervalo ${index + 1}`} value={interval.end} onChange={(event) => setHour(day, index, 'end', event.target.value)} className="w-32" />
-                                            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remover intervalo ${index + 1} de ${WEEKDAY_LABELS[day]}`} onClick={() => removeInterval(day, index)}>
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        </div>
-                                    ))}
-                                </div>
-                                <Button type="button" variant="ghost" size="sm" className="self-start" disabled={list.length >= SCHEDULING_LIMITS.intervalsPerDay} onClick={() => addInterval(day)}>
-                                    <Plus className="h-4 w-4" /> Intervalo
-                                </Button>
-                            </li>
-                        );
-                    })}
-                </ul>
+            <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Horário da clínica. Os horários livres saem destes intervalos, um atrás do outro, pela duração do serviço. Um profissional com horário próprio segue o dele.">
+                <WeekHours hours={settings.hours} onChange={(hours) => update({ hours })} />
                 <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1">
                         <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima (horas)</Label>

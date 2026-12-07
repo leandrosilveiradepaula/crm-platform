@@ -3,6 +3,7 @@ import {
     EMPTY_PROFESSIONAL_RECORD, clinicaTotalProfessionalCopy, fillFromClinicaTotal, looksLikeMobile, sanitizeProfessionalRecord,
     type ProfessionalClinicaTotalCopy, type ProfessionalProfile, type ProfessionalRecord,
 } from '@/config/professional-profile';
+import { withClinicaTotalSchedule } from '@/config/clinica-total';
 import { ClinicaTotalService } from './ClinicaTotalService';
 import { SchedulingService } from './SchedulingService';
 
@@ -46,13 +47,17 @@ export class ProfessionalProfileService {
      * professional: keeps the copy, fills the empty fields of the team's
      * record (never overwrites an edit) and, with `fillWhatsApp` (the daily
      * run, never a screen that may still hold the settings), gives a
-     * professional without WhatsApp the mobile number from there. Read-only there.
+     * professional without WhatsApp the mobile number from there. With
+     * `schedule` (also the daily run) it copies the weekly hours of each
+     * linked professional and the length of each service, since the Clínica
+     * Total is the official agenda until the switch. Read-only there.
      */
-    static async syncFromClinicaTotal(organizationId: string, options: { fillWhatsApp?: boolean; now?: Date } = {}): Promise<{ read: number; filledWhatsApp: number }> {
+    static async syncFromClinicaTotal(organizationId: string, options: { fillWhatsApp?: boolean; schedule?: boolean; now?: Date } = {}):
+        Promise<{ read: number; filledWhatsApp: number; hours: number; durations: number }> {
         const now = options.now ?? new Date();
         const settings = await SchedulingService.settings(organizationId);
         const linked = settings.professionals.filter((item) => item.clinicaTotalId);
-        if (!linked.length || !(await ClinicaTotalService.connected(organizationId))) return { read: 0, filledWhatsApp: 0 };
+        if (!linked.length || !(await ClinicaTotalService.connected(organizationId))) return { read: 0, filledWhatsApp: 0, hours: 0, durations: 0 };
         const details = await ClinicaTotalService.professionalDetails(organizationId, linked.map((item) => item.clinicaTotalId!));
         const current = new Map((await ProfessionalProfileService.list(organizationId)).map((item) => [item.professionalId, item]));
         const readAt = now.toISOString();
@@ -71,15 +76,25 @@ export class ProfessionalProfileService {
             const { error } = await supabase.from('professional_profiles').upsert(rows, { onConflict: 'organization_id,professional_id' });
             if (error) throw new Error('Não foi possível guardar o cadastro dos profissionais.');
         }
-        if (phones.size) {
+        const schedule = options.schedule ? await ClinicaTotalService.schedule(organizationId) : null;
+        let hours = 0;
+        let durations = 0;
+        if (phones.size || schedule) {
             // Read again just before saving, so a change made meanwhile is kept.
             const latest = await SchedulingService.settings(organizationId);
-            await SchedulingService.saveSettings(organizationId, {
+            let next = {
                 ...latest,
                 professionals: latest.professionals.map((item) => (!item.phone && phones.has(item.id) ? { ...item, phone: phones.get(item.id)! } : item)),
-            });
+            };
+            if (schedule) {
+                const result = withClinicaTotalSchedule(next, schedule.hours, schedule.services);
+                next = result.settings;
+                hours = result.professionals;
+                durations = result.services;
+            }
+            if (phones.size || hours || durations) await SchedulingService.saveSettings(organizationId, next);
         }
-        return { read: rows.length, filledWhatsApp: phones.size };
+        return { read: rows.length, filledWhatsApp: phones.size, hours, durations };
     }
 
     /** Daily, for every organization whose official agenda is the Clínica Total with a saved key. */
@@ -90,7 +105,7 @@ export class ProfessionalProfileService {
         for (const row of (data || []) as { organization_id: string }[]) {
             const settings = await SchedulingService.settings(row.organization_id).catch(() => null);
             if (settings?.provider !== 'clinica_total') continue;
-            read += (await ProfessionalProfileService.syncFromClinicaTotal(row.organization_id, { fillWhatsApp: true }).catch(() => ({ read: 0 }))).read;
+            read += (await ProfessionalProfileService.syncFromClinicaTotal(row.organization_id, { fillWhatsApp: true, schedule: true }).catch(() => ({ read: 0 }))).read;
         }
         return read;
     }

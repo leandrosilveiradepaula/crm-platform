@@ -95,6 +95,6 @@ describe('Complete record of each professional', () => {
         expect(service).not.toMatch(/method: '(POST|PUT|PATCH|DELETE)'/);
         expect(read('src/app/api/cron/appointment-reminders/route.ts')).toContain('ProfessionalProfileService.syncAll()');
         // The WhatsApp is filled only by the daily run, never by a screen that may still hold old settings.
-        expect(read('src/services/ProfessionalProfileService.ts')).toContain('syncFromClinicaTotal(row.organization_id, { fillWhatsApp: true })');
+        expect(read('src/services/ProfessionalProfileService.ts')).toContain('syncFromClinicaTotal(row.organization_id, { fillWhatsApp: true, schedule: true })');
     });
 });

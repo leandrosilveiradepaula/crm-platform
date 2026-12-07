@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
 import {
     CLINICA_TOTAL_BASE_URL, CLINICA_TOTAL_PAGE_SIZE, CLINICA_TOTAL_WEEKS_AROUND, clinicaTotalAppointments, clinicaTotalDateRange, clinicaTotalFreeWindows, clinicaTotalKeyHint,
-    clinicaTotalProfessionals, clinicaTotalSlotKinds, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional,
+    clinicaTotalProfessionals, clinicaTotalSlotKinds, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional, type ClinicaTotalServiceRow,
 } from '@/config/clinica-total';
 import type { AgendaAppointment, FreeWindow } from '@/config/agenda';
 import type { SchedulingSettings } from '@/config/scheduling';
@@ -88,7 +88,7 @@ export class ClinicaTotalService {
     }
 
     /** One GET to the API. Paths are the documented ones only. */
-    private static async get(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/', params: Record<string, string>): Promise<unknown[]> {
+    private static async get(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/' | 'servico', params: Record<string, string>): Promise<unknown[]> {
         const url = new URL(`${CLINICA_TOTAL_BASE_URL}/${path}`);
         for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
         let response: Response;
@@ -144,8 +144,18 @@ export class ClinicaTotalService {
         return result;
     }
 
+    /** Weekly hours of every professional and the services with their length (read-only). */
+    static async schedule(organizationId: string): Promise<{ hours: ClinicaTotalHourRow[]; services: ClinicaTotalServiceRow[] }> {
+        const apiKey = await ClinicaTotalService.key(organizationId);
+        const [hours, services] = await Promise.all([
+            ClinicaTotalService.all(apiKey, 'profissional_horario/', {}) as Promise<ClinicaTotalHourRow[]>,
+            ClinicaTotalService.all(apiKey, 'servico', {}) as Promise<ClinicaTotalServiceRow[]>,
+        ]);
+        return { hours, services };
+    }
+
     /** Every page of a list (pagina starts at 1). */
-    private static async all(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/', params: Record<string, string>): Promise<unknown[]> {
+    private static async all(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/' | 'servico', params: Record<string, string>): Promise<unknown[]> {
         const rows: unknown[] = [];
         for (let page = 1; page <= MAX_PAGES; page++) {
             const batch = await ClinicaTotalService.get(apiKey, path, { ...params, pagina: String(page), itens_por_pagina: String(CLINICA_TOTAL_PAGE_SIZE) });

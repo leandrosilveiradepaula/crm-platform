@@ -45,7 +45,7 @@ export function isAppointmentModality(value: unknown): value is AppointmentModal
 }
 
 export const SCHEDULING_LIMITS = {
-    services: 20, professionals: 60, intervalsPerDay: 4, name: 80,
+    services: 20, professionals: 60, intervalsPerDay: 6, name: 80,
     minDuration: 15, maxDuration: 240, maxNoticeHours: 168, maxHorizonDays: 60, slots: 40, agentSlots: 12,
 } as const;
 export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
@@ -79,6 +79,8 @@ export interface SchedulingProfessional {
     preferredAgeMax: number | null;
     /** Free notes for the team ("Experiência com autismo", "Adultos a confirmar"…). */
     notes: string;
+    /** Weekly hours of this professional, Sunday first; null: follows the clinic's hours. */
+    hours: TimeInterval[][] | null;
 }
 export const PROFESSIONAL_NOTES_MAX = 500;
 /** A unit offered only to a specific public (e.g. children in institutional care): never to the general public. */
@@ -87,8 +89,11 @@ export const PROFESSIONAL_MAX_AGE = 120;
 /** A professional just added: takes new patients, no online, no preference. */
 export const newProfessional = (id: string, name: string, serviceIds: string[], clinicaTotalId: number | null = null): SchedulingProfessional => ({
     id, name, serviceIds, phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId,
-    profession: '', acceptsNewPatients: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '',
+    profession: '', acceptsNewPatients: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null,
 });
+/** The hours a professional attends: their own, or the clinic's. */
+export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'>, professional: Pick<SchedulingProfessional, 'hours'>): TimeInterval[][] =>
+    professional.hours ?? settings.hours;
 export interface TimeInterval { start: string; end: string }
 
 export interface SchedulingSettings {
@@ -235,6 +240,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         professionals.push({
             id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId,
             profession, acceptsNewPatients: row.acceptsNewPatients !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
+            hours: Array.isArray(row.hours) && row.hours.length === 7 ? row.hours.map(cleanIntervals) : null,
         });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
@@ -272,7 +278,7 @@ export function schedulingIssues(settings: SchedulingSettings): string[] {
     const issues: string[] = [];
     if (!settings.services.length) issues.push('Cadastre pelo menos um serviço.');
     if (!settings.professionals.some((professional) => professional.serviceIds.length)) issues.push('Ligue pelo menos um profissional a um serviço.');
-    if (!settings.hours.some((day) => day.length)) issues.push('Defina os horários de pelo menos um dia.');
+    if (!settings.hours.some((day) => day.length) && !settings.professionals.some((item) => item.hours?.some((day) => day.length))) issues.push('Defina os horários de pelo menos um dia.');
     return issues;
 }
 
@@ -482,12 +488,12 @@ export function availableSlots(settings: SchedulingSettings, query: {
         const date = new Date(Date.UTC(today.year, today.month - 1, today.day + offset));
         const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
         const daySlots: Slot[] = [];
-        for (const interval of settings.hours[date.getUTCDay()] || []) {
-            const open = zonedTimeToUtc(year, month, day, Number(interval.start.slice(0, 2)), Number(interval.start.slice(3)), settings.timeZone);
-            const close = zonedTimeToUtc(year, month, day, Number(interval.end.slice(0, 2)), Number(interval.end.slice(3)), settings.timeZone);
-            for (let start = open; start + duration <= close; start += duration) {
-                if (start < earliest) continue;
-                for (const professional of professionals) {
+        for (const professional of professionals) {
+            for (const interval of professionalHours(settings, professional)[date.getUTCDay()] || []) {
+                const open = zonedTimeToUtc(year, month, day, Number(interval.start.slice(0, 2)), Number(interval.start.slice(3)), settings.timeZone);
+                const close = zonedTimeToUtc(year, month, day, Number(interval.end.slice(0, 2)), Number(interval.end.slice(3)), settings.timeZone);
+                for (let start = open; start + duration <= close; start += duration) {
+                    if (start < earliest) continue;
                     const end = start + duration;
                     if (busy.some((item) => item.professionalId === professional.id && item.start < end && item.end > start)) continue;
                     const kind: SlotKind = seriesCovers(query.series || [], { professionalId: professional.id, start, end }, settings.timeZone) ? 'single_date' : 'every_week';
