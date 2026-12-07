@@ -5,6 +5,7 @@ import {
     APPOINTMENT_CHANGE_KINDS, APPOINTMENT_CHANGE_LIMITS, APPOINTMENT_CHANGE_TOOLS, appointmentChangeAgentNote, appointmentsForAgent, changeRequestLine,
     changeRequestTaskTitle, cleanPreference, insideNoticePeriod, type AppointmentChangeKind, type AppointmentChangeMode, type UpcomingAppointment,
 } from '@/config/reception-automation';
+import { CANCEL_REASON_GROUPS } from '@/config/agenda-insights';
 import type { AgentTools } from './ServiceAgentLlmService';
 import { LeadService } from './LeadService';
 import { SchedulingService } from './SchedulingService';
@@ -13,6 +14,15 @@ import { WaitlistOfferService } from './WaitlistOfferService';
 
 type Row = { id: string; lead_id: string; service_id: string | null; service_name: string; professional_name: string; professional_id: string | null; starts_at: string };
 type Item = UpcomingAppointment & { id: string; leadId: string; serviceId: string | null; professionalId: string | null };
+
+/** Reasons the assistant can record: the patient's side only (the clinic's are for the team). */
+export const PATIENT_CANCEL_REASONS: readonly string[] = CANCEL_REASON_GROUPS.filter((group) => group.key !== 'clinic').flatMap((group) => group.reasons);
+const patientCancelReason = (value: unknown): string =>
+    typeof value === 'string' && PATIENT_CANCEL_REASONS.includes(value) ? value : 'Paciente não disse';
+/** What the team reads on a cancel request: the reason chosen and the person's words. */
+const cancelRequestWish = (args: Record<string, unknown>): string =>
+    [typeof args.motivo_categoria === 'string' && PATIENT_CANCEL_REASONS.includes(args.motivo_categoria) ? args.motivo_categoria : '', cleanPreference(args.motivo)]
+        .filter(Boolean).join(': ');
 
 export interface AppointmentChangeTools {
     tools: AgentTools;
@@ -108,8 +118,17 @@ export class AppointmentChangeService {
                 },
                 {
                     name: T.cancel,
-                    description: 'Cancela o agendamento. Só depois do sim da pessoa.',
-                    input_schema: { type: 'object', properties: { agendamento: appointment, motivo: { type: 'string' }, confirmado: confirmed }, required: ['agendamento', 'confirmado'] },
+                    description: 'Cancela o agendamento. Só depois do sim da pessoa. Informe o motivo que a pessoa deu, se ela quis dizer.',
+                    input_schema: {
+                        type: 'object',
+                        properties: {
+                            agendamento: appointment,
+                            motivo_categoria: { type: 'string', enum: [...PATIENT_CANCEL_REASONS], description: 'A opção que melhor resume o motivo. "Paciente não disse" quando a pessoa não quis contar.' },
+                            motivo: { type: 'string', description: 'O motivo nas palavras da pessoa, em poucas palavras. Nada de saúde ou diagnóstico.' },
+                            confirmado: confirmed,
+                        },
+                        required: ['agendamento', 'confirmado'],
+                    },
                 },
             );
         }
@@ -152,10 +171,12 @@ export class AppointmentChangeService {
                                 : { text: result.message, isError: true };
                         }
                         if (name === T.cancel) {
-                            if (late) return request(item, 'cancel', cleanPreference(args.motivo), 'notice');
-                            const result = await SchedulingService.cancel(organizationId, item.id, cleanPreference(args.motivo) || 'Cancelado pela pessoa no WhatsApp.', { skipCharge: true });
+                            if (late) return request(item, 'cancel', cancelRequestWish(args), 'notice');
+                            const result = await SchedulingService.cancel(organizationId, item.id, patientCancelReason(args.motivo_categoria), {
+                                skipCharge: true, by: { type: 'agent' }, note: cleanPreference(args.motivo) || null,
+                            });
                             items = null;
-                            if (!result.ok) return request(item, 'cancel', cleanPreference(args.motivo), 'failed');
+                            if (!result.ok) return request(item, 'cancel', cancelRequestWish(args), 'failed');
                             await WaitlistOfferService.offerFreedTime(organizationId, scheduling, item, item.leadId).catch(() => 0);
                             return { text: `Cancelado: consulta de ${item.patientName}, ${format(item.start)}.` };
                         }

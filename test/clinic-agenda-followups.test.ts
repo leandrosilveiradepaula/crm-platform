@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-    CANCEL_REASON_UNKNOWN, cancelReasonCounts, cleanCancelReason, nextLocalDate, noShowTaskTitle, professionalLoad, type AgendaReportAppointment,
+    CANCEL_REASON_FIXED_END, CANCEL_REASON_UNKNOWN, cancelReasonCounts, cleanCancelReason, nextLocalDate, noShowTaskTitle, professionalLoad, type AgendaReportAppointment,
 } from '../src/config/agenda-insights';
 import { sanitizeSchedulingSettings } from '../src/config/scheduling';
 import { tomorrowReminders, type TodayAppointment } from '../src/config/today';
@@ -49,27 +49,32 @@ describe('Reminders of tomorrow with one button', () => {
 
 describe('Why appointments were cancelled', () => {
     it('accepts only the listed reasons and does not count reschedules', () => {
-        expect(cleanCancelReason('Valor')).toBe('Valor');
+        expect(cleanCancelReason('Dinheiro')).toBe('Dinheiro');
+        // Older names read as the new ones (renamed in 20261217000000).
+        expect(cleanCancelReason('Valor')).toBe('Dinheiro');
         expect(cleanCancelReason('<script>')).toBeNull();
         const rows = [
-            report('1', { status: 'cancelled', cancel_reason: 'Valor' }),
+            report('1', { status: 'cancelled', cancel_reason: 'Dinheiro' }),
             report('2', { status: 'cancelled', cancel_reason: 'Valor' }),
             report('3', { status: 'cancelled' }),
-            report('4', { status: 'cancelled', cancel_reason: 'Imprevisto ou saúde' }),
+            report('4', { status: 'cancelled', cancel_reason: 'Saúde ou imprevisto' }),
             report('5', { rescheduled_from: '4' }),
+            report('8', { status: 'cancelled', cancel_reason: CANCEL_REASON_FIXED_END }),
         ];
-        expect(cancelReasonCounts(rows)).toEqual([{ reason: 'Valor', count: 2 }, { reason: CANCEL_REASON_UNKNOWN, count: 1 }]);
+        expect(cancelReasonCounts(rows)).toEqual([{ reason: 'Dinheiro', count: 2 }, { reason: CANCEL_REASON_UNKNOWN, count: 1 }]);
         // Counted by when it was cancelled, not by the date of the time.
-        const dated = [report('6', { status: 'cancelled', cancel_reason: 'Valor', starts_at: '2026-12-20T13:00:00Z', cancelled_at: '2026-12-01T10:00:00Z' }),
+        const dated = [report('6', { status: 'cancelled', cancel_reason: 'Dinheiro', starts_at: '2026-12-20T13:00:00Z', cancelled_at: '2026-12-01T10:00:00Z' }),
             report('7', { status: 'cancelled', cancel_reason: 'Outro', cancelled_at: '2026-10-01T10:00:00Z' })];
-        expect(cancelReasonCounts(dated, '2026-11-01T00:00:00Z')).toEqual([{ reason: 'Valor', count: 1 }]);
+        expect(cancelReasonCounts(dated, '2026-11-01T00:00:00Z')).toEqual([{ reason: 'Dinheiro', count: 1 }]);
     });
 
     it('is chosen when cancelling and stored per organization', () => {
         expect(read('supabase/migrations/20261207000000_platform_appointment_cancel_reason.sql')).toContain('ADD COLUMN IF NOT EXISTS cancel_reason text');
-        expect(read('src/app/(dashboard)/atendimento/scheduling-actions.ts')).toContain('SchedulingService.cancel(ready.organizationId, appointmentId, cleanCancelReason(reason))');
+        const actions = read('src/app/(dashboard)/atendimento/scheduling-actions.ts');
+        expect(actions).toContain('const clean = cleanCancelReason(reason);');
+        expect(actions).toContain("by: { type: 'user', userId: ready.userId }, skipCharge: cancelReasonGroup(clean) === 'clinic'");
         expect(read('src/services/SchedulingService.ts')).toContain('cancel_reason: cleanCancelReason(reason)');
-        expect(read('src/components/inbox/SchedulingSheet.tsx')).toContain('Motivo (opcional)');
+        expect(read('src/components/inbox/SchedulingSheet.tsx')).toContain('Por que vai cancelar?');
         expect(read('src/components/leads/LeadJourneyReport.tsx')).toContain('Por que cancelaram');
     });
 });

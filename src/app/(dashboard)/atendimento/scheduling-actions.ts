@@ -1,6 +1,6 @@
 'use server';
 
-import { cleanCancelReason } from '@/config/agenda-insights';
+import { cancelReasonGroup, cleanCancelReason } from '@/config/agenda-insights';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { WaitlistOfferService } from '@/services/WaitlistOfferService';
@@ -162,7 +162,11 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     const own = await SchedulingService.forLead(ready.organizationId, ready.conversation.leadId).catch(() => []);
     const appointment = own.find((item) => item.id === appointmentId);
     if (!appointment) return { success: false, error: 'Agendamento não encontrado.' };
-    const result = await SchedulingService.cancel(ready.organizationId, appointmentId, cleanCancelReason(reason));
+    // A time the clinic or the professional called off is never charged to the patient.
+    const clean = cleanCancelReason(reason);
+    const result = await SchedulingService.cancel(ready.organizationId, appointmentId, clean, {
+        by: { type: 'user', userId: ready.userId }, skipCharge: cancelReasonGroup(clean) === 'clinic',
+    });
     revalidatePath('/agenda');
     if (!result.ok) return { success: false, error: result.message };
     return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId), charged: Boolean(result.charged) } };

@@ -541,6 +541,10 @@ export interface AppointmentView {
     paymentDueAt?: string | null;
     /** A cancellation made with less notice than the free period. */
     cancelCharged?: boolean | null;
+    /** Why it was cancelled (one of the known reasons), when cancelled. */
+    cancelReason?: string | null;
+    /** Why the person missed, registered by the team. */
+    noShowReason?: string | null;
 }
 
 export const APPOINTMENT_ATTENDANCE = ['attended', 'no_show'] as const;
