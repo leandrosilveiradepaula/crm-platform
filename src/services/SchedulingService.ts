@@ -5,6 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
+import { ClinicaTotalService } from './ClinicaTotalService';
+import type { FreeWindow } from '@/config/agenda';
 import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
 import { SettingsService } from '@/services/SettingsService';
@@ -20,9 +22,9 @@ import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, lead
  * Where bookings really happen. A provider answers which periods are taken
  * and books or cancels in the official agenda. The simulated agenda (tests)
  * and the CRM agenda (official) keep their records in the CRM's own table.
- * The Clínica Total joins as an external provider once its API, documentation
- * and credentials are available; nothing here guesses its endpoints, so
- * until then it answers that it is not connected and nothing is booked.
+ * The Clínica Total is read through ClinicaTotalService (documented GET
+ * endpoints only); booking and cancelling there stay off until the team
+ * tests them together, so this provider still refuses and nothing is booked.
  */
 interface SchedulingProvider {
     id: 'simulated' | 'crm' | 'clinica_total';
@@ -59,7 +61,8 @@ const crmProvider: SchedulingProvider = {
     async cancel() { /* the record's status is the agenda */ },
 };
 
-export const CLINICA_TOTAL_NOT_CONNECTED = 'O Clínica Total ainda não está conectado ao CRM. Marque o horário no Clínica Total; o pedido fica com a recepção.';
+// The CRM only reads the Clínica Total for now: booking and cancelling there stay off until the team tests them together.
+export const CLINICA_TOTAL_NOT_CONNECTED = 'Marcar pelo CRM no Clínica Total ainda não está ligado. Marque o horário no Clínica Total; o pedido fica com a recepção.';
 const clinicaTotalProvider: SchedulingProvider = {
     id: 'clinica_total',
     simulated: false,
@@ -297,6 +300,22 @@ export class SchedulingService {
             }
         }
         return PaymentService.decorate(organizationId, rows.map((row) => ({ ...view(row), leadId: row.lead_id, leadName: row.lead_id ? names.get(row.lead_id) ?? null : null })));
+    }
+
+    /**
+     * The agenda shown on screen. When the Clínica Total is the official
+     * agenda and its key is saved, its appointments (and, when asked, its free
+     * slots) are read from there, read-only; otherwise the CRM records, with
+     * free time computed from the opening hours (free: null).
+     */
+    static async agendaBetween(organizationId: string, settings: SchedulingSettings, from: string, to: string,
+        options: { professionalIds?: string[]; free?: boolean; now?: number } = {}):
+        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total' }> {
+        if (settings.provider === 'clinica_total' && await ClinicaTotalService.connected(organizationId)) {
+            const read = await ClinicaTotalService.agenda(organizationId, settings, from, to, options);
+            return { appointments: read.appointments, free: options.free ? read.free : null, source: 'clinica_total' };
+        }
+        return { appointments: await SchedulingService.between(organizationId, from, to, options.professionalIds), free: null, source: 'crm' };
     }
 
     /**

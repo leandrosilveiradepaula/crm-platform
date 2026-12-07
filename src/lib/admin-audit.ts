@@ -30,6 +30,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'patient_survey.summary': 'settings:manage_organization',
   'service_inbox.save': 'settings:manage_organization',
   'scheduling.reminders.run': 'settings:manage_organization',
+  'scheduling.clinica_total.manage': 'settings:manage_organization',
   'channels.whatsapp.manage': 'integrations:manage',
   'channels.whatsapp.simulate': 'integrations:manage',
   'channels.webchat.manage': 'integrations:manage',

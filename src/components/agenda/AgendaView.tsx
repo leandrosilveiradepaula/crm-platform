@@ -99,7 +99,9 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
             {settings.provider === 'clinica_total' && (
                 <p role="note" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 ds-type-label text-muted-foreground">
                     <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>A agenda oficial é o Clínica Total, que ainda não está conectado. Marque os horários lá; aqui aparecem os marcados pelo CRM. <Link href="/settings?tab=scheduling" className="font-medium underline underline-offset-4">Ver configuração</Link></span>
+                    {week.source === 'clinica_total'
+                        ? <span>Agenda lida do Clínica Total, a agenda oficial. Para marcar, desmarcar ou registrar presença, use o Clínica Total; aqui atualiza ao abrir a página.</span>
+                        : <span>A agenda oficial é o Clínica Total, que ainda não está conectado. Marque os horários lá; aqui aparecem os marcados pelo CRM. <Link href="/settings?tab=scheduling" className="font-medium underline underline-offset-4">Conectar em Configurações</Link></span>}
                 </p>
             )}
             {settings.provider === 'simulated' && (
@@ -136,7 +138,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
 
             <div data-qa-region="agenda-week" className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:auto-cols-fr xl:items-stretch xl:grid-flow-col xl:grid-cols-none">
                 {shown.map((day) => {
-                    const items = agendaItems(settings, day, appointments, { now, showFree, professionals: visibleKeys });
+                    const items = agendaItems(settings, day, appointments, { now, showFree, professionals: visibleKeys, free: week.free });
                     const dayNumber = Number(day.date.slice(8));
                     return (
                         <section key={day.date} aria-labelledby={`agenda-day-${day.date}`}
@@ -149,7 +151,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                             <ol className="space-y-2">
                                 {items.map((item) => (
                                     <li key={item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`}>
-                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={week.series ?? []} onChanged={() => router.refresh()} onReschedule={setMoving} />
+                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={week.series ?? []} fromClinicaTotal={week.source === 'clinica_total'} onChanged={() => router.refresh()} onReschedule={setMoving} />
                                     </li>
                                 ))}
                                 {items.length === 0 && (
@@ -189,9 +191,9 @@ function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
     const entries = week.waitlist;
     const fits = useMemo(() => {
         if (!entries?.length) return new Map<string, FreeWindow>();
-        const windows = days.flatMap((day) => freeWindows(settings, day, appointments, now));
+        const windows = week.free ?? days.flatMap((day) => freeWindows(settings, day, appointments, now));
         return firstFitPerEntry(entries, windows, settings, now);
-    }, [entries, days, settings, appointments, now]);
+    }, [entries, week.free, days, settings, appointments, now]);
     const when = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: settings.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
     const remove = async (entry: WaitlistEntry) => {
@@ -252,12 +254,22 @@ function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
     );
 }
 
-function AgendaEntry({ item, timeZone, tone, now, series, onChanged, onReschedule }: {
-    item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, onChanged, onReschedule }: {
+    item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
+    if (item.kind === 'free' && fromClinicaTotal) {
+        // A free slot of the Clínica Total: it does not say whether it is a one-off hole or free every week.
+        return (
+            <div className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
+                <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
+                <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>
+                <p className="mt-0.5 text-muted-foreground">Vaga no Clínica Total</p>
+            </div>
+        );
+    }
     if (item.kind === 'free') {
         const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
@@ -274,7 +286,9 @@ function AgendaEntry({ item, timeZone, tone, now, series, onChanged, onReschedul
     const appointment = item.appointment;
     const past = Date.parse(appointment.end) < now;
     const person = appointment.leadName || 'Contato';
-    const markable = canMarkAttendance(appointment, now);
+    // Read from the Clínica Total: presence, changes and payment are handled there.
+    const external = appointment.source === 'clinica_total';
+    const markable = !external && canMarkAttendance(appointment, now);
     const mark = async (attendance: AppointmentAttendance | null) => {
         setSaving(true);
         try {
@@ -375,17 +389,17 @@ function AgendaEntry({ item, timeZone, tone, now, series, onChanged, onReschedul
                     </Button>
                 </div>
             )}
-            {appointment.attendance && (
+            {appointment.attendance && !external && (
                 <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void mark(null)}>
                     Desfazer marcação
                 </button>
             )}
-            {!markable && appointment.status === 'confirmed' && appointment.leadId && (
+            {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
                 <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2 h-7 px-2" onClick={() => onReschedule(appointment)}>
                     <CalendarClock className="h-3.5 w-3.5" /> Remarcar
                 </Button>
             )}
-            {appointment.seriesId && appointment.status === 'confirmed' && !past && (
+            {appointment.seriesId && !external && appointment.status === 'confirmed' && !past && (
                 confirmEnd ? (
                     <div className="mt-1 space-y-1 rounded-[var(--radius-control)] bg-muted/60 p-2 ds-type-label">
                         <p className="text-foreground">Encerrar o horário fixo? As próximas datas serão canceladas e o horário fica livre toda semana.</p>

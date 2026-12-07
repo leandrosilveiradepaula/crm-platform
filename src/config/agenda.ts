@@ -125,7 +125,7 @@ export function freeWindows(settings: SchedulingSettings, day: AgendaDay, appoin
 }
 
 /** Everything of one day, in start order: confirmed appointments and, when asked, free windows. */
-export function agendaItems(settings: SchedulingSettings, day: AgendaDay, appointments: readonly AgendaAppointment[], options: { now: number; showFree: boolean; professionals?: ReadonlySet<string> | null }): AgendaItem[] {
+export function agendaItems(settings: SchedulingSettings, day: AgendaDay, appointments: readonly AgendaAppointment[], options: { now: number; showFree: boolean; professionals?: ReadonlySet<string> | null; free?: readonly FreeWindow[] | null }): AgendaItem[] {
     const inDay = appointments.filter((item) => {
         const at = Date.parse(item.start);
         return item.status === 'confirmed' && at >= day.from && at < day.to;
@@ -135,7 +135,11 @@ export function agendaItems(settings: SchedulingSettings, day: AgendaDay, appoin
         .map((appointment) => ({ kind: 'appointment' as const, start: appointment.start, end: appointment.end, professionalKey: professionalKeyOf(appointment, settings), appointment }))
         .filter((item) => keep(item.professionalKey));
     if (options.showFree) {
-        for (const window of freeWindows(settings, day, inDay, options.now)) {
+        // Free slots read from an external agenda replace the ones computed from the opening hours.
+        const windows = options.free
+            ? options.free.filter((window) => { const at = Date.parse(window.start); return at >= day.from && at < day.to; })
+            : freeWindows(settings, day, inDay, options.now);
+        for (const window of windows) {
             if (keep(window.professionalId)) items.push({ kind: 'free', start: window.start, end: window.end, professionalKey: window.professionalId, window });
         }
     }

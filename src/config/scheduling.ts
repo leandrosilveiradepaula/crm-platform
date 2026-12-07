@@ -45,7 +45,7 @@ export function isAppointmentModality(value: unknown): value is AppointmentModal
 }
 
 export const SCHEDULING_LIMITS = {
-    services: 20, professionals: 30, intervalsPerDay: 4, name: 80,
+    services: 20, professionals: 60, intervalsPerDay: 4, name: 80,
     minDuration: 15, maxDuration: 240, maxNoticeHours: 168, maxHorizonDays: 60, slots: 40, agentSlots: 12,
 } as const;
 export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
@@ -66,6 +66,8 @@ export interface SchedulingProfessional {
     /** Youngest and oldest age attended, in years; null leaves that end open. */
     ageMin: number | null;
     ageMax: number | null;
+    /** Code of the same professional in the Clínica Total (codigo_profissional); null when not linked. */
+    clinicaTotalId: number | null;
 }
 export const PROFESSIONAL_MAX_AGE = 120;
 export interface TimeInterval { start: string; end: string }
@@ -197,7 +199,9 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         if (ageMax === -1) ageMax = null;
         if (ageMin !== null && ageMax !== null && ageMin > ageMax) [ageMin, ageMax] = [ageMax, ageMin];
         const phone = typeof row.phone === 'string' ? row.phone.replace(/[^\d+()\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 25) : '';
-        professionals.push({ id, name: label, serviceIds: offered, phone, units, ageMin, ageMax });
+        const code = Number(row.clinicaTotalId);
+        const clinicaTotalId = Number.isInteger(code) && code > 0 && code < 2 ** 31 && !professionals.some((other) => other.clinicaTotalId === code) ? code : null;
+        professionals.push({ id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
     return {
@@ -536,6 +540,8 @@ export interface AppointmentView {
     unit?: string | null;
     /** The fixed weekly time this date belongs to, if any. */
     seriesId?: string | null;
+    /** Read from the Clínica Total: shown only; booking, presence and changes are made there. */
+    source?: 'clinica_total' | null;
     /** First appointment paid in advance: waiting or paid (Configurações → Pagamento). */
     payment?: 'pending' | 'paid' | null;
     paymentDueAt?: string | null;

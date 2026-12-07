@@ -120,7 +120,11 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
             {day.provider === 'clinica_total' && (
                 <p role="note" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 text-metadata-ui text-muted-foreground">
                     <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                    A agenda oficial ainda é o Clínica Total. Aqui aparecem os horários marcados pelo CRM.
+                    {day.source === 'crm'
+                        ? 'A agenda oficial ainda é o Clínica Total. Aqui aparecem os horários marcados pelo CRM.'
+                        : day.unlinked
+                            ? 'A agenda vem do Clínica Total, mas este profissional ainda não foi ligado ao cadastro de lá. A recepção liga em Configurações → Agenda.'
+                            : 'Agenda lida do Clínica Total. Presença, remarcação e cancelamento continuam sendo feitos lá.'}
                 </p>
             )}
 
@@ -159,7 +163,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                         </span>
                                     </div>
 
-                                    {item.status === 'confirmed' && (
+                                    {item.status === 'confirmed' && item.source !== 'clinica_total' && (
                                         <div className="mt-3 flex flex-wrap gap-2">
                                             {item.attendance ? (
                                                 <Button type="button" variant="outline" className="min-h-11 flex-1 border-current bg-transparent" disabled={working}
