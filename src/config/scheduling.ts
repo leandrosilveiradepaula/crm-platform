@@ -68,8 +68,27 @@ export interface SchedulingProfessional {
     ageMax: number | null;
     /** Code of the same professional in the Clínica Total (codigo_profissional); null when not linked. */
     clinicaTotalId: number | null;
+    /** Psicóloga, Psiquiatra, Fonoaudióloga… (shown to the team). */
+    profession: string;
+    /** Off: keeps the agenda of current patients, but is never offered to a new person. */
+    acceptsNewPatients: boolean;
+    /** Attends online from this age (years); null: does not attend online. */
+    onlineMinAge: number | null;
+    /** Ages the professional prefers: chosen first among those who match, never a restriction. Null leaves that end open; both null: no preference. */
+    preferredAgeMin: number | null;
+    preferredAgeMax: number | null;
+    /** Free notes for the team ("Experiência com autismo", "Adultos a confirmar"…). */
+    notes: string;
 }
+export const PROFESSIONAL_NOTES_MAX = 500;
+/** A unit offered only to a specific public (e.g. children in institutional care): never to the general public. */
+export interface RestrictedUnit { name: string; rule: string }
 export const PROFESSIONAL_MAX_AGE = 120;
+/** A professional just added: takes new patients, no online, no preference. */
+export const newProfessional = (id: string, name: string, serviceIds: string[], clinicaTotalId: number | null = null): SchedulingProfessional => ({
+    id, name, serviceIds, phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId,
+    profession: '', acceptsNewPatients: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '',
+});
 export interface TimeInterval { start: string; end: string }
 
 export interface SchedulingSettings {
@@ -85,6 +104,8 @@ export interface SchedulingSettings {
     agentCanBook: boolean;
     /** Reminder sent to the contact before the appointment. */
     reminder: ReminderSettings;
+    /** Units the assistant never offers to the general public. */
+    restrictedUnits: RestrictedUnit[];
 }
 
 export const REMINDER_HOURS = [2, 12, 24, 48] as const;
@@ -120,6 +141,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     horizonDays: 14,
     agentCanBook: false,
     reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
+    restrictedUnits: [],
 }) as SchedulingSettings;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -201,7 +223,19 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         const phone = typeof row.phone === 'string' ? row.phone.replace(/[^\d+()\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 25) : '';
         const code = Number(row.clinicaTotalId);
         const clinicaTotalId = Number.isInteger(code) && code > 0 && code < 2 ** 31 && !professionals.some((other) => other.clinicaTotalId === code) ? code : null;
-        professionals.push({ id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId });
+        let preferredAgeMin = age(row.preferredAgeMin);
+        let preferredAgeMax = age(row.preferredAgeMax);
+        if (preferredAgeMin === -1) preferredAgeMin = null;
+        if (preferredAgeMax === -1) preferredAgeMax = null;
+        if (preferredAgeMin !== null && preferredAgeMax !== null && preferredAgeMin > preferredAgeMax) [preferredAgeMin, preferredAgeMax] = [preferredAgeMax, preferredAgeMin];
+        let onlineMinAge = age(row.onlineMinAge);
+        if (onlineMinAge === -1) onlineMinAge = null;
+        const profession = typeof row.profession === 'string' ? row.profession.replace(/\s+/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '';
+        const notes = typeof row.notes === 'string' ? row.notes.replace(/\r\n?/g, '\n').trim().slice(0, PROFESSIONAL_NOTES_MAX) : '';
+        professionals.push({
+            id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId,
+            profession, acceptsNewPatients: row.acceptsNewPatients !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
+        });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
     return {
@@ -214,7 +248,22 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
         agentCanBook: raw.agentCanBook === true,
         reminder: sanitizeReminder(raw.reminder),
+        restrictedUnits: sanitizeRestrictedUnits(raw.restrictedUnits),
     };
+}
+
+function sanitizeRestrictedUnits(input: unknown): RestrictedUnit[] {
+    const seen = new Set<string>();
+    const list: RestrictedUnit[] = [];
+    for (const item of Array.isArray(input) ? input : []) {
+        const row = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const name = typeof row.name === 'string' ? row.name.replace(/\s+/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '';
+        const rule = typeof row.rule === 'string' ? row.rule.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+        if (!name || seen.has(name.toLowerCase()) || list.length >= 10) continue;
+        seen.add(name.toLowerCase());
+        list.push({ name, rule });
+    }
+    return list;
 }
 
 /** Problems that keep the agenda from offering any slot; empty when it is usable. */
@@ -420,7 +469,7 @@ export function availableSlots(settings: SchedulingSettings, query: {
     const service = settings.services.find((item) => item.id === query.serviceId);
     if (!service) return [];
     const professionals = settings.professionals.filter((item) =>
-        item.serviceIds.includes(service.id) && (!query.professionalId || item.id === query.professionalId));
+        item.acceptsNewPatients !== false && item.serviceIds.includes(service.id) && (!query.professionalId || item.id === query.professionalId));
     if (!professionals.length) return [];
     const now = query.now ?? Date.now();
     const earliest = now + settings.minNoticeHours * 3_600_000;
@@ -626,15 +675,39 @@ const sameText = (a: string, b: string) =>
  */
 export function matchingProfessionals(
     settings: Pick<SchedulingSettings, 'professionals'>,
-    need: { serviceId?: string | null; unit?: string | null; age?: number | null },
+    need: { serviceId?: string | null; unit?: string | null; age?: number | null; modality?: AppointmentModality | null },
 ): SchedulingProfessional[] {
-    return settings.professionals.filter((professional) => {
+    const found = settings.professionals.filter((professional) => {
+        // A new person is never offered to who stopped taking new patients.
+        if (professional.acceptsNewPatients === false) return false;
         if (need.serviceId && !professional.serviceIds.includes(need.serviceId)) return false;
         if (need.unit && professional.units.length && !professional.units.some((unit) => sameText(unit, need.unit!))) return false;
         if (typeof need.age === 'number') {
             if (professional.ageMin !== null && need.age < professional.ageMin) return false;
             if (professional.ageMax !== null && need.age > professional.ageMax) return false;
         }
+        if (need.modality === 'online') {
+            if (professional.onlineMinAge === null || professional.onlineMinAge === undefined) return false;
+            if (typeof need.age === 'number' && need.age < professional.onlineMinAge) return false;
+        }
         return true;
     });
+    // Preferred public first; the others stay, in the same order.
+    return typeof need.age === 'number'
+        ? [...found.filter((item) => prefers(item, need.age!)), ...found.filter((item) => !prefers(item, need.age!))]
+        : found;
+}
+
+/** The age is inside the professional's preferred public (no preference: false). */
+export function prefers(professional: Pick<SchedulingProfessional, 'preferredAgeMin' | 'preferredAgeMax'>, age: number): boolean {
+    const min = professional.preferredAgeMin ?? null;
+    const max = professional.preferredAgeMax ?? null;
+    if (min === null && max === null) return false;
+    return (min === null || age >= min) && (max === null || age <= max);
+}
+
+/** The restricted unit with this name, if any (accents and case ignored). */
+export function restrictedUnitOf(settings: Partial<Pick<SchedulingSettings, 'restrictedUnits'>>, unit: string | null | undefined): RestrictedUnit | null {
+    if (!unit) return null;
+    return (settings.restrictedUnits ?? []).find((item) => sameText(item.name, unit)) ?? null;
 }

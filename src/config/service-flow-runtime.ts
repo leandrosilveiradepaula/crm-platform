@@ -12,7 +12,7 @@ import {
     SERVICE_FLOW_AUDIENCES, SERVICE_FLOW_STEP_KIND_LABELS, type ServiceFlow, type ServiceFlowAction, type ServiceFlowRoute, type ServiceFlowStep,
     type ServiceFlowsSettings,
 } from './service-flows';
-import { matchingProfessionals, type SchedulingSettings } from './scheduling';
+import { matchingProfessionals, restrictedUnitOf, type SchedulingSettings } from './scheduling';
 
 export const SERVICE_FLOW_TOOL = 'registrar_etapa';
 
@@ -94,7 +94,7 @@ export interface ServiceFlowRunContext {
     /** Services of the knowledge base (Agente de IA). */
     services: string[];
     units: string[];
-    scheduling: Pick<SchedulingSettings, 'services' | 'professionals'>;
+    scheduling: Pick<SchedulingSettings, 'services' | 'professionals'> & Partial<Pick<SchedulingSettings, 'restrictedUnits'>>;
     /** The agenda tools are available in this conversation. */
     canBook: boolean;
 }
@@ -107,7 +107,7 @@ const ANSWER_HINT: Record<ServiceFlowStep['kind'], string> = {
     service: 'Quando entender o que a pessoa procura, chame registrar_etapa com o serviço mais próximo da lista (ou "Outro") e um resumo; o sistema confere.',
     form: 'Peça os dados poucos de cada vez. Quando tiver todos, chame registrar_etapa com eles.',
     triage: 'Faça as perguntas na ordem, uma por mensagem, só para registrar: não avalie, não interprete e não oriente. Quando tiver todas as respostas, chame registrar_etapa.',
-    professional: 'Pelas respostas já registradas, chame registrar_etapa com a idade de quem será atendido, a unidade e o serviço. O sistema escolhe os profissionais compatíveis; não prometa um profissional antes do retorno.',
+    professional: 'Pelas respostas já registradas, chame registrar_etapa com a idade de quem será atendido, a unidade, o serviço e se é online ou presencial. O sistema escolhe os profissionais compatíveis; não prometa um profissional antes do retorno.',
     booking: 'Use buscar_horarios e agendar. O agendamento confirmado conclui esta etapa sozinho. Se a pessoa não quiser agendar agora, chame registrar_etapa.',
     info: 'Quando tiver a resposta, chame registrar_etapa com ela.',
 };
@@ -135,6 +135,11 @@ export function serviceFlowInstructions(flow: ServiceFlow, step: ServiceFlowStep
         lines.push('Ao sinal de sofrimento intenso ou risco, pare o fluxo e siga o protocolo das regras obrigatórias.');
     }
     if (step.kind === 'professional' && context.units.length) lines.push(`Unidades: ${context.units.join(', ')}.`);
+    if (step.kind === 'professional') {
+        for (const unit of context.scheduling.restrictedUnits ?? []) {
+            lines.push(`${unit.name}: ${unit.rule || 'unidade restrita'}. Não ofereça ao público geral.`);
+        }
+    }
     if (step.kind === 'booking' && state.professionalIds?.length) {
         const names = context.scheduling.professionals.filter((item) => state.professionalIds!.includes(item.id)).map((item) => item.name);
         lines.push(`Ofereça horários só destes profissionais: ${names.join(', ')}.`);
@@ -177,6 +182,7 @@ export function serviceFlowTool(step: ServiceFlowStep, context: ServiceFlowRunCo
                 idade: { type: 'integer', description: 'Idade, em anos, de quem será atendido.' },
                 ...(context.units.length ? { unidade: { type: 'string', enum: context.units, description: 'Unidade escolhida.' } } : {}),
                 ...(context.scheduling.services.length ? { servico_id: { type: 'string', enum: context.scheduling.services.map((service) => service.id), description: context.scheduling.services.map((service) => `${service.id} = ${service.name}`).join('; ') } } : {}),
+                formato: { type: 'string', enum: ['presencial', 'online'], description: 'Online ou presencial, quando a pessoa disser.' },
             }, ['idade', ...(context.units.length ? ['unidade'] : []), ...(context.scheduling.services.length ? ['servico_id'] : [])]) };
         case 'booking':
             return { name: SERVICE_FLOW_TOOL, description: 'Registra que a pessoa não quis agendar agora.', input_schema: schema({ resposta: { type: 'string', enum: ['declined'] } }, ['resposta']) };
@@ -240,8 +246,13 @@ export function resolveServiceFlowAnswer(step: ServiceFlowStep, input: unknown, 
             if (context.units.length && !unit) return { ok: false, message: `Informe a unidade: ${context.units.join(', ')}.` };
             const service = context.scheduling.services.find((item) => item.id === args.servico_id) ?? null;
             if (context.scheduling.services.length && !service) return { ok: false, message: 'Informe o serviço da agenda.' };
-            const found = matchingProfessionals(context.scheduling, { serviceId: service?.id, unit, age });
-            const value = [`${age} anos`, unit, service?.name].filter(Boolean).join(', ');
+            const restricted = restrictedUnitOf(context.scheduling, unit);
+            if (restricted) {
+                return { ok: false, message: `${restricted.name}: ${restricted.rule || 'unidade restrita'}. Não ofereça ao público geral; registre outra unidade.` };
+            }
+            const modality = args.formato === 'online' ? 'online' as const : args.formato === 'presencial' ? 'in_person' as const : null;
+            const found = matchingProfessionals(context.scheduling, { serviceId: service?.id, unit, age, modality });
+            const value = [`${age} anos`, unit, service?.name, modality === 'online' ? 'online' : modality ? 'presencial' : null].filter(Boolean).join(', ');
             return found.length
                 ? { ok: true, outcome: 'chosen', value: `${value} → ${found.map((item) => item.name).join(', ')}`, professionalIds: found.map((item) => item.id), serviceId: service?.id ?? null, lead: unit ? { unit } : undefined }
                 : { ok: true, outcome: 'none', value: `${value} → nenhum profissional compatível`, professionalIds: [], serviceId: service?.id ?? null, lead: unit ? { unit } : undefined };

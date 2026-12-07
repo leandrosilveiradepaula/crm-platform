@@ -104,6 +104,46 @@ export class ClinicaTotalService {
         return list;
     }
 
+    /** One record by id (`GET pessoa/{id}`); the API wraps it in a one-item list. */
+    private static async one(apiKey: string, code: number): Promise<Record<string, unknown> | null> {
+        if (!Number.isInteger(code) || code <= 0) return null;
+        const url = new URL(`${CLINICA_TOTAL_BASE_URL}/pessoa/${code}`);
+        let response: Response;
+        try {
+            response = await fetch(url, { method: 'GET', headers: { Apikey: apiKey, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+        } catch {
+            throw new ClinicaTotalError(null, 'unreachable');
+        }
+        if (response.status === 404) return null;
+        if (!response.ok) throw new ClinicaTotalError(response.status, 'http');
+        const body = await response.json().catch(() => null) as { content?: unknown } | null;
+        const content = Array.isArray(body?.content) ? body!.content[0] : body?.content;
+        return content && typeof content === 'object' ? content as Record<string, unknown> : null;
+    }
+
+    /**
+     * Everything the API has on these professionals: the record of each one
+     * and, from the list of professionals, their services and health plans.
+     * Read-only; personal data of the team, kept only on the server.
+     */
+    static async professionalDetails(organizationId: string, codes: number[]): Promise<Map<number, { detail: Record<string, unknown>; extra: Record<string, unknown> | null }>> {
+        const apiKey = await ClinicaTotalService.key(organizationId);
+        const extras = new Map<number, Record<string, unknown>>();
+        for (const row of await ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S', dados_adicionais_profissional: 'S' }) as Array<Record<string, unknown>>) {
+            const code = Number(row?.codigo_pessoa);
+            if (Number.isInteger(code)) extras.set(code, row);
+        }
+        const result = new Map<number, { detail: Record<string, unknown>; extra: Record<string, unknown> | null }>();
+        // A few at a time, to be gentle with the API.
+        const wanted = [...new Set(codes)].slice(0, 100);
+        for (let index = 0; index < wanted.length; index += 5) {
+            const batch = wanted.slice(index, index + 5);
+            const details = await Promise.all(batch.map((code) => ClinicaTotalService.one(apiKey, code)));
+            batch.forEach((code, position) => { const detail = details[position]; if (detail) result.set(code, { detail, extra: extras.get(code) ?? null }); });
+        }
+        return result;
+    }
+
     /** Every page of a list (pagina starts at 1). */
     private static async all(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/', params: Record<string, string>): Promise<unknown[]> {
         const rows: unknown[] = [];

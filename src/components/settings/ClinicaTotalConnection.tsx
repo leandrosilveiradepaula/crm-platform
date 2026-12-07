@@ -11,7 +11,7 @@ import {
     getClinicaTotalConnection, listClinicaTotalProfessionals, removeClinicaTotalKey, saveClinicaTotalKey, testClinicaTotalConnection,
 } from '@/app/(dashboard)/settings/clinica-total-actions';
 import type { ClinicaTotalConnectionView, ClinicaTotalProfessional } from '@/config/clinica-total';
-import { SCHEDULING_LIMITS, type SchedulingProfessional, type SchedulingServiceItem } from '@/config/scheduling';
+import { SCHEDULING_LIMITS, newProfessional, type SchedulingProfessional, type SchedulingServiceItem } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 const EMPTY: ClinicaTotalConnectionView = { hasKey: false, keyHint: null, encryptionReady: true, lastTest: null };
@@ -83,9 +83,8 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
         onProfessionalsChange(professionals.map((item) => (item.id === id ? { ...item, clinicaTotalId: code } : item.clinicaTotalId === code && code !== null ? { ...item, clinicaTotalId: null } : item)));
     const addMissing = () => {
         const room = SCHEDULING_LIMITS.professionals - professionals.length;
-        const added = missing.slice(0, Math.max(0, room)).map((item): SchedulingProfessional => ({
-            id: newId(), name: item.name, serviceIds: services.map((service) => service.id), phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId: item.code,
-        }));
+        const added = missing.slice(0, Math.max(0, room)).map((item): SchedulingProfessional =>
+            newProfessional(newId(), item.name, services.map((service) => service.id), item.code));
         onProfessionalsChange([...professionals, ...added]);
         toast.success(added.length < missing.length
             ? `${added.length} adicionados. O limite é ${SCHEDULING_LIMITS.professionals} profissionais.`

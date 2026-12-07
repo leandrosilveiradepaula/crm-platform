@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
-import { BellRing, CalendarClock, Clock, Loader2, Plus, Save, Send, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { BellRing, CalendarClock, Clock, Loader2, Lock, Plus, Save, Send, Stethoscope, Trash2, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -11,12 +11,15 @@ import { Switch } from '@/components/ui/switch';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
+import { ProfessionalRecords } from '@/components/settings/ProfessionalRecords';
+import { Textarea } from '@/components/ui/textarea';
 import {
-    DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, REMINDER_HOURS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
-    schedulingIssues, type SchedulingSettings as Settings,
+    DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX, REMINDER_HOURS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
+    newProfessional, schedulingIssues, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
+const ageValue = (value: string) => (value === '' ? null : Math.max(0, Math.min(PROFESSIONAL_MAX_AGE, Math.trunc(Number(value)))));
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 /** Monday first, as people read a week; settings keep Sunday at index 0. */
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -52,6 +55,8 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
     const [running, setRunning] = useState(false);
     const [saved, setSaved] = useState(initial ?? DEFAULT_SCHEDULING_SETTINGS);
     const issues = useMemo(() => schedulingIssues(settings), [settings]);
+    // Units of Agente de IA plus any already saved on a professional, so none disappears from the screen.
+    const allUnits = useMemo(() => [...new Set([...units, ...settings.professionals.flatMap((item) => item.units), ...settings.restrictedUnits.map((item) => item.name)])].filter(Boolean), [units, settings.professionals, settings.restrictedUnits]);
     const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
     if (!canManage) {
@@ -216,9 +221,9 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                                 </fieldset>
                                 <fieldset className="space-y-1">
                                     <legend className={labelClass}>Unidades</legend>
-                                    {units.length > 0 ? (
+                                    {allUnits.length > 0 ? (
                                         <div className="flex flex-wrap gap-x-4 gap-y-2">
-                                            {units.map((unit) => {
+                                            {allUnits.map((unit) => {
                                                 const id = `professional-${professional.id}-unit-${unit.replace(/[^a-z0-9]+/gi, '-')}`;
                                                 return (
                                                     <span key={unit} className="flex items-center gap-2">
@@ -231,17 +236,87 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
                                             })}
                                         </div>
                                     ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agente de IA → Base de conhecimento.</p>}
-                                    {units.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
+                                    {allUnits.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
                                 </fieldset>
+                            </div>
+                            <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`professional-${professional.id}-profession`} className={labelClass}>Profissão</Label>
+                                    <Input id={`professional-${professional.id}-profession`} value={professional.profession} maxLength={SCHEDULING_LIMITS.name} placeholder="Psicóloga"
+                                        onChange={(event) => setProfessional(professional.id, { profession: event.target.value })} />
+                                </div>
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`professional-${professional.id}-online`} className={labelClass}>Online a partir de</Label>
+                                    <div className="flex items-center gap-2">
+                                        <Input id={`professional-${professional.id}-online`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
+                                            value={professional.onlineMinAge ?? ''} onChange={(event) => setProfessional(professional.id, { onlineMinAge: ageValue(event.target.value) })} />
+                                        <span className="text-metadata-ui text-muted-foreground">anos</span>
+                                    </div>
+                                    <p className="text-metadata-ui text-muted-foreground">Em branco: não atende online.</p>
+                                </div>
+                                <fieldset className="space-y-1">
+                                    <legend className={labelClass}>Público preferencial</legend>
+                                    <div className="flex items-center gap-2">
+                                        <Label htmlFor={`professional-${professional.id}-pref-min`} className="sr-only">Idade preferencial mínima</Label>
+                                        <Input id={`professional-${professional.id}-pref-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
+                                            value={professional.preferredAgeMin ?? ''} onChange={(event) => setProfessional(professional.id, { preferredAgeMin: ageValue(event.target.value) })} />
+                                        <span className="text-metadata-ui text-muted-foreground">a</span>
+                                        <Label htmlFor={`professional-${professional.id}-pref-max`} className="sr-only">Idade preferencial máxima</Label>
+                                        <Input id={`professional-${professional.id}-pref-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
+                                            value={professional.preferredAgeMax ?? ''} onChange={(event) => setProfessional(professional.id, { preferredAgeMax: ageValue(event.target.value) })} />
+                                    </div>
+                                    <p className="text-metadata-ui text-muted-foreground">Oferecido primeiro; não exclui os outros.</p>
+                                </fieldset>
+                                <label className="flex items-start gap-2 ds-type-label font-medium text-foreground">
+                                    <Switch checked={professional.acceptsNewPatients} onCheckedChange={(value) => setProfessional(professional.id, { acceptsNewPatients: value })}
+                                        aria-label={`${professional.name || 'Profissional'} recebe novos pacientes`} />
+                                    <span>Recebe novos pacientes<span className="block text-metadata-ui font-normal text-muted-foreground">Desligado: a agenda continua, mas não é oferecido a quem chega.</span></span>
+                                </label>
+                                <div className="flex flex-col gap-1 sm:col-span-2 lg:col-span-4">
+                                    <Label htmlFor={`professional-${professional.id}-notes`} className={labelClass}>Observações para a equipe</Label>
+                                    <Textarea id={`professional-${professional.id}-notes`} rows={2} maxLength={PROFESSIONAL_NOTES_MAX} value={professional.notes} placeholder="Ex.: experiência com autismo"
+                                        onChange={(event) => setProfessional(professional.id, { notes: event.target.value })} />
+                                </div>
                             </div>
                         </li>
                     ))}
                 </ul>
                 <Button type="button" variant="outline" size="sm" disabled={settings.professionals.length >= SCHEDULING_LIMITS.professionals}
-                    onClick={() => update({ professionals: [...settings.professionals, { id: newId('p'), name: '', serviceIds: settings.services.map((item) => item.id), phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId: null }] })}>
+                    onClick={() => update({ professionals: [...settings.professionals, newProfessional(newId('p'), '', settings.services.map((item) => item.id))] })}>
                     <Plus className="h-4 w-4" /> Adicionar profissional
                 </Button>
             </Block>
+
+            <Block id="scheduling-restricted-units" icon={Lock} title="Unidades restritas" description="Unidades que o assistente nunca oferece ao público geral, com a regra de quem pode ir.">
+                {settings.restrictedUnits.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma.</p>}
+                <ul className="space-y-2">
+                    {settings.restrictedUnits.map((unit, index) => (
+                        <li key={index} className="flex flex-wrap items-end gap-2">
+                            <div className="w-48 space-y-1">
+                                <Label htmlFor={`restricted-${index}`} className={labelClass}>Unidade</Label>
+                                <Input id={`restricted-${index}`} value={unit.name} maxLength={SCHEDULING_LIMITS.name} list="scheduling-unit-names"
+                                    onChange={(event) => update({ restrictedUnits: settings.restrictedUnits.map((item, position) => (position === index ? { ...item, name: event.target.value } : item)) })} />
+                            </div>
+                            <div className="min-w-0 flex-1 basis-60 space-y-1">
+                                <Label htmlFor={`restricted-${index}-rule`} className={labelClass}>Quem pode ir</Label>
+                                <Input id={`restricted-${index}-rule`} value={unit.rule} maxLength={300} placeholder="Só crianças e adolescentes em acolhimento institucional"
+                                    onChange={(event) => update({ restrictedUnits: settings.restrictedUnits.map((item, position) => (position === index ? { ...item, rule: event.target.value } : item)) })} />
+                            </div>
+                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${unit.name || 'unidade restrita'}`}
+                                onClick={() => update({ restrictedUnits: settings.restrictedUnits.filter((_, position) => position !== index) })}>
+                                <Trash2 className="h-4 w-4" />
+                            </Button>
+                        </li>
+                    ))}
+                </ul>
+                <datalist id="scheduling-unit-names">{allUnits.map((unit) => <option key={unit} value={unit} />)}</datalist>
+                <Button type="button" variant="outline" size="sm" disabled={settings.restrictedUnits.length >= 10}
+                    onClick={() => update({ restrictedUnits: [...settings.restrictedUnits, { name: '', rule: '' }] })}>
+                    <Plus className="h-4 w-4" /> Adicionar unidade restrita
+                </Button>
+            </Block>
+
+            <ProfessionalRecords professionals={saved.professionals} clinicaTotal={saved.provider === 'clinica_total'} />
 
             <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Os horários livres saem destes intervalos, um atrás do outro, pela duração do serviço.">
                 <ul className="divide-y divide-border">
