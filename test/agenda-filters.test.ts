@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-    agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, freeKindOf, matchesAgendaFilters, matchesAgendaShow,
+    agendaColumns, agendaDays, agendaItems, agendaMonthDays, agendaMonthEntries, agendaMonthLabel, agendaMonthStart, agendaServices, agendaUnits, freeKindOf,
+    matchesAgendaFilters, matchesAgendaShow, matchesMonthEntry, shiftAgendaMonth,
     type AgendaAppointment, type AgendaItem,
 } from '../src/config/agenda';
 import { DEFAULT_SCHEDULING_SETTINGS, newProfessional, type SchedulingSettings, type WeeklySeries } from '../src/config/scheduling';
@@ -64,7 +65,7 @@ describe('agenda filters', () => {
     });
 
     it('replaces the 40 professional chips with a searchable field, a day view per professional and highlighted free time', () => {
-        const view = readFileSync('src/components/agenda/AgendaView.tsx', 'utf8');
+        const view = readFileSync('src/components/agenda/AgendaView.tsx', 'utf8') + readFileSync('src/components/agenda/AgendaFilters.tsx', 'utf8');
         expect(view).not.toContain('aria-label="Profissionais" className="flex flex-wrap');
         expect(view).toContain('role="combobox"');
         expect(view).toContain('data-qa-region="agenda-day"');
@@ -73,5 +74,45 @@ describe('agenda filters', () => {
         expect(view).toContain("SLOT_KIND_LABELS.single_date} <Count");
         // Works with both official agendas: the CRM's and the Clínica Total read-only one.
         expect(view).toContain("const external = week.source === 'clinica_total';");
+    });
+});
+
+describe('agenda month', () => {
+    it('picks the month, moves between months and builds whole weeks, Monday first', () => {
+        expect(agendaMonthStart(now, tz)).toBe('2026-11');
+        expect(agendaMonthStart(now, tz, '2027-02')).toBe('2027-02');
+        expect(agendaMonthStart(now, tz, '2027-13')).toBe('2026-11');
+        expect(agendaMonthStart(now, tz, "2027-01'; drop")).toBe('2026-11');
+        expect(shiftAgendaMonth('2026-12', 1)).toBe('2027-01');
+        expect(shiftAgendaMonth('2027-01', -1)).toBe('2026-12');
+        expect(agendaMonthLabel('2027-01')).toBe('janeiro de 2027');
+        const days = agendaMonthDays('2026-12', settings, now);
+        expect(days.length % 7).toBe(0);
+        expect(days[0].date).toBe('2026-11-30');
+        expect(days[days.length - 1].date).toBe('2027-01-03');
+        expect(days.filter((day) => day.date.startsWith('2026-12'))).toHaveLength(31);
+    });
+
+    it('counts booked and free times per day, with the same filters as the day', () => {
+        const days = agendaMonthDays('2026-12', settings, now).slice(0, 7);
+        const appointments = [appointment('a', '2026-11-30T11:00:00Z', { unit: 'Centro' }), appointment('c', '2026-12-01T11:00:00Z', { status: 'cancelled' })];
+        const entries = agendaMonthEntries(settings, days, appointments, { now, free: null, series: [] });
+        const monday = entries.filter((entry) => entry.date === '2026-11-30');
+        expect(monday.map((entry) => [entry.professionalKey, entry.kind]).sort()).toEqual([['ana', 'booked'], ['ana', 'every_week'], ['jade', 'every_week']]);
+        // Cancelled times are not counted; Monday is the only open day of the settings.
+        expect(entries.filter((entry) => entry.date !== '2026-11-30')).toEqual([]);
+        expect(monday.filter((entry) => matchesMonthEntry(entry, settings, { professional: null, unit: 'Zona Sul', service: null })).map((entry) => entry.professionalKey)).toEqual(['jade']);
+        expect(monday.filter((entry) => matchesMonthEntry(entry, settings, { professional: null, unit: null, service: 'Fonoaudiologia' })).map((entry) => entry.professionalKey)).toEqual(['jade']);
+    });
+
+    it('opens the month from the day and week, and a day of the month opens that day', () => {
+        const page = readFileSync('src/app/(dashboard)/agenda/page.tsx', 'utf8');
+        expect(page).toContain('getAgendaMonth(requestedMonth)');
+        const month = readFileSync('src/components/agenda/AgendaMonthView.tsx', 'utf8');
+        expect(month).toContain('data-qa-region="agenda-month"');
+        expect(month).toContain('matchesMonthEntry(entry, settings, filters)');
+        expect(readFileSync('src/components/agenda/AgendaView.tsx', 'utf8')).toContain("href: `/agenda?mes=");
+        // Only small entries per day go to the browser, never the whole appointments of the month.
+        expect(readFileSync('src/app/(dashboard)/agenda/actions.ts', 'utf8')).toContain('entries: read.appointments ? agendaMonthEntries(');
     });
 });
