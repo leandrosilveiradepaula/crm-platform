@@ -393,6 +393,7 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
             : null;
         report.attendanceReport = detailed;
     }
+    report.ownerDashboard = await isOrganizationAdmin();
     return report;
 }
 

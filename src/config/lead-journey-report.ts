@@ -62,6 +62,8 @@ export interface LeadJourneyReport {
     agenda?: { cancelReasons: { reason: string; count: number }[]; professionals: ProfessionalLoadRow[]; detailed: boolean } | null;
     /** The viewer may open "Cancelamentos e faltas" (administrators). */
     attendanceReport?: boolean;
+    /** The viewer may open the "Painel da TV" (administrators). */
+    ownerDashboard?: boolean;
 }
 
 const DAY = 86_400_000;
