@@ -98,3 +98,24 @@ describe('Complete record of each professional', () => {
         expect(read('src/services/ProfessionalProfileService.ts')).toContain('syncFromClinicaTotal(row.organization_id, { fillWhatsApp: true, schedule: true })');
     });
 });
+
+describe('Professionals who attend only online', () => {
+    const online = sanitizeSchedulingSettings({
+        services: [{ id: 'psi', name: 'Psicoterapia', durationMinutes: 50 }],
+        professionals: [
+            { ...newProfessional('ana', 'Ana', ['psi']), attendsInPerson: false, onlineMinAge: 16 },
+            newProfessional('bia', 'Bia', ['psi']),
+        ],
+    });
+    it('defaults to attending in person and keeps the switch', () => {
+        expect(online.professionals.map((item) => item.attendsInPerson)).toEqual([false, true]);
+        expect(sanitizeSchedulingSettings({ professionals: [{ id: 'x', name: 'X' }] }).professionals[0].attendsInPerson).toBe(true);
+    });
+    it('is never offered at a unit or in person, only online', () => {
+        const ids = (need: Parameters<typeof matchingProfessionals>[1]) => matchingProfessionals(online, need).map((item) => item.id);
+        expect(ids({ serviceId: 'psi', modality: 'in_person' })).toEqual(['bia']);
+        expect(ids({ serviceId: 'psi', unit: 'Zona Norte' })).toEqual(['bia']);
+        expect(ids({ serviceId: 'psi', modality: 'online', age: 30 })).toEqual(['ana']);
+        expect(ids({ serviceId: 'psi' })).toEqual(['ana', 'bia']);
+    });
+});

@@ -244,15 +244,17 @@ export function resolveServiceFlowAnswer(step: ServiceFlowStep, input: unknown, 
             if (!Number.isFinite(age) || age < 0 || age > 120) return { ok: false, message: 'Informe a idade, em anos, de quem será atendido.' };
             const unit = context.units.find((item) => item === args.unidade) ?? null;
             if (context.units.length && !unit) return { ok: false, message: `Informe a unidade: ${context.units.join(', ')}.` };
-            const service = context.scheduling.services.find((item) => item.id === args.servico_id) ?? null;
-            if (context.scheduling.services.length && !service) return { ok: false, message: 'Informe o serviço da agenda.' };
+            const asked = context.scheduling.services.find((item) => item.id === args.servico_id) ?? null;
+            if (context.scheduling.services.length && !asked) return { ok: false, message: 'Informe o serviço da agenda.' };
+            // A service that needs another first (e.g. an evaluation only some professionals do) starts with that one.
+            const service = (asked?.requiresServiceId && context.scheduling.services.find((item) => item.id === asked.requiresServiceId)) || asked;
             const restricted = restrictedUnitOf(context.scheduling, unit);
             if (restricted) {
                 return { ok: false, message: `${restricted.name}: ${restricted.rule || 'unidade restrita'}. Não ofereça ao público geral; registre outra unidade.` };
             }
             const modality = args.formato === 'online' ? 'online' as const : args.formato === 'presencial' ? 'in_person' as const : null;
             const found = matchingProfessionals(context.scheduling, { serviceId: service?.id, unit, age, modality });
-            const value = [`${age} anos`, unit, service?.name, modality === 'online' ? 'online' : modality ? 'presencial' : null].filter(Boolean).join(', ');
+            const value = [`${age} anos`, unit, asked && service !== asked ? `${service?.name} (antes de ${asked.name})` : service?.name, modality === 'online' ? 'online' : modality ? 'presencial' : null].filter(Boolean).join(', ');
             return found.length
                 ? { ok: true, outcome: 'chosen', value: `${value} → ${found.map((item) => item.name).join(', ')}`, professionalIds: found.map((item) => item.id), serviceId: service?.id ?? null, lead: unit ? { unit } : undefined }
                 : { ok: true, outcome: 'none', value: `${value} → nenhum profissional compatível`, professionalIds: [], serviceId: service?.id ?? null, lead: unit ? { unit } : undefined };
