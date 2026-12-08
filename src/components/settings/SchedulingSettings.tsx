@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import { saveProfessionalProfile } from '@/app/(dashboard)/settings/professional-profile-actions';
 import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
-import { ProfessionalRecordFields, recordFilled, useProfessionalProfiles } from '@/components/settings/ProfessionalRecords';
+import { ProfessionalRecordFields, recordFilled, recordSuggestions, useProfessionalProfiles, type RecordSuggestions } from '@/components/settings/ProfessionalRecords';
 import { PaymentSettings } from '@/components/settings/PaymentSettings';
 import { SessionNotesSettings } from '@/components/settings/SessionNotesSettings';
 import { cn } from '@/lib/utils';
@@ -621,6 +621,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                     settings={settings}
                     unitNames={unitNames}
                     profile={records.profiles?.get(opened.id) ?? null}
+                    suggestions={recordSuggestions(records.profiles?.values())}
                     saving={saving}
                     onChange={(patch) => setProfessional(opened.id, patch)}
                     onRevert={(previous) => setSettings((current) => ({
@@ -702,12 +703,13 @@ function AgeRange({ id, title, minLabel, maxLabel, min, max, help, onChange }: {
 }
 
 /** One professional, everything in one panel: who, what, where, for whom, when and the complete record. */
-function ProfessionalPanel({ professional, savedProfessional, settings, unitNames, profile, saving, onChange, onRevert, onRemove, onSave, onClose }: {
+function ProfessionalPanel({ professional, savedProfessional, settings, unitNames, profile, suggestions, saving, onChange, onRevert, onRemove, onSave, onClose }: {
     professional: SchedulingProfessional;
     savedProfessional: SchedulingProfessional | null;
     settings: Settings;
     unitNames: string[];
     profile: ProfessionalProfile | null;
+    suggestions: RecordSuggestions;
     saving: boolean;
     onChange: (patch: Partial<SchedulingProfessional>) => void;
     onRevert: (previous: SchedulingProfessional | null) => void;
@@ -876,7 +878,7 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                             <p className="flex items-center gap-2 text-metadata-ui text-muted-foreground">
                                 <Lock aria-hidden="true" className="size-4" /> Cadastro completo · só administradores veem.
                             </p>
-                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} onChange={setRecord} />
+                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} suggestions={suggestions} onChange={setRecord} />
                         </TabsContent>
                     </div>
                 </Tabs>
