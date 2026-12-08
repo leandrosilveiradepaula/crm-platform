@@ -10,7 +10,7 @@ import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
     getClinicaTotalConnection, listClinicaTotalProfessionals, removeClinicaTotalKey, saveClinicaTotalKey, testClinicaTotalConnection,
 } from '@/app/(dashboard)/settings/clinica-total-actions';
-import type { ClinicaTotalConnectionView, ClinicaTotalProfessional } from '@/config/clinica-total';
+import { matchesProfessionalSearch, type ClinicaTotalConnectionView, type ClinicaTotalProfessional } from '@/config/clinica-total';
 import { SCHEDULING_LIMITS, newProfessional, type SchedulingProfessional, type SchedulingServiceItem } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -31,6 +31,7 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
     const [apiKey, setApiKey] = useState('');
     const [busy, setBusy] = useState<'save' | 'test' | 'remove' | 'list' | null>(null);
     const [remote, setRemote] = useState<ClinicaTotalProfessional[] | null>(null);
+    const [search, setSearch] = useState('');
 
     useEffect(() => {
         let alive = true;
@@ -78,7 +79,10 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
     };
 
     const linked = new Set(professionals.map((item) => item.clinicaTotalId).filter(Boolean));
-    const missing = (remote ?? []).filter((item) => !linked.has(item.code));
+    // Only active people are offered to add; the inactive ones are there to link someone who still has hours.
+    const missing = (remote ?? []).filter((item) => item.active !== false && !linked.has(item.code));
+    const optionLabel = (item: ClinicaTotalProfessional) => `${item.name}${item.specialty ? ` · ${item.specialty}` : ''}${item.active === false ? ' (inativo no Clínica Total)' : ''}`;
+    const optionsFor = (current: number | null) => (remote ?? []).filter((item) => item.code === current || !search.trim() || matchesProfessionalSearch(item, search));
     const link = (id: string, code: number | null) =>
         onProfessionalsChange(professionals.map((item) => (item.id === id ? { ...item, clinicaTotalId: code } : item.clinicaTotalId === code && code !== null ? { ...item, clinicaTotalId: null } : item)));
     const addMissing = () => {
@@ -150,6 +154,11 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
                         </Button>
                     ) : (
                         <>
+                            <div className="max-w-sm space-y-1">
+                                <Label htmlFor="clinica-total-search" className={labelClass}>Procurar no Clínica Total (parte do nome)</Label>
+                                <Input id="clinica-total-search" value={search} maxLength={60} placeholder="Ex.: Polvani" onChange={(event) => setSearch(event.target.value)} />
+                                <p className="text-metadata-ui text-muted-foreground">A lista mostra também quem está inativo no Clínica Total.</p>
+                            </div>
                             {professionals.length > 0 && (
                                 <ul className="grid gap-2 sm:grid-cols-2">
                                     {professionals.map((professional) => (
@@ -158,8 +167,8 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
                                             <ThemeSelect id={`clinica-total-${professional.id}`} className="h-10 w-full" value={professional.clinicaTotalId ? String(professional.clinicaTotalId) : ''}
                                                 onChange={(event) => link(professional.id, event.target.value ? Number(event.target.value) : null)}>
                                                 <option value="">Não ligado</option>
-                                                {remote.map((item) => (
-                                                    <option key={item.code} value={item.code}>{item.specialty ? `${item.name} · ${item.specialty}` : item.name}</option>
+                                                {optionsFor(professional.clinicaTotalId).map((item) => (
+                                                    <option key={item.code} value={item.code}>{optionLabel(item)}</option>
                                                 ))}
                                             </ThemeSelect>
                                         </li>

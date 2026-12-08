@@ -15,6 +15,11 @@ import { zonedParts } from './scheduling';
 import type { SurveyReport } from './patient-survey';
 
 const DAY = 86_400_000;
+/** app_settings key of the TV link that opens the panel without signing in (only a hash of its token is kept). */
+export const OWNER_TV_LINK_KEY = 'owner_tv_link';
+/** The token of a TV link: 48 hex characters. */
+export const OWNER_TV_TOKEN = /^[a-f0-9]{48}$/;
+
 export const OWNER_DASHBOARD_RULES = Object.freeze({
     windowDays: 30,
     months: 6,

@@ -49,7 +49,32 @@ export interface ClinicaTotalHourRow {
     intervalo: number | null;
 }
 
-export interface ClinicaTotalProfessional { code: number; name: string; specialty: string }
+export interface ClinicaTotalProfessional {
+    code: number; name: string; specialty: string;
+    /** False when the Clínica Total marks the person inactive; their old hours may still be there. */
+    active?: boolean;
+}
+
+/**
+ * Professionals to link: the active ones, then the inactive ones (a person
+ * may be inactive in the Clínica Total and still have hours there).
+ */
+export function withInactiveProfessionals(active: readonly ClinicaTotalProfessional[], all: readonly ClinicaTotalProfessional[]): ClinicaTotalProfessional[] {
+    const codes = new Set(active.map((item) => item.code));
+    return [
+        ...active.map((item) => ({ ...item, active: true })),
+        ...all.filter((item) => !codes.has(item.code)).map((item) => ({ ...item, active: false })),
+    ];
+}
+
+const searchText = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Whether a professional of the Clínica Total fits a search: every typed word is part of the name. */
+export function matchesProfessionalSearch(item: Pick<ClinicaTotalProfessional, 'name' | 'specialty'>, query: string): boolean {
+    const words = searchText(query).split(/\s+/).filter(Boolean);
+    const text = searchText(`${item.name} ${item.specialty}`);
+    return words.every((word) => text.includes(word));
+}
 
 /** What the settings screen shows about the connection; the key itself never leaves the server. */
 export interface ClinicaTotalConnectionView {
@@ -161,7 +186,7 @@ export function clinicaTotalFreeWindows(rows: readonly ClinicaTotalAgendaRow[], 
         const times = timesOf(row, context);
         if (!times || times.start < now) continue;
         const who = professionalOf(row.codigo_profissional, row.nome_profissional, context);
-        result.push({ professionalId: who.professionalId, professionalName: who.professionalName, start: new Date(times.start).toISOString(), end: new Date(times.end).toISOString() });
+        result.push({ professionalId: who.professionalId, professionalName: who.professionalName, start: new Date(times.start).toISOString(), end: new Date(times.end).toISOString(), unit: clinicaTotalName(row.nome_filial) || null });
     }
     return result.sort((a, b) => a.start.localeCompare(b.start));
 }

@@ -21,6 +21,8 @@ export const PUBLIC_PATTERNS = [
     /^\/pesquisa\/[a-f0-9]{32}$/,
     /^\/api\/proposals\/public\/[a-f0-9]{16,32}$/i,
     /^\/chat\/[a-f0-9]{24}$/,
+    // Painel da TV: the random token of the link opens the panel of one clinic, read-only.
+    /^\/tv\/[a-f0-9]{48}$/,
     /^\/api\/webchat\/[a-f0-9]{24}$/,
 ];
 

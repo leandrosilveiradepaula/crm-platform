@@ -48,7 +48,7 @@ export async function testClinicaTotalConnection(): Promise<Result<{ view: Clini
 export async function listClinicaTotalProfessionals(): Promise<Result<ClinicaTotalProfessional[]>> {
     const { organizationId } = await requirePermission('settings:manage_organization');
     try {
-        return { success: true, value: await ClinicaTotalService.professionals(organizationId) };
+        return { success: true, value: await ClinicaTotalService.professionalsToLink(organizationId) };
     } catch (error) {
         return { success: false, error: describeClinicaTotalError(error) };
     }

@@ -278,12 +278,22 @@ export function serviceAgentReadiness(input: {
 }): { items: ServiceAgentReadinessItem[]; percent: number } {
     const { settings } = input;
     const filled = (value: string) => value.trim().length > 0;
+    const missingDetails = settings.services.filter((item) => filled(item.name) && !filled(item.details)).length;
+    const missingAddress = settings.units.filter((item) => filled(item.name) && item.modality !== 'online' && !filled(item.address)).length;
     const items: ServiceAgentReadinessItem[] = [
         { key: 'identity', area: 'behavior', label: 'Nome, tom e saudação', hint: 'Como o assistente se apresenta.', done: filled(settings.assistantName) && filled(settings.greeting) },
         { key: 'privacy', area: 'behavior', label: 'Aviso de privacidade', hint: 'Vai na primeira resposta (LGPD).', done: filled(settings.privacyNotice) },
         { key: 'about', area: 'knowledge', label: 'Sobre a organização', hint: 'Quem atende, para quem e como.', done: filled(settings.about) },
-        { key: 'services', area: 'knowledge', label: 'Serviços', hint: 'O que a organização oferece (Configurações → Agenda).', done: settings.services.some((item) => filled(item.name)) },
-        { key: 'units', area: 'knowledge', label: 'Unidades', hint: 'Onde o atendimento acontece (Configurações → Agenda).', done: settings.units.some((item) => filled(item.name)) },
+        {
+            key: 'services', area: 'knowledge', label: 'Serviços',
+            hint: missingDetails ? `${missingDetails === 1 ? 'Falta a descrição de 1 serviço' : `Falta a descrição de ${missingDetails} serviços`} (Configurações → Agenda).` : 'O que a organização oferece, com descrição (Configurações → Agenda).',
+            done: settings.services.some((item) => filled(item.name)) && missingDetails === 0,
+        },
+        {
+            key: 'units', area: 'knowledge', label: 'Unidades',
+            hint: missingAddress ? `${missingAddress === 1 ? 'Falta o endereço de 1 unidade' : `Falta o endereço de ${missingAddress} unidades`} (Configurações → Agenda).` : 'Onde o atendimento acontece, com endereço (Configurações → Agenda).',
+            done: settings.units.some((item) => filled(item.name)) && missingAddress === 0,
+        },
         { key: 'faq', area: 'knowledge', label: 'Respostas prontas', hint: 'Ao menos 3 respostas que o assistente usa.', done: assistantFaq(settings).filter((item) => filled(item.question) && filled(item.answer)).length >= 3 },
         { key: 'documents', area: 'knowledge', label: 'Documentos de referência', hint: 'Material que o assistente consulta.', done: input.documents.some((document) => document.enabled) },
         { key: 'handoff', area: 'guidelines', label: 'Quando passar para a equipe', hint: 'Assuntos que vão para uma pessoa.', done: settings.handoffTopics.length > 0 },

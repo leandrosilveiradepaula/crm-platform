@@ -2,7 +2,9 @@
 
 
 import { organizationBrandDefaults } from '@/design-system/domain-visual-defaults';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
+
+const noSubscribe = () => () => undefined;
 import { PipelineSettings } from '@/components/settings/PipelineSettings';
 import { OrganizationThemeSettings } from '@/components/settings/OrganizationThemeSettings';
 import { OrganizationLogoUpload } from '@/components/settings/OrganizationLogoUpload';
@@ -138,11 +140,10 @@ const GENERAL_LABELS = {
 function GeneralSettings({ initial, care = false }: { initial: OrgSettings; care?: boolean }) {
     const text = GENERAL_LABELS[care ? 'care' : 'sales'];
     const { theme, setTheme } = useTheme();
-    const [mounted, setMounted] = useState(false);
+    // True only in the browser: the theme switch waits for it to show the real theme.
+    const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
     const [form, setForm] = useState<OrgSettings>(initial);
     const [saving, setSaving] = useState(false);
-
-    useEffect(() => { setMounted(true); }, []);
 
     const handleSaveOrg = async () => {
         setSaving(true);

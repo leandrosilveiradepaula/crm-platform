@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { CARE_FLOW_REMINDER_HOURS } from '@/config/care-flows';
 import { EMPTY_PROFESSIONAL_RECORD, type ProfessionalProfile, type ProfessionalRecord } from '@/config/professional-profile';
 import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
+import { clinicKnowledgeGaps } from '@/config/clinic-knowledge';
 import {
     CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
     REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
@@ -239,6 +240,8 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     const visibleProfessionals = settings.professionals.filter((item) => !searched || fold(`${item.name} ${item.profession}`).includes(searched));
     const opened = settings.professionals.find((item) => item.id === openId) ?? null;
     const reminderOptions = [...new Set([...CARE_FLOW_REMINDER_HOURS, settings.reminder.hoursBefore])];
+    // What the assistant still cannot explain: shown on the first part and on the part to fill.
+    const gaps = clinicKnowledgeGaps(settings);
 
     return (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]" data-qa-region="scheduling-settings">
@@ -265,6 +268,24 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
                         Serviços e unidades agora ficam só aqui. Trouxemos {broughtIn === 1 ? '1 item' : `${broughtIn} itens`} que estavam no Agente de IA: confira e salve a agenda.
                     </p>
+                )}
+
+                {gaps.length > 0 && (area === 'official' || gaps.some((gap) => gap.area === area)) && (
+                    <div role="note" aria-label="Falta preencher" className="space-y-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-body text-foreground">
+                        <p className="flex items-center gap-2 font-semibold"><Info aria-hidden="true" className="h-4 w-4 shrink-0" /> Falta preencher para o assistente responder bem</p>
+                        <ul className="space-y-1.5">
+                            {gaps.filter((gap) => area === 'official' || gap.area === area).map((gap) => (
+                                <li key={gap.text} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span>{gap.text}</span>
+                                    {gap.area !== area && (
+                                        <button type="button" className="focus-ring rounded-[var(--radius-control)] ds-type-label font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setArea(gap.area)}>
+                                            Abrir {AREA_LABELS[gap.area]}
+                                        </button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
                 )}
 
                 <div hidden={area !== 'official'}>

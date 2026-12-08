@@ -26,6 +26,8 @@ const ADMIN_EVENT_PERMISSIONS = {
   'scheduling.save': 'settings:manage_organization',
   'scheduling.agent_can_book': 'settings:manage_organization',
   'payment.save': 'settings:manage_organization',
+  'owner_dashboard.tv_link.create': 'settings:manage_organization',
+  'owner_dashboard.tv_link.remove': 'settings:manage_organization',
   'session_notes.save': 'settings:manage_organization',
   'patient_survey.save': 'settings:manage_organization',
   'patient_survey.summary': 'settings:manage_organization',

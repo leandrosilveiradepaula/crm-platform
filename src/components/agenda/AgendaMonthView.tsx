@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import type { AgendaMonth } from '@/app/(dashboard)/agenda/actions';
 import {
-    AGENDA_WEEKDAY_SHORT, agendaMonthLabel, agendaMonthStart, agendaServices, agendaUnits, agendaWeekStart, matchesMonthEntry, shiftAgendaMonth,
+    AGENDA_WEEKDAY_SHORT, agendaMonthLabel, agendaMonthStart, agendaServices, agendaUnits, agendaWeekStart, matchesMonthEntry, shiftAgendaMonth, unitUncertain, unlinkedProfessionals,
     type AgendaDay, type AgendaShow,
 } from '@/config/agenda';
 import { DEFAULT_SCHEDULING_SETTINGS, type SchedulingSettings } from '@/config/scheduling';
@@ -18,8 +18,8 @@ const dayHref = (date: string, view: 'day' | 'week' = 'day') => `/agenda?semana=
 /** Monday first, like the week. */
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
-interface DayCount { booked: number; single_date: number; every_week: number; free: number }
-const emptyCount = (): DayCount => ({ booked: 0, single_date: 0, every_week: 0, free: 0 });
+interface DayCount { booked: number; single_date: number; every_week: number; free: number; uncertain: number }
+const emptyCount = (): DayCount => ({ booked: 0, single_date: 0, every_week: 0, free: 0, uncertain: 0 });
 
 /**
  * The month of the agenda: per day, how many times are booked and how many
@@ -45,7 +45,9 @@ export function AgendaMonthView({ month }: { month: AgendaMonth }) {
         for (const entry of entries) {
             if (!matchesMonthEntry(entry, settings, filters)) continue;
             const count = map.get(entry.date) ?? emptyCount();
-            count[entry.kind as keyof DayCount] += 1;
+            // Under the unit filter, a time whose unit is unknown is not counted (it would count in every unit).
+            if (unitUncertain(entry, settings, filters)) count.uncertain += 1;
+            else count[entry.kind as keyof DayCount] += 1;
             map.set(entry.date, count);
         }
         return map;
@@ -53,9 +55,10 @@ export function AgendaMonthView({ month }: { month: AgendaMonth }) {
     const inMonth = (day: AgendaDay) => day.date.startsWith(month.month);
     const totals = month.days.filter(inMonth).reduce((sum, day) => {
         const count = perDay.get(day.date);
-        if (count) { sum.booked += count.booked; sum.single_date += count.single_date; sum.every_week += count.every_week; }
+        if (count) { sum.booked += count.booked; sum.single_date += count.single_date; sum.every_week += count.every_week; sum.uncertain += count.uncertain; }
         return sum;
-    }, { booked: 0, single_date: 0, every_week: 0 });
+    }, { booked: 0, single_date: 0, every_week: 0, uncertain: 0 });
+    const notes = { uncertain: totals.uncertain, unlinked: unlinkedProfessionals(settings), truncated: month.truncated };
     // Weekdays with anything to show in this month (open, or with something booked).
     const weekdays = WEEK_ORDER.filter((weekday) => month.days.some((day) => day.weekday === weekday && (day.open || perDay.has(day.date))));
     const weeks: AgendaDay[][] = [];
@@ -88,7 +91,7 @@ export function AgendaMonthView({ month }: { month: AgendaMonth }) {
             )}
 
             <AgendaFiltersBar professionals={professionals} units={units} services={services} filters={filters} setFilters={setFilters} show={show} setShow={setShow}
-                counts={totals} view="month" toneOf={toneOf} views={[
+                counts={totals} view="month" toneOf={toneOf} notes={notes} views={[
                     { value: 'day', label: VIEW_LABELS.day, Icon: VIEW_ICONS.day, href: dayHref(goTo) },
                     { value: 'week', label: VIEW_LABELS.week, Icon: VIEW_ICONS.week, href: dayHref(goTo, 'week') },
                     { value: 'month', label: VIEW_LABELS.month, Icon: VIEW_ICONS.month },
