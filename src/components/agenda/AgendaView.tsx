@@ -1,23 +1,24 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
+import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, Columns3, FlaskConical, Info, Repeat, Search, UserRound, UserX, Video, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
+import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import {
-    AGENDA_WEEKDAY_SHORT, agendaDays, agendaItems, agendaWeekLabel, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
-    type AgendaDay, type AgendaItem, type FreeWindow,
+    AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
+    matchesAgendaFilters, matchesAgendaShow, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
+    type AgendaDay, type AgendaFilters, type AgendaItem, type AgendaShow, type FreeWindow,
 } from '@/config/agenda';
 import {
     APPOINTMENT_ATTENDANCE_LABELS, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn,
-    type AppointmentAttendance, type SchedulingSettings, type WeeklySeries,
+    type AppointmentAttendance, type SchedulingSettings, type SlotKind, type WeeklySeries,
 } from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
 
@@ -38,8 +39,11 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
     const appointments = useMemo(() => week.appointments ?? [], [week.appointments]);
     const days = useMemo(() => agendaDays(week.weekStart, settings, now), [week.weekStart, settings, now]);
     const shown = useMemo(() => visibleAgendaDays(days, appointments), [days, appointments]);
-    const [showFree, setShowFree] = useState(true);
-    const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+    // Day: one column per professional, to see side by side who is free. Week: one column per day.
+    const [view, setView] = useState<'day' | 'week'>('day');
+    const [pickedDay, setPickedDay] = useState<string | null>(null);
+    const [filters, setFilters] = useState<AgendaFilters>(NO_AGENDA_FILTERS);
+    const [show, setShow] = useState<AgendaShow>('all');
     const router = useRouter();
     // Appointment being moved to another time, through the booking sheet of its lead.
     const [moving, setMoving] = useState<AgendaAppointment | null>(null);
@@ -57,12 +61,29 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
         return list;
     }, [settings, appointments]);
     const toneOf = (key: string) => PROFESSIONAL_TONES[Math.max(0, professionals.findIndex((item) => item.key === key)) % PROFESSIONAL_TONES.length];
-    const visibleKeys = useMemo(() => new Set(professionals.map((item) => item.key).filter((key) => !hidden.has(key))), [professionals, hidden]);
-    const toggle = (key: string) => setHidden((current) => {
-        const next = new Set(current);
-        if (next.has(key)) next.delete(key); else next.add(key);
-        return next;
-    });
+    const units = useMemo(() => agendaUnits(settings, appointments), [settings, appointments]);
+    const services = useMemo(() => agendaServices(settings, appointments), [settings, appointments]);
+    const series = useMemo(() => week.series ?? [], [week.series]);
+    const external = week.source === 'clinica_total';
+    const filtered = filters.professional !== null || filters.unit !== null || filters.service !== null;
+
+    // Everything of each day that passes the filters, before the "Mostrar" choice (so the counts stay visible).
+    const byDay = useMemo(() => new Map(shown.map((day) => [day.date, agendaItems(settings, day, appointments, { now, showFree: true, free: week.free })
+        .filter((item) => matchesAgendaFilters(item, settings, filters))])), [shown, settings, appointments, now, week.free, filters]);
+    const kindOf = (item: Extract<AgendaItem, { kind: 'free' }>): SlotKind | undefined => freeKindOf(item, series, settings.timeZone, external);
+    const activeDay = shown.find((day) => day.date === pickedDay) ?? shown.find((day) => day.isToday) ?? shown[0] ?? null;
+    const scope = view === 'day' ? (activeDay ? byDay.get(activeDay.date) ?? [] : []) : [...byDay.values()].flat();
+    const counts = {
+        booked: scope.filter((item) => item.kind === 'appointment').length,
+        single_date: scope.filter((item) => item.kind === 'free' && kindOf(item) === 'single_date').length,
+        every_week: scope.filter((item) => item.kind === 'free' && kindOf(item) === 'every_week').length,
+    };
+    const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
+    const entry = (item: AgendaItem, hideProfessional = false) => (
+        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} onChanged={() => router.refresh()} onReschedule={setMoving} />
+    );
+    const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
     const thisWeek = agendaWeekStart(now, settings.timeZone);
     const label = agendaWeekLabel(days);
@@ -114,24 +135,56 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                 </p>
             )}
 
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div role="group" aria-label="Profissionais" className="flex flex-wrap gap-1.5">
-                    {professionals.map((professional) => {
-                        const on = !hidden.has(professional.key);
-                        return (
-                            <button key={professional.key} type="button" aria-pressed={on} title={professional.about || undefined} onClick={() => toggle(professional.key)}
-                                className={`focus-ring inline-flex items-center gap-2 rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${on ? 'border-border bg-card text-foreground' : 'border-dashed border-border bg-transparent text-muted-foreground line-through'}`}>
-                                <span aria-hidden="true" className={`size-2.5 rounded-full ${toneOf(professional.key).dot}`} />
-                                {professional.name}
-                            </button>
-                        );
-                    })}
+            <section aria-label="Filtros da agenda" data-qa-region="agenda-filters" className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+                    <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)]">
+                        <ProfessionalPicker options={professionals} value={filters.professional} dotOf={(key) => toneOf(key).dot}
+                            onChange={(professional) => setFilters((current) => ({ ...current, professional }))} />
+                        {units.length > 0 && (
+                            <FilterField id="agenda-unit" label="Unidade">
+                                <ThemeSelect id="agenda-unit" value={filters.unit ?? ''} onChange={(event) => setFilters((current) => ({ ...current, unit: event.target.value || null }))}>
+                                    <option value="">Todas as unidades</option>
+                                    {units.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                                </ThemeSelect>
+                            </FilterField>
+                        )}
+                        {services.length > 0 && (
+                            <FilterField id="agenda-service" label="Serviço">
+                                <ThemeSelect id="agenda-service" value={filters.service ?? ''} onChange={(event) => setFilters((current) => ({ ...current, service: event.target.value || null }))}>
+                                    <option value="">Todos os serviços</option>
+                                    {services.map((service) => <option key={service} value={service}>{service}</option>)}
+                                </ThemeSelect>
+                            </FilterField>
+                        )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {filtered && (
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(NO_AGENDA_FILTERS)}><X className="h-4 w-4" /> Limpar filtros</Button>
+                        )}
+                        <div role="group" aria-label="Ver por" className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border bg-muted p-0.5">
+                            {([['day', 'Dia', Columns3], ['week', 'Semana', CalendarDays]] as const).map(([value, text, Icon]) => (
+                                <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}
+                                    className={`focus-ring inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-1.5 ds-type-label font-semibold transition-colors ${view === value ? 'bg-background text-foreground shadow-control-ui' : 'text-muted-foreground hover:text-foreground'}`}>
+                                    <Icon aria-hidden="true" className="h-4 w-4" /> {text}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                 </div>
-                <label className="flex items-center gap-2 ds-type-label font-medium text-foreground">
-                    <Switch checked={showFree} onCheckedChange={setShowFree} aria-label="Mostrar horários livres" />
-                    Mostrar horários livres
-                </label>
-            </div>
+                <div role="group" aria-label="Mostrar" className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 ds-type-label font-medium text-muted-foreground">Mostrar:</span>
+                    <ShowChip active={show === 'all'} onClick={() => setShow('all')}>Tudo</ShowChip>
+                    <ShowChip active={show === 'booked'} onClick={() => setShow('booked')}>Marcados <Count value={counts.booked} /></ShowChip>
+                    <ShowChip active={show === 'single_date'} onClick={() => setShow('single_date')} title={SLOT_KIND_HELP.single_date}
+                        tone="border-warning bg-warning-subtle text-foreground">
+                        <span aria-hidden="true" className="size-2.5 rounded-full bg-warning" /> {SLOT_KIND_LABELS.single_date} <Count value={counts.single_date} />
+                    </ShowChip>
+                    <ShowChip active={show === 'every_week'} onClick={() => setShow('every_week')} title={SLOT_KIND_HELP.every_week}
+                        tone="border-success bg-success-subtle text-foreground">
+                        <span aria-hidden="true" className="size-2.5 rounded-full bg-success" /> {SLOT_KIND_LABELS.every_week} <Count value={counts.every_week} />
+                    </ShowChip>
+                </div>
+            </section>
 
             {week.appointments === null && (
                 <p role="status" className="rounded-[var(--radius-control)] border border-destructive bg-destructive-subtle px-3 py-2 ds-type-label text-destructive-readable">
@@ -139,37 +192,83 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                 </p>
             )}
 
-            <div data-qa-region="agenda-week" className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:auto-cols-fr xl:items-stretch xl:grid-flow-col xl:grid-cols-none">
-                {shown.map((day) => {
-                    const items = agendaItems(settings, day, appointments, { now, showFree, professionals: visibleKeys, free: week.free });
-                    const dayNumber = Number(day.date.slice(8));
-                    return (
-                        <section key={day.date} aria-labelledby={`agenda-day-${day.date}`}
-                            className={`flex min-w-0 flex-col rounded-[var(--radius-panel)] border p-2 ${day.isToday ? 'border-primary/50 bg-primary/5' : 'border-border bg-muted/40'}`}>
-                            <h2 id={`agenda-day-${day.date}`} className="flex items-baseline gap-2 px-1.5 pb-2 pt-1">
-                                <span className="ds-type-label font-semibold uppercase tracking-wide text-muted-foreground">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
-                                <span className="ds-type-section-title font-semibold text-foreground">{dayNumber}</span>
-                                {day.isToday && <span className="rounded-full bg-primary px-2 py-0.5 ds-type-label font-semibold text-primary-foreground">hoje</span>}
-                            </h2>
-                            <ol className="space-y-2">
-                                {items.map((item) => (
-                                    <li key={item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`}>
-                                        <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={week.series ?? []} fromClinicaTotal={week.source === 'clinica_total'} onChanged={() => router.refresh()} onReschedule={setMoving} />
-                                    </li>
-                                ))}
-                                {items.length === 0 && (
-                                    <li className="px-2 py-6 text-center ds-type-label text-muted-foreground">{day.open ? 'Nada marcado.' : 'Fechado.'}</li>
-                                )}
-                            </ol>
-                        </section>
-                    );
-                })}
-                {shown.length === 0 && (
-                    <p className="col-span-full flex items-center justify-center gap-2 rounded-[var(--radius-panel)] border border-dashed border-border p-8 ds-type-body text-muted-foreground">
-                        <CalendarX2 aria-hidden="true" className="h-5 w-5" /> Nenhum dia de atendimento nesta semana.
-                    </p>
-                )}
-            </div>
+            {view === 'day' ? (
+                <>
+                    <nav aria-label="Dias da semana" className="-mx-1 flex gap-1 overflow-x-auto px-1 py-1">
+                        {shown.map((day) => {
+                            const on = day.date === activeDay?.date;
+                            return (
+                                <button key={day.date} type="button" aria-pressed={on} onClick={() => setPickedDay(day.date)}
+                                    className={`focus-ring flex shrink-0 items-baseline gap-1.5 rounded-[var(--radius-control)] border px-3 py-1.5 transition-colors ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+                                    <span className="ds-type-label font-semibold uppercase">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
+                                    <span className="ds-type-body font-semibold">{Number(day.date.slice(8))}</span>
+                                    {day.isToday && <span className={`ds-type-label ${on ? '' : 'text-primary'}`}>hoje</span>}
+                                </button>
+                            );
+                        })}
+                    </nav>
+                    {activeDay && (() => {
+                        const columns = agendaColumns(itemsOf(activeDay), professionals);
+                        return (
+                            <div data-qa-region="agenda-day" aria-label={`Profissionais em ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}`}
+                                className="flex flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto md:pb-2">
+                                {columns.map((column) => {
+                                    const about = professionals.find((item) => item.key === column.key)?.about;
+                                    const booked = column.items.filter((item) => item.kind === 'appointment').length;
+                                    const free = column.items.length - booked;
+                                    return (
+                                        <section key={column.key} aria-labelledby={`agenda-col-${column.key}`}
+                                            className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-muted/40 p-2 md:w-64 md:shrink-0">
+                                            <header className="px-1.5 pb-2 pt-1">
+                                                <h2 id={`agenda-col-${column.key}`} className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
+                                                    <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${toneOf(column.key).dot}`} />
+                                                    <span className="truncate" title={column.name}>{column.name}</span>
+                                                </h2>
+                                                <p className="ds-type-label text-muted-foreground">
+                                                    {[booked ? `${booked} ${booked === 1 ? 'marcado' : 'marcados'}` : '', free ? `${free} ${free === 1 ? 'vaga' : 'vagas'}` : ''].filter(Boolean).join(' · ')}
+                                                    {about ? <span className="block truncate" title={about}>{about}</span> : null}
+                                                </p>
+                                            </header>
+                                            <ol className="space-y-2">
+                                                {column.items.map((item) => <li key={itemKey(item)}>{entry(item, true)}</li>)}
+                                            </ol>
+                                        </section>
+                                    );
+                                })}
+                                {columns.length === 0 && <EmptyAgenda filtered={filtered || show !== 'all'} closed={!activeDay.open} onClear={() => { setFilters(NO_AGENDA_FILTERS); setShow('all'); }} />}
+                            </div>
+                        );
+                    })()}
+                </>
+            ) : (
+                <div data-qa-region="agenda-week" className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:auto-cols-fr xl:items-stretch xl:grid-flow-col xl:grid-cols-none">
+                    {shown.map((day) => {
+                        const items = itemsOf(day);
+                        const dayNumber = Number(day.date.slice(8));
+                        return (
+                            <section key={day.date} aria-labelledby={`agenda-day-${day.date}`}
+                                className={`flex min-w-0 flex-col rounded-[var(--radius-panel)] border p-2 ${day.isToday ? 'border-primary/50 bg-primary/5' : 'border-border bg-muted/40'}`}>
+                                <h2 id={`agenda-day-${day.date}`} className="flex items-baseline gap-2 px-1.5 pb-2 pt-1">
+                                    <span className="ds-type-label font-semibold uppercase tracking-wide text-muted-foreground">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
+                                    <span className="ds-type-section-title font-semibold text-foreground">{dayNumber}</span>
+                                    {day.isToday && <span className="rounded-full bg-primary px-2 py-0.5 ds-type-label font-semibold text-primary-foreground">hoje</span>}
+                                </h2>
+                                <ol className="space-y-2">
+                                    {items.map((item) => <li key={itemKey(item)}>{entry(item)}</li>)}
+                                    {items.length === 0 && (
+                                        <li className="px-2 py-6 text-center ds-type-label text-muted-foreground">{!day.open ? 'Fechado.' : filtered || show !== 'all' ? 'Nada com esses filtros.' : 'Nada marcado.'}</li>
+                                    )}
+                                </ol>
+                            </section>
+                        );
+                    })}
+                </div>
+            )}
+            {shown.length === 0 && (
+                <p className="flex items-center justify-center gap-2 rounded-[var(--radius-panel)] border border-dashed border-border p-8 ds-type-body text-muted-foreground">
+                    <CalendarX2 aria-hidden="true" className="h-5 w-5" /> Nenhum dia de atendimento nesta semana.
+                </p>
+            )}
             {moving?.leadId && (
                 <SchedulingSheet
                     open
@@ -182,6 +281,99 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
             )}
             <WaitlistPanel week={week} settings={settings} days={days} appointments={appointments} now={now} onChanged={() => router.refresh()} />
         </>
+    );
+}
+
+function FilterField({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+    return (
+        <div className="flex min-w-0 flex-col gap-1">
+            <label htmlFor={id} className="ds-type-label font-medium text-muted-foreground">{label}</label>
+            {children}
+        </div>
+    );
+}
+
+function Count({ value }: { value: number }) {
+    return <span className="rounded-full bg-background/80 px-1.5 ds-type-label font-semibold tabular-nums text-foreground">{value}</span>;
+}
+
+function ShowChip({ active, onClick, title, tone, children }: { active: boolean; onClick: () => void; title?: string; tone?: string; children: ReactNode }) {
+    return (
+        <button type="button" aria-pressed={active} title={title} onClick={onClick}
+            className={`focus-ring inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${active
+                ? 'border-primary bg-primary text-primary-foreground'
+                : tone ?? 'border-border bg-card text-foreground hover:bg-muted'}`}>
+            {children}
+        </button>
+    );
+}
+
+function EmptyAgenda({ filtered, closed, onClear }: { filtered: boolean; closed: boolean; onClear: () => void }) {
+    return (
+        <div className="flex w-full flex-col items-center gap-2 rounded-[var(--radius-panel)] border border-dashed border-border p-8 text-center ds-type-body text-muted-foreground">
+            <CalendarX2 aria-hidden="true" className="h-5 w-5" />
+            {filtered ? 'Nada neste dia com esses filtros.' : closed ? 'Fechado neste dia.' : 'Nada marcado neste dia.'}
+            {filtered && <Button type="button" variant="outline" size="sm" onClick={onClear}>Limpar filtros</Button>}
+        </div>
+    );
+}
+
+const plain = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** "Profissional" field: type part of the name and pick one, or leave empty for everyone. */
+function ProfessionalPicker({ options, value, onChange, dotOf }: {
+    options: { key: string; name: string; about: string }[]; value: string | null; onChange: (key: string | null) => void; dotOf: (key: string) => string;
+}) {
+    const id = useId();
+    const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const [active, setActive] = useState(0);
+    const selected = options.find((item) => item.key === value) ?? null;
+    const matches = useMemo(() => options.filter((item) => plain(item.name).includes(plain(query.trim()))), [options, query]);
+    // The first row ("Todos") is index 0; professionals follow.
+    const rows: ({ key: null; name: string; about: string } | (typeof options)[number])[] = [{ key: null, name: 'Todos os profissionais', about: '' }, ...matches];
+    const choose = (key: string | null) => { onChange(key); setOpen(false); setQuery(''); };
+    return (
+        <div className="relative flex min-w-0 flex-col gap-1">
+            <label htmlFor={`${id}-input`} className="ds-type-label font-medium text-muted-foreground">Profissional</label>
+            <div className="relative">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <ThemeInput id={`${id}-input`} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off"
+                    aria-activedescendant={open && rows[active] ? `${id}-opt-${active}` : undefined}
+                    className="pl-8 pr-8" placeholder={selected ? selected.name : 'Todos os profissionais'}
+                    value={open ? query : selected?.name ?? ''}
+                    onFocus={() => { setOpen(true); setQuery(''); setActive(0); }}
+                    onBlur={() => setOpen(false)}
+                    onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(event.target.value.trim() ? 1 : 0); }}
+                    onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); setActive((current) => Math.min(rows.length - 1, current + 1)); }
+                        else if (event.key === 'ArrowUp') { event.preventDefault(); setActive((current) => Math.max(0, current - 1)); }
+                        else if (event.key === 'Enter' && open) { event.preventDefault(); const row = rows[active]; if (row) choose(row.key); }
+                        else if (event.key === 'Escape') { setOpen(false); setQuery(''); }
+                    }} />
+                {selected && !open && (
+                    <button type="button" aria-label="Mostrar todos os profissionais" onClick={() => choose(null)}
+                        className="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 rounded-[var(--radius-control)] p-1 text-muted-foreground hover:text-foreground">
+                        <X aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                )}
+            </div>
+            {open && (
+                <ul id={`${id}-list`} role="listbox" aria-label="Profissionais"
+                    className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-card)]">
+                    {rows.map((row, index) => (
+                        <li key={row.key ?? 'all'} id={`${id}-opt-${index}`} role="option" aria-selected={row.key === value}
+                            onMouseDown={(event) => { event.preventDefault(); choose(row.key); }} onMouseEnter={() => setActive(index)}
+                            className={`flex cursor-pointer items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 ds-type-body ${index === active ? 'bg-muted' : ''} ${row.key === value ? 'font-semibold' : ''}`}>
+                            <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${row.key ? dotOf(row.key) : 'bg-border'}`} />
+                            <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                            {row.about && <span className="hidden truncate ds-type-label text-muted-foreground sm:inline">{row.about}</span>}
+                        </li>
+                    ))}
+                    {matches.length === 0 && <li className="px-2 py-1.5 ds-type-label text-muted-foreground">Nenhum profissional com esse nome.</li>}
+                </ul>
+            )}
+        </div>
     );
 }
 
@@ -257,8 +449,15 @@ function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
     );
 }
 
-function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, onChanged, onReschedule }: {
-    item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+/** Look of a free time, by kind: amber for "only this date", green for "every week". */
+const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
+    single_date: 'border-warning border-l-warning bg-warning-subtle',
+    every_week: 'border-success border-l-success bg-success-subtle',
+});
+
+function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, onChanged, onReschedule }: {
+    item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
+    hideProfessional?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
@@ -268,10 +467,10 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, onCh
         const kind = item.window.kind;
         const oneOff = kind === 'single_date';
         return (
-            <div title={kind ? SLOT_KIND_HELP[kind] : undefined} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
+            <div title={kind ? SLOT_KIND_HELP[kind] : undefined} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${kind ? FREE_TONE[kind] : `bg-card/60 ${tone}`}`}>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
-                <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>
-                <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : 'text-muted-foreground'}`}>
+                {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
+                <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : kind ? 'font-medium text-success-readable' : 'text-muted-foreground'}`}>
                     {kind && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />}
                     {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
                 </p>
@@ -281,10 +480,10 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, onCh
     if (item.kind === 'free') {
         const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
-            <div title={SLOT_KIND_HELP[holes.length ? 'single_date' : 'every_week']} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed bg-card/60 px-2.5 py-1.5 ds-type-label ${tone}`}>
+            <div title={SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${FREE_TONE[holes.length ? 'single_date' : 'every_week']}`}>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
-                <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>
-                <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'text-muted-foreground'}`}>
+                {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
+                <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'font-medium text-success-readable'}`}>
                     <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
                     {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
                 </p>
@@ -352,7 +551,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, onCh
                     ? <Link href={`/leads?lead=${appointment.leadId}`} className="focus-ring rounded-[var(--radius-control)] hover:underline">{person}</Link>
                     : person}
             </p>
-            <p className="ds-type-label text-muted-foreground [overflow-wrap:anywhere]">{appointment.serviceName} · {appointment.professionalName}</p>
+            <p className="ds-type-label text-muted-foreground [overflow-wrap:anywhere]">{hideProfessional ? appointment.serviceName : `${appointment.serviceName} · ${appointment.professionalName}`}</p>
             {(appointment.modality || appointment.seriesId || appointment.unit) && (
                 <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label text-muted-foreground">
                     {appointment.modality && (

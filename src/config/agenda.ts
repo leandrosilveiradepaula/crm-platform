@@ -5,7 +5,7 @@
  * the appointments the server loaded for the caller's organization.
  */
 
-import { professionalHours, zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings, type SlotKind } from './scheduling';
+import { professionalHours, seriesHolesIn, zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings, type SlotKind, type WeeklySeries } from './scheduling';
 
 export interface AgendaDay {
     /** Local calendar date, YYYY-MM-DD. */
@@ -169,4 +169,84 @@ export function visibleAgendaDays(days: AgendaDay[], appointments: readonly Agen
         const at = Date.parse(item.start);
         return item.status === 'confirmed' && at >= day.from && at < day.to;
     }));
+}
+
+// ── Filters of the Agenda screen ────────────────────────────────────────────
+
+/** What the team narrows the agenda to: one professional, one unit, one service (null: all). */
+export interface AgendaFilters {
+    professional: string | null;
+    unit: string | null;
+    /** Service name: appointments carry only the name; free time is matched by the professional's services. */
+    service: string | null;
+}
+export const NO_AGENDA_FILTERS: AgendaFilters = Object.freeze({ professional: null, unit: null, service: null });
+
+/** What the day or week shows: everything, only booked times, or only one kind of free time. */
+export type AgendaShow = 'all' | 'booked' | SlotKind;
+
+const same = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }) === 0;
+
+/** Units to filter by: those of the professionals, plus any found only on appointments. */
+export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'>, appointments: readonly AgendaAppointment[]): string[] {
+    const names: string[] = [];
+    for (const name of [...settings.professionals.flatMap((item) => item.units), ...appointments.map((item) => item.unit || '')]) {
+        const trimmed = name.trim();
+        if (trimmed && !names.some((item) => same(item, trimmed))) names.push(trimmed);
+    }
+    return names.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+/** Services to filter by: those of the settings, plus any found only on appointments (e.g. read from the Clínica Total). */
+export function agendaServices(settings: Pick<SchedulingSettings, 'services'>, appointments: readonly AgendaAppointment[]): string[] {
+    const names: string[] = [];
+    for (const name of [...settings.services.map((item) => item.name), ...appointments.map((item) => item.serviceName)]) {
+        const trimmed = (name || '').trim();
+        if (trimmed && !names.some((item) => same(item, trimmed))) names.push(trimmed);
+    }
+    return names.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+/**
+ * Whether an item of the agenda passes the filters. An appointment is
+ * matched by its own unit and service (its professional's units when it has
+ * no unit); free time by what the professional attends.
+ */
+export function matchesAgendaFilters(item: AgendaItem, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
+    if (filters.professional && item.professionalKey !== filters.professional) return false;
+    const professional = settings.professionals.find((entry) => entry.id === item.professionalKey);
+    if (filters.unit) {
+        const unit = item.kind === 'appointment' ? item.appointment.unit : null;
+        if (unit ? !same(unit, filters.unit) : !professional?.units.some((entry) => same(entry, filters.unit!))) return false;
+    }
+    if (filters.service) {
+        if (item.kind === 'appointment') return same(item.appointment.serviceName || '', filters.service);
+        const service = settings.services.find((entry) => same(entry.name, filters.service!));
+        return Boolean(service && professional?.serviceIds.includes(service.id));
+    }
+    return true;
+}
+
+/**
+ * Kind of a free time: the one read from the external agenda, or, in the
+ * CRM agenda, "only this date" when a fixed weekly patient skipped it.
+ * Undefined when the external agenda cannot tell.
+ */
+export function freeKindOf(item: Extract<AgendaItem, { kind: 'free' }>, series: readonly WeeklySeries[], timeZone: string, external: boolean): SlotKind | undefined {
+    if (external) return item.window.kind;
+    const holes = seriesHolesIn([...series], { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
+    return holes.length ? 'single_date' : 'every_week';
+}
+
+/** Whether an item stays under the "Mostrar" choice. */
+export function matchesAgendaShow(item: AgendaItem, show: AgendaShow, kindOf: (item: Extract<AgendaItem, { kind: 'free' }>) => SlotKind | undefined): boolean {
+    if (show === 'all') return true;
+    if (show === 'booked') return item.kind === 'appointment';
+    return item.kind === 'free' && kindOf(item) === show;
+}
+
+/** Items of one day grouped by professional, in the order of the settings; professionals without items are left out. */
+export function agendaColumns(items: readonly AgendaItem[], order: readonly { key: string; name: string }[]): { key: string; name: string; items: AgendaItem[] }[] {
+    const columns = order.map((entry) => ({ ...entry, items: items.filter((item) => item.professionalKey === entry.key) }));
+    return columns.filter((column) => column.items.length > 0);
 }
