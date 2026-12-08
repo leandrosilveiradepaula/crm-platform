@@ -27,7 +27,7 @@ export const VIEW_LABELS: Readonly<Record<AgendaViewMode, string>> = { day: 'Dia
 export function agendaProfessionalOptions(settings: Pick<SchedulingSettings, 'professionals'>, extra: Iterable<{ key: string; name: string }>): AgendaProfessionalOption[] {
     const list: AgendaProfessionalOption[] = settings.professionals.map((professional) => ({
         key: professional.id, name: professional.name,
-        about: [professional.profession, professional.acceptsNewPatients === false ? 'não recebe novos pacientes' : '', professional.notes].filter(Boolean).join(' · '),
+        about: [professional.profession, professional.acceptsNewPatients === false ? 'não recebe novos pacientes' : '', professional.attendsInPerson === false ? 'só online' : '', professional.notes].filter(Boolean).join(' · '),
     }));
     for (const item of extra) if (!list.some((entry) => entry.key === item.key)) list.push({ ...item, about: '' });
     return list;
