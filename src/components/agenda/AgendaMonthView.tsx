@@ -170,4 +170,3 @@ function MonthDay({ day, count, show, outside, past, row = false }: { day: Agend
         </Link>
     );
 }
-

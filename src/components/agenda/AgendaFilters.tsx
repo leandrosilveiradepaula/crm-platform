@@ -204,4 +204,3 @@ function ProfessionalPicker({ options, value, onChange, dotOf }: {
         </div>
     );
 }
-
