@@ -98,7 +98,9 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
     // Only active people are offered to add; the inactive ones are there to link someone who still has hours.
     const missing = (remote ?? []).filter((item) => item.active !== false && !linked.has(item.code));
     const optionLabel = (item: ClinicaTotalProfessional) => `${item.name}${item.specialty ? ` · ${item.specialty}` : ''}${item.active === false ? ' (inativo no Clínica Total)' : ''}`;
-    const optionsFor = (current: number | null) => (remote ?? []).filter((item) => item.code === current || !search.trim() || matchesProfessionalSearch(item, search));
+    // The selects below always list everyone; the search shows its result in its own box.
+    const optionsFor = () => remote ?? [];
+    const matches = search.trim().length >= 2 ? (remote ?? []).filter((item) => matchesProfessionalSearch(item, search)) : [];
     const link = (id: string, code: number | null) =>
         onProfessionalsChange(professionals.map((item) => (item.id === id ? { ...item, clinicaTotalId: code } : item.clinicaTotalId === code && code !== null ? { ...item, clinicaTotalId: null } : item)));
     const addMissing = () => {
@@ -179,8 +181,39 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
                                         {busy === 'find' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Buscar no Clínica Total
                                     </Button>
                                 </div>
-                                <p className="text-metadata-ui text-muted-foreground">As listas abaixo ficam em ordem alfabética e mostram também quem está inativo. Se alguém não aparece, busque pelo nome.</p>
+                                <p className="text-metadata-ui text-muted-foreground">Digite parte do nome: o resultado aparece logo abaixo, para ligar a um profissional do CRM. Se não aparecer, clique em Buscar no Clínica Total.</p>
                             </div>
+                            {search.trim().length >= 2 && (
+                                <div role="region" aria-label="Resultado da busca" className="space-y-2 rounded-[var(--radius-control)] border border-primary/40 bg-primary/5 p-3">
+                                    {matches.length === 0 ? (
+                                        <p className="text-metadata-ui text-foreground">Ninguém com &quot;{search.trim()}&quot; na lista. Clique em Buscar no Clínica Total para perguntar a ele.</p>
+                                    ) : (
+                                        <ul className="space-y-2">
+                                            {matches.slice(0, 12).map((item) => {
+                                                const owner = professionals.find((professional) => professional.clinicaTotalId === item.code) ?? null;
+                                                return (
+                                                    <li key={item.code} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                                                        <span className="ds-type-body text-foreground">{optionLabel(item)}</span>
+                                                        <ThemeSelect aria-label={`Ligar ${item.name} a um profissional do CRM`} className="h-10 w-full sm:w-72" value={owner?.id ?? ''}
+                                                            onChange={(event) => {
+                                                                if (event.target.value) link(event.target.value, item.code);
+                                                                else if (owner) link(owner.id, null);
+                                                            }}>
+                                                            <option value="">Não ligado no CRM</option>
+                                                            {professionals.map((professional) => (
+                                                                <option key={professional.id} value={professional.id}>
+                                                                    {professional.name || 'Sem nome'}{professional.clinicaTotalId && professional.clinicaTotalId !== item.code ? ' (já ligado a outro)' : ''}
+                                                                </option>
+                                                            ))}
+                                                        </ThemeSelect>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    )}
+                                    <p className="text-metadata-ui text-muted-foreground">Depois de ligar, clique em Salvar no fim da página.</p>
+                                </div>
+                            )}
                             {professionals.length > 0 && (
                                 <ul className="grid gap-2 sm:grid-cols-2">
                                     {professionals.map((professional) => (
@@ -189,7 +222,7 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
                                             <ThemeSelect id={`clinica-total-${professional.id}`} className="h-10 w-full" value={professional.clinicaTotalId ? String(professional.clinicaTotalId) : ''}
                                                 onChange={(event) => link(professional.id, event.target.value ? Number(event.target.value) : null)}>
                                                 <option value="">Não ligado</option>
-                                                {optionsFor(professional.clinicaTotalId).map((item) => (
+                                                {optionsFor().map((item) => (
                                                     <option key={item.code} value={item.code}>{optionLabel(item)}</option>
                                                 ))}
                                             </ThemeSelect>
