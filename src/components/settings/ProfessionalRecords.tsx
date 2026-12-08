@@ -113,7 +113,7 @@ export function ProfessionalRecordFields({ professional, profile, record, onChan
                 </div>
             </div>
             <p className="text-metadata-ui text-muted-foreground">
-                {profile?.clinicaTotal ? `Lido do Clínica Total em ${new Date(profile.clinicaTotal.readAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}. Os campos vazios são preenchidos de lá; o que a equipe editar aqui nunca é substituído.` : professional.clinicaTotalId ? 'Ainda não lido do Clínica Total.' : 'Sem ligação com o Clínica Total.'}
+                {profile?.clinicaTotal ? `Lido do Clínica Total em ${new Date(profile.clinicaTotal.readAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}. Os campos vazios são preenchidos de lá; o que a equipe editar aqui nunca é substituído.` : professional.clinicaTotalId ? 'Ainda não lido do Clínica Total.' : 'Sem ligação com o Clínica Total. Para ligar: Agenda oficial → Ligar profissionais.'}
             </p>
         </div>
     );

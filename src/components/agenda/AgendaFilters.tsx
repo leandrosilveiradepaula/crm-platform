@@ -148,7 +148,7 @@ function AgendaNoteList({ notes, unit }: { notes: AgendaNotes; unit: string | nu
         lines.push(
             <span key="unlinked">
                 {`Sem agenda ligada ao Clínica Total: ${shown}. Os horários ${names.length === 1 ? 'dessa pessoa' : 'dessas pessoas'} não aparecem. `}
-                <Link href="/settings?tab=scheduling&area=professionals" className="font-semibold text-primary underline-offset-2 hover:underline">Ligar profissionais</Link>
+                <Link href="/settings?tab=scheduling&area=official" className="font-semibold text-primary underline-offset-2 hover:underline">Ligar profissionais</Link>
             </span>,
         );
     }
