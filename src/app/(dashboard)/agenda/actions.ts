@@ -5,7 +5,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
 import type { WaitlistEntry } from '../../../config/waitlist';
-import { agendaDays, agendaWeekRange, agendaWeekStart, type AgendaAppointment, type FreeWindow } from '../../../config/agenda';
+import { agendaDays, agendaMonthDays, agendaMonthEntries, agendaMonthStart, agendaWeekRange, agendaWeekStart, type AgendaAppointment, type AgendaDay, type AgendaMonthEntry, type FreeWindow } from '../../../config/agenda';
 import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings, type WeeklySeries } from '../../../config/scheduling';
 import { revalidatePath } from 'next/cache';
 
@@ -51,6 +51,46 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         waitlist,
         series,
         free: read.free,
+        source: read.source,
+    };
+}
+
+export interface AgendaMonth {
+    /** YYYY-MM. */
+    month: string;
+    serverNow: string;
+    settings: AgendaWeek['settings'];
+    /** Whole weeks around the month, Monday first. */
+    days: AgendaDay[];
+    /** Booked and free times per day; null when the agenda did not answer. */
+    entries: AgendaMonthEntry[] | null;
+    source: 'crm' | 'clinica_total';
+}
+
+/**
+ * One month of the agenda, counted per day, for the month view. Needs
+ * `leads:edit`. `requested` is YYYY-MM; invalid values fall back to this month.
+ * Only small entries go to the browser: a month of a big clinic has thousands.
+ */
+export async function getAgendaMonth(requested?: string | null): Promise<AgendaMonth> {
+    const { organizationId } = await requirePermission('leads:edit');
+    const now = Date.now();
+    const settings = await SchedulingService.settings(organizationId);
+    const month = agendaMonthStart(now, settings.timeZone, requested);
+    const days = agendaMonthDays(month, settings, now);
+    const range = agendaWeekRange(days);
+    const fallbackSource = settings.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const;
+    const read = settings.provider === 'none' || !range
+        ? { appointments: [], free: null, source: 'crm' as const }
+        : await SchedulingService.agendaBetween(organizationId, settings, range.from, range.to, { free: true, now })
+            .catch(() => ({ appointments: null, free: null, source: fallbackSource }));
+    const series = settings.provider === 'none' || !read.appointments ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
+    return {
+        month,
+        serverNow: new Date(now).toISOString(),
+        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals },
+        days,
+        entries: read.appointments ? agendaMonthEntries(settings, days, read.appointments, { now, free: read.free, series }) : null,
         source: read.source,
     };
 }
