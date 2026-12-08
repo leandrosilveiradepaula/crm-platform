@@ -61,6 +61,16 @@ export const recordFilled = (record: ProfessionalRecord | null | undefined) =>
     record ? [record.email, record.phone, record.cpf, record.birthDate, record.address.street, record.specialty].filter(Boolean).length : 0;
 
 /** Fields of the complete record, controlled by the professional's panel. */
+/** A titled box of record fields, two per row. */
+function RecordGroup({ title, children }: { title: string; children: React.ReactNode }) {
+    return (
+        <fieldset className="grid gap-3 rounded-[var(--radius-control)] border border-border p-3 sm:grid-cols-2">
+            <legend className="px-1 ds-type-body font-semibold text-foreground">{title}</legend>
+            {children}
+        </fieldset>
+    );
+}
+
 export function ProfessionalRecordFields({ professional, profile, record, onChange }: {
     professional: SchedulingProfessional; profile: ProfessionalProfile | null; record: ProfessionalRecord; onChange: (record: ProfessionalRecord) => void;
 }) {
@@ -75,12 +85,8 @@ export function ProfessionalRecordFields({ professional, profile, record, onChan
     );
     return (
         <div className="space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <RecordGroup title="Pessoal">
                 {text('fullName', 'Nome completo', { maxLength: 120 })}
-                {text('specialty', 'Especialidade', { maxLength: 120 })}
-                {text('license', 'Registro profissional (CRP, CRM…)', { maxLength: 40 })}
-                {text('email', 'E-mail', { type: 'email', maxLength: 160 })}
-                {text('phone', 'Telefone', { type: 'tel', maxLength: 25 })}
                 {text('cpf', 'CPF', { maxLength: 20, inputMode: 'numeric' })}
                 {text('birthDate', 'Nascimento', { type: 'date' })}
                 <div className="flex flex-col gap-1">
@@ -91,10 +97,13 @@ export function ProfessionalRecordFields({ professional, profile, record, onChan
                         <option value="M">Masculino</option>
                     </ThemeSelect>
                 </div>
-                {text('since', 'Na clínica desde', { type: 'date' })}
-            </div>
-            <fieldset className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_6rem_minmax(0,1fr)]">
-                <legend className={`${labelClass} mb-1`}>Endereço</legend>
+            </RecordGroup>
+            <RecordGroup title="Contato">
+                {text('phone', 'Telefone', { type: 'tel', maxLength: 25 })}
+                {text('email', 'E-mail', { type: 'email', maxLength: 160 })}
+            </RecordGroup>
+            <fieldset className="grid gap-2 rounded-[var(--radius-control)] border border-border p-3 sm:grid-cols-[minmax(0,2fr)_6rem_minmax(0,1fr)]">
+                <legend className="px-1 ds-type-body font-semibold text-foreground">Endereço</legend>
                 {([['street', 'Rua'], ['number', 'Número'], ['district', 'Bairro'], ['city', 'Cidade'], ['state', 'UF'], ['zip', 'CEP']] as const).map(([field, label]) => (
                     <div key={field} className="flex flex-col gap-1">
                         <Label htmlFor={id(`address-${field}`)} className="sr-only">{label}</Label>
@@ -102,16 +111,19 @@ export function ProfessionalRecordFields({ professional, profile, record, onChan
                     </div>
                 ))}
             </fieldset>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <RecordGroup title="Na clínica">
+                {text('specialty', 'Especialidade', { maxLength: 120 })}
+                {text('license', 'Registro profissional (CRP, CRM…)', { maxLength: 40 })}
+                {text('since', 'Na clínica desde', { type: 'date' })}
                 <div className="flex flex-col gap-1">
                     <Label htmlFor={id('insurances')} className={labelClass}>Convênios (separe por vírgula)</Label>
                     <Input id={id('insurances')} value={record.insurances.join(', ')} onChange={(event) => set({ insurances: event.target.value.split(',').map((item) => item.trim()) })} />
                 </div>
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1 sm:col-span-2">
                     <Label htmlFor={id('services')} className={labelClass}>Serviços no Clínica Total (separe por vírgula)</Label>
                     <Input id={id('services')} value={record.services.join(', ')} onChange={(event) => set({ services: event.target.value.split(',').map((item) => item.trim()) })} />
                 </div>
-            </div>
+            </RecordGroup>
             <p className="text-metadata-ui text-muted-foreground">
                 {profile?.clinicaTotal ? `Lido do Clínica Total em ${new Date(profile.clinicaTotal.readAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}. Os campos vazios são preenchidos de lá; o que a equipe editar aqui nunca é substituído.` : professional.clinicaTotalId ? 'Ainda não lido do Clínica Total.' : 'Sem ligação com o Clínica Total. Para ligar: Agenda oficial → Ligar profissionais.'}
             </p>
