@@ -46,6 +46,20 @@ describe('WhatsApp webhook payload', () => {
         expect(parseWhatsAppWebhook(null)).toEqual([]);
     });
 
+    it('keeps Meta\'s reason for a failed delivery', () => {
+        const [first] = parseWhatsAppWebhook({
+            object: 'whatsapp_business_account',
+            entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '1234567' }, statuses: [
+                { id: 'wamid.F', status: 'failed', errors: [{ code: 131030, title: 'Recipient phone number not in allowed list' }] },
+                { id: 'wamid.G', status: 'failed' },
+            ] } }] }],
+        });
+        expect(first.statuses).toEqual([
+            { messageId: 'wamid.F', status: 'failed', error: '131030 Recipient phone number not in allowed list' },
+            { messageId: 'wamid.G', status: 'failed', error: null },
+        ]);
+    });
+
     it('turns the ad into the lead origin; plain messages come from WhatsApp', () => {
         const [first] = parseWhatsAppWebhook(delivery);
         expect(whatsappLeadOrigin(first.inbound[0].referral)).toEqual({
