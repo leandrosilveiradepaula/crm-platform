@@ -3,7 +3,7 @@ import {
     agendaServices, agendaUnits, matchesAgendaFilters, settingsServiceOf, settingsUnitOf, unitUncertain, unlinkedProfessionals,
     type AgendaItem,
 } from '../src/config/agenda';
-import { matchesProfessionalSearch, withInactiveProfessionals } from '../src/config/clinica-total';
+import { matchesProfessionalSearch, mergeProfessionals, withInactiveProfessionals } from '../src/config/clinica-total';
 import { clinicKnowledgeGaps } from '../src/config/clinic-knowledge';
 import { isPublicRoute } from '../src/lib/public-routes';
 import { DEFAULT_SCHEDULING_SETTINGS, newProfessional, sanitizeSchedulingSettings, type SchedulingSettings } from '../src/config/scheduling';
@@ -101,6 +101,12 @@ describe('Clínica Total: professionals to link', () => {
             [{ code: 1, name: 'ANA SILVA', specialty: '' }, { code: 2, name: 'DANIELA POLVANI SILVA', specialty: 'PSICOLOGIA' }],
         );
         expect(list.map((item) => [item.code, item.active])).toEqual([[1, true], [2, false]]);
+        const sorted = withInactiveProfessionals(
+            [{ code: 3, name: 'VERA SCHERER', specialty: '' }],
+            [{ code: 3, name: 'VERA SCHERER', specialty: '' }, { code: 4, name: 'Adrianna Zucchi', specialty: '' }],
+        );
+        expect(sorted.map((item) => item.name)).toEqual(['Adrianna Zucchi', 'VERA SCHERER']);
+        expect(mergeProfessionals(sorted, [{ code: 5, name: 'Tamiris Flores Bertusso', specialty: '' }, { code: 3, name: 'VERA SCHERER', specialty: '' }]).map((item) => item.code)).toEqual([4, 5, 3]);
         expect(matchesProfessionalSearch(list[1], 'polvani')).toBe(true);
         expect(matchesProfessionalSearch(list[1], 'dani silva')).toBe(true);
         expect(matchesProfessionalSearch(list[0], 'polvani')).toBe(false);

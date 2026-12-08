@@ -53,3 +53,15 @@ export async function listClinicaTotalProfessionals(): Promise<Result<ClinicaTot
         return { success: false, error: describeClinicaTotalError(error) };
     }
 }
+
+/** People of the Clínica Total whose name has this text, for someone missing from the list. */
+export async function findClinicaTotalProfessionals(name: unknown): Promise<Result<ClinicaTotalProfessional[]>> {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    const text = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (text.length < 3) return { success: false, error: 'Digite ao menos 3 letras do nome.' };
+    try {
+        return { success: true, value: await ClinicaTotalService.findByName(organizationId, text) };
+    } catch (error) {
+        return { success: false, error: describeClinicaTotalError(error) };
+    }
+}

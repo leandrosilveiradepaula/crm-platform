@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Link2, Loader2, PlugZap, Save, Trash2, UserPlus, XCircle } from 'lucide-react';
+import { CheckCircle2, Link2, Loader2, PlugZap, Save, Search, Trash2, UserPlus, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    getClinicaTotalConnection, listClinicaTotalProfessionals, removeClinicaTotalKey, saveClinicaTotalKey, testClinicaTotalConnection,
+    findClinicaTotalProfessionals, getClinicaTotalConnection, listClinicaTotalProfessionals, removeClinicaTotalKey, saveClinicaTotalKey, testClinicaTotalConnection,
 } from '@/app/(dashboard)/settings/clinica-total-actions';
-import { matchesProfessionalSearch, type ClinicaTotalConnectionView, type ClinicaTotalProfessional } from '@/config/clinica-total';
+import { matchesProfessionalSearch, mergeProfessionals, type ClinicaTotalConnectionView, type ClinicaTotalProfessional } from '@/config/clinica-total';
 import { SCHEDULING_LIMITS, newProfessional, type SchedulingProfessional, type SchedulingServiceItem } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -29,7 +29,7 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
 }) {
     const [view, setView] = useState<ClinicaTotalConnectionView>(EMPTY);
     const [apiKey, setApiKey] = useState('');
-    const [busy, setBusy] = useState<'save' | 'test' | 'remove' | 'list' | null>(null);
+    const [busy, setBusy] = useState<'save' | 'test' | 'remove' | 'list' | 'find' | null>(null);
     const [remote, setRemote] = useState<ClinicaTotalProfessional[] | null>(null);
     const [search, setSearch] = useState('');
 
@@ -68,6 +68,22 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
             setRemote(null);
             toast.success('Chave removida. O CRM deixou de ler o Clínica Total.');
         } catch { toast.error('Não foi possível remover agora.'); } finally { setBusy(null); }
+    };
+    // Someone missing from the list: ask the Clínica Total by name and add what it finds.
+    const find = async () => {
+        const text = search.trim();
+        if (text.length < 3) return;
+        setBusy('find');
+        try {
+            const result = await findClinicaTotalProfessionals(text);
+            if (!result.success) { toast.error(result.error); return; }
+            if (!result.value.length) {
+                toast.error(`O Clínica Total não achou nenhum profissional com "${text}". A chave da API pode não ver essa filial: peça ao suporte do Clínica Total para liberar todas as filiais na integração.`);
+                return;
+            }
+            setRemote((current) => mergeProfessionals(current ?? [], result.value));
+            toast.success(`${result.value.length} ${result.value.length === 1 ? 'encontrado' : 'encontrados'}. Escolha na lista ao lado do nome e salve.`);
+        } catch { toast.error('Não foi possível buscar agora.'); } finally { setBusy(null); }
     };
     const load = async () => {
         setBusy('list');
@@ -154,10 +170,16 @@ export function ClinicaTotalConnection({ professionals, services, onProfessional
                         </Button>
                     ) : (
                         <>
-                            <div className="max-w-sm space-y-1">
+                            <div className="max-w-xl space-y-1">
                                 <Label htmlFor="clinica-total-search" className={labelClass}>Procurar no Clínica Total (parte do nome)</Label>
-                                <Input id="clinica-total-search" value={search} maxLength={60} placeholder="Ex.: Polvani" onChange={(event) => setSearch(event.target.value)} />
-                                <p className="text-metadata-ui text-muted-foreground">A lista mostra também quem está inativo no Clínica Total.</p>
+                                <div className="flex flex-wrap gap-2">
+                                    <Input id="clinica-total-search" className="min-w-0 flex-1 basis-48" value={search} maxLength={60} placeholder="Ex.: Polvani" onChange={(event) => setSearch(event.target.value)}
+                                        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void find(); } }} />
+                                    <Button type="button" variant="outline" disabled={busy !== null || search.trim().length < 3} onClick={() => void find()}>
+                                        {busy === 'find' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Buscar no Clínica Total
+                                    </Button>
+                                </div>
+                                <p className="text-metadata-ui text-muted-foreground">As listas abaixo ficam em ordem alfabética e mostram também quem está inativo. Se alguém não aparece, busque pelo nome.</p>
                             </div>
                             {professionals.length > 0 && (
                                 <ul className="grid gap-2 sm:grid-cols-2">

@@ -56,15 +56,26 @@ export interface ClinicaTotalProfessional {
 }
 
 /**
- * Professionals to link: the active ones, then the inactive ones (a person
- * may be inactive in the Clínica Total and still have hours there).
+ * Professionals to link, active and inactive (a person may be inactive in
+ * the Clínica Total and still have hours there), in alphabetical order.
  */
 export function withInactiveProfessionals(active: readonly ClinicaTotalProfessional[], all: readonly ClinicaTotalProfessional[]): ClinicaTotalProfessional[] {
     const codes = new Set(active.map((item) => item.code));
-    return [
+    return sortProfessionals([
         ...active.map((item) => ({ ...item, active: true })),
         ...all.filter((item) => !codes.has(item.code)).map((item) => ({ ...item, active: false })),
-    ];
+    ]);
+}
+
+/** In alphabetical order of name, accents and case ignored. */
+export function sortProfessionals(list: ClinicaTotalProfessional[]): ClinicaTotalProfessional[] {
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
+}
+
+/** Adds people found by a name search to the list to link, without repeating anyone; alphabetical. */
+export function mergeProfessionals(list: readonly ClinicaTotalProfessional[], found: readonly ClinicaTotalProfessional[]): ClinicaTotalProfessional[] {
+    const codes = new Set(list.map((item) => item.code));
+    return sortProfessionals([...list, ...found.filter((item) => !codes.has(item.code))]);
 }
 
 const searchText = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
