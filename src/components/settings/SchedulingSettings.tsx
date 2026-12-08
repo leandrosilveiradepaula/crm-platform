@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import { saveProfessionalProfile } from '@/app/(dashboard)/settings/professional-profile-actions';
@@ -647,6 +648,59 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     );
 }
 
+type PanelTab = 'basics' | 'care' | 'hours' | 'record';
+const PANEL_TABS: { value: PanelTab; label: string; icon: typeof Clock }[] = [
+    { value: 'basics', label: 'Dados', icon: UserRound },
+    { value: 'care', label: 'O que atende', icon: Stethoscope },
+    { value: 'hours', label: 'Horário', icon: Clock },
+    { value: 'record', label: 'Cadastro', icon: Lock },
+];
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** A switch with its title and a one-line help, in a bordered row. */
+function OptionRow({ title, help, children }: { title: string; help: string; children: ReactNode }) {
+    return (
+        <label className="flex items-start gap-3 rounded-[var(--radius-control)] border border-border p-3 ds-type-body text-foreground">
+            {children}
+            <span>{title}<span className="block text-metadata-ui text-muted-foreground">{help}</span></span>
+        </label>
+    );
+}
+
+/** A large checkbox card, easy to tap; highlighted when marked. */
+function CheckCard({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+    return (
+        <Label htmlFor={id} className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-[var(--radius-control)] border px-3 py-2 ds-type-body font-normal text-foreground transition-colors',
+            checked ? 'border-primary bg-primary/10' : 'border-border hover:bg-surface-raised')}>
+            <Checkbox id={id} checked={checked} onCheckedChange={(value) => onChange(value === true)} />
+            {label}
+        </Label>
+    );
+}
+
+/** "De __ a __ anos" written as a sentence. */
+function AgeRange({ id, title, minLabel, maxLabel, min, max, help, onChange }: {
+    id: string; title: string; minLabel: string; maxLabel: string; min: number | null; max: number | null; help: string;
+    onChange: (min: number | null, max: number | null) => void;
+}) {
+    return (
+        <div className="rounded-[var(--radius-control)] border border-border p-3">
+            <div className="flex flex-wrap items-center gap-2 ds-type-body text-foreground">
+                <span>{title}</span>
+                <Label htmlFor={`${id}-min`} className="sr-only">{minLabel}</Label>
+                <Input id={`${id}-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
+                    value={min ?? ''} onChange={(event) => onChange(ageValue(event.target.value), max)} />
+                <span>a</span>
+                <Label htmlFor={`${id}-max`} className="sr-only">{maxLabel}</Label>
+                <Input id={`${id}-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
+                    value={max ?? ''} onChange={(event) => onChange(min, ageValue(event.target.value))} />
+                <span>anos</span>
+            </div>
+            <p className="mt-1 text-metadata-ui text-muted-foreground">{help}</p>
+        </div>
+    );
+}
+
 /** One professional, everything in one panel: who, what, where, for whom, when and the complete record. */
 function ProfessionalPanel({ professional, savedProfessional, settings, unitNames, profile, saving, onChange, onRevert, onRemove, onSave, onClose }: {
     professional: SchedulingProfessional;
@@ -677,153 +731,155 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
         else if (changed) onRevert(snapshot);
         onClose();
     };
+    const [tab, setTab] = useState<PanelTab>('basics');
     const save = async () => {
-        if (!professional.name.trim()) { toast.error('Escreva o nome do profissional.'); return; }
+        if (!professional.name.trim()) { setTab('basics'); toast.error('Escreva o nome do profissional.'); return; }
         if (await onSave(recordChanged ? record : null)) onClose();
+    };
+    const toggle = (list: string[], item: string, on: boolean) => (on ? [...list, item] : list.filter((value) => value !== item));
+    const ageRange = (min: number | null, max: number | null, empty: string) => (min === null && max === null ? empty
+        : min !== null && max !== null ? `${min} a ${max} anos` : min !== null ? `a partir de ${min} anos` : `até ${max} anos`);
+    const summaries: Record<PanelTab, string> = {
+        basics: professional.acceptsNewPatients ? 'Recebe novos' : 'Não recebe novos',
+        care: [
+            plural(professional.serviceIds.filter((item) => settings.services.some((service) => service.id === item)).length, 'serviço', 'serviços'),
+            professional.units.length ? plural(professional.units.length, 'unidade', 'unidades') : 'todas as unidades',
+        ].join(' · '),
+        hours: professional.hours ? weekSummary(professional.hours) : 'Da clínica',
+        record: recordFilled(record) ? 'Preenchido' : 'Vazio',
     };
 
     return (
         <Sheet open onOpenChange={(open) => { if (!open) close(); }}>
             <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-2xl" showCloseButton={false}>
-                <div className="border-b border-border px-5 py-4">
+                <div className="px-5 pt-4">
                     <SheetTitle className="ds-type-section-title text-foreground">{professional.name || 'Novo profissional'}</SheetTitle>
-                    <SheetDescription className="text-metadata-ui text-muted-foreground">Tudo deste profissional em um lugar. Salve no fim.</SheetDescription>
+                    <SheetDescription className="text-metadata-ui text-muted-foreground">
+                        {professional.profession || 'Profissional'} · mude o que precisar nas abas e salve no fim.
+                    </SheetDescription>
                 </div>
-                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="flex flex-col gap-1">
-                            <Label htmlFor={`professional-${id}`} className={labelClass}>Nome</Label>
-                            <Input id={`professional-${id}`} value={professional.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Nome como o contato deve ler" onChange={(event) => onChange({ name: event.target.value })} />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <Label htmlFor={`professional-${id}-profession`} className={labelClass}>Profissão</Label>
-                            <Input id={`professional-${id}-profession`} value={professional.profession} maxLength={SCHEDULING_LIMITS.name} placeholder="Psicóloga" onChange={(event) => onChange({ profession: event.target.value })} />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <Label htmlFor={`professional-${id}-phone`} className={labelClass}>WhatsApp</Label>
-                            <Input id={`professional-${id}-phone`} type="tel" inputMode="tel" value={professional.phone} maxLength={25} placeholder="(11) 98888-7777" aria-describedby={`professional-${id}-phone-help`}
-                                onChange={(event) => onChange({ phone: event.target.value })} />
-                            <p id={`professional-${id}-phone-help`} className="text-metadata-ui text-muted-foreground">Por este número, fala direto com a equipe, sem o assistente.</p>
-                        </div>
-                        <label className="flex items-start gap-2 self-center ds-type-body text-foreground">
-                            <Switch checked={professional.acceptsNewPatients} onCheckedChange={(value) => onChange({ acceptsNewPatients: value })} aria-label={`${label} recebe novos pacientes`} />
-                            <span>Recebe novos pacientes<span className="block text-metadata-ui text-muted-foreground">Desligado: a agenda continua, mas não é oferecido a quem chega.</span></span>
-                        </label>
-                        <label className="flex items-start gap-2 self-center ds-type-body text-foreground">
-                            <Switch checked={professional.attendsInPerson} onCheckedChange={(value) => onChange({ attendsInPerson: value })} aria-label={`${label} atende presencial`} />
-                            <span>Atende presencial<span className="block text-metadata-ui text-muted-foreground">Desligado: só online, nunca oferecido numa unidade.</span></span>
-                        </label>
+                <Tabs value={tab} onValueChange={(value) => setTab(value as PanelTab)} className="min-h-0 flex-1 gap-0">
+                    <div className="border-b border-border px-5 pt-2">
+                        <TabsList variant="line" className="grid w-full grid-cols-4 gap-0 border-b-0">
+                            {PANEL_TABS.map(({ value, label: tabLabel, icon: Icon }) => (
+                                <TabsTrigger key={value} value={value}
+                                    className="flex h-auto flex-col items-center gap-0.5 rounded-none border-b-2 border-transparent px-1 py-2 whitespace-normal data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none">
+                                    <span className="flex items-center gap-1.5"><Icon aria-hidden="true" className="hidden size-4 sm:block" />{tabLabel}</span>
+                                    <span className="hidden max-w-full truncate text-metadata-ui font-normal text-muted-foreground sm:block">{summaries[value]}</span>
+                                </TabsTrigger>
+                            ))}
+                        </TabsList>
                     </div>
+                    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                        <TabsContent value="basics" className="space-y-4">
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`professional-${id}`} className={labelClass}>Nome</Label>
+                                    <Input id={`professional-${id}`} value={professional.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Nome como o contato deve ler" onChange={(event) => onChange({ name: event.target.value })} />
+                                </div>
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`professional-${id}-profession`} className={labelClass}>Profissão</Label>
+                                    <Input id={`professional-${id}-profession`} value={professional.profession} maxLength={SCHEDULING_LIMITS.name} placeholder="Psicóloga" onChange={(event) => onChange({ profession: event.target.value })} />
+                                </div>
+                                <div className="flex flex-col gap-1 sm:col-span-2">
+                                    <Label htmlFor={`professional-${id}-phone`} className={labelClass}>WhatsApp do profissional</Label>
+                                    <Input id={`professional-${id}-phone`} type="tel" inputMode="tel" value={professional.phone} maxLength={25} placeholder="(11) 98888-7777" aria-describedby={`professional-${id}-phone-help`}
+                                        className="sm:max-w-xs" onChange={(event) => onChange({ phone: event.target.value })} />
+                                    <p id={`professional-${id}-phone-help`} className="text-metadata-ui text-muted-foreground">Quando escreve deste número, fala direto com a equipe, sem o assistente.</p>
+                                </div>
+                            </div>
+                            <OptionRow title="Recebe novos pacientes" help="Desligado: a agenda continua, mas não é oferecido a quem está chegando.">
+                                <Switch checked={professional.acceptsNewPatients} onCheckedChange={(value) => onChange({ acceptsNewPatients: value })} aria-label={`${label} recebe novos pacientes`} />
+                            </OptionRow>
+                            <div className="flex flex-col gap-1">
+                                <Label htmlFor={`professional-${id}-notes`} className={labelClass}>Observações para a equipe</Label>
+                                <Textarea id={`professional-${id}-notes`} rows={3} maxLength={PROFESSIONAL_NOTES_MAX} value={professional.notes} placeholder="Ex.: experiência com autismo"
+                                    onChange={(event) => onChange({ notes: event.target.value })} />
+                            </div>
+                        </TabsContent>
 
-                    <fieldset className="space-y-2">
-                        <legend className={labelClass}>Serviços</legend>
-                        {settings.services.length > 0 ? (
-                            <div className="flex flex-wrap gap-x-4 gap-y-2">
-                                {settings.services.map((service) => {
-                                    const fieldId = `professional-${id}-${service.id}`;
-                                    return (
-                                        <span key={service.id} className="flex items-center gap-2">
-                                            <Checkbox id={fieldId} checked={professional.serviceIds.includes(service.id)} onCheckedChange={(value) => onChange({
-                                                serviceIds: value === true ? [...professional.serviceIds, service.id] : professional.serviceIds.filter((item) => item !== service.id),
-                                            })} />
-                                            <Label htmlFor={fieldId} className="text-metadata-ui text-foreground">{service.name || 'Serviço sem nome'}</Label>
-                                        </span>
-                                    );
-                                })}
-                            </div>
-                        ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços em Agenda → Serviços.</p>}
-                    </fieldset>
+                        <TabsContent value="care" className="space-y-5">
+                            <fieldset className="space-y-2">
+                                <legend className="ds-type-body font-semibold text-foreground">Quais serviços faz</legend>
+                                {settings.services.length > 0 ? (
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {settings.services.map((service) => (
+                                            <CheckCard key={service.id} id={`professional-${id}-${service.id}`} label={service.name || 'Serviço sem nome'}
+                                                checked={professional.serviceIds.includes(service.id)}
+                                                onChange={(on) => onChange({ serviceIds: toggle(professional.serviceIds, service.id, on) })} />
+                                        ))}
+                                    </div>
+                                ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços em Agenda → Serviços.</p>}
+                            </fieldset>
 
-                    <fieldset className="space-y-2">
-                        <legend className={labelClass}>Unidades</legend>
-                        {unitNames.length > 0 ? (
-                            <div className="flex flex-wrap gap-x-4 gap-y-2">
-                                {unitNames.map((unit) => {
-                                    const fieldId = `professional-${id}-unit-${unit.replace(/[^a-z0-9]+/gi, '-')}`;
-                                    return (
-                                        <span key={unit} className="flex items-center gap-2">
-                                            <Checkbox id={fieldId} checked={professional.units.includes(unit)} onCheckedChange={(value) => onChange({
-                                                units: value === true ? [...professional.units, unit] : professional.units.filter((item) => item !== unit),
-                                            })} />
-                                            <Label htmlFor={fieldId} className="text-metadata-ui text-foreground">{unit}</Label>
-                                        </span>
-                                    );
-                                })}
-                            </div>
-                        ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agenda → Unidades.</p>}
-                        {unitNames.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
-                    </fieldset>
+                            <fieldset className="space-y-2">
+                                <legend className="ds-type-body font-semibold text-foreground">Em quais unidades</legend>
+                                {unitNames.length > 0 ? (
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {unitNames.map((unit) => (
+                                            <CheckCard key={unit} id={`professional-${id}-unit-${unit.replace(/[^a-z0-9]+/gi, '-')}`} label={unit}
+                                                checked={professional.units.includes(unit)}
+                                                onChange={(on) => onChange({ units: toggle(professional.units, unit, on) })} />
+                                        ))}
+                                    </div>
+                                ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agenda → Unidades.</p>}
+                                {unitNames.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
+                            </fieldset>
 
-                    <div className="grid gap-3 sm:grid-cols-3">
-                        <fieldset className="space-y-1">
-                            <legend className={labelClass}>Idades que atende</legend>
-                            <div className="flex items-center gap-2">
-                                <Label htmlFor={`professional-${id}-age-min`} className="sr-only">Idade mínima</Label>
-                                <Input id={`professional-${id}-age-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
-                                    value={professional.ageMin ?? ''} onChange={(event) => onChange({ ageMin: ageValue(event.target.value) })} />
-                                <span className="text-metadata-ui text-muted-foreground">a</span>
-                                <Label htmlFor={`professional-${id}-age-max`} className="sr-only">Idade máxima</Label>
-                                <Input id={`professional-${id}-age-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
-                                    value={professional.ageMax ?? ''} onChange={(event) => onChange({ ageMax: ageValue(event.target.value) })} />
-                            </div>
-                            <p className="text-metadata-ui text-muted-foreground">Em branco: sem limite.</p>
-                        </fieldset>
-                        <fieldset className="space-y-1">
-                            <legend className={labelClass}>Prefere atender</legend>
-                            <div className="flex items-center gap-2">
-                                <Label htmlFor={`professional-${id}-pref-min`} className="sr-only">Idade preferencial mínima</Label>
-                                <Input id={`professional-${id}-pref-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
-                                    value={professional.preferredAgeMin ?? ''} onChange={(event) => onChange({ preferredAgeMin: ageValue(event.target.value) })} />
-                                <span className="text-metadata-ui text-muted-foreground">a</span>
-                                <Label htmlFor={`professional-${id}-pref-max`} className="sr-only">Idade preferencial máxima</Label>
-                                <Input id={`professional-${id}-pref-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
-                                    value={professional.preferredAgeMax ?? ''} onChange={(event) => onChange({ preferredAgeMax: ageValue(event.target.value) })} />
-                            </div>
-                            <p className="text-metadata-ui text-muted-foreground">Oferecido primeiro; não exclui os outros.</p>
-                        </fieldset>
-                        <div className="flex flex-col gap-1">
-                            <Label htmlFor={`professional-${id}-online`} className={labelClass}>Online a partir de</Label>
-                            <div className="flex items-center gap-2">
-                                <Input id={`professional-${id}-online`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
-                                    value={professional.onlineMinAge ?? ''} onChange={(event) => onChange({ onlineMinAge: ageValue(event.target.value) })} />
-                                <span className="text-metadata-ui text-muted-foreground">anos</span>
-                            </div>
-                            <p className="text-metadata-ui text-muted-foreground">Em branco: não atende online.</p>
-                        </div>
+                            <fieldset className="space-y-2">
+                                <legend className="ds-type-body font-semibold text-foreground">Presencial e online</legend>
+                                <OptionRow title="Atende presencial" help="Desligado: só online, nunca oferecido numa unidade.">
+                                    <Switch checked={professional.attendsInPerson} onCheckedChange={(value) => onChange({ attendsInPerson: value })} aria-label={`${label} atende presencial`} />
+                                </OptionRow>
+                                <div className="rounded-[var(--radius-control)] border border-border p-3">
+                                    <div className="flex flex-wrap items-center gap-2 ds-type-body text-foreground">
+                                        <Label htmlFor={`professional-${id}-online`} className="ds-type-body text-foreground">Atende online a partir de</Label>
+                                        <Input id={`professional-${id}-online`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
+                                            value={professional.onlineMinAge ?? ''} onChange={(event) => onChange({ onlineMinAge: ageValue(event.target.value) })} aria-describedby={`professional-${id}-online-help`} />
+                                        <span>anos</span>
+                                    </div>
+                                    <p id={`professional-${id}-online-help`} className="mt-1 text-metadata-ui text-muted-foreground">Em branco: não atende online.</p>
+                                </div>
+                            </fieldset>
+
+                            <fieldset className="space-y-2">
+                                <legend className="ds-type-body font-semibold text-foreground">Idade dos pacientes</legend>
+                                <AgeRange id={`professional-${id}-age`} title="Atende de" minLabel="Idade mínima" maxLabel="Idade máxima"
+                                    min={professional.ageMin} max={professional.ageMax} help={`Em branco: qualquer idade. Hoje: ${ageRange(professional.ageMin, professional.ageMax, 'qualquer idade')}.`}
+                                    onChange={(ageMin, ageMax) => onChange({ ageMin, ageMax })} />
+                                <AgeRange id={`professional-${id}-pref`} title="Prefere de" minLabel="Idade preferencial mínima" maxLabel="Idade preferencial máxima"
+                                    min={professional.preferredAgeMin} max={professional.preferredAgeMax} help="Quem está nesta faixa recebe este profissional primeiro. Os outros continuam podendo marcar."
+                                    onChange={(preferredAgeMin, preferredAgeMax) => onChange({ preferredAgeMin, preferredAgeMax })} />
+                            </fieldset>
+                        </TabsContent>
+
+                        <TabsContent value="hours" className="space-y-3">
+                            <p className="ds-type-body text-foreground">
+                                {professional.hours ? `Horário próprio: ${weekSummary(professional.hours)}.` : 'Segue o horário da clínica.'}
+                            </p>
+                            {professional.hours ? (
+                                <>
+                                    <WeekHours hours={professional.hours} label={label} onChange={(hours) => onChange({ hours })} />
+                                    <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ hours: null })}>Voltar ao horário da clínica</Button>
+                                </>
+                            ) : (
+                                <Button type="button" variant="outline" size="sm" onClick={() => onChange({ hours: settings.hours.map((day) => [...day]) })}>
+                                    <Clock className="h-4 w-4" /> Usar horário próprio
+                                </Button>
+                            )}
+                            {settings.provider === 'clinica_total' && professional.clinicaTotalId ? (
+                                <p className="text-metadata-ui text-muted-foreground">Enquanto o Clínica Total for a agenda oficial, este horário é copiado de lá todo dia.</p>
+                            ) : null}
+                        </TabsContent>
+
+                        <TabsContent value="record" className="space-y-3">
+                            <p className="flex items-center gap-2 text-metadata-ui text-muted-foreground">
+                                <Lock aria-hidden="true" className="size-4" /> Cadastro completo · só administradores veem.
+                            </p>
+                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} onChange={setRecord} />
+                        </TabsContent>
                     </div>
-
-                    <div className="flex flex-col gap-1">
-                        <Label htmlFor={`professional-${id}-notes`} className={labelClass}>Observações para a equipe</Label>
-                        <Textarea id={`professional-${id}-notes`} rows={2} maxLength={PROFESSIONAL_NOTES_MAX} value={professional.notes} placeholder="Ex.: experiência com autismo"
-                            onChange={(event) => onChange({ notes: event.target.value })} />
-                    </div>
-
-                    <section aria-labelledby={`professional-${id}-hours-title`} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
-                        <h3 id={`professional-${id}-hours-title`} className="ds-type-body font-semibold text-foreground">
-                            Horário semanal <span className="font-normal text-muted-foreground">· {professional.hours ? weekSummary(professional.hours) : 'segue o horário da clínica'}</span>
-                        </h3>
-                        {professional.hours ? (
-                            <>
-                                <WeekHours hours={professional.hours} label={label} onChange={(hours) => onChange({ hours })} />
-                                <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ hours: null })}>Voltar ao horário da clínica</Button>
-                            </>
-                        ) : (
-                            <Button type="button" variant="outline" size="sm" onClick={() => onChange({ hours: settings.hours.map((day) => [...day]) })}>
-                                <Clock className="h-4 w-4" /> Usar horário próprio
-                            </Button>
-                        )}
-                        {settings.provider === 'clinica_total' && professional.clinicaTotalId ? (
-                            <p className="text-metadata-ui text-muted-foreground">Enquanto o Clínica Total for a agenda oficial, este horário é copiado de lá todo dia.</p>
-                        ) : null}
-                    </section>
-
-                    <section aria-labelledby={`professional-${id}-record-title`} className="space-y-3 rounded-[var(--radius-control)] border border-border p-3">
-                        <h3 id={`professional-${id}-record-title`} className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
-                            <Lock aria-hidden="true" className="size-4 text-muted-foreground" /> Cadastro completo <span className="font-normal text-muted-foreground">· só administradores veem</span>
-                        </h3>
-                        <ProfessionalRecordFields professional={professional} profile={profile} record={record} onChange={setRecord} />
-                    </section>
-                </div>
+                </Tabs>
                 <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
                     <Button type="button" variant="ghost" className="text-destructive" onClick={() => { if (window.confirm(`Remover ${label} da agenda?`)) onRemove(); }}>
                         <Trash2 className="h-4 w-4" /> Remover
