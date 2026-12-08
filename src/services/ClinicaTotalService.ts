@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
 import {
     CLINICA_TOTAL_BASE_URL, CLINICA_TOTAL_PAGE_SIZE, CLINICA_TOTAL_WEEKS_AROUND, clinicaTotalAppointments, clinicaTotalDateRange, clinicaTotalFreeWindows, clinicaTotalKeyHint,
-    clinicaTotalProfessionals, clinicaTotalSlotKinds, withInactiveProfessionals, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional, type ClinicaTotalServiceRow,
+    clinicaTotalProfessionals, clinicaTotalSlotKinds, mergeProfessionals, withInactiveProfessionals, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional, type ClinicaTotalServiceRow,
 } from '@/config/clinica-total';
 import type { AgendaAppointment, FreeWindow } from '@/config/agenda';
 import type { SchedulingSettings } from '@/config/scheduling';
@@ -193,7 +193,18 @@ export class ClinicaTotalService {
         return clinicaTotalProfessionals(await ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S', ativo: 'S' }));
     }
 
-    /** Active professionals first, then the inactive ones, to link in Configurações → Agenda. */
+    /**
+     * Professionals whose name has this text (`pessoa?nome=`), active or not:
+     * someone missing from the full list may still be found by name. Patients
+     * are never searched.
+     */
+    static async findByName(organizationId: string, name: string): Promise<ClinicaTotalProfessional[]> {
+        const apiKey = await ClinicaTotalService.key(organizationId);
+        const rows = await ClinicaTotalService.get(apiKey, 'pessoa', { nome: name, pessoa_profissional: 'S', pagina: '1', itens_por_pagina: '50' });
+        return mergeProfessionals([], clinicaTotalProfessionals(rows));
+    }
+
+    /** Active and inactive professionals, to link in Configurações → Agenda. */
     static async professionalsToLink(organizationId: string): Promise<ClinicaTotalProfessional[]> {
         const apiKey = await ClinicaTotalService.key(organizationId);
         const [active, all] = await Promise.all([
