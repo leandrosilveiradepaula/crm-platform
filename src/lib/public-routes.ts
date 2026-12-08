@@ -1,5 +1,7 @@
 export const PUBLIC_PATHS = new Set([
     '/login',
+    // Privacy policy: Meta asks for a public URL to publish the WhatsApp app.
+    '/privacidade',
     '/auth/callback',
     '/api/auth/logout',
     '/api/proposals/sign',
