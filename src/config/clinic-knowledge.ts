@@ -47,3 +47,35 @@ export function legacyAgentKnowledge(
         units: agent.units.filter((unit) => !unitNames.has(key(unit.name))),
     };
 }
+
+/** Something the assistant needs to answer well and is still empty in Configurações → Agenda. */
+export interface ClinicKnowledgeGap { area: 'services' | 'units' | 'professionals'; text: string }
+
+const listNames = (names: string[]) => names.length > 3 ? `${names.slice(0, 3).join(', ')} e mais ${names.length - 3}` : names.join(', ');
+
+/**
+ * What is missing for the assistant to explain the clinic: services without
+ * a description, units without address or hours, and professionals taking
+ * new patients without any service (never offered).
+ */
+export function clinicKnowledgeGaps(scheduling: Pick<SchedulingSettings, 'services' | 'units' | 'professionals'>): ClinicKnowledgeGap[] {
+    const gaps: ClinicKnowledgeGap[] = [];
+    const noDetails = scheduling.services.filter((service) => !service.details?.trim()).map((service) => service.name);
+    if (noDetails.length) {
+        gaps.push({ area: 'services', text: `${noDetails.length === 1 ? '1 serviço sem descrição' : `${noDetails.length} serviços sem descrição`} (${listNames(noDetails)}). Sem ela, o assistente não sabe explicar o que é nem o valor.` });
+    }
+    const inPerson = (scheduling.units ?? []).filter((unit) => unit.modality !== 'online');
+    const noAddress = inPerson.filter((unit) => !unit.address.trim()).map((unit) => unit.name);
+    if (noAddress.length) {
+        gaps.push({ area: 'units', text: `${noAddress.length === 1 ? '1 unidade sem endereço' : `${noAddress.length} unidades sem endereço`} (${listNames(noAddress)}).` });
+    }
+    const noHours = (scheduling.units ?? []).filter((unit) => !unit.hours.trim()).map((unit) => unit.name);
+    if (noHours.length) {
+        gaps.push({ area: 'units', text: `${noHours.length === 1 ? '1 unidade sem horário' : `${noHours.length} unidades sem horário`} (${listNames(noHours)}).` });
+    }
+    const noService = scheduling.professionals.filter((item) => item.acceptsNewPatients !== false && item.serviceIds.length === 0).map((item) => item.name);
+    if (noService.length) {
+        gaps.push({ area: 'professionals', text: `${noService.length === 1 ? '1 profissional sem nenhum serviço' : `${noService.length} profissionais sem nenhum serviço`} (${listNames(noService)}): nunca ${noService.length === 1 ? 'é oferecido' : 'são oferecidos'} aos pacientes.` });
+    }
+    return gaps;
+}

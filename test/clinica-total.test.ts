@@ -54,7 +54,7 @@ describe('Clínica Total: reading the API answers', () => {
     it('free slots become free windows from now on and replace the computed ones', () => {
         const now = Date.parse('2026-12-08T11:30:00.000Z');
         const free = clinicaTotalFreeWindows([row(), row({ codigo_agenda: 5, data_hora_inicio: '2026-12-08T10:00:00.000Z' })], context, now);
-        expect(free).toEqual([{ professionalId: 'ana', professionalName: 'Ana Lima', start: '2026-12-08T13:00:00.000Z', end: '2026-12-08T13:50:00.000Z' }]);
+        expect(free).toEqual([{ professionalId: 'ana', professionalName: 'Ana Lima', start: '2026-12-08T13:00:00.000Z', end: '2026-12-08T13:50:00.000Z', unit: 'Winnicott' }]);
         const settings = sanitizeSchedulingSettings({ provider: 'clinica_total', timeZone: TZ });
         const day: AgendaDay = { date: '2026-12-08', weekday: 2, from: Date.parse('2026-12-08T03:00:00.000Z'), to: Date.parse('2026-12-09T03:00:00.000Z'), open: true, isToday: true };
         const items = agendaItems(settings, day, [], { now, showFree: true, free });

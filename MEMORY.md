@@ -91,3 +91,13 @@ Marcar e desmarcar pelo CRM continuam desligados até o teste com a clínica. A 
 ## 07/12/2026 — respostas prontas trazidas de outro atendimento
 
 As "Perguntas frequentes" do assistente viraram **Respostas prontas** (Configurações → Assistente): título + texto (até 2.500 caracteres, até 80 itens) e a chave "O assistente de IA também usa esta resposta" (`assistant`, padrão ligado). A equipe vê todas no botão Respostas prontas de Conversas; o assistente e a sugestão da recepção usam só as marcadas. Sem migration (campo dentro de `app_settings.service_agent`). Os textos da clínica não ficam no repositório: são carregados por SQL fora dele.
+
+## 08/12/2026 — avaliação geral depois das remodelações do dia
+
+- Agenda: o nome da filial do Clínica Total vira unidade quando bate letra a letra com uma unidade do CRM ("ZONASUL" = "Zona Sul"); outras filiais ("WINNICOTT") não dizem a unidade. Com o filtro de unidade, horários de quem atende em mais de uma unidade sem unidade conhecida aparecem, mas não entram na contagem (`unitUncertain`).
+- Filtro Serviço: o nome vindo do Clínica Total é ligado ao serviço do CRM por palavras (`settingsServiceOf`).
+- Leitura do Clínica Total: até 30 páginas de 1.000 linhas; a tela avisa quando a lista vem cortada (`truncated`).
+- Ligar profissionais mostra também os inativos no Clínica Total e tem busca por parte do nome.
+- Painel da TV: link próprio sem login (`/tv/<token>`), feito em /painel → "Link da TV"; só o hash do token fica em `app_settings.owner_tv_link`.
+- Avisos "falta preencher" em Configurações → Agenda e prontidão do Agente de IA exigem descrição dos serviços e endereço das unidades.
+- Migration `20261221000000_platform_rls_initplan.sql`: políticas antigas com `(select auth.…())` e `is_manager`/`is_admin_or_manager` só para o servidor.

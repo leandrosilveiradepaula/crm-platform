@@ -12,7 +12,9 @@ import { revalidatePath } from 'next/cache';
 export interface AgendaWeek {
     weekStart: string;
     serverNow: string;
-    settings: Pick<SchedulingSettings, 'provider' | 'timeZone' | 'hours' | 'services' | 'professionals'>;
+    settings: Pick<SchedulingSettings, 'provider' | 'timeZone' | 'hours' | 'services' | 'professionals' | 'units'>;
+    /** The external agenda sent more than the CRM reads at once: some times are missing. */
+    truncated: boolean;
     /** Confirmed and cancelled appointments that start inside the week; null when the agenda did not answer. */
     appointments: AgendaAppointment[] | null;
     /** Everyone on the waiting list; null when it did not load. */
@@ -46,7 +48,8 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
     return {
         weekStart,
         serverNow: new Date(now).toISOString(),
-        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals },
+        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units },
+        truncated: 'truncated' in read && read.truncated === true,
         appointments,
         waitlist,
         series,
@@ -60,6 +63,8 @@ export interface AgendaMonth {
     month: string;
     serverNow: string;
     settings: AgendaWeek['settings'];
+    /** The external agenda sent more than the CRM reads at once: some times are missing. */
+    truncated: boolean;
     /** Whole weeks around the month, Monday first. */
     days: AgendaDay[];
     /** Booked and free times per day; null when the agenda did not answer. */
@@ -88,7 +93,8 @@ export async function getAgendaMonth(requested?: string | null): Promise<AgendaM
     return {
         month,
         serverNow: new Date(now).toISOString(),
-        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals },
+        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units },
+        truncated: 'truncated' in read && read.truncated === true,
         days,
         entries: read.appointments ? agendaMonthEntries(settings, days, read.appointments, { now, free: read.free, series }) : null,
         source: read.source,

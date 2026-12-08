@@ -310,10 +310,10 @@ export class SchedulingService {
      */
     static async agendaBetween(organizationId: string, settings: SchedulingSettings, from: string, to: string,
         options: { professionalIds?: string[]; free?: boolean; now?: number } = {}):
-        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total' }> {
+        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total'; truncated?: boolean }> {
         if (settings.provider === 'clinica_total' && await ClinicaTotalService.connected(organizationId)) {
             const read = await ClinicaTotalService.agenda(organizationId, settings, from, to, options);
-            return { appointments: read.appointments, free: options.free ? read.free : null, source: 'clinica_total' };
+            return { appointments: read.appointments, free: options.free ? read.free : null, source: 'clinica_total', truncated: read.truncated };
         }
         return { appointments: await SchedulingService.between(organizationId, from, to, options.professionalIds), free: null, source: 'crm' };
     }

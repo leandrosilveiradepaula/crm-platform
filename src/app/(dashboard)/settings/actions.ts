@@ -115,17 +115,17 @@ export async function getOrgSettings() {
     return await SettingsService.getOrgSettings(organizationId);
 }
 
-export async function saveOrgSettings(settings: any) {
+export async function saveOrgSettings(settings: unknown) {
     const { organizationId } = await requireAuditedAdminAction('organization.save');
     // The logo changes only through saveOrganizationLogo; a form loaded
     // before an upload must not bring the old logo back.
     const current = await SettingsService.getOrgSettings(organizationId);
-    const next = { ...(settings && typeof settings === 'object' ? settings : {}) };
+    const next: Record<string, unknown> = { ...(settings && typeof settings === 'object' && !Array.isArray(settings) ? settings as Record<string, unknown> : {}) };
     delete next.logo_url;
     delete next.logo_tone;
     if (current.logo_url) next.logo_url = current.logo_url;
     if (current.logo_tone) next.logo_tone = current.logo_tone;
-    const result = await SettingsService.saveOrgSettings(organizationId, next);
+    const result = await SettingsService.saveOrgSettings(organizationId, next as unknown as Parameters<typeof SettingsService.saveOrgSettings>[1]);
     if (result.success) revalidatePath('/settings');
     return result;
 }

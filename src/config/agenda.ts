@@ -80,6 +80,8 @@ export type AgendaAppointment = AppointmentView & { leadId: string | null; leadN
 
 export interface FreeWindow {
     professionalId: string; professionalName: string; start: string; end: string;
+    /** Branch where the time is, when the external agenda says it. */
+    unit?: string | null;
     /** Set when the agenda can tell: a one-off hole (only this date) or free every week. */
     kind?: SlotKind;
 }
@@ -187,10 +189,78 @@ export type AgendaShow = 'all' | 'booked' | SlotKind;
 
 const same = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }) === 0;
 
+const SERVICE_STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'para', 'com']);
+const serviceWords = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !SERVICE_STOP_WORDS.has(word));
+
+/**
+ * The service of the settings a name read from an appointment stands for.
+ * The Clínica Total writes names its own way ("PSICOTERAPIA INDIVIDUAL
+ * ADULTO" for "Psicoterapia individual"): the same name; else the service
+ * whose words are all in the name, the one with most words ("Avaliação de
+ * ambientoterapia" wins over "Ambientoterapia"); else the only service that
+ * holds every word of the name. Null when none or several fit.
+ */
+export function settingsServiceOf(services: readonly { name: string }[], name: string): string | null {
+    const exact = services.find((item) => same(item.name, name));
+    if (exact) return exact.name;
+    const words = serviceWords(name);
+    if (!words.length) return null;
+    let best: { name: string; size: number } | null = null;
+    let tie = false;
+    for (const item of services) {
+        const own = serviceWords(item.name);
+        if (!own.length || !own.every((word) => words.includes(word))) continue;
+        if (!best || own.length > best.size) { best = { name: item.name, size: own.length }; tie = false; }
+        else if (own.length === best.size) tie = true;
+    }
+    if (best) return tie ? null : best.name;
+    const holding = services.filter((item) => { const own = serviceWords(item.name); return words.every((word) => own.includes(word)); });
+    return holding.length === 1 ? holding[0].name : null;
+}
+
+/**
+ * Whether the unit of a time is unknown under the unit filter: it has no unit
+ * of its own (the Clínica Total does not say it) and its professional attends
+ * in more than one unit. Such times are shown but counted apart, so the same
+ * free time is not counted as a vacancy in two units.
+ */
+export function unitUncertain(entry: { professionalKey: string; unit?: string | null }, settings: Pick<SchedulingSettings, 'professionals'> & { units?: readonly { name: string }[] }, filters: Pick<AgendaFilters, 'unit'>): boolean {
+    if (!filters.unit || settingsUnitOf(settings, entry.unit)) return false;
+    const professional = settings.professionals.find((item) => item.id === entry.professionalKey);
+    return (professional?.units.length ?? 0) > 1;
+}
+
+/**
+ * Professionals without a link to the external agenda: while the Clínica
+ * Total is the official agenda, their times never show up.
+ */
+export function unlinkedProfessionals(settings: Pick<SchedulingSettings, 'provider' | 'professionals'>): { id: string; name: string }[] {
+    if (settings.provider !== 'clinica_total') return [];
+    return settings.professionals.filter((item) => !item.clinicaTotalId).map((item) => ({ id: item.id, name: item.name }));
+}
+
+const unitKey = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * The unit of the settings a unit name read from a record stands for, by
+ * letters only ("ZONASUL" is "Zona Sul"). Null when it is none of them: the
+ * Clínica Total may name a branch the clinic does not use as a unit.
+ */
+export function settingsUnitOf(settings: Pick<SchedulingSettings, 'professionals'> & { units?: readonly { name: string }[] }, name: string | null | undefined): string | null {
+    const wanted = unitKey(name || '');
+    if (!wanted) return null;
+    for (const unit of [...(settings.units ?? []).map((item) => item.name), ...settings.professionals.flatMap((item) => item.units)]) {
+        if (unitKey(unit) === wanted) return unit;
+    }
+    return null;
+}
+
 /** Units to filter by: those of the professionals, plus any found only on appointments. */
-export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'>, appointments: readonly { unit?: string | null }[]): string[] {
+export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'> & { units?: readonly { name: string }[] }, appointments: readonly { unit?: string | null }[]): string[] {
     const names: string[] = [];
-    for (const name of [...settings.professionals.flatMap((item) => item.units), ...appointments.map((item) => item.unit || '')]) {
+    // Units named only on records count when they are one of the settings ("ZONASUL"); other branch names are left out.
+    for (const name of [...(settings.units ?? []).map((item) => item.name), ...settings.professionals.flatMap((item) => item.units), ...appointments.map((item) => settingsUnitOf(settings, item.unit) ?? '')]) {
         const trimmed = name.trim();
         if (trimmed && !names.some((item) => same(item, trimmed))) names.push(trimmed);
     }
@@ -200,7 +270,7 @@ export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'>,
 /** Services to filter by: those of the settings, plus any found only on appointments (e.g. read from the Clínica Total). */
 export function agendaServices(settings: Pick<SchedulingSettings, 'services'>, appointments: readonly { serviceName: string }[]): string[] {
     const names: string[] = [];
-    for (const name of [...settings.services.map((item) => item.name), ...appointments.map((item) => item.serviceName)]) {
+    for (const name of [...settings.services.map((item) => item.name), ...appointments.map((item) => settingsServiceOf(settings.services, item.serviceName || '') ?? item.serviceName)]) {
         const trimmed = (name || '').trim();
         if (trimmed && !names.some((item) => same(item, trimmed))) names.push(trimmed);
     }
@@ -212,20 +282,24 @@ export function agendaServices(settings: Pick<SchedulingSettings, 'services'>, a
  * matched by its own unit and service (its professional's units when it has
  * no unit); free time by what the professional attends.
  */
-export function matchesAgendaFilters(item: AgendaItem, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
+export function matchesAgendaFilters(item: AgendaItem, settings: FilterSettings, filters: AgendaFilters): boolean {
     return matchesFilterFields(item.kind === 'appointment'
         ? { professionalKey: item.professionalKey, booked: true, unit: item.appointment.unit ?? null, service: item.appointment.serviceName }
-        : { professionalKey: item.professionalKey, booked: false, unit: null, service: null }, settings, filters);
+        : { professionalKey: item.professionalKey, booked: false, unit: item.window.unit ?? null, service: null }, settings, filters);
 }
 
-function matchesFilterFields(entry: { professionalKey: string; booked: boolean; unit: string | null; service: string | null }, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
+type FilterSettings = Pick<SchedulingSettings, 'professionals' | 'services'> & { units?: readonly { name: string }[] };
+
+function matchesFilterFields(entry: { professionalKey: string; booked: boolean; unit: string | null; service: string | null }, settings: FilterSettings, filters: AgendaFilters): boolean {
     if (filters.professional && entry.professionalKey !== filters.professional) return false;
     const professional = settings.professionals.find((item) => item.id === entry.professionalKey);
     if (filters.unit) {
-        if (entry.unit ? !same(entry.unit, filters.unit) : !professional?.units.some((item) => same(item, filters.unit!))) return false;
+        // A unit the clinic does not use (e.g. the main branch name of the Clínica Total) says nothing: the professional's units decide.
+        const unit = settingsUnitOf(settings, entry.unit);
+        if (unit ? !same(unit, filters.unit) : !professional?.units.some((item) => same(item, filters.unit!))) return false;
     }
     if (filters.service) {
-        if (entry.booked) return same(entry.service || '', filters.service);
+        if (entry.booked) return same(settingsServiceOf(settings.services, entry.service || '') ?? (entry.service || ''), filters.service);
         const service = settings.services.find((item) => same(item.name, filters.service!));
         return Boolean(service && professional?.serviceIds.includes(service.id));
     }
@@ -312,13 +386,13 @@ export function agendaMonthEntries(settings: SchedulingSettings, days: readonly 
         for (const item of agendaItems(settings, day, appointments, { now: options.now, showFree: true, free: options.free })) {
             entries.push(item.kind === 'appointment'
                 ? { date: day.date, professionalKey: item.professionalKey, kind: 'booked', unit: item.appointment.unit ?? null, service: item.appointment.serviceName || null }
-                : { date: day.date, professionalKey: item.professionalKey, kind: freeKindOf(item, options.series, settings.timeZone, options.free !== null) ?? 'free', unit: null, service: null });
+                : { date: day.date, professionalKey: item.professionalKey, kind: freeKindOf(item, options.series, settings.timeZone, options.free !== null) ?? 'free', unit: item.window.unit ?? null, service: null });
         }
     }
     return entries;
 }
 
 /** Whether an entry of the month passes the filters (same rules as the day and week). */
-export function matchesMonthEntry(entry: AgendaMonthEntry, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
+export function matchesMonthEntry(entry: AgendaMonthEntry, settings: FilterSettings, filters: AgendaFilters): boolean {
     return matchesFilterFields({ professionalKey: entry.professionalKey, booked: entry.kind === 'booked', unit: entry.unit, service: entry.service }, settings, filters);
 }

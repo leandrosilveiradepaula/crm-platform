@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
 import {
     CLINICA_TOTAL_BASE_URL, CLINICA_TOTAL_PAGE_SIZE, CLINICA_TOTAL_WEEKS_AROUND, clinicaTotalAppointments, clinicaTotalDateRange, clinicaTotalFreeWindows, clinicaTotalKeyHint,
-    clinicaTotalProfessionals, clinicaTotalSlotKinds, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional, type ClinicaTotalServiceRow,
+    clinicaTotalProfessionals, clinicaTotalSlotKinds, withInactiveProfessionals, type ClinicaTotalAgendaRow, type ClinicaTotalConnectionView, type ClinicaTotalHourRow, type ClinicaTotalProfessional, type ClinicaTotalServiceRow,
 } from '@/config/clinica-total';
 import type { AgendaAppointment, FreeWindow } from '@/config/agenda';
 import type { SchedulingSettings } from '@/config/scheduling';
@@ -13,7 +13,8 @@ type Row = {
 };
 const COLUMNS = 'api_key_ciphertext,api_key_hint,last_test_at,last_test_ok,last_test_message';
 const TIMEOUT_MS = 20_000;
-const MAX_PAGES = 10;
+/** Pages read per list (1000 rows each): a month of the clinic with the weeks around passes 10 thousand rows. */
+const MAX_PAGES = 30;
 
 export class ClinicaTotalError extends Error {
     constructor(public readonly status: number | null, message: string) { super(message); }
@@ -156,13 +157,18 @@ export class ClinicaTotalService {
 
     /** Every page of a list (pagina starts at 1). */
     private static async all(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/' | 'servico', params: Record<string, string>): Promise<unknown[]> {
+        return (await ClinicaTotalService.pages(apiKey, path, params)).rows;
+    }
+
+    /** Every page of a list, and whether it stopped at the page limit with more left (the list came cut). */
+    private static async pages(apiKey: string, path: 'agenda' | 'pessoa' | 'profissional_horario/' | 'servico', params: Record<string, string>): Promise<{ rows: unknown[]; truncated: boolean }> {
         const rows: unknown[] = [];
         for (let page = 1; page <= MAX_PAGES; page++) {
             const batch = await ClinicaTotalService.get(apiKey, path, { ...params, pagina: String(page), itens_por_pagina: String(CLINICA_TOTAL_PAGE_SIZE) });
             rows.push(...batch);
-            if (batch.length < CLINICA_TOTAL_PAGE_SIZE) break;
+            if (batch.length < CLINICA_TOTAL_PAGE_SIZE) return { rows, truncated: false };
         }
-        return rows;
+        return { rows, truncated: true };
     }
 
     /** Reads the professionals with the saved key and records the result. */
@@ -187,19 +193,29 @@ export class ClinicaTotalService {
         return clinicaTotalProfessionals(await ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S', ativo: 'S' }));
     }
 
+    /** Active professionals first, then the inactive ones, to link in Configurações → Agenda. */
+    static async professionalsToLink(organizationId: string): Promise<ClinicaTotalProfessional[]> {
+        const apiKey = await ClinicaTotalService.key(organizationId);
+        const [active, all] = await Promise.all([
+            ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S', ativo: 'S' }),
+            ClinicaTotalService.all(apiKey, 'pessoa', { pessoa_profissional: 'S' }),
+        ]);
+        return withInactiveProfessionals(clinicaTotalProfessionals(active), clinicaTotalProfessionals(all));
+    }
+
     /**
      * Appointments and free slots between two instants, in the shape of the
      * CRM agenda. `professionalIds` limits to those CRM professionals (each
      * needs its Clínica Total code); none linked gives an empty day.
      */
     static async agenda(organizationId: string, settings: Pick<SchedulingSettings, 'timeZone' | 'professionals'>, from: string, to: string,
-        options: { professionalIds?: string[]; free?: boolean; now?: number } = {}): Promise<{ appointments: AgendaAppointment[]; free: FreeWindow[] }> {
+        options: { professionalIds?: string[]; free?: boolean; now?: number } = {}): Promise<{ appointments: AgendaAppointment[]; free: FreeWindow[]; truncated: boolean }> {
         const range = clinicaTotalDateRange(from, to, settings.timeZone);
-        if (!range) return { appointments: [], free: [] };
+        if (!range) return { appointments: [], free: [], truncated: false };
         let codes: number[] | null = null;
         if (options.professionalIds) {
             codes = settings.professionals.filter((item) => options.professionalIds!.includes(item.id) && item.clinicaTotalId).map((item) => item.clinicaTotalId!);
-            if (!codes.length) return { appointments: [], free: [] };
+            if (!codes.length) return { appointments: [], free: [], truncated: false };
         }
         const apiKey = await ClinicaTotalService.key(organizationId);
         const filters: Record<string, string> = codes?.length === 1 ? { codigo_profissional: String(codes[0]) } : {};
@@ -208,11 +224,13 @@ export class ClinicaTotalService {
         // With free slots, the booked ones of the weeks around tell a one-off hole from a time free every week.
         const around = CLINICA_TOTAL_WEEKS_AROUND * 7 * 86_400_000;
         const bookedRange = options.free ? clinicaTotalDateRange(new Date(start - around).toISOString(), new Date(end + around).toISOString(), settings.timeZone) ?? range : range;
-        const [hours, booked, open] = await Promise.all([
+        const [hours, bookedRead, openRead] = await Promise.all([
             ClinicaTotalService.all(apiKey, 'profissional_horario/', filters) as Promise<ClinicaTotalHourRow[]>,
-            ClinicaTotalService.all(apiKey, 'agenda', { ...bookedRange, ...filters, agendados: 'S' }) as Promise<ClinicaTotalAgendaRow[]>,
-            options.free ? ClinicaTotalService.all(apiKey, 'agenda', { ...range, ...filters, agendados: 'N' }) as Promise<ClinicaTotalAgendaRow[]> : Promise.resolve([]),
+            ClinicaTotalService.pages(apiKey, 'agenda', { ...bookedRange, ...filters, agendados: 'S' }),
+            options.free ? ClinicaTotalService.pages(apiKey, 'agenda', { ...range, ...filters, agendados: 'N' }) : Promise.resolve({ rows: [], truncated: false }),
         ]);
+        const booked = bookedRead.rows as ClinicaTotalAgendaRow[];
+        const open = openRead.rows as ClinicaTotalAgendaRow[];
         const context = { timeZone: settings.timeZone, hours, professionals: settings.professionals };
         const within = (item: { start: string }) => { const at = Date.parse(item.start); return at >= start && at < end; };
         const keep = (row: ClinicaTotalAgendaRow) => !codes || codes.includes(row.codigo_profissional);
@@ -221,6 +239,7 @@ export class ClinicaTotalService {
         return {
             appointments: all.filter(within),
             free: clinicaTotalSlotKinds(free, all, settings.timeZone),
+            truncated: bookedRead.truncated || openRead.truncated,
         };
     }
 }

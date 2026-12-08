@@ -79,7 +79,7 @@ describe('agent readiness', () => {
         expect(empty.percent).toBeLessThan(50);
         const settings = {
             ...defaultServiceAgentSettings(true), greeting: 'Olá', privacyNotice: 'LGPD', about: 'Clínica',
-            services: [{ name: 'Psicoterapia', details: '' }], units: [{ name: 'Centro', address: '', modality: 'in_person' as const, hours: '' }],
+            services: [{ name: 'Psicoterapia', details: 'Sessões de 50 minutos' }], units: [{ name: 'Centro', address: 'Rua A, 1', modality: 'in_person' as const, hours: '' }],
             faq: [1, 2, 3].map((n) => ({ question: `P${n}`, answer: `R${n}` })), handoffTopics: ['Reembolso'],
         };
         const full = serviceAgentReadiness({ settings, documents: [{ enabled: true }], llmReady: true, llmTested: true, channelConnected: true, agentCanBook: true });

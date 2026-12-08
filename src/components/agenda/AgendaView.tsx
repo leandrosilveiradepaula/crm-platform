@@ -13,7 +13,7 @@ import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
-    matchesAgendaFilters, matchesAgendaShow, professionalKeyOf, shiftAgendaWeek, visibleAgendaDays,
+    matchesAgendaFilters, matchesAgendaShow, professionalKeyOf, shiftAgendaWeek, unitUncertain, unlinkedProfessionals, visibleAgendaDays,
     type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
 import {
@@ -53,11 +53,15 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const kindOf = (item: Extract<AgendaItem, { kind: 'free' }>): SlotKind | undefined => freeKindOf(item, series, settings.timeZone, external);
     const activeDay = shown.find((day) => day.date === pickedDay) ?? shown.find((day) => day.isToday) ?? shown[0] ?? null;
     const scope = view === 'day' ? (activeDay ? byDay.get(activeDay.date) ?? [] : []) : [...byDay.values()].flat();
+    // Under the unit filter, times whose unit is unknown are shown but not counted (they would count in every unit).
+    const uncertainOf = (item: AgendaItem) => unitUncertain({ professionalKey: item.professionalKey, unit: item.kind === 'appointment' ? item.appointment.unit : item.window.unit }, settings, filters);
+    const counted = scope.filter((item) => !uncertainOf(item));
     const counts = {
-        booked: scope.filter((item) => item.kind === 'appointment').length,
-        single_date: scope.filter((item) => item.kind === 'free' && kindOf(item) === 'single_date').length,
-        every_week: scope.filter((item) => item.kind === 'free' && kindOf(item) === 'every_week').length,
+        booked: counted.filter((item) => item.kind === 'appointment').length,
+        single_date: counted.filter((item) => item.kind === 'free' && kindOf(item) === 'single_date').length,
+        every_week: counted.filter((item) => item.kind === 'free' && kindOf(item) === 'every_week').length,
     };
+    const notes = { uncertain: scope.length - counted.length, unlinked: unlinkedProfessionals(settings), truncated: week.truncated };
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
     const entry = (item: AgendaItem, hideProfessional = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
@@ -70,7 +74,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const booked = appointments.filter((item) => item.status === 'confirmed').length;
     const filtersBar = (
         <AgendaFiltersBar professionals={professionals} units={units} services={services} filters={filters} setFilters={setFilters} show={show} setShow={setShow}
-            counts={counts} view={view} toneOf={toneOf} views={[
+            counts={counts} view={view} toneOf={toneOf} notes={notes} views={[
                 { value: 'day', label: VIEW_LABELS.day, Icon: VIEW_ICONS.day, onSelect: () => setView('day') },
                 { value: 'week', label: VIEW_LABELS.week, Icon: VIEW_ICONS.week, onSelect: () => setView('week') },
                 { value: 'month', label: VIEW_LABELS.month, Icon: VIEW_ICONS.month, href: `/agenda?mes=${(activeDay?.date ?? week.weekStart).slice(0, 7)}` },

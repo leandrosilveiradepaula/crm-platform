@@ -56,7 +56,17 @@ export function useAgendaFilters() {
     return { filters, setFilters, show, setShow };
 }
 
-export function AgendaFiltersBar({ professionals, units, services, filters, setFilters, show, setShow, counts, view, views, toneOf }: {
+/** Notes under the filters: what the counts leave out and what the agenda cannot show. */
+export interface AgendaNotes {
+    /** Times of professionals in more than one unit, under the unit filter: shown, not counted. */
+    uncertain: number;
+    /** Professionals without a link to the Clínica Total: their times never show up. */
+    unlinked: { id: string; name: string }[];
+    /** The Clínica Total sent more than the CRM reads at once. */
+    truncated: boolean;
+}
+
+export function AgendaFiltersBar({ professionals, units, services, filters, setFilters, show, setShow, counts, view, views, toneOf, notes }: {
     professionals: AgendaProfessionalOption[]; units: string[]; services: string[];
     filters: AgendaFilters; setFilters: (update: (current: AgendaFilters) => AgendaFilters) => void;
     show: AgendaShow; setShow: (show: AgendaShow) => void;
@@ -64,6 +74,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
     view: AgendaViewMode;
     views: { value: AgendaViewMode; label: string; Icon: (typeof VIEW_ICONS)[AgendaViewMode]; href?: string; onSelect?: () => void }[];
     toneOf: (key: string) => (typeof PROFESSIONAL_TONES)[number];
+    notes?: AgendaNotes;
 }) {
     const filtered = filters.professional !== null || filters.unit !== null || filters.service !== null;
     return (
@@ -118,7 +129,34 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     <span aria-hidden="true" className="size-2.5 rounded-full bg-success" /> {SLOT_KIND_LABELS.every_week} <Count value={counts.every_week} />
                 </ShowChip>
             </div>
+            {notes && <AgendaNoteList notes={notes} unit={filters.unit} />}
         </section>
+    );
+}
+
+function AgendaNoteList({ notes, unit }: { notes: AgendaNotes; unit: string | null }) {
+    const lines: ReactNode[] = [];
+    if (notes.truncated) {
+        lines.push(<span key="truncated" className="text-warning-readable">O Clínica Total mandou mais horários do que o CRM lê de uma vez. Alguns podem faltar: veja por semana ou filtre por profissional.</span>);
+    }
+    if (unit && notes.uncertain > 0) {
+        lines.push(<span key="uncertain">{`${notes.uncertain} ${notes.uncertain === 1 ? 'horário aparece' : 'horários aparecem'} mas não ${notes.uncertain === 1 ? 'entra' : 'entram'} na conta: ${notes.uncertain === 1 ? 'é de profissional' : 'são de profissionais'} que atendem em mais de uma unidade, e o Clínica Total não diz em qual.`}</span>);
+    }
+    if (notes.unlinked.length > 0) {
+        const names = notes.unlinked.map((item) => item.name);
+        const shown = names.length > 4 ? `${names.slice(0, 4).join(', ')} e mais ${names.length - 4}` : names.join(', ');
+        lines.push(
+            <span key="unlinked">
+                {`Sem agenda ligada ao Clínica Total: ${shown}. Os horários ${names.length === 1 ? 'dessa pessoa' : 'dessas pessoas'} não aparecem. `}
+                <Link href="/settings?tab=scheduling&area=professionals" className="font-semibold text-primary underline-offset-2 hover:underline">Ligar profissionais</Link>
+            </span>,
+        );
+    }
+    if (!lines.length) return null;
+    return (
+        <ul role="note" aria-label="Avisos da agenda" className="space-y-1 border-t border-border pt-2 ds-type-label text-muted-foreground">
+            {lines.map((line, index) => <li key={index}>{line}</li>)}
+        </ul>
     );
 }
 

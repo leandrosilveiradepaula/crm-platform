@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowUp, Expand, Minus, Sparkles } from 'lucide-react';
-import { getOwnerDashboard, type OwnerDashboardResult } from '@/app/painel/actions';
+import { getOwnerDashboard, getOwnerDashboardByToken, type OwnerDashboardResult } from '@/app/painel/actions';
+import { OwnerTvLinkButton } from './OwnerTvLinkButton';
 import type { LabeledCount, OwnerDashboard, Trend } from '@/config/owner-dashboard';
 import type { DashboardInsights } from '@/services/OwnerDashboardService';
 
@@ -25,7 +26,7 @@ function dateOf(iso: string, timeZone: string) {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function OwnerDashboardScreen({ initial, dark }: { initial: OwnerDashboardResult; dark: boolean }) {
+export function OwnerDashboardScreen({ initial, dark, token = null }: { initial: OwnerDashboardResult; dark: boolean; token?: string | null }) {
     const [result, setResult] = useState(initial);
     const [screen, setScreen] = useState(0);
     const [failedAt, setFailedAt] = useState<string | null>(null);
@@ -42,7 +43,7 @@ export function OwnerDashboardScreen({ initial, dark }: { initial: OwnerDashboar
 
     const refresh = useCallback(async () => {
         try {
-            const next = await getOwnerDashboard();
+            const next = token ? await getOwnerDashboardByToken(token) : await getOwnerDashboard();
             if (!next.ok && next.reason === 'error') throw new Error('refresh');
             setResult(next);
             setFailedAt(null);
@@ -52,7 +53,7 @@ export function OwnerDashboardScreen({ initial, dark }: { initial: OwnerDashboar
             setFailedAt(new Date().toISOString());
             if (failures.current >= RELOAD_AFTER_FAILURES) window.location.reload();
         }
-    }, []);
+    }, [token]);
 
     useEffect(() => {
         const rotate = window.setInterval(() => setScreen((value) => (value + 1) % 2), ROTATE_MS);
@@ -84,10 +85,10 @@ export function OwnerDashboardScreen({ initial, dark }: { initial: OwnerDashboar
                     <h1 className="ds-type-page-title">Painel da TV</h1>
                     <p className="ds-type-body text-muted-foreground">
                         {result.reason === 'forbidden'
-                            ? 'Só administradores abrem o painel, porque ele compara profissionais e unidades.'
+                            ? (token ? 'Este link da TV foi trocado ou desligado. Peça o link novo a quem administra o CRM.' : 'Só administradores abrem o painel, porque ele compara profissionais e unidades.')
                             : 'Não foi possível carregar os números agora. A página tenta de novo sozinha em 5 minutos.'}
                     </p>
-                    <Link href="/" className="focus-ring inline-block rounded-[var(--radius-control)] ds-type-label font-semibold text-primary hover:underline">Voltar ao CRM</Link>
+                    {!token && <Link href="/" className="focus-ring inline-block rounded-[var(--radius-control)] ds-type-label font-semibold text-primary hover:underline">Voltar ao CRM</Link>}
                 </div>
             </main>
         );
@@ -115,6 +116,7 @@ export function OwnerDashboardScreen({ initial, dark }: { initial: OwnerDashboar
                     {[0, 1].map((index) => (
                         <span key={index} aria-hidden className={`h-[0.6em] w-[2.2em] rounded-full ${index === screen ? 'bg-primary' : 'bg-muted'}`} />
                     ))}
+                    {!fullscreen && !token && <OwnerTvLinkButton />}
                     {!fullscreen && (
                         <button
                             type="button"
