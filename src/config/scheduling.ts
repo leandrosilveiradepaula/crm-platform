@@ -48,12 +48,54 @@ export const SCHEDULING_LIMITS = {
     services: 20, professionals: 60, intervalsPerDay: 6, name: 80,
     minDuration: 15, maxDuration: 240, maxNoticeHours: 168, maxHorizonDays: 60, slots: 40, agentSlots: 12,
 } as const;
-export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
+export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90, 120, 180, 210, 240] as const;
 export const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
 
 /** `details` (for whom, modality, price) is what the assistant tells people about the service. */
-export interface SchedulingServiceItem { id: string; name: string; durationMinutes: number; details?: string }
+export interface SchedulingServiceItem {
+    id: string; name: string; durationMinutes: number; details?: string;
+    /** Group: several patients in the same session, attended by `staffPerSession` professionals. Missing: individual. */
+    format?: ServiceFormat;
+    /** Group only: most patients in one session; null: not set. */
+    capacity?: number | null;
+    /** Group only: professionals attending each session. */
+    staffPerSession?: number;
+    /** Price in reais; null: not set. `pricePeriod` says if it is per session or per month. */
+    price?: number | null;
+    pricePeriod?: ServicePricePeriod;
+    /** Service that must come first (e.g. the evaluation done only by some professionals); null: none. */
+    requiresServiceId?: string | null;
+    /** Group only: weekly sessions (turns), Sunday first; null: the clinic's hours. */
+    sessionHours?: TimeInterval[][] | null;
+}
 export const SERVICE_DETAILS_MAX = 400;
+export const SERVICE_FORMATS = ['individual', 'group'] as const;
+export type ServiceFormat = typeof SERVICE_FORMATS[number];
+export const SERVICE_FORMAT_LABELS: Readonly<Record<ServiceFormat, string>> = Object.freeze({ individual: 'Individual', group: 'Em grupo' });
+export const SERVICE_PRICE_PERIODS = ['session', 'month'] as const;
+export type ServicePricePeriod = typeof SERVICE_PRICE_PERIODS[number];
+export const SERVICE_PRICE_PERIOD_LABELS: Readonly<Record<ServicePricePeriod, string>> = Object.freeze({ session: 'por sessão', month: 'por mês' });
+export const SERVICE_LIMITS = { capacity: 50, staff: 10, price: 100_000 } as const;
+
+/** "R$ 1.800,00" */
+export const formatPrice = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+
+/** What the team and the assistant should know about a service beyond its name, in one line. */
+export function serviceFacts(service: SchedulingServiceItem, services: readonly Pick<SchedulingServiceItem, 'id' | 'name'>[] = []): string {
+    const parts: string[] = [];
+    const minutes = service.durationMinutes;
+    parts.push(minutes >= 180 ? `dura um turno (${minutes} min)` : `${minutes} min`);
+    if (service.format === 'group') {
+        const group = ['em grupo'];
+        if (service.capacity) group.push(`até ${service.capacity} pacientes por sessão`);
+        if (service.staffPerSession) group.push(`${service.staffPerSession} ${service.staffPerSession === 1 ? 'profissional' : 'profissionais'} por sessão`);
+        parts.push(group.join(', '));
+    }
+    if (typeof service.price === 'number') parts.push(`${formatPrice(service.price)} ${SERVICE_PRICE_PERIOD_LABELS[service.pricePeriod ?? 'session']}`);
+    const first = service.requiresServiceId ? services.find((item) => item.id === service.requiresServiceId) : null;
+    if (first) parts.push(`antes, é preciso fazer ${first.name}`);
+    return parts.join('; ');
+}
 
 /** Where the clinic attends. The one list of units: the agenda, the assistant and Respostas prontas read it. */
 export const CLINIC_UNIT_MODALITIES = ['in_person', 'online', 'both'] as const;
@@ -93,6 +135,8 @@ export interface SchedulingProfessional {
     acceptsNewPatients: boolean;
     /** Attends online from this age (years); null: does not attend online. */
     onlineMinAge: number | null;
+    /** Off: attends only online, never at a unit. */
+    attendsInPerson: boolean;
     /** Ages the professional prefers: chosen first among those who match, never a restriction. Null leaves that end open; both null: no preference. */
     preferredAgeMin: number | null;
     preferredAgeMax: number | null;
@@ -108,7 +152,7 @@ export const PROFESSIONAL_MAX_AGE = 120;
 /** A professional just added: takes new patients, no online, no preference. */
 export const newProfessional = (id: string, name: string, serviceIds: string[], clinicaTotalId: number | null = null): SchedulingProfessional => ({
     id, name, serviceIds, phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId,
-    profession: '', acceptsNewPatients: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null,
+    profession: '', acceptsNewPatients: true, attendsInPerson: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null,
 });
 /** The hours a professional attends: their own, or the clinic's. */
 export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'>, professional: Pick<SchedulingProfessional, 'hours'>): TimeInterval[][] =>
@@ -229,8 +273,21 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         if (!id || !label || seen.has(id) || services.length >= SCHEDULING_LIMITS.services) continue;
         seen.add(id);
         const details = typeof row.details === 'string' ? row.details.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, SERVICE_DETAILS_MAX) : '';
-        services.push({ id, name: label, durationMinutes: int(row.durationMinutes, SCHEDULING_LIMITS.minDuration, SCHEDULING_LIMITS.maxDuration, 50), details });
+        const format: ServiceFormat = row.format === 'group' ? 'group' : 'individual';
+        const price = row.price === null || row.price === undefined || row.price === '' ? null : Number(row.price);
+        services.push({
+            id, name: label, durationMinutes: int(row.durationMinutes, SCHEDULING_LIMITS.minDuration, SCHEDULING_LIMITS.maxDuration, 50), details,
+            format,
+            capacity: format === 'group' && row.capacity !== null && row.capacity !== undefined && row.capacity !== '' ? int(row.capacity, 1, SERVICE_LIMITS.capacity, 1) : null,
+            staffPerSession: format === 'group' ? int(row.staffPerSession, 1, SERVICE_LIMITS.staff, 2) : 1,
+            price: price !== null && Number.isFinite(price) && price >= 0 && price <= SERVICE_LIMITS.price ? Math.round(price * 100) / 100 : null,
+            pricePeriod: row.pricePeriod === 'month' ? 'month' : 'session',
+            requiresServiceId: typeof row.requiresServiceId === 'string' && ID.test(row.requiresServiceId) && row.requiresServiceId !== id ? row.requiresServiceId : null,
+            sessionHours: format === 'group' && Array.isArray(row.sessionHours) && row.sessionHours.length === 7 ? row.sessionHours.map(cleanIntervals) : null,
+        });
     }
+    // A required service must exist.
+    for (const service of services) if (service.requiresServiceId && !services.some((item) => item.id === service.requiresServiceId)) service.requiresServiceId = null;
     const serviceIds = new Set(services.map((service) => service.id));
     const professionals: SchedulingProfessional[] = [];
     for (const item of Array.isArray(raw.professionals) ? raw.professionals : []) {
@@ -262,7 +319,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         const notes = typeof row.notes === 'string' ? row.notes.replace(/\r\n?/g, '\n').trim().slice(0, PROFESSIONAL_NOTES_MAX) : '';
         professionals.push({
             id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId,
-            profession, acceptsNewPatients: row.acceptsNewPatients !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
+            profession, acceptsNewPatients: row.acceptsNewPatients !== false, attendsInPerson: row.attendsInPerson !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
             hours: Array.isArray(row.hours) && row.hours.length === 7 ? row.hours.map(cleanIntervals) : null,
         });
     }
@@ -533,7 +590,8 @@ export function availableSlots(settings: SchedulingSettings, query: {
     kind?: SlotKind | null;
 }): Slot[] {
     const service = settings.services.find((item) => item.id === query.serviceId);
-    if (!service) return [];
+    // A group (one session, many patients and professionals) is arranged by the team, not offered as a free slot.
+    if (!service || service.format === 'group') return [];
     const professionals = settings.professionals.filter((item) =>
         item.acceptsNewPatients !== false && item.serviceIds.includes(service.id) && (!query.professionalId || item.id === query.professionalId));
     if (!professionals.length) return [];
@@ -610,7 +668,7 @@ export const AGENT_SCHEDULING_TOOLS = {
 
 /** What the assistant learns about the agenda: services and professionals by id. */
 export function schedulingAgentNote(settings: SchedulingSettings): string {
-    const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${service.durationMinutes} min)`).join('\n');
+    const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${serviceFacts(service, settings.services)})`).join('\n');
     const professionals = settings.professionals.filter((item) => item.serviceIds.length)
         .map((item) => `- ${item.id}: ${item.name} (atende: ${item.serviceIds.map((id) => settings.services.find((service) => service.id === id)?.name).filter(Boolean).join(', ')})`).join('\n');
     return [
@@ -618,6 +676,7 @@ export function schedulingAgentNote(settings: SchedulingSettings): string {
         'Ofereça no máximo três horários por mensagem. Antes de marcar, confirme com o contato o horário e o profissional escolhidos.',
         `Só diga que está agendado depois que ${AGENT_SCHEDULING_TOOLS.book} confirmar. Se a ferramenta falhar, avise o contato e passe para a equipe.`,
         'Remarcações, cancelamentos e casos fora destas opções: colete o pedido e passe para a equipe.',
+        'Serviço em grupo não tem horário livre para marcar: explique como funciona e passe para a equipe. Serviço que pede outro antes: marque primeiro o que vem antes.',
         'Cada horário vem marcado como "vaga só nesta data" (um paciente fixo desmarcou só aquele dia; serve para triagem ou consulta avulsa) ou "livre toda semana" (pode virar horário fixo). Para triagem prefira as vagas só nesta data. Quem quer um horário fixo toda semana: ofereça um horário livre toda semana e diga que a equipe confirma o horário fixo.',
         `Serviços:\n${services}`,
         `Profissionais:\n${professionals}`,
@@ -755,6 +814,9 @@ export function matchingProfessionals(
         if (need.modality === 'online') {
             if (professional.onlineMinAge === null || professional.onlineMinAge === undefined) return false;
             if (typeof need.age === 'number' && need.age < professional.onlineMinAge) return false;
+        } else if (professional.attendsInPerson === false && (need.modality === 'in_person' || need.unit)) {
+            // Only online: never at a unit.
+            return false;
         }
         return true;
     });

@@ -25,7 +25,7 @@ import { EMPTY_PROFESSIONAL_RECORD, type ProfessionalProfile, type ProfessionalR
 import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
 import {
     CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
-    REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, WEEKDAY_LABELS,
+    REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
     newProfessional, reminderTimingLabel, schedulingIssues, type ClinicUnit, type ClinicUnitModality, type SchedulingProfessional, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
@@ -303,13 +303,69 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                         <div className="w-36 space-y-1">
                                             <Label htmlFor={`service-${service.id}-duration`} className={labelClass}>Duração</Label>
                                             <ThemeSelect id={`service-${service.id}-duration`} value={String(service.durationMinutes)} onChange={(event) => setService(service.id, { durationMinutes: Number(event.target.value) })} className="h-10 w-full">
-                                                {[...new Set([...SCHEDULING_DURATIONS, service.durationMinutes])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{`${value} min`}</option>)}
+                                                {[...new Set([...SCHEDULING_DURATIONS, service.durationMinutes])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value >= 180 ? `${value} min (turno)` : `${value} min`}</option>)}
                                             </ThemeSelect>
                                         </div>
                                         <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${service.name || `serviço ${index + 1}`}`} onClick={() => removeService(service.id)}>
                                             <Trash2 className="h-4 w-4" />
                                         </Button>
                                     </div>
+                                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                        <div className="space-y-1">
+                                            <Label htmlFor={`service-${service.id}-format`} className={labelClass}>Formato</Label>
+                                            <ThemeSelect id={`service-${service.id}-format`} className="h-10 w-full" value={service.format ?? 'individual'}
+                                                onChange={(event) => setService(service.id, event.target.value === 'group' ? { format: 'group', staffPerSession: service.staffPerSession && service.staffPerSession > 1 ? service.staffPerSession : 2 } : { format: 'individual', capacity: null, sessionHours: null })}>
+                                                {(['individual', 'group'] as const).map((value) => <option key={value} value={value}>{SERVICE_FORMAT_LABELS[value]}</option>)}
+                                            </ThemeSelect>
+                                        </div>
+                                        <div className="space-y-1">
+                                            <Label htmlFor={`service-${service.id}-price`} className={labelClass}>Valor (R$)</Label>
+                                            <div className="flex gap-2">
+                                                <Input id={`service-${service.id}-price`} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="min-w-0" value={service.price ?? ''}
+                                                    onChange={(event) => setService(service.id, { price: event.target.value === '' ? null : Number(event.target.value) })} />
+                                                <ThemeSelect aria-label={`Valor de ${service.name || 'serviço'} cobrado`} className="h-10 w-32 shrink-0" value={service.pricePeriod ?? 'session'}
+                                                    onChange={(event) => setService(service.id, { pricePeriod: event.target.value === 'month' ? 'month' : 'session' })}>
+                                                    {(['session', 'month'] as const).map((value) => <option key={value} value={value}>{SERVICE_PRICE_PERIOD_LABELS[value]}</option>)}
+                                                </ThemeSelect>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-1 sm:col-span-2">
+                                            <Label htmlFor={`service-${service.id}-requires`} className={labelClass}>Antes, precisa de</Label>
+                                            <ThemeSelect id={`service-${service.id}-requires`} className="h-10 w-full" value={service.requiresServiceId ?? ''}
+                                                onChange={(event) => setService(service.id, { requiresServiceId: event.target.value || null })}>
+                                                <option value="">Nada antes</option>
+                                                {settings.services.filter((item) => item.id !== service.id && item.name.trim()).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                            </ThemeSelect>
+                                        </div>
+                                    </div>
+                                    {service.format === 'group' && (
+                                        <div className="space-y-2 rounded-[var(--radius-control)] border border-border p-2">
+                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                <div className="space-y-1">
+                                                    <Label htmlFor={`service-${service.id}-capacity`} className={labelClass}>Pacientes por sessão (máximo)</Label>
+                                                    <Input id={`service-${service.id}-capacity`} type="number" min={1} max={SERVICE_LIMITS.capacity} inputMode="numeric" value={service.capacity ?? ''}
+                                                        onChange={(event) => setService(service.id, { capacity: event.target.value === '' ? null : Math.max(1, Math.min(SERVICE_LIMITS.capacity, Math.trunc(Number(event.target.value)))) })} />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label htmlFor={`service-${service.id}-staff`} className={labelClass}>Profissionais por sessão</Label>
+                                                    <Input id={`service-${service.id}-staff`} type="number" min={1} max={SERVICE_LIMITS.staff} inputMode="numeric" value={service.staffPerSession ?? 2}
+                                                        onChange={(event) => setService(service.id, { staffPerSession: Math.max(1, Math.min(SERVICE_LIMITS.staff, Math.trunc(Number(event.target.value) || 1))) })} />
+                                                </div>
+                                            </div>
+                                            <details>
+                                                <summary className="cursor-pointer ds-type-label font-medium text-foreground">Turnos das sessões <span className="font-normal text-muted-foreground">· {service.sessionHours ? 'próprios' : 'horário da clínica'}</span></summary>
+                                                {service.sessionHours ? (
+                                                    <>
+                                                        <WeekHours hours={service.sessionHours} label={service.name || 'Serviço'} onChange={(sessionHours) => setService(service.id, { sessionHours })} />
+                                                        <Button type="button" variant="ghost" size="sm" onClick={() => setService(service.id, { sessionHours: null })}>Voltar ao horário da clínica</Button>
+                                                    </>
+                                                ) : (
+                                                    <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setService(service.id, { sessionHours: settings.hours.map((day) => [...day]) })}>Definir turnos</Button>
+                                                )}
+                                            </details>
+                                            <p className="text-metadata-ui text-muted-foreground">Em grupo, o assistente explica como funciona e passa para a equipe combinar a entrada no grupo.</p>
+                                        </div>
+                                    )}
                                     <div className="space-y-1">
                                         <Label htmlFor={`service-${service.id}-details`} className={labelClass}>O que o assistente conta (opcional)</Label>
                                         <Input id={`service-${service.id}-details`} value={service.details ?? ''} maxLength={SERVICE_DETAILS_MAX} placeholder="Para quem é, online ou presencial, valor"
@@ -430,6 +486,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                                 </span>
                                             </span>
                                             {!professional.acceptsNewPatients && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-metadata-ui font-semibold text-muted-foreground">Sem novos pacientes</span>}
+                                            {professional.attendsInPerson === false && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-metadata-ui font-semibold text-muted-foreground">Só online</span>}
                                             <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                                         </button>
                                     </li>
@@ -630,6 +687,10 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                         <label className="flex items-start gap-2 self-center ds-type-body text-foreground">
                             <Switch checked={professional.acceptsNewPatients} onCheckedChange={(value) => onChange({ acceptsNewPatients: value })} aria-label={`${label} recebe novos pacientes`} />
                             <span>Recebe novos pacientes<span className="block text-metadata-ui text-muted-foreground">Desligado: a agenda continua, mas não é oferecido a quem chega.</span></span>
+                        </label>
+                        <label className="flex items-start gap-2 self-center ds-type-body text-foreground">
+                            <Switch checked={professional.attendsInPerson} onCheckedChange={(value) => onChange({ attendsInPerson: value })} aria-label={`${label} atende presencial`} />
+                            <span>Atende presencial<span className="block text-metadata-ui text-muted-foreground">Desligado: só online, nunca oferecido numa unidade.</span></span>
                         </label>
                     </div>
 

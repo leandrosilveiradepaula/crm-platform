@@ -1,4 +1,4 @@
-import type { SchedulingSettings } from './scheduling';
+import { serviceFacts, type SchedulingSettings } from './scheduling';
 import type { ServiceAgentSettings } from './service-agent';
 
 /**
@@ -14,7 +14,11 @@ export function withAgendaKnowledge<T extends Pick<ServiceAgentSettings, 'servic
     scheduling: Pick<SchedulingSettings, 'services' | 'units'> | null | undefined,
 ): T {
     if (!scheduling) return agent;
-    const services = scheduling.services.map((service) => ({ name: service.name, details: service.details ?? '' }));
+    const services = scheduling.services.map((service) => ({
+        name: service.name,
+        details: [service.details, service.format === 'group' || typeof service.price === 'number' || service.requiresServiceId ? serviceFacts(service, scheduling.services) : '']
+            .filter(Boolean).join(' · '),
+    }));
     const serviceNames = new Set(services.map((service) => key(service.name)));
     const units = (scheduling.units ?? []).filter((unit) => !unit.restricted).map((unit) => ({
         name: unit.name, address: unit.address, modality: unit.modality, hours: unit.hours,

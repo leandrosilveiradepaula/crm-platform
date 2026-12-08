@@ -52,7 +52,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
     const professionals = useMemo(() => {
         const list = settings.professionals.map((professional) => ({
             key: professional.id, name: professional.name,
-            about: [professional.profession, professional.acceptsNewPatients === false ? 'não recebe novos pacientes' : '', professional.notes].filter(Boolean).join(' · '),
+            about: [professional.profession, professional.acceptsNewPatients === false ? 'não recebe novos pacientes' : '', professional.attendsInPerson === false ? 'só online' : '', professional.notes].filter(Boolean).join(' · '),
         }));
         for (const item of appointments) {
             const key = professionalKeyOf(item, settings);
