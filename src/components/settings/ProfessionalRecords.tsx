@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { Plus, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -71,8 +73,97 @@ function RecordGroup({ title, children }: { title: string; children: React.React
     );
 }
 
-export function ProfessionalRecordFields({ professional, profile, record, onChange }: {
-    professional: SchedulingProfessional; profile: ProfessionalProfile | null; record: ProfessionalRecord; onChange: (record: ProfessionalRecord) => void;
+/** Names already used by the other professionals, offered as one-tap suggestions. */
+export const recordSuggestions = (profiles: Iterable<ProfessionalProfile> | null | undefined) => {
+    const insurances = new Map<string, string>();
+    const services = new Map<string, string>();
+    for (const profile of profiles ?? []) {
+        for (const item of profile.record.insurances) if (item.trim()) insurances.set(item.trim().toLocaleLowerCase('pt-BR'), item.trim());
+        for (const item of profile.record.services) if (item.trim()) services.set(item.trim().toLocaleLowerCase('pt-BR'), item.trim());
+    }
+    const sorted = (map: Map<string, string>) => [...map.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    return { insurances: sorted(insurances), services: sorted(services) };
+};
+export type RecordSuggestions = ReturnType<typeof recordSuggestions>;
+
+const TAG_MAX_LENGTH = 120;
+const TAG_MAX_ITEMS = 60;
+
+/** A list of names as tags: each one with an X to remove, a field where Enter adds, and suggestions from the other professionals. */
+function TagList({ id, label, placeholder, items, suggestions, onChange }: {
+    id: string; label: string; placeholder: string; items: string[]; suggestions: string[]; onChange: (items: string[]) => void;
+}) {
+    const [draft, setDraft] = useState('');
+    const clean = items.filter((item) => item.trim());
+    const has = (value: string) => clean.some((item) => item.toLocaleLowerCase('pt-BR') === value.toLocaleLowerCase('pt-BR'));
+    const add = (value: string) => {
+        const name = value.replace(/\s+/g, ' ').trim().slice(0, TAG_MAX_LENGTH);
+        setDraft('');
+        if (!name || has(name) || clean.length >= TAG_MAX_ITEMS) return;
+        onChange([...clean, name]);
+    };
+    const remove = (value: string) => onChange(clean.filter((item) => item !== value));
+    const query = draft.trim().toLocaleLowerCase('pt-BR');
+    const offered = suggestions.filter((item) => !has(item) && (!query || item.toLocaleLowerCase('pt-BR').includes(query))).slice(0, 12);
+    return (
+        <div className="flex flex-col gap-2">
+            <Label htmlFor={id} className={labelClass}>{label}</Label>
+            {clean.length > 0 ? (
+                <ul className="flex flex-wrap gap-2" aria-label={`${label}: marcados`}>
+                    {clean.map((item) => (
+                        <li key={item} className="flex items-center gap-1 rounded-full border border-primary bg-primary/10 py-1 pr-1 pl-3 ds-type-body text-foreground">
+                            {item}
+                            <button type="button" onClick={() => remove(item)} aria-label={`Tirar ${item}`}
+                                className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-raised hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                                <X aria-hidden="true" className="size-4" />
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            ) : <p className="text-metadata-ui text-muted-foreground">Nenhum ainda.</p>}
+            <div className="flex gap-2">
+                <Input id={id} value={draft} maxLength={TAG_MAX_LENGTH} placeholder={placeholder}
+                    onChange={(event) => {
+                        // Pasting "A, B, C" still works: each part becomes a tag.
+                        const value = event.target.value;
+                        if (value.includes(',')) {
+                            const parts = value.split(',');
+                            const rest = parts.pop() ?? '';
+                            const names = parts.map((part) => part.replace(/\s+/g, ' ').trim().slice(0, TAG_MAX_LENGTH)).filter(Boolean);
+                            const next = [...clean];
+                            for (const name of names) if (!next.some((item) => item.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR')) && next.length < TAG_MAX_ITEMS) next.push(name);
+                            if (next.length !== clean.length) onChange(next);
+                            setDraft(rest.trimStart());
+                            return;
+                        }
+                        setDraft(value);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter') { event.preventDefault(); add(draft); }
+                        else if (event.key === 'Backspace' && !draft && clean.length) remove(clean[clean.length - 1]);
+                    }} />
+                <Button type="button" variant="outline" onClick={() => add(draft)} disabled={!draft.trim()}>
+                    <Plus className="h-4 w-4" /> Adicionar
+                </Button>
+            </div>
+            {offered.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-metadata-ui text-muted-foreground">Usados por outros:</span>
+                    {offered.map((item) => (
+                        <button key={item} type="button" onClick={() => add(item)}
+                            className="rounded-full border border-dashed border-border px-3 py-1 text-metadata-ui text-foreground hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+                            + {item}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+export function ProfessionalRecordFields({ professional, profile, record, suggestions = { insurances: [], services: [] }, onChange }: {
+    professional: SchedulingProfessional; profile: ProfessionalProfile | null; record: ProfessionalRecord;
+    suggestions?: RecordSuggestions; onChange: (record: ProfessionalRecord) => void;
 }) {
     const set = (patch: Partial<ProfessionalRecord>) => onChange({ ...record, ...patch });
     const setAddress = (patch: Partial<ProfessionalRecord['address']>) => onChange({ ...record, address: { ...record.address, ...patch } });
@@ -115,13 +206,13 @@ export function ProfessionalRecordFields({ professional, profile, record, onChan
                 {text('specialty', 'Especialidade', { maxLength: 120 })}
                 {text('license', 'Registro profissional (CRP, CRM…)', { maxLength: 40 })}
                 {text('since', 'Na clínica desde', { type: 'date' })}
-                <div className="flex flex-col gap-1">
-                    <Label htmlFor={id('insurances')} className={labelClass}>Convênios (separe por vírgula)</Label>
-                    <Input id={id('insurances')} value={record.insurances.join(', ')} onChange={(event) => set({ insurances: event.target.value.split(',').map((item) => item.trim()) })} />
+                <div className="sm:col-span-2">
+                    <TagList id={id('insurances')} label="Convênios" placeholder="Escreva um convênio e aperte Enter" items={record.insurances}
+                        suggestions={suggestions.insurances} onChange={(insurances) => set({ insurances })} />
                 </div>
-                <div className="flex flex-col gap-1 sm:col-span-2">
-                    <Label htmlFor={id('services')} className={labelClass}>Serviços no Clínica Total (separe por vírgula)</Label>
-                    <Input id={id('services')} value={record.services.join(', ')} onChange={(event) => set({ services: event.target.value.split(',').map((item) => item.trim()) })} />
+                <div className="sm:col-span-2">
+                    <TagList id={id('services')} label="Serviços no Clínica Total" placeholder="Escreva um serviço e aperte Enter" items={record.services}
+                        suggestions={suggestions.services} onChange={(services) => set({ services })} />
                 </div>
             </RecordGroup>
             <p className="text-metadata-ui text-muted-foreground">
