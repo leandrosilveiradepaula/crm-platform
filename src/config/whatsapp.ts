@@ -6,7 +6,9 @@
  */
 
 /** Graph API version used for WhatsApp; review when Meta retires it. */
-export const WHATSAPP_GRAPH_VERSION = 'v21.0';
+export const WHATSAPP_GRAPH_VERSION = 'v25.0';
+/** Shown on the connection when Meta delivered a message signed with another app secret. */
+export const WHATSAPP_SIGNATURE_MISMATCH = 'A Meta enviou uma mensagem, mas a Chave secreta do app salva aqui não confere. Copie de novo em Configurações do app → Básico e salve.';
 export const WHATSAPP_WEBHOOK_PATH = '/api/webhooks/whatsapp';
 export const WHATSAPP_LIMITS = { bodyBytes: 512 * 1024, messages: 50, text: 4096, history: 30 } as const;
 /** Free-form replies are allowed for 24 hours after the contact's last message. */

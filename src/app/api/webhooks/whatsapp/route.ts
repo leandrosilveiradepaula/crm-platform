@@ -1,5 +1,5 @@
 import { after, NextResponse } from 'next/server';
-import { WHATSAPP_LIMITS, parseWhatsAppWebhook } from '@/config/whatsapp';
+import { WHATSAPP_LIMITS, WHATSAPP_SIGNATURE_MISMATCH, parseWhatsAppWebhook } from '@/config/whatsapp';
 import { verifyHubSignature } from '@/lib/hub-signature';
 import { ChannelConnectionService } from '@/services/ChannelConnectionService';
 import { WhatsAppService } from '@/services/WhatsAppService';
@@ -44,7 +44,12 @@ export async function POST(request: Request) {
         const connection = await ChannelConnectionService.byExternalId('whatsapp', delivery.phoneNumberId);
         const secrets = connection ? ChannelConnectionService.secrets(connection) : null;
         // Without the number's app secret and a matching signature, nothing is read or written.
-        if (!connection || !secrets?.appSecret || !verifyHubSignature(raw, signature, secrets.appSecret)) continue;
+        if (!connection || !secrets?.appSecret) continue;
+        if (!verifyHubSignature(raw, signature, secrets.appSecret)) {
+            // Shown in Configurações → Canais, so a wrong app secret is not a silent failure.
+            await ChannelConnectionService.recordTest(connection.organization_id, 'whatsapp', { ok: false, message: WHATSAPP_SIGNATURE_MISMATCH });
+            continue;
+        }
         accepted++;
         for (const status of delivery.statuses) await WhatsAppService.applyStatus(connection.organization_id, status);
         for (const inbound of delivery.inbound) {
