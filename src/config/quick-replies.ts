@@ -12,7 +12,7 @@ export interface QuickReply {
     title: string;
     text: string;
     /** Where it comes from, shown in the list. */
-    group: 'Pergunta frequente' | 'Unidade' | 'Convênios' | 'Serviços' | 'Horário';
+    group: 'Resposta pronta' | 'Unidade' | 'Convênios' | 'Serviços' | 'Horário';
 }
 
 const joinList = (items: string[]): string =>
@@ -22,7 +22,7 @@ export function quickRepliesFrom(settings: Pick<ServiceAgentSettings, 'faq' | 'u
     const replies: QuickReply[] = [];
     settings.faq.forEach((item, index) => {
         if (item.question.trim() && item.answer.trim()) {
-            replies.push({ id: `faq-${index}`, title: item.question.trim(), text: item.answer.trim(), group: 'Pergunta frequente' });
+            replies.push({ id: `faq-${index}`, title: item.question.trim(), text: item.answer.trim(), group: 'Resposta pronta' });
         }
     });
     settings.units.forEach((unit, index) => {

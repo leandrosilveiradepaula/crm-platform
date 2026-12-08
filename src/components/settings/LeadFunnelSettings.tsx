@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { runLeadInactivityRule, saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -20,6 +21,8 @@ import {
     DEFAULT_LEAD_RETURN_MONTHS,
     LEAD_FUNNEL_PRESET_DEFINITIONS,
     LEAD_STAGE_LABEL_MAX_LENGTH,
+    LEAD_LOSS_REASON_OTHER,
+    LEAD_REASON_LIMITS,
     sanitizeLeadFunnelSettings,
     type LeadContactModel,
     type LeadFunnelPresetId,
@@ -43,13 +46,18 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     // "Quem pode voltar": '0' = off; absent = default months.
     const [returnMonths, setReturnMonths] = useState<string>(String(initial.returnMonths ?? DEFAULT_LEAD_RETURN_MONTHS));
 
+    // Reason lists, one per line; empty = the model's own list.
+    const [lossText, setLossText] = useState<string>((initial.lossReasons ?? []).filter((item) => item !== LEAD_LOSS_REASON_OTHER).join('\n'));
+    const [endText, setEndText] = useState<string>((initial.endReasons ?? []).filter((item) => item !== LEAD_LOSS_REASON_OTHER).join('\n'));
+
     const definition = LEAD_FUNNEL_PRESET_DEFINITIONS[preset];
+    const lines = (value: string) => value.split('\n').map((item) => item.trim()).filter(Boolean);
     const customized = useMemo(() => sanitizeLeadFunnelSettings({ preset, labels }).labels, [preset, labels]);
 
     const handleSave = async () => {
         setSaving(true);
         try {
-            const result = await saveLeadFunnelSettings({ preset, labels, contactModel, inactivityDays: inactivityDays ? Number(inactivityDays) : null, returnMonths: Number(returnMonths) });
+            const result = await saveLeadFunnelSettings({ preset, labels, contactModel, inactivityDays: inactivityDays ? Number(inactivityDays) : null, returnMonths: Number(returnMonths), lossReasons: lines(lossText), endReasons: lines(endText) });
             if (result.success) {
                 toast.success('Funil de leads atualizado!');
                 router.refresh();
@@ -214,6 +222,30 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                     </p>
                 </div>
             )}
+
+            <Separator className="bg-border/50" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-2">
+                    <Label htmlFor="lead-loss-reasons" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Motivos de {exitLabel}</Label>
+                    <Textarea id="lead-loss-reasons" rows={8} value={lossText} disabled={!canEdit} aria-describedby="lead-loss-reasons-help"
+                        placeholder={definition.lossReasons.filter((item) => item !== LEAD_LOSS_REASON_OTHER).join('\n')}
+                        onChange={(e) => setLossText(e.target.value)} />
+                    <p id="lead-loss-reasons-help" className="text-metadata-ui text-muted-foreground">
+                        Um motivo por linha, até {LEAD_REASON_LIMITS.items}. &quot;{LEAD_LOSS_REASON_OTHER}&quot; entra sempre no fim. Em branco, vale a lista do modelo (em cinza). Para a regra de quem não responde, inclua &quot;Sem resposta&quot;.
+                    </p>
+                </div>
+                {definition.stages.some((stage) => stage.kind === 'closed') && (
+                    <div className="space-y-2">
+                        <Label htmlFor="lead-end-reasons" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Motivos de encerramento</Label>
+                        <Textarea id="lead-end-reasons" rows={8} value={endText} disabled={!canEdit} aria-describedby="lead-end-reasons-help"
+                            placeholder={(definition.endReasons ?? []).filter((item) => item !== LEAD_LOSS_REASON_OTHER).join('\n')}
+                            onChange={(e) => setEndText(e.target.value)} />
+                        <p id="lead-end-reasons-help" className="text-metadata-ui text-muted-foreground">
+                            Pedidos quando o acompanhamento termina. Um por linha; em branco, vale a lista do modelo.
+                        </p>
+                    </div>
+                )}
+            </div>
 
             <div className="flex justify-end pt-2">
                 <Button onClick={handleSave} disabled={saving || !canEdit} size="lg">

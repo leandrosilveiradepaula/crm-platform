@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
 import { quickRepliesFrom } from '../config/quick-replies';
+import { assistantFaq } from '../config/service-agent';
 import {
     CRISIS_WARNING, POLISH_INSTRUCTIONS, RECEPTION_AI_LIMITS, SUMMARY_INSTRUCTIONS, changedFacts, cleanModelText, clinicFactsFrom,
     hasCrisisSigns, receptionTranscript, suggestionInstructions, type TranscriptMessage,
@@ -49,7 +50,7 @@ export class ReceptionAiService {
         const transcript = receptionTranscript(messages);
         if (!transcript) return { ok: false, message: 'Ainda não há mensagens para responder.' };
         const settings = await SettingsService.getServiceAgentSettings(organizationId).catch(() => null);
-        const facts = settings ? clinicFactsFrom(quickRepliesFrom(settings)) : '';
+        const facts = settings ? clinicFactsFrom(quickRepliesFrom({ ...settings, faq: assistantFaq(settings) })) : '';
         const answer = await ServiceAgentLlmService.reply(organizationId, suggestionInstructions(facts), [{ role: 'user', content: `Conversa:\n${transcript}\n\nEscreva a próxima mensagem da recepção.` }]);
         if (!answer.ok) return { ok: false, message: answer.message };
         const text = cleanModelText(answer.text, RECEPTION_AI_LIMITS.replyChars);

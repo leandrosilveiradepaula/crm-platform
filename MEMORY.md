@@ -87,3 +87,7 @@ A coleção Postman da API chegou do suporte. A chave é de produção e **nunca
 O CRM só lê, por GET: agenda, vagas livres, presença e profissionais. Agenda e Minha agenda mostram esses dados sem botões de ação. Para isso, cada profissional é ligado ao código dele no Clínica Total pelo campo `clinicaTotalId`.
 
 Marcar e desmarcar pelo CRM continuam desligados até o teste com a clínica. A API não tem remarcação, gravação de presença nem webhook. Detalhes em `docs/verticals/PSYCHOLOGY_CLINIC.md`.
+
+## 07/12/2026 — respostas prontas trazidas de outro atendimento
+
+As "Perguntas frequentes" do assistente viraram **Respostas prontas** (Configurações → Assistente): título + texto (até 2.500 caracteres, até 80 itens) e a chave "O assistente de IA também usa esta resposta" (`assistant`, padrão ligado). A equipe vê todas no botão Respostas prontas de Conversas; o assistente e a sugestão da recepção usam só as marcadas. Sem migration (campo dentro de `app_settings.service_agent`). Os textos da clínica não ficam no repositório: são carregados por SQL fora dele.

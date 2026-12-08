@@ -39,7 +39,11 @@ export const SERVICE_AGENT_PRICE_POLICY_LABELS: Record<ServiceAgentPricePolicy, 
 
 export interface ServiceAgentService { name: string; details: string }
 export interface ServiceAgentUnit { name: string; address: string; modality: ServiceAgentModality; hours: string }
-export interface ServiceAgentFaq { question: string; answer: string }
+/**
+ * A validated answer: the team finds it in Conversas → Respostas prontas;
+ * when `assistant` is on, the AI assistant answers with it too.
+ */
+export interface ServiceAgentFaq { question: string; answer: string; assistant: boolean }
 
 export interface ServiceAgentSettings {
     assistantName: string;
@@ -63,8 +67,8 @@ export interface ServiceAgentSettings {
 
 export const SERVICE_AGENT_LIMITS = {
     name: 60, short: 120, item: 80, details: 400, address: 200, hours: 200,
-    greeting: 500, privacyNotice: 600, about: 1500, question: 200, answer: 800, teamHours: 300,
-    services: 30, units: 10, insurance: 30, faq: 30, handoffTopics: 20,
+    greeting: 500, privacyNotice: 600, about: 1500, question: 200, answer: 2500, teamHours: 300,
+    services: 30, units: 10, insurance: 30, faq: 80, handoffTopics: 20,
 } as const;
 
 /** Reference documents: only their extracted text is kept. */
@@ -165,12 +169,17 @@ export function sanitizeServiceAgentSettings(value: unknown, healthModeDefault =
             const row = record(item);
             const question = text(row.question, L.question);
             const answer = text(row.answer, L.answer);
-            return question && answer ? { question, answer } : null;
+            return question && answer ? { question, answer, assistant: row.assistant !== false } : null;
         }),
         handoffTopics: Object.prototype.hasOwnProperty.call(raw, 'handoffTopics') ? strings(raw.handoffTopics, L.handoffTopics, L.short) : defaults.handoffTopics,
         healthMode: defaults.healthMode,
         appointmentChanges: sanitizeAppointmentChangeMode(raw.appointmentChanges),
     };
+}
+
+/** The validated answers the assistant uses (the others are only for the team). */
+export function assistantFaq(settings: Pick<ServiceAgentSettings, 'faq'>): ServiceAgentFaq[] {
+    return settings.faq.filter((item) => item.assistant !== false);
 }
 
 /** Rules the organization cannot edit or turn off. */
@@ -219,11 +228,12 @@ export function buildServiceAgentInstructions(
     if (settings.insurance.length) lines.push('', `Convênios aceitos: ${settings.insurance.join(', ')}.`);
     if (settings.teamHours) lines.push('', `Horário da equipe humana: ${settings.teamHours}. Fora dele, avise que a equipe responde no próximo horário.`);
     lines.push('', settings.pricePolicy === 'inform'
-        ? 'Valores: informe apenas os valores descritos nos serviços acima.'
-        : 'Valores: não informe valores; diga que a equipe vai passar essa informação e passe a conversa.');
-    if (settings.faq.length) {
-        lines.push('', 'Perguntas frequentes (respostas validadas pela organização, as mesmas que a equipe usa; quando a pergunta for parecida, responda com o mesmo conteúdo, adaptando só a forma):');
-        for (const item of settings.faq) lines.push(`P: ${item.question}`, `R: ${item.answer}`);
+        ? 'Valores: informe apenas os valores descritos nos serviços e nas respostas validadas abaixo.'
+        : 'Valores: não informe valores, mesmo que apareçam nas respostas abaixo; diga que a equipe vai passar essa informação e passe a conversa.');
+    const answers = assistantFaq(settings);
+    if (answers.length) {
+        lines.push('', 'Respostas validadas pela organização (as mesmas que a equipe usa; quando o assunto for parecido, responda com o mesmo conteúdo, adaptando só a forma e sem copiar trechos para preencher como [data] ou xx):');
+        for (const item of answers) lines.push(`Assunto: ${item.question}`, `Resposta: ${item.answer}`);
     }
     if (settings.handoffTopics.length) {
         lines.push('', 'Passe a conversa para a equipe quando houver:');
@@ -274,7 +284,7 @@ export function serviceAgentReadiness(input: {
         { key: 'about', area: 'knowledge', label: 'Sobre a organização', hint: 'Quem atende, para quem e como.', done: filled(settings.about) },
         { key: 'services', area: 'knowledge', label: 'Serviços', hint: 'O que a organização oferece.', done: settings.services.some((item) => filled(item.name)) },
         { key: 'units', area: 'knowledge', label: 'Unidades e horários', hint: 'Onde e quando o atendimento acontece.', done: settings.units.some((item) => filled(item.name)) },
-        { key: 'faq', area: 'knowledge', label: 'Perguntas frequentes', hint: 'Ao menos 3 respostas validadas.', done: settings.faq.filter((item) => filled(item.question) && filled(item.answer)).length >= 3 },
+        { key: 'faq', area: 'knowledge', label: 'Respostas prontas', hint: 'Ao menos 3 respostas que o assistente usa.', done: assistantFaq(settings).filter((item) => filled(item.question) && filled(item.answer)).length >= 3 },
         { key: 'documents', area: 'knowledge', label: 'Documentos de referência', hint: 'Material que o assistente consulta.', done: input.documents.some((document) => document.enabled) },
         { key: 'handoff', area: 'guidelines', label: 'Quando passar para a equipe', hint: 'Assuntos que vão para uma pessoa.', done: settings.handoffTopics.length > 0 },
         { key: 'llm', area: 'connection', label: 'Conexão com a IA testada', hint: 'Chave salva e teste com sucesso.', done: input.llmReady && input.llmTested },

@@ -25,7 +25,7 @@ describe('Quick replies', () => {
     it('come from the assistant configuration, skipping incomplete items', () => {
         const replies = quickRepliesFrom(settings);
         expect(replies.map((reply) => reply.id)).toEqual(['faq-0', 'unit-0', 'insurance', 'services', 'hours']);
-        expect(replies[0]).toMatchObject({ title: 'Atende convênio?', text: 'Sim, alguns. Veja a lista de convênios.', group: 'Pergunta frequente' });
+        expect(replies[0]).toMatchObject({ title: 'Atende convênio?', text: 'Sim, alguns. Veja a lista de convênios.', group: 'Resposta pronta' });
         expect(replies[1].text).toBe('Centro: Rua A, 100. Seg a sex, 8h às 18h.');
         expect(replies[2].text).toBe('Atendemos Unimed, Bradesco e SulAmérica.');
         expect(replies[3].text).toBe('Nossos serviços:\n• Avaliação inicial: R$ 200, 50 minutos\n• Sessão');
@@ -66,9 +66,32 @@ describe('Quick replies', () => {
         const config = sanitizeServiceAgentSettings({ faq: [{ question: 'Atende convênio?', answer: 'Sim, alguns.' }] });
         const instructions = buildServiceAgentInstructions(config, 'Clínica');
         expect(instructions).toContain('as mesmas que a equipe usa');
-        expect(instructions).toContain('P: Atende convênio?');
-        expect(instructions).toContain('R: Sim, alguns.');
-        expect(read('src/components/settings/ServiceAgentSettings.tsx')).toContain('Perguntas frequentes e respostas prontas');
+        expect(instructions).toContain('Assunto: Atende convênio?');
+        expect(instructions).toContain('Resposta: Sim, alguns.');
+        expect(read('src/components/settings/ServiceAgentSettings.tsx')).toContain('O assistente de IA também usa esta resposta');
+    });
+
+    it('can be only for the team: the assistant leaves those out, the composer keeps them', () => {
+        const config = sanitizeServiceAgentSettings({
+            pricePolicy: 'handoff',
+            faq: [
+                { question: 'Saudação', answer: 'Olá, seja bem-vindo(a)!', assistant: false },
+                { question: 'Endereços', answer: 'Zona Norte: Rua A, 1.' },
+            ],
+        });
+        expect(config.faq.map((item) => item.assistant)).toEqual([false, true]);
+        const instructions = buildServiceAgentInstructions(config, 'Clínica');
+        expect(instructions).not.toContain('Saudação');
+        expect(instructions).toContain('Assunto: Endereços');
+        expect(instructions).toContain('mesmo que apareçam nas respostas abaixo');
+        expect(quickRepliesFrom(config).map((reply) => reply.title)).toEqual(['Saudação', 'Endereços']);
+    });
+
+    it('hold long texts like the ones brought from another inbox', () => {
+        const long = 'a'.repeat(2400);
+        const config = sanitizeServiceAgentSettings({ faq: Array.from({ length: 40 }, (_, i) => ({ question: `Modelo ${i}`, answer: long })) });
+        expect(config.faq).toHaveLength(40);
+        expect(config.faq[0].answer).toHaveLength(2400);
     });
 });
 

@@ -96,6 +96,15 @@ function TagList({ id, label, items, max, length, placeholder, disabled, onChang
     );
 }
 
+const foldText = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Search in Respostas prontas: every word in the title or the text, ignoring accents. */
+function faqMatches(item: { question: string; answer: string }, query: string): boolean {
+    const words = foldText(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const haystack = foldText(`${item.question} ${item.answer}`);
+    return words.every((word) => haystack.includes(word));
+}
+
 /**
  * The virtual assistant's knowledge and behaviour. `stack` (Settings →
  * Assistente) shows every part in one column; `page` (Agente de IA) shows an
@@ -116,6 +125,7 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
     const [saving, setSaving] = useState(false);
     const [documents, setDocuments] = useState<ServiceAgentDocument[]>(initialDocuments);
     const [llm, setLlm] = useState<ServiceAgentLlmView | null>(initialLlm);
+    const [faqQuery, setFaqQuery] = useState('');
     const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) => setSettings((current) => ({ ...current, [key]: value }));
 
     const preview = useMemo(() => buildServiceAgentInstructions(
@@ -281,20 +291,30 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 </fieldset>
             </Section>}
 
-            {show('knowledge') && <Section icon={CircleHelp} region="faq" title="Perguntas frequentes e respostas prontas" description="Respostas que a organização validou. O assistente responde com elas, e a equipe as encontra em Conversas, no botão Respostas prontas, junto com endereços, convênios, serviços e horário cadastrados aqui.">
+            {show('knowledge') && <Section icon={CircleHelp} region="faq" title="Respostas prontas" description="Textos que a organização validou. A equipe os encontra em Conversas, no botão Respostas prontas, junto com endereços, convênios, serviços e horário cadastrados aqui. Marque os que o assistente também pode usar para responder.">
+                {settings.faq.length > 6 && (
+                    <div className="space-y-1">
+                        <Label htmlFor="faq-search">Buscar resposta pronta</Label>
+                        <Input id="faq-search" value={faqQuery} onChange={(event) => setFaqQuery(event.target.value)} placeholder="Título ou trecho do texto" />
+                    </div>
+                )}
                 <ul className="space-y-3">
-                    {settings.faq.map((item, index) => (
+                    {settings.faq.map((item, index) => !faqMatches(item, faqQuery) ? null : (
                         <li key={index} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
                             <div className="flex gap-2">
-                                <Input aria-label={`Pergunta ${index + 1}`} value={item.question} maxLength={L.question} disabled={disabled} placeholder="Pergunta" onChange={(event) => updateRow('faq', index, { question: event.target.value })} />
-                                <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover pergunta ${index + 1}`} onClick={() => removeRow('faq', index)}><Trash2 className="h-4 w-4" /></Button>
+                                <Input aria-label={`Título ou pergunta ${index + 1}`} value={item.question} maxLength={L.question} disabled={disabled} placeholder="Título ou pergunta (ex.: Endereços)" onChange={(event) => updateRow('faq', index, { question: event.target.value })} />
+                                <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover resposta ${index + 1}`} onClick={() => removeRow('faq', index)}><Trash2 className="h-4 w-4" /></Button>
                             </div>
-                            <Textarea aria-label={`Resposta ${index + 1}`} rows={2} value={item.answer} maxLength={L.answer} disabled={disabled} placeholder="Resposta" onChange={(event) => updateRow('faq', index, { answer: event.target.value })} />
+                            <Textarea aria-label={`Texto da resposta ${index + 1}`} rows={item.answer.length > 300 ? 6 : 3} value={item.answer} maxLength={L.answer} disabled={disabled} placeholder="Texto da resposta" onChange={(event) => updateRow('faq', index, { answer: event.target.value })} />
+                            <div className="flex items-center gap-2">
+                                <Switch id={`faq-assistant-${index}`} checked={item.assistant !== false} disabled={disabled} onCheckedChange={(checked) => updateRow('faq', index, { assistant: checked })} />
+                                <Label htmlFor={`faq-assistant-${index}`} className="font-normal">O assistente de IA também usa esta resposta</Label>
+                            </div>
                         </li>
                     ))}
                 </ul>
-                <Button type="button" variant="outline" disabled={disabled || settings.faq.length >= L.faq} onClick={() => set('faq', [...settings.faq, { question: '', answer: '' }])}>
-                    <Plus className="h-4 w-4" /> Adicionar pergunta
+                <Button type="button" variant="outline" disabled={disabled || settings.faq.length >= L.faq} onClick={() => { setFaqQuery(''); set('faq', [...settings.faq, { question: '', answer: '', assistant: true }]); }}>
+                    <Plus className="h-4 w-4" /> Adicionar resposta pronta
                 </Button>
             </Section>}
 
