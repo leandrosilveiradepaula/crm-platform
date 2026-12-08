@@ -51,7 +51,15 @@ export async function POST(request: Request) {
             continue;
         }
         accepted++;
-        for (const status of delivery.statuses) await WhatsAppService.applyStatus(connection.organization_id, status);
+        for (const status of delivery.statuses) {
+            await WhatsAppService.applyStatus(connection.organization_id, status);
+            // A failed delivery shows Meta's reason in Configurações → Canais.
+            if (status.status === 'failed') {
+                await ChannelConnectionService.recordTest(connection.organization_id, 'whatsapp', {
+                    ok: false, message: `A Meta não entregou uma mensagem${status.error ? `: ${status.error}` : ''}.`,
+                });
+            }
+        }
         for (const inbound of delivery.inbound) {
             try {
                 const result = await WhatsAppService.receive(connection.organization_id, inbound);

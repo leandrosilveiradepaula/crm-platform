@@ -39,7 +39,7 @@ export interface WhatsAppInbound {
 
 export interface WhatsAppInboundMedia { kind: 'audio'; id: string; mimeType: string | null }
 
-export interface WhatsAppStatus { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed' }
+export interface WhatsAppStatus { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error?: string | null }
 
 export interface WhatsAppDelivery { phoneNumberId: string; inbound: WhatsAppInbound[]; statuses: WhatsAppStatus[] }
 
@@ -97,6 +97,15 @@ function referralOf(value: unknown): WhatsAppReferral | null {
     };
 }
 
+/** Meta's reason for a failed delivery, e.g. "131030 Recipient phone number not in allowed list". */
+function statusError(errors: unknown): string | null {
+    const first = Array.isArray(errors) ? record(errors[0]) : null;
+    if (!first) return null;
+    const code = typeof first.code === 'number' || typeof first.code === 'string' ? String(first.code).slice(0, 12) : '';
+    const title = clean(first.title, 160) || clean(first.message, 160) || '';
+    return [code, title].filter(Boolean).join(' ') || null;
+}
+
 /** Messages and delivery statuses of one webhook delivery, grouped by business number. */
 export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
     const body = record(payload);
@@ -140,7 +149,7 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
                 const messageId = clean(status.id, 200);
                 const state = status.status;
                 if (messageId && (state === 'sent' || state === 'delivered' || state === 'read' || state === 'failed')) {
-                    delivery.statuses.push({ messageId, status: state });
+                    delivery.statuses.push({ messageId, status: state, ...(state === 'failed' ? { error: statusError(status.errors) } : {}) });
                 }
             }
         }
