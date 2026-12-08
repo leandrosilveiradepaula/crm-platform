@@ -5,7 +5,7 @@
  * the appointments the server loaded for the caller's organization.
  */
 
-import { zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings, type SlotKind } from './scheduling';
+import { professionalHours, zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings, type SlotKind } from './scheduling';
 
 export interface AgendaDay {
     /** Local calendar date, YYYY-MM-DD. */
@@ -49,7 +49,7 @@ export function shiftAgendaWeek(weekStart: string, weeks: number): string {
 }
 
 /** Seven local days from the week start, with their instants and whether the organization opens. */
-export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings, 'timeZone' | 'hours'>, now: number): AgendaDay[] {
+export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings, 'timeZone' | 'hours'> & { professionals?: Pick<SchedulingSettings['professionals'][number], 'hours'>[] }, now: number): AgendaDay[] {
     const parsed = parseAgendaDate(weekStart);
     if (!parsed) return [];
     const today = zonedParts(now, settings.timeZone);
@@ -65,7 +65,7 @@ export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings,
             isToday: key === todayKey,
             from: zonedTimeToUtc(year, month, day, 0, 0, settings.timeZone),
             to: zonedTimeToUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0, settings.timeZone),
-            open: (settings.hours[date.getUTCDay()] || []).length > 0,
+            open: (settings.hours[date.getUTCDay()] || []).length > 0 || (settings.professionals ?? []).some((item) => (item.hours?.[date.getUTCDay()] || []).length > 0),
         };
     });
 }
@@ -110,7 +110,7 @@ export function freeWindows(settings: SchedulingSettings, day: AgendaDay, appoin
             .map((item) => ({ start: Date.parse(item.start), end: Date.parse(item.end) }))
             .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end))
             .sort((a, b) => a.start - b.start);
-        for (const interval of settings.hours[day.weekday] || []) {
+        for (const interval of professionalHours(settings, professional)[day.weekday] || []) {
             // Free time that starts now is offered from the next 5-minute mark.
             let cursor = Math.max(Math.ceil(now / 300_000) * 300_000, zonedTimeToUtc(parsed.year, parsed.month, parsed.day, Number(interval.start.slice(0, 2)), Number(interval.start.slice(3)), settings.timeZone));
             const close = zonedTimeToUtc(parsed.year, parsed.month, parsed.day, Number(interval.end.slice(0, 2)), Number(interval.end.slice(3)), settings.timeZone);

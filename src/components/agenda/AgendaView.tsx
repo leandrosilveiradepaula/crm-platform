@@ -46,10 +46,13 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
 
     // Professionals from the settings, plus any name found only on older records.
     const professionals = useMemo(() => {
-        const list = settings.professionals.map((professional) => ({ key: professional.id, name: professional.name }));
+        const list = settings.professionals.map((professional) => ({
+            key: professional.id, name: professional.name,
+            about: [professional.profession, professional.acceptsNewPatients === false ? 'não recebe novos pacientes' : '', professional.notes].filter(Boolean).join(' · '),
+        }));
         for (const item of appointments) {
             const key = professionalKeyOf(item, settings);
-            if (!list.some((entry) => entry.key === key)) list.push({ key, name: item.professionalName });
+            if (!list.some((entry) => entry.key === key)) list.push({ key, name: item.professionalName, about: '' });
         }
         return list;
     }, [settings, appointments]);
@@ -116,7 +119,7 @@ export function AgendaView({ week }: { week: AgendaWeek }) {
                     {professionals.map((professional) => {
                         const on = !hidden.has(professional.key);
                         return (
-                            <button key={professional.key} type="button" aria-pressed={on} onClick={() => toggle(professional.key)}
+                            <button key={professional.key} type="button" aria-pressed={on} title={professional.about || undefined} onClick={() => toggle(professional.key)}
                                 className={`focus-ring inline-flex items-center gap-2 rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${on ? 'border-border bg-card text-foreground' : 'border-dashed border-border bg-transparent text-muted-foreground line-through'}`}>
                                 <span aria-hidden="true" className={`size-2.5 rounded-full ${toneOf(professional.key).dot}`} />
                                 {professional.name}

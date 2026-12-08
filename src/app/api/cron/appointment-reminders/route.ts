@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
+import { ProfessionalProfileService } from '@/services/ProfessionalProfileService';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,9 @@ export async function GET(request: Request) {
         const staleNotes = await SessionNoteService.discardStale().catch(() => 0);
         // Satisfaction surveys after appointments, and last month's summary of the comments.
         const surveys = await PatientSurveyService.runAll().catch(() => null);
-        return NextResponse.json({ ...reminders, released, staleNotes, weekly, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
+        // The professionals' records follow the Clínica Total while it is the official agenda (read-only there).
+        const professionals = await ProfessionalProfileService.syncAll().catch(() => 0);
+        return NextResponse.json({ ...reminders, released, staleNotes, weekly, professionals, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }
