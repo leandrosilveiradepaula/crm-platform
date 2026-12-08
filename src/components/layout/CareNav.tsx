@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LogOut, Moon, Search, Sun, X } from 'lucide-react';
+import { LogOut, Moon, Search, Sun, UserRound, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
@@ -80,6 +80,11 @@ function UserMenu({ placement }: { placement: 'rail' | 'drawer' }) {
                     {role && <span className="block truncate ds-type-label font-normal text-muted-foreground">{role}</span>}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                {profile?.role !== 'therapist' && (
+                    <DropdownMenuItem asChild>
+                        <Link href="/settings?tab=profile"><UserRound className="size-4" aria-hidden="true" /> Meu perfil</Link>
+                    </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={handleLogout}>
                     <LogOut className="size-4" aria-hidden="true" /> Sair do sistema
                 </DropdownMenuItem>

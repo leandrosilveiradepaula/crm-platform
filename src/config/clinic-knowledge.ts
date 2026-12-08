@@ -1,0 +1,45 @@
+import type { SchedulingSettings } from './scheduling';
+import type { ServiceAgentSettings } from './service-agent';
+
+/**
+ * Services and units are kept in one place, Configurações → Agenda. The
+ * assistant, Fluxos and Respostas prontas read them through this merge; what
+ * was saved in the assistant before (service_agent) still counts when the
+ * agenda has nothing with the same name.
+ */
+const key = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+
+export function withAgendaKnowledge<T extends Pick<ServiceAgentSettings, 'services' | 'units'>>(
+    agent: T,
+    scheduling: Pick<SchedulingSettings, 'services' | 'units'> | null | undefined,
+): T {
+    if (!scheduling) return agent;
+    const services = scheduling.services.map((service) => ({ name: service.name, details: service.details ?? '' }));
+    const serviceNames = new Set(services.map((service) => key(service.name)));
+    const units = (scheduling.units ?? []).filter((unit) => !unit.restricted).map((unit) => ({
+        name: unit.name, address: unit.address, modality: unit.modality, hours: unit.hours,
+    }));
+    const unitNames = new Set((scheduling.units ?? []).map((unit) => key(unit.name)));
+    return {
+        ...agent,
+        services: [...services, ...agent.services.filter((service) => !serviceNames.has(key(service.name)))],
+        units: [...units, ...agent.units.filter((unit) => !unitNames.has(key(unit.name)))],
+    };
+}
+
+/**
+ * What an older assistant configuration had and the agenda does not: shown
+ * once in the agenda editor so nothing is lost when it is saved there.
+ */
+export function legacyAgentKnowledge(
+    agent: Pick<ServiceAgentSettings, 'services' | 'units'> | null | undefined,
+    scheduling: Pick<SchedulingSettings, 'services' | 'units'>,
+) {
+    if (!agent) return { services: [], units: [] };
+    const serviceNames = new Set(scheduling.services.map((service) => key(service.name)));
+    const unitNames = new Set(scheduling.units.map((unit) => key(unit.name)));
+    return {
+        services: agent.services.filter((service) => !serviceNames.has(key(service.name))),
+        units: agent.units.filter((unit) => !unitNames.has(key(unit.name))),
+    };
+}

@@ -244,7 +244,7 @@ function StepPanel({ flow, step, context, disabled, onChange, onKindChange, onRe
             )}
             {step.kind === 'service' && (
                 <p className="ds-type-label text-muted-foreground">
-                    Serviços: {context.services.length ? context.services.join(', ') : 'nenhum cadastrado'}. A lista fica em Agente de IA → Base de conhecimento.
+                    Serviços: {context.services.length ? context.services.join(', ') : 'nenhum cadastrado'}. A lista fica em Configurações → Agenda → Serviços.
                 </p>
             )}
             {step.kind === 'form' && (
@@ -278,7 +278,7 @@ function StepPanel({ flow, step, context, disabled, onChange, onKindChange, onRe
                             ))}
                         </ul>
                     ) : <p className="ds-type-label text-muted-foreground">Nenhum profissional cadastrado.</p>}
-                    <Button asChild variant="outline" size="sm"><Link href="/settings?tab=scheduling"><Settings2 /> Editar profissionais</Link></Button>
+                    <Button asChild variant="outline" size="sm"><Link href="/settings?tab=scheduling&area=professionals"><Settings2 /> Editar profissionais</Link></Button>
                 </div>
             )}
 

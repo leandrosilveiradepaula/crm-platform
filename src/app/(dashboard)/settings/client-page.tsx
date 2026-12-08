@@ -13,14 +13,10 @@ import { AuditLogTab } from '@/components/settings/AuditLogTab';
 import { VocabularySettings } from '@/components/settings/VocabularySettings';
 import { LeadFunnelSettings } from '@/components/settings/LeadFunnelSettings';
 import type { StoredLeadFunnelSettings } from '@/config/lead-funnel';
-import { ServiceAgentSettings } from '@/components/settings/ServiceAgentSettings';
-import type { ServiceAgentDocument, ServiceAgentSettings as ServiceAgentSettingsValue } from '@/config/service-agent';
-import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
+import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
 import { ChannelSettings } from '@/components/settings/ChannelSettings';
 import { SchedulingSettings } from '@/components/settings/SchedulingSettings';
-import { PaymentSettings } from '@/components/settings/PaymentSettings';
 import { PatientSurveySettings } from '@/components/settings/PatientSurveySettings';
-import { SessionNotesSettings } from '@/components/settings/SessionNotesSettings';
 import { InboxSlaSettings } from '@/components/settings/InboxSlaSettings';
 import { WorkspaceAppearanceSettings } from '@/components/settings/WorkspaceAppearanceSettings';
 import { DEFAULT_WORKSPACE, type Workspace } from '@/config/workspace';
@@ -35,7 +31,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { Bot, Settings, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle, CalendarClock, Smile } from 'lucide-react';
+import { UserRound, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle, CalendarClock, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from 'next-themes';
 import { saveOrgSettings } from '@/app/(dashboard)/settings/actions';
@@ -362,10 +358,12 @@ function GeneralSettings({ initial, care = false }: { initial: OrgSettings; care
     );
 }
 
-const SETTINGS_TABS = ['general', 'branding', 'vocabulary', 'profile', 'pipeline', 'assistant', 'channels', 'scheduling', 'survey', 'users', 'security', 'audit'];
+/** "profile" (your own data) is opened from the account menu, not from this list. */
+const SETTINGS_TABS = ['general', 'branding', 'vocabulary', 'profile', 'pipeline', 'channels', 'scheduling', 'survey', 'users', 'security', 'audit'];
 
-export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialServiceAgent, initialAgentDocuments, initialAgentLlm, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialWorkspace = DEFAULT_WORKSPACE }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialServiceAgent: ServiceAgentSettingsValue; initialAgentDocuments: ServiceAgentDocument[]; initialAgentLlm: ServiceAgentLlmView | null; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null; initialWorkspace?: Workspace }) {
+export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialArea = null, initialWorkspace = DEFAULT_WORKSPACE, legacyKnowledge = null }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null; initialArea?: string | null; initialWorkspace?: Workspace; legacyKnowledge?: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null }) {
     const { can } = usePermissions();
+    const care = initialWorkspace.layout === 'care';
 
     return (
         <div className="space-y-6 pb-10 animate-in fade-in duration-500">
@@ -385,14 +383,13 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsTrigger value="vocabulary">
                         <BookText className="h-4 w-4" /> Vocabulário
                     </TabsTrigger>
-                    <TabsTrigger value="profile">
-                        <Settings className="h-4 w-4" /> Perfil
-                    </TabsTrigger>
+                    {!care && (
+                        <TabsTrigger value="profile">
+                            <UserRound className="h-4 w-4" /> Perfil
+                        </TabsTrigger>
+                    )}
                     <TabsTrigger value="pipeline">
-                        <Kanban className="h-4 w-4" /> Funil
-                    </TabsTrigger>
-                    <TabsTrigger value="assistant">
-                        <Bot className="h-4 w-4" /> Assistente
+                        <Kanban className="h-4 w-4" /> {care ? 'Jornada' : 'Funil'}
                     </TabsTrigger>
                     <TabsTrigger value="channels">
                         <MessageCircle className="h-4 w-4" /> Canais
@@ -422,12 +419,9 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
                     <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} />{/* Sales deal stages; the care layout has no sales pipeline. */}{initialWorkspace.layout !== 'care' && <PipelineSettings />}</TabsContent>
-                    <TabsContent value="assistant" className="mt-0 outline-none"><ServiceAgentSettings initial={initialServiceAgent} initialDocuments={initialAgentDocuments} initialLlm={initialAgentLlm} organizationName={initialOrgSettings.name} /></TabsContent>
-                    <TabsContent value="channels" className="mt-0 outline-none"><div className="space-y-6"><ChannelSettings initialWhatsApp={initialWhatsApp} canManage={can('integrations:manage')} /><InboxSlaSettings initial={initialSla} canManage={can('settings:manage_organization')} /></div></TabsContent>
+                    <TabsContent value="channels" className="mt-0 outline-none"><ChannelSettings initialWhatsApp={initialWhatsApp} canManage={can('integrations:manage')}><InboxSlaSettings initial={initialSla} canManage={can('settings:manage_organization')} /></ChannelSettings></TabsContent>
                     <TabsContent value="scheduling" className="mt-0 space-y-6 outline-none">
-                        <SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} units={initialServiceAgent.units.map((unit) => unit.name)} />
-                        <PaymentSettings canManage={can('settings:manage_organization')} />
-                        <SessionNotesSettings canManage={can('settings:manage_organization')} />
+                        <SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} legacy={legacyKnowledge} initialArea={initialArea} />
                     </TabsContent>
                     {initialWorkspace.layout === 'care' && <TabsContent value="survey" className="mt-0 outline-none"><PatientSurveySettings canManage={can('settings:manage_organization')} /></TabsContent>}
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>

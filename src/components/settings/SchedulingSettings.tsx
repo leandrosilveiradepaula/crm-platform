@@ -1,40 +1,67 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
-import { BellRing, CalendarClock, Clock, Loader2, Lock, Plus, Save, Send, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+    BellRing, Building2, CalendarClock, ChevronRight, Clock, Info, Loader2, Lock, Mic, Plus, RefreshCw, Save, Search, Send, Stethoscope, Trash2, UserRound, Wallet,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
-import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
-import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
-import { ProfessionalRecords } from '@/components/settings/ProfessionalRecords';
 import { Textarea } from '@/components/ui/textarea';
+import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
+import { saveProfessionalProfile } from '@/app/(dashboard)/settings/professional-profile-actions';
+import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
+import { ProfessionalRecordFields, recordFilled, useProfessionalProfiles } from '@/components/settings/ProfessionalRecords';
+import { PaymentSettings } from '@/components/settings/PaymentSettings';
+import { SessionNotesSettings } from '@/components/settings/SessionNotesSettings';
+import { cn } from '@/lib/utils';
+import { CARE_FLOW_REMINDER_HOURS } from '@/config/care-flows';
+import { EMPTY_PROFESSIONAL_RECORD, type ProfessionalProfile, type ProfessionalRecord } from '@/config/professional-profile';
+import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
 import {
-    DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX, REMINDER_HOURS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, WEEKDAY_LABELS,
-    newProfessional, schedulingIssues, type SchedulingSettings as Settings,
+    CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
+    REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, WEEKDAY_LABELS,
+    newProfessional, reminderTimingLabel, schedulingIssues, type ClinicUnit, type ClinicUnitModality, type SchedulingProfessional, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 const ageValue = (value: string) => (value === '' ? null : Math.max(0, Math.min(PROFESSIONAL_MAX_AGE, Math.trunc(Number(value)))));
 const newId = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+const fold = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** Monday first, as people read a week; settings keep Sunday at index 0. */
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 /** "Seg, Ter, Qui" for the days with hours, or "sem horários". */
 const weekSummary = (hours: Settings['hours']) => WEEK_ORDER.filter((day) => hours[day]?.length).map((day) => WEEKDAY_LABELS[day].slice(0, 3)).join(', ') || 'sem horários';
 
 const PROVIDER_HELP: Record<Settings['provider'], string> = {
-    crm: 'A agenda do próprio CRM é a oficial. Recepção, assistente e profissionais marcam e acompanham tudo aqui, com os horários das regras abaixo.',
-    clinica_total: 'O Clínica Total continua sendo a agenda oficial. Com a chave salva abaixo, o CRM mostra a agenda de lá; marcar e desmarcar continuam no Clínica Total e os pedidos ficam com a recepção.',
-    simulated: 'Horários gerados pelas regras abaixo, para testar o atendimento. Só agenda em conversas simuladas e nada vai para a agenda oficial.',
+    crm: 'A agenda do próprio CRM é a oficial. Recepção, assistente e profissionais marcam e acompanham tudo aqui.',
+    clinica_total: 'O Clínica Total continua sendo a agenda oficial. Com a chave salva abaixo, o CRM mostra a agenda de lá; marcar e desmarcar continuam no Clínica Total.',
+    simulated: 'Horários gerados pelas regras desta tela, para testar o atendimento. Só agenda em conversas simuladas.',
     none: 'Ninguém agenda pelo CRM. O assistente coleta o pedido e passa para a equipe.',
 };
 /** Official agendas first, then the test one and off. */
 const PROVIDER_ORDER: Settings['provider'][] = ['crm', 'clinica_total', 'simulated', 'none'];
 const PROVIDER_BADGE: Partial<Record<Settings['provider'], string>> = { clinica_total: 'Só leitura' };
+
+/** Parts of Configurações → Agenda, each on its own page. */
+export const SCHEDULING_AREAS = ['official', 'services', 'units', 'professionals', 'hours', 'reminder', 'payment', 'audio'] as const;
+export type SchedulingArea = typeof SCHEDULING_AREAS[number];
+const AREA_LABELS: Record<SchedulingArea, string> = {
+    official: 'Agenda oficial', services: 'Serviços', units: 'Unidades', professionals: 'Profissionais',
+    hours: 'Horários', reminder: 'Lembrete', payment: 'Pagamento', audio: 'Anotações por áudio',
+};
+const AREA_ICONS: Record<SchedulingArea, typeof Clock> = {
+    official: CalendarClock, services: Stethoscope, units: Building2, professionals: UserRound,
+    hours: Clock, reminder: BellRing, payment: Wallet, audio: Mic,
+};
+/** Parts saved with the "Salvar agenda" button; Pagamento and Áudio have their own. */
+const AGENDA_AREAS = new Set<SchedulingArea>(['official', 'services', 'units', 'professionals', 'hours', 'reminder']);
+export const isSchedulingArea = (value: unknown): value is SchedulingArea => typeof value === 'string' && (SCHEDULING_AREAS as readonly string[]).includes(value);
 
 function Block({ id, icon: Icon, title, description, children }: { id: string; icon: typeof Clock; title: string; description: string; children: ReactNode }) {
     return (
@@ -90,15 +117,48 @@ function WeekHours({ hours, onChange, label = '' }: { hours: Week; onChange: (ne
     );
 }
 
-export function SchedulingSettings({ initial, canManage, units = [] }: { initial: Settings | null; canManage: boolean; units?: string[] }) {
-    const [settings, setSettings] = useState<Settings>(initial ?? DEFAULT_SCHEDULING_SETTINGS);
+/** What an older assistant configuration had and the agenda did not: brought in once, saved with the agenda. */
+function withLegacy(settings: Settings, legacy: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null | undefined): Settings {
+    if (!legacy || (!legacy.services.length && !legacy.units.length)) return settings;
+    const services = [...settings.services];
+    for (const service of legacy.services) {
+        if (services.length >= SCHEDULING_LIMITS.services) break;
+        services.push({ id: newId('s'), name: service.name, durationMinutes: 50, details: service.details });
+    }
+    const units = [...settings.units];
+    for (const unit of legacy.units) {
+        if (units.length >= CLINIC_UNIT_LIMITS.units) break;
+        units.push({ name: unit.name, address: unit.address, modality: unit.modality, hours: unit.hours, restricted: false, rule: '' });
+    }
+    return { ...settings, services, units };
+}
+
+export function SchedulingSettings({ initial, canManage, legacy = null, initialArea = null }: {
+    initial: Settings | null; canManage: boolean;
+    /** Services and units still saved only in the assistant (before they moved here). */
+    legacy?: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null;
+    initialArea?: string | null;
+}) {
+    const start = initial ?? DEFAULT_SCHEDULING_SETTINGS;
+    const [saved, setSaved] = useState<Settings>(start);
+    const [settings, setSettings] = useState<Settings>(() => withLegacy(start, legacy));
+    const broughtIn = (legacy?.services.length ?? 0) + (legacy?.units.length ?? 0);
+    const [area, setAreaState] = useState<SchedulingArea>(isSchedulingArea(initialArea) ? initialArea : 'official');
     const [saving, setSaving] = useState(false);
     const [running, setRunning] = useState(false);
-    const [saved, setSaved] = useState(initial ?? DEFAULT_SCHEDULING_SETTINGS);
+    const [query, setQuery] = useState('');
+    const [openId, setOpenId] = useState<string | null>(null);
     const issues = useMemo(() => schedulingIssues(settings), [settings]);
-    // Units of Agente de IA plus any already saved on a professional, so none disappears from the screen.
-    const allUnits = useMemo(() => [...new Set([...units, ...settings.professionals.flatMap((item) => item.units), ...settings.restrictedUnits.map((item) => item.name)])].filter(Boolean), [units, settings.professionals, settings.restrictedUnits]);
+    const dirty = useMemo(() => JSON.stringify(settings) !== JSON.stringify(saved), [settings, saved]);
+    const records = useProfessionalProfiles(saved.professionals, saved.provider === 'clinica_total');
     const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
+
+    useEffect(() => {
+        if (!dirty) return;
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [dirty]);
 
     if (!canManage) {
         return (
@@ -108,27 +168,60 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
         );
     }
 
+    const setArea = (next: SchedulingArea) => {
+        setAreaState(next);
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'scheduling');
+        url.searchParams.set('area', next);
+        window.history.replaceState(null, '', url.toString());
+    };
     const setService = (id: string, patch: Partial<Settings['services'][number]>) =>
         update({ services: settings.services.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
     const removeService = (id: string) => update({
         services: settings.services.filter((item) => item.id !== id),
         professionals: settings.professionals.map((item) => ({ ...item, serviceIds: item.serviceIds.filter((serviceId) => serviceId !== id) })),
     });
-    const setProfessional = (id: string, patch: Partial<Settings['professionals'][number]>) =>
-        update({ professionals: settings.professionals.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
-    const save = async () => {
-        if (settings.services.some((item) => !item.name.trim()) || settings.professionals.some((item) => !item.name.trim())) {
-            toast.error('Dê um nome a cada serviço e profissional, ou remova a linha.');
-            return;
+    const setProfessional = (id: string, patch: Partial<SchedulingProfessional>) =>
+        setSettings((current) => ({ ...current, professionals: current.professionals.map((item) => (item.id === id ? { ...item, ...patch } : item)) }));
+    const setUnit = (index: number, patch: Partial<ClinicUnit>) => setSettings((current) => {
+        const before = current.units[index];
+        const units = current.units.map((item, position) => (position === index ? { ...item, ...patch } : item));
+        // A new name follows the unit on every professional who attends there.
+        const renamed = patch.name !== undefined && before && before.name !== patch.name;
+        const professionals = renamed
+            ? current.professionals.map((item) => ({ ...item, units: item.units.map((unit) => (unit === before.name ? patch.name! : unit)) }))
+            : current.professionals;
+        return { ...current, units, professionals };
+    });
+    const removeUnit = (index: number) => setSettings((current) => {
+        const name = current.units[index]?.name;
+        return {
+            ...current,
+            units: current.units.filter((_, position) => position !== index),
+            professionals: current.professionals.map((item) => ({ ...item, units: item.units.filter((unit) => unit !== name) })),
+        };
+    });
+
+    const save = async (): Promise<Settings | null> => {
+        if (settings.services.some((item) => !item.name.trim()) || settings.professionals.some((item) => !item.name.trim()) || settings.units.some((item) => !item.name.trim())) {
+            toast.error('Dê um nome a cada serviço, unidade e profissional, ou remova a linha.');
+            return null;
         }
         setSaving(true);
-        const result = await saveSchedulingSettings(settings);
-        setSaving(false);
-        if (!result.success) { toast.error(result.error); return; }
-        setSettings(result.value);
-        setSaved(result.value);
-        toast.success('Agenda salva.');
+        try {
+            const result = await saveSchedulingSettings(settings);
+            if (!result.success) { toast.error(result.error); return null; }
+            setSettings(result.value);
+            setSaved(result.value);
+            return result.value;
+        } catch {
+            toast.error('Não foi possível salvar agora.');
+            return null;
+        } finally {
+            setSaving(false);
+        }
     };
+    const saveAgenda = async () => { if (await save()) toast.success('Agenda salva.'); };
     const setReminder = (patch: Partial<Settings['reminder']>) => update({ reminder: { ...settings.reminder, ...patch } });
     const runReminders = async () => {
         setRunning(true);
@@ -141,320 +234,525 @@ export function SchedulingSettings({ initial, canManage, units = [] }: { initial
         else toast.success(`${sent} lembrete(s) enviado(s).`);
     };
 
+    const unitNames = settings.units.map((unit) => unit.name).filter(Boolean);
+    const searched = fold(query.trim());
+    const visibleProfessionals = settings.professionals.filter((item) => !searched || fold(`${item.name} ${item.profession}`).includes(searched));
+    const opened = settings.professionals.find((item) => item.id === openId) ?? null;
+    const reminderOptions = [...new Set([...CARE_FLOW_REMINDER_HOURS, settings.reminder.hoursBefore])];
+
     return (
-        <div className="space-y-6" data-qa-region="scheduling-settings">
-            <div>
-                <h3 className="ds-type-section-title text-foreground">Agenda</h3>
-                <p className="text-metadata-ui text-muted-foreground">
-                    Escolha qual é a agenda oficial. No dia da troca do Clínica Total para a agenda do CRM, basta marcar Agenda do CRM e salvar.
-                </p>
-            </div>
-
-            <Block id="scheduling-provider" icon={CalendarClock} title="Agenda oficial" description="Onde os horários são consultados e marcados.">
-                <div role="radiogroup" aria-labelledby="scheduling-provider-title" className="grid gap-2 sm:grid-cols-2">
-                    {PROVIDER_ORDER.filter((provider) => SCHEDULING_PROVIDERS.includes(provider)).map((provider) => (
-                        <label key={provider} className={`flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border p-3 ${settings.provider === provider ? 'border-primary bg-primary/5' : 'border-border'}`}>
-                            <input type="radio" name="scheduling-provider" value={provider} checked={settings.provider === provider} onChange={() => update({ provider })} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" />
-                            <span className="min-w-0">
-                                <span className="flex flex-wrap items-center gap-2 ds-type-body font-medium text-foreground">
-                                    {SCHEDULING_PROVIDER_LABELS[provider]}
-                                    {PROVIDER_BADGE[provider] && <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-metadata-ui font-semibold text-warning-readable">{PROVIDER_BADGE[provider]}</span>}
-                                </span>
-                                <span className="block text-metadata-ui text-muted-foreground">{PROVIDER_HELP[provider]}</span>
-                            </span>
-                        </label>
-                    ))}
-                </div>
-                {settings.provider === 'clinica_total' && (
-                    <ClinicaTotalConnection professionals={settings.professionals} services={settings.services} onProfessionalsChange={(professionals) => update({ professionals })} />
-                )}
-            </Block>
-
-            <Block id="scheduling-services" icon={Stethoscope} title="Serviços" description="O que pode ser agendado e quanto tempo ocupa na agenda.">
-                {settings.services.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum serviço ainda. Exemplo: Avaliação inicial, 50 minutos.</p>}
-                <ul className="space-y-2">
-                    {settings.services.map((service, index) => (
-                        <li key={service.id} className="flex flex-wrap items-end gap-2">
-                            <div className="min-w-0 flex-1 basis-48 space-y-1">
-                                <Label htmlFor={`service-${service.id}`} className={labelClass}>{`Serviço ${index + 1}`}</Label>
-                                <Input id={`service-${service.id}`} value={service.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Avaliação inicial" onChange={(event) => setService(service.id, { name: event.target.value })} />
-                            </div>
-                            <div className="w-36 space-y-1">
-                                <Label htmlFor={`service-${service.id}-duration`} className={labelClass}>Duração</Label>
-                                <ThemeSelect id={`service-${service.id}-duration`} value={String(service.durationMinutes)} onChange={(event) => setService(service.id, { durationMinutes: Number(event.target.value) })} className="h-10 w-full">
-                                    {[...new Set([...SCHEDULING_DURATIONS, service.durationMinutes])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{`${value} min`}</option>)}
-                                </ThemeSelect>
-                            </div>
-                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${service.name || `serviço ${index + 1}`}`} onClick={() => removeService(service.id)}>
-                                <Trash2 className="h-4 w-4" />
-                            </Button>
-                        </li>
-                    ))}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]" data-qa-region="scheduling-settings">
+            <nav aria-label="Partes da agenda" className="min-w-0 lg:sticky lg:top-2 lg:self-start">
+                <ul className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+                    {SCHEDULING_AREAS.map((item) => {
+                        const Icon = AREA_ICONS[item];
+                        return (
+                            <li key={item} className="shrink-0">
+                                <button type="button" aria-current={area === item ? 'page' : undefined} onClick={() => setArea(item)}
+                                    className={cn('focus-ring flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-left ds-type-body transition-colors',
+                                        area === item ? 'bg-primary/10 font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+                                    <Icon aria-hidden="true" className={cn('size-4 shrink-0', area === item && 'text-primary')} />{AREA_LABELS[item]}
+                                </button>
+                            </li>
+                        );
+                    })}
                 </ul>
-                <Button type="button" variant="outline" size="sm" disabled={settings.services.length >= SCHEDULING_LIMITS.services}
-                    onClick={() => update({ services: [...settings.services, { id: newId('s'), name: '', durationMinutes: 50 }] })}>
-                    <Plus className="h-4 w-4" /> Adicionar serviço
-                </Button>
-            </Block>
+            </nav>
 
-            <Block id="scheduling-professionals" icon={UserRound} title="Profissionais" description="Quem atende, quais serviços faz, em que unidades e para que idades: isso escolhe o profissional da triagem. Pelo WhatsApp cadastrado, o profissional fala direto com a equipe, sem o assistente. Todos seguem os horários abaixo.">
-                {settings.professionals.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum profissional ainda.</p>}
-                <ul className="space-y-3">
-                    {settings.professionals.map((professional, index) => (
-                        <li key={professional.id} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
-                            <div className="flex items-end gap-2">
-                                <div className="min-w-0 flex-1 space-y-1">
-                                    <Label htmlFor={`professional-${professional.id}`} className={labelClass}>{`Profissional ${index + 1}`}</Label>
-                                    <Input id={`professional-${professional.id}`} value={professional.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Nome como o contato deve ler" onChange={(event) => setProfessional(professional.id, { name: event.target.value })} />
-                                </div>
-                                <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${professional.name || `profissional ${index + 1}`}`}
-                                    onClick={() => update({ professionals: settings.professionals.filter((item) => item.id !== professional.id) })}>
-                                    <Trash2 className="h-4 w-4" />
-                                </Button>
-                            </div>
-                            {settings.services.length > 0 ? (
-                                <fieldset className="flex flex-wrap gap-x-4 gap-y-2">
-                                    <legend className="sr-only">{`Serviços de ${professional.name || `profissional ${index + 1}`}`}</legend>
-                                    {settings.services.map((service) => {
-                                        const id = `professional-${professional.id}-${service.id}`;
-                                        const checked = professional.serviceIds.includes(service.id);
-                                        return (
-                                            <span key={service.id} className="flex items-center gap-2">
-                                                <Checkbox id={id} checked={checked} onCheckedChange={(value) => setProfessional(professional.id, {
-                                                    serviceIds: value === true ? [...professional.serviceIds, service.id] : professional.serviceIds.filter((item) => item !== service.id),
-                                                })} />
-                                                <Label htmlFor={id} className="text-metadata-ui text-foreground">{service.name || 'Serviço sem nome'}</Label>
-                                            </span>
-                                        );
-                                    })}
-                                </fieldset>
-                            ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços para ligar ao profissional.</p>}
-                            <div className="grid gap-3 sm:grid-cols-[auto_auto_minmax(0,1fr)]">
-                                <div className="flex flex-col gap-1">
-                                    <Label htmlFor={`professional-${professional.id}-phone`} className={labelClass}>WhatsApp</Label>
-                                    <Input id={`professional-${professional.id}-phone`} type="tel" inputMode="tel" className="sm:w-44" value={professional.phone} maxLength={25} placeholder="(11) 98888-7777"
-                                        onChange={(event) => setProfessional(professional.id, { phone: event.target.value })} />
-                                </div>
-                                <fieldset className="space-y-1">
-                                    <legend className={labelClass}>Idades que atende</legend>
-                                    <div className="flex items-center gap-2">
-                                        <Label htmlFor={`professional-${professional.id}-age-min`} className="sr-only">Idade mínima</Label>
-                                        <Input id={`professional-${professional.id}-age-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
-                                            value={professional.ageMin ?? ''} onChange={(event) => setProfessional(professional.id, { ageMin: event.target.value === '' ? null : Math.max(0, Math.min(PROFESSIONAL_MAX_AGE, Math.trunc(Number(event.target.value)))) })} />
-                                        <span className="text-metadata-ui text-muted-foreground">a</span>
-                                        <Label htmlFor={`professional-${professional.id}-age-max`} className="sr-only">Idade máxima</Label>
-                                        <Input id={`professional-${professional.id}-age-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
-                                            value={professional.ageMax ?? ''} onChange={(event) => setProfessional(professional.id, { ageMax: event.target.value === '' ? null : Math.max(0, Math.min(PROFESSIONAL_MAX_AGE, Math.trunc(Number(event.target.value)))) })} />
-                                        <span className="text-metadata-ui text-muted-foreground">anos</span>
-                                    </div>
-                                    <p className="text-metadata-ui text-muted-foreground">Em branco: sem limite.</p>
-                                </fieldset>
-                                <fieldset className="space-y-1">
-                                    <legend className={labelClass}>Unidades</legend>
-                                    {allUnits.length > 0 ? (
-                                        <div className="flex flex-wrap gap-x-4 gap-y-2">
-                                            {allUnits.map((unit) => {
-                                                const id = `professional-${professional.id}-unit-${unit.replace(/[^a-z0-9]+/gi, '-')}`;
-                                                return (
-                                                    <span key={unit} className="flex items-center gap-2">
-                                                        <Checkbox id={id} checked={professional.units.includes(unit)} onCheckedChange={(value) => setProfessional(professional.id, {
-                                                            units: value === true ? [...professional.units, unit] : professional.units.filter((item) => item !== unit),
-                                                        })} />
-                                                        <Label htmlFor={id} className="text-metadata-ui text-foreground">{unit}</Label>
-                                                    </span>
-                                                );
-                                            })}
-                                        </div>
-                                    ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agente de IA → Base de conhecimento.</p>}
-                                    {allUnits.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
-                                </fieldset>
-                            </div>
-                            <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4">
-                                <div className="flex flex-col gap-1">
-                                    <Label htmlFor={`professional-${professional.id}-profession`} className={labelClass}>Profissão</Label>
-                                    <Input id={`professional-${professional.id}-profession`} value={professional.profession} maxLength={SCHEDULING_LIMITS.name} placeholder="Psicóloga"
-                                        onChange={(event) => setProfessional(professional.id, { profession: event.target.value })} />
-                                </div>
-                                <div className="flex flex-col gap-1">
-                                    <Label htmlFor={`professional-${professional.id}-online`} className={labelClass}>Online a partir de</Label>
-                                    <div className="flex items-center gap-2">
-                                        <Input id={`professional-${professional.id}-online`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
-                                            value={professional.onlineMinAge ?? ''} onChange={(event) => setProfessional(professional.id, { onlineMinAge: ageValue(event.target.value) })} />
-                                        <span className="text-metadata-ui text-muted-foreground">anos</span>
-                                    </div>
-                                    <p className="text-metadata-ui text-muted-foreground">Em branco: não atende online.</p>
-                                </div>
-                                <fieldset className="space-y-1">
-                                    <legend className={labelClass}>Público preferencial</legend>
-                                    <div className="flex items-center gap-2">
-                                        <Label htmlFor={`professional-${professional.id}-pref-min`} className="sr-only">Idade preferencial mínima</Label>
-                                        <Input id={`professional-${professional.id}-pref-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
-                                            value={professional.preferredAgeMin ?? ''} onChange={(event) => setProfessional(professional.id, { preferredAgeMin: ageValue(event.target.value) })} />
-                                        <span className="text-metadata-ui text-muted-foreground">a</span>
-                                        <Label htmlFor={`professional-${professional.id}-pref-max`} className="sr-only">Idade preferencial máxima</Label>
-                                        <Input id={`professional-${professional.id}-pref-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
-                                            value={professional.preferredAgeMax ?? ''} onChange={(event) => setProfessional(professional.id, { preferredAgeMax: ageValue(event.target.value) })} />
-                                    </div>
-                                    <p className="text-metadata-ui text-muted-foreground">Oferecido primeiro; não exclui os outros.</p>
-                                </fieldset>
-                                <label className="flex items-start gap-2 ds-type-label font-medium text-foreground">
-                                    <Switch checked={professional.acceptsNewPatients} onCheckedChange={(value) => setProfessional(professional.id, { acceptsNewPatients: value })}
-                                        aria-label={`${professional.name || 'Profissional'} recebe novos pacientes`} />
-                                    <span>Recebe novos pacientes<span className="block text-metadata-ui font-normal text-muted-foreground">Desligado: a agenda continua, mas não é oferecido a quem chega.</span></span>
+            <div className="min-w-0 space-y-6">
+                {broughtIn > 0 && dirty && (
+                    <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info bg-info-subtle p-3 ds-type-body text-foreground">
+                        <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                        Serviços e unidades agora ficam só aqui. Trouxemos {broughtIn === 1 ? '1 item' : `${broughtIn} itens`} que estavam no Agente de IA: confira e salve a agenda.
+                    </p>
+                )}
+
+                <div hidden={area !== 'official'}>
+                    <Block id="scheduling-provider" icon={CalendarClock} title="Agenda oficial" description="Onde os horários são consultados e marcados. No dia da troca do Clínica Total para a agenda do CRM, basta marcar Agenda do CRM e salvar.">
+                        <div role="radiogroup" aria-labelledby="scheduling-provider-title" className="grid gap-2 sm:grid-cols-2">
+                            {PROVIDER_ORDER.filter((provider) => SCHEDULING_PROVIDERS.includes(provider)).map((provider) => (
+                                <label key={provider} className={`flex cursor-pointer items-start gap-3 rounded-[var(--radius-control)] border p-3 ${settings.provider === provider ? 'border-primary bg-primary/5' : 'border-border'}`}>
+                                    <input type="radio" name="scheduling-provider" value={provider} checked={settings.provider === provider} onChange={() => update({ provider })} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" />
+                                    <span className="min-w-0">
+                                        <span className="flex flex-wrap items-center gap-2 ds-type-body font-medium text-foreground">
+                                            {SCHEDULING_PROVIDER_LABELS[provider]}
+                                            {PROVIDER_BADGE[provider] && <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-metadata-ui font-semibold text-warning-readable">{PROVIDER_BADGE[provider]}</span>}
+                                        </span>
+                                        <span className="block text-metadata-ui text-muted-foreground">{PROVIDER_HELP[provider]}</span>
+                                    </span>
                                 </label>
-                                <div className="flex flex-col gap-1 sm:col-span-2 lg:col-span-4">
-                                    <Label htmlFor={`professional-${professional.id}-notes`} className={labelClass}>Observações para a equipe</Label>
-                                    <Textarea id={`professional-${professional.id}-notes`} rows={2} maxLength={PROFESSIONAL_NOTES_MAX} value={professional.notes} placeholder="Ex.: experiência com autismo"
-                                        onChange={(event) => setProfessional(professional.id, { notes: event.target.value })} />
-                                </div>
-                                <details className="rounded-[var(--radius-control)] border border-border sm:col-span-2 lg:col-span-4">
-                                    <summary className="cursor-pointer px-3 py-2 ds-type-label font-medium text-foreground">
-                                        Horário semanal <span className="font-normal text-muted-foreground">· {professional.hours ? weekSummary(professional.hours) : 'segue o horário da clínica'}</span>
-                                    </summary>
-                                    <div className="space-y-2 border-t border-border px-3 pb-3">
-                                        {professional.hours ? (
-                                            <>
-                                                <WeekHours hours={professional.hours} label={professional.name || 'Profissional'} onChange={(hours) => setProfessional(professional.id, { hours })} />
-                                                <Button type="button" variant="ghost" size="sm" onClick={() => setProfessional(professional.id, { hours: null })}>Voltar ao horário da clínica</Button>
-                                            </>
-                                        ) : (
-                                            <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setProfessional(professional.id, { hours: settings.hours.map((day) => [...day]) })}>
-                                                <Clock className="h-4 w-4" /> Usar horário próprio
+                            ))}
+                        </div>
+                        {settings.provider === 'clinica_total' && (
+                            <ClinicaTotalConnection professionals={settings.professionals} services={settings.services} onProfessionalsChange={(professionals) => update({ professionals })} />
+                        )}
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'services'}>
+                    <Block id="scheduling-services" icon={Stethoscope} title="Serviços" description="A lista única de serviços: o que pode ser agendado, quanto tempo ocupa e o que o assistente conta sobre ele.">
+                        {settings.services.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum serviço ainda. Exemplo: Avaliação inicial, 50 minutos.</p>}
+                        <ul className="space-y-3">
+                            {settings.services.map((service, index) => (
+                                <li key={service.id} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                                    <div className="flex flex-wrap items-end gap-2">
+                                        <div className="min-w-0 flex-1 basis-48 space-y-1">
+                                            <Label htmlFor={`service-${service.id}`} className={labelClass}>{`Serviço ${index + 1}`}</Label>
+                                            <Input id={`service-${service.id}`} value={service.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Avaliação inicial" onChange={(event) => setService(service.id, { name: event.target.value })} />
+                                        </div>
+                                        <div className="w-36 space-y-1">
+                                            <Label htmlFor={`service-${service.id}-duration`} className={labelClass}>Duração</Label>
+                                            <ThemeSelect id={`service-${service.id}-duration`} value={String(service.durationMinutes)} onChange={(event) => setService(service.id, { durationMinutes: Number(event.target.value) })} className="h-10 w-full">
+                                                {[...new Set([...SCHEDULING_DURATIONS, service.durationMinutes])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{`${value} min`}</option>)}
+                                            </ThemeSelect>
+                                        </div>
+                                        <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${service.name || `serviço ${index + 1}`}`} onClick={() => removeService(service.id)}>
+                                            <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label htmlFor={`service-${service.id}-details`} className={labelClass}>O que o assistente conta (opcional)</Label>
+                                        <Input id={`service-${service.id}-details`} value={service.details ?? ''} maxLength={SERVICE_DETAILS_MAX} placeholder="Para quem é, online ou presencial, valor"
+                                            onChange={(event) => setService(service.id, { details: event.target.value })} />
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                        <Button type="button" variant="outline" size="sm" disabled={settings.services.length >= SCHEDULING_LIMITS.services}
+                            onClick={() => update({ services: [...settings.services, { id: newId('s'), name: '', durationMinutes: 50, details: '' }] })}>
+                            <Plus className="h-4 w-4" /> Adicionar serviço
+                        </Button>
+                        <p className="text-metadata-ui text-muted-foreground">O valor só é informado se, em Agente de IA → Diretrizes, ele puder falar de valores.</p>
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'units'}>
+                    <Block id="scheduling-units" icon={Building2} title="Unidades" description="Onde a clínica atende. A lista vale para a agenda, os profissionais, o assistente e as Respostas prontas.">
+                        {settings.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma unidade ainda.</p>}
+                        <ul className="space-y-3">
+                            {settings.units.map((unit, index) => {
+                                const attending = settings.professionals.filter((item) => item.units.includes(unit.name)).length;
+                                return (
+                                    <li key={index} className="space-y-3 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                                        <div className="flex flex-wrap items-end gap-2">
+                                            <div className="min-w-0 flex-1 basis-48 space-y-1">
+                                                <Label htmlFor={`unit-${index}`} className={labelClass}>Nome</Label>
+                                                <Input id={`unit-${index}`} value={unit.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Zona Sul" onChange={(event) => setUnit(index, { name: event.target.value })} />
+                                            </div>
+                                            <div className="w-52 space-y-1">
+                                                <Label htmlFor={`unit-${index}-modality`} className={labelClass}>Atendimento</Label>
+                                                <ThemeSelect id={`unit-${index}-modality`} value={unit.modality} onChange={(event) => setUnit(index, { modality: event.target.value as ClinicUnitModality })} className="h-10 w-full">
+                                                    {CLINIC_UNIT_MODALITIES.map((modality) => <option key={modality} value={modality}>{CLINIC_UNIT_MODALITY_LABELS[modality]}</option>)}
+                                                </ThemeSelect>
+                                            </div>
+                                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${unit.name || `unidade ${index + 1}`}`} onClick={() => removeUnit(index)}>
+                                                <Trash2 className="h-4 w-4" />
                                             </Button>
+                                        </div>
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <div className="space-y-1">
+                                                <Label htmlFor={`unit-${index}-address`} className={labelClass}>Endereço</Label>
+                                                <Input id={`unit-${index}-address`} value={unit.address} maxLength={CLINIC_UNIT_LIMITS.address} placeholder="Rua, número e bairro" onChange={(event) => setUnit(index, { address: event.target.value })} />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label htmlFor={`unit-${index}-hours`} className={labelClass}>Horário</Label>
+                                                <Input id={`unit-${index}-hours`} value={unit.hours} maxLength={CLINIC_UNIT_LIMITS.hours} placeholder="Segunda a sexta, 8h às 20h" onChange={(event) => setUnit(index, { hours: event.target.value })} />
+                                            </div>
+                                        </div>
+                                        <label className="flex items-start gap-2 ds-type-body text-foreground">
+                                            <Switch checked={unit.restricted} onCheckedChange={(value) => setUnit(index, { restricted: value })} aria-label={`${unit.name || 'Unidade'} é restrita`} />
+                                            <span>Restrita<span className="block text-metadata-ui text-muted-foreground">O assistente nunca oferece esta unidade ao público geral.</span></span>
+                                        </label>
+                                        {unit.restricted && (
+                                            <div className="space-y-1">
+                                                <Label htmlFor={`unit-${index}-rule`} className={labelClass}>Quem pode ir</Label>
+                                                <Input id={`unit-${index}-rule`} value={unit.rule} maxLength={CLINIC_UNIT_LIMITS.rule} placeholder="Só crianças e adolescentes em acolhimento institucional"
+                                                    onChange={(event) => setUnit(index, { rule: event.target.value })} />
+                                            </div>
                                         )}
-                                        {settings.provider === 'clinica_total' && professional.clinicaTotalId ? (
-                                            <p className="text-metadata-ui text-muted-foreground">Enquanto o Clínica Total for a agenda oficial, este horário é copiado de lá todo dia.</p>
-                                        ) : null}
+                                        <p className="text-metadata-ui text-muted-foreground">{attending === 1 ? '1 profissional atende aqui.' : `${attending} profissionais atendem aqui.`}</p>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        <Button type="button" variant="outline" size="sm" disabled={settings.units.length >= CLINIC_UNIT_LIMITS.units}
+                            onClick={() => update({ units: [...settings.units, { name: '', address: '', modality: 'in_person', hours: '', restricted: false, rule: '' }] })}>
+                            <Plus className="h-4 w-4" /> Adicionar unidade
+                        </Button>
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'professionals'}>
+                    <Block id="scheduling-professionals" icon={UserRound} title="Profissionais" description="Quem atende. Clique em um nome para ver e mudar tudo dele: serviços, unidades, idades, horário e cadastro completo.">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative min-w-0 flex-1 basis-56">
+                                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <Label htmlFor="professional-search" className="sr-only">Buscar profissional</Label>
+                                <Input id="professional-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar pelo nome" className="pl-9" />
+                            </div>
+                            {saved.provider === 'clinica_total' && (
+                                <Button type="button" variant="outline" size="sm" disabled={records.syncing} onClick={() => void records.sync()}>
+                                    {records.syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Atualizar do Clínica Total
+                                </Button>
+                            )}
+                            <Button type="button" size="sm" disabled={settings.professionals.length >= SCHEDULING_LIMITS.professionals}
+                                onClick={() => {
+                                    const id = newId('p');
+                                    update({ professionals: [...settings.professionals, newProfessional(id, '', settings.services.map((item) => item.id))] });
+                                    setOpenId(id);
+                                }}>
+                                <Plus className="h-4 w-4" /> Adicionar profissional
+                            </Button>
+                        </div>
+                        {records.error && <p role="alert" className="text-metadata-ui text-destructive">{records.error}</p>}
+                        <p className="text-metadata-ui text-muted-foreground" role="status">
+                            {settings.professionals.length === 0 ? 'Nenhum profissional ainda.' : `${visibleProfessionals.length} de ${settings.professionals.length} profissionais`}
+                        </p>
+                        <ul className="divide-y divide-border overflow-hidden rounded-[var(--radius-control)] border border-border bg-card">
+                            {visibleProfessionals.map((professional) => {
+                                const services = settings.services.filter((item) => professional.serviceIds.includes(item.id)).length;
+                                const filled = recordFilled(records.profiles?.get(professional.id)?.record);
+                                return (
+                                    <li key={professional.id}>
+                                        <button type="button" onClick={() => setOpenId(professional.id)}
+                                            className="focus-ring flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted">
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block truncate ds-type-body font-medium text-foreground">
+                                                    {professional.name || 'Sem nome'}{professional.profession ? <span className="font-normal text-muted-foreground"> · {professional.profession}</span> : null}
+                                                </span>
+                                                <span className="block truncate text-metadata-ui text-muted-foreground">
+                                                    {[
+                                                        `${services} ${services === 1 ? 'serviço' : 'serviços'}`,
+                                                        professional.units.length ? professional.units.join(', ') : 'todas as unidades',
+                                                        professional.hours ? weekSummary(professional.hours) : 'horário da clínica',
+                                                        `cadastro ${filled} de 6`,
+                                                    ].join(' · ')}
+                                                </span>
+                                            </span>
+                                            {!professional.acceptsNewPatients && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-metadata-ui font-semibold text-muted-foreground">Sem novos pacientes</span>}
+                                            <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'hours'}>
+                    <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Horário da clínica. Os horários livres saem destes intervalos, pela duração do serviço. Um profissional com horário próprio segue o dele.">
+                        <WeekHours hours={settings.hours} onChange={(hours) => update({ hours })} />
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="space-y-1">
+                                <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima (horas)</Label>
+                                <Input id="scheduling-notice" type="number" inputMode="numeric" min={0} max={SCHEDULING_LIMITS.maxNoticeHours} value={settings.minNoticeHours}
+                                    onChange={(event) => update({ minNoticeHours: Math.max(0, Math.min(SCHEDULING_LIMITS.maxNoticeHours, Math.trunc(Number(event.target.value) || 0))) })} />
+                            </div>
+                            <div className="space-y-1">
+                                <Label htmlFor="scheduling-horizon" className={labelClass}>Mostrar horários dos próximos (dias)</Label>
+                                <Input id="scheduling-horizon" type="number" inputMode="numeric" min={1} max={SCHEDULING_LIMITS.maxHorizonDays} value={settings.horizonDays}
+                                    onChange={(event) => update({ horizonDays: Math.max(1, Math.min(SCHEDULING_LIMITS.maxHorizonDays, Math.trunc(Number(event.target.value) || 1))) })} />
+                            </div>
+                        </div>
+                        <p className="text-metadata-ui text-muted-foreground">Fuso horário: {settings.timeZone.replace('_', ' ')}.</p>
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'reminder'}>
+                    <Block id="scheduling-reminder" icon={BellRing} title="Lembrete antes do horário" description="Mensagem automática pelo WhatsApp. O contato confirma respondendo CONFIRMO, e a confirmação aparece na agenda. É o fluxo Confirmação de presença.">
+                        <div className="flex items-start justify-between gap-4">
+                            <div className="min-w-0">
+                                <Label htmlFor="scheduling-reminder-on" className="ds-type-body font-medium text-foreground">Enviar lembrete</Label>
+                                <p id="scheduling-reminder-help" className="text-metadata-ui text-muted-foreground">
+                                    Dentro das 24 horas da última mensagem do contato vai como texto. Fora delas, o WhatsApp só aceita um modelo aprovado pela Meta.
+                                </p>
+                            </div>
+                            <Switch id="scheduling-reminder-on" aria-describedby="scheduling-reminder-help" checked={settings.reminder.enabled} onCheckedChange={(checked) => setReminder({ enabled: checked })} />
+                        </div>
+                        {settings.reminder.enabled && (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <Label htmlFor="scheduling-reminder-hours" className={labelClass}>Quando</Label>
+                                    <ThemeSelect id="scheduling-reminder-hours" value={String(settings.reminder.hoursBefore)} onChange={(event) => setReminder({ hoursBefore: Number(event.target.value) })} className="h-10 w-full">
+                                        {reminderOptions.map((hours) => <option key={hours} value={hours}>{reminderTimingLabel(hours)}</option>)}
+                                    </ThemeSelect>
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor="scheduling-reminder-send-hour" className={labelClass}>Horário do envio</Label>
+                                    <ThemeSelect id="scheduling-reminder-send-hour" value={String(settings.reminder.sendHour)} onChange={(event) => setReminder({ sendHour: Number(event.target.value) })} className="h-10 w-full">
+                                        {REMINDER_SEND_HOURS.map((hour) => <option key={hour} value={hour}>{`às ${hour}h`}</option>)}
+                                    </ThemeSelect>
+                                </div>
+                                <details className="rounded-[var(--radius-control)] border border-border sm:col-span-2">
+                                    <summary className="cursor-pointer px-3 py-2 ds-type-label font-medium text-foreground">Modelo aprovado pela Meta (opcional)</summary>
+                                    <div className="grid gap-4 border-t border-border p-3 sm:grid-cols-2">
+                                        <div className="space-y-1">
+                                            <Label htmlFor="scheduling-reminder-template" className={labelClass}>Nome do modelo</Label>
+                                            <Input id="scheduling-reminder-template" value={settings.reminder.templateName || ''} placeholder="lembrete_consulta" aria-describedby="scheduling-reminder-template-help"
+                                                onChange={(event) => setReminder({ templateName: event.target.value.trim().toLowerCase() || null })} />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <Label htmlFor="scheduling-reminder-language" className={labelClass}>Idioma do modelo</Label>
+                                            <Input id="scheduling-reminder-language" value={settings.reminder.templateLanguage} placeholder="pt_BR" onChange={(event) => setReminder({ templateLanguage: event.target.value.trim() })} />
+                                        </div>
+                                        <p id="scheduling-reminder-template-help" className="text-metadata-ui text-muted-foreground sm:col-span-2">
+                                            Nome do modelo criado no WhatsApp Manager, com três valores no corpo: serviço, profissional, data e hora. Sem modelo, o lembrete só sai para quem escreveu nas últimas 24 horas.
+                                        </p>
                                     </div>
                                 </details>
                             </div>
-                        </li>
-                    ))}
-                </ul>
-                <Button type="button" variant="outline" size="sm" disabled={settings.professionals.length >= SCHEDULING_LIMITS.professionals}
-                    onClick={() => update({ professionals: [...settings.professionals, newProfessional(newId('p'), '', settings.services.map((item) => item.id))] })}>
-                    <Plus className="h-4 w-4" /> Adicionar profissional
-                </Button>
-            </Block>
-
-            <Block id="scheduling-restricted-units" icon={Lock} title="Unidades restritas" description="Unidades que o assistente nunca oferece ao público geral, com a regra de quem pode ir.">
-                {settings.restrictedUnits.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma.</p>}
-                <ul className="space-y-2">
-                    {settings.restrictedUnits.map((unit, index) => (
-                        <li key={index} className="flex flex-wrap items-end gap-2">
-                            <div className="w-48 space-y-1">
-                                <Label htmlFor={`restricted-${index}`} className={labelClass}>Unidade</Label>
-                                <Input id={`restricted-${index}`} value={unit.name} maxLength={SCHEDULING_LIMITS.name} list="scheduling-unit-names"
-                                    onChange={(event) => update({ restrictedUnits: settings.restrictedUnits.map((item, position) => (position === index ? { ...item, name: event.target.value } : item)) })} />
-                            </div>
-                            <div className="min-w-0 flex-1 basis-60 space-y-1">
-                                <Label htmlFor={`restricted-${index}-rule`} className={labelClass}>Quem pode ir</Label>
-                                <Input id={`restricted-${index}-rule`} value={unit.rule} maxLength={300} placeholder="Só crianças e adolescentes em acolhimento institucional"
-                                    onChange={(event) => update({ restrictedUnits: settings.restrictedUnits.map((item, position) => (position === index ? { ...item, rule: event.target.value } : item)) })} />
-                            </div>
-                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${unit.name || 'unidade restrita'}`}
-                                onClick={() => update({ restrictedUnits: settings.restrictedUnits.filter((_, position) => position !== index) })}>
-                                <Trash2 className="h-4 w-4" />
+                        )}
+                        <div className="flex flex-wrap items-center gap-3">
+                            <Button type="button" variant="outline" size="sm" onClick={runReminders} disabled={running || !saved.reminder.enabled}>
+                                {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar lembretes pendentes agora
                             </Button>
-                        </li>
-                    ))}
-                </ul>
-                <datalist id="scheduling-unit-names">{allUnits.map((unit) => <option key={unit} value={unit} />)}</datalist>
-                <Button type="button" variant="outline" size="sm" disabled={settings.restrictedUnits.length >= 10}
-                    onClick={() => update({ restrictedUnits: [...settings.restrictedUnits, { name: '', rule: '' }] })}>
-                    <Plus className="h-4 w-4" /> Adicionar unidade restrita
-                </Button>
-            </Block>
-
-            <ProfessionalRecords professionals={saved.professionals} clinicaTotal={saved.provider === 'clinica_total'} />
-
-            <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Horário da clínica. Os horários livres saem destes intervalos, um atrás do outro, pela duração do serviço. Um profissional com horário próprio segue o dele.">
-                <WeekHours hours={settings.hours} onChange={(hours) => update({ hours })} />
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1">
-                        <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima (horas)</Label>
-                        <Input id="scheduling-notice" type="number" inputMode="numeric" min={0} max={SCHEDULING_LIMITS.maxNoticeHours} value={settings.minNoticeHours}
-                            onChange={(event) => update({ minNoticeHours: Math.max(0, Math.min(SCHEDULING_LIMITS.maxNoticeHours, Math.trunc(Number(event.target.value) || 0))) })} />
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="scheduling-horizon" className={labelClass}>Mostrar horários dos próximos (dias)</Label>
-                        <Input id="scheduling-horizon" type="number" inputMode="numeric" min={1} max={SCHEDULING_LIMITS.maxHorizonDays} value={settings.horizonDays}
-                            onChange={(event) => update({ horizonDays: Math.max(1, Math.min(SCHEDULING_LIMITS.maxHorizonDays, Math.trunc(Number(event.target.value) || 1))) })} />
-                    </div>
+                            <span className="text-metadata-ui text-muted-foreground">
+                                {saved.reminder.enabled ? 'O envio é automático todos os dias.' : 'Ligue e salve o lembrete para enviar.'}
+                            </span>
+                        </div>
+                    </Block>
                 </div>
-                <p className="text-metadata-ui text-muted-foreground">Fuso horário: {settings.timeZone.replace('_', ' ')}.</p>
-            </Block>
 
-            <Block id="scheduling-agent" icon={CalendarClock} title="Assistente" description="Se o assistente do WhatsApp pode marcar sozinho.">
-                <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                        <Label htmlFor="scheduling-agent-book" className="ds-type-body font-medium text-foreground">O assistente pode agendar</Label>
-                        <p id="scheduling-agent-book-help" className="text-metadata-ui text-muted-foreground">
-                            Ele consulta os horários livres, confirma com o contato e marca. Remarcar e cancelar continuam com a equipe. Com a agenda simulada, só em conversas simuladas.
-                        </p>
-                    </div>
-                    <Switch id="scheduling-agent-book" aria-describedby="scheduling-agent-book-help" checked={settings.agentCanBook} onCheckedChange={(checked) => update({ agentCanBook: checked })} />
-                </div>
-            </Block>
+                <div hidden={area !== 'payment'}><PaymentSettings canManage={canManage} /></div>
+                <div hidden={area !== 'audio'}><SessionNotesSettings canManage={canManage} /></div>
 
-            <Block id="scheduling-reminder" icon={BellRing} title="Lembrete antes do horário" description="Mensagem automática pelo WhatsApp. O contato confirma respondendo CONFIRMO, e a confirmação aparece na conversa.">
-                <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                        <Label htmlFor="scheduling-reminder-on" className="ds-type-body font-medium text-foreground">Enviar lembrete</Label>
-                        <p id="scheduling-reminder-help" className="text-metadata-ui text-muted-foreground">
-                            Dentro das 24 horas da última mensagem do contato vai como texto. Fora delas, o WhatsApp só aceita um modelo aprovado pela Meta.
-                        </p>
-                    </div>
-                    <Switch id="scheduling-reminder-on" aria-describedby="scheduling-reminder-help" checked={settings.reminder.enabled} onCheckedChange={(checked) => setReminder({ enabled: checked })} />
-                </div>
-                {settings.reminder.enabled && (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <div className="space-y-1">
-                            <Label htmlFor="scheduling-reminder-hours" className={labelClass}>Quando</Label>
-                            <ThemeSelect id="scheduling-reminder-hours" value={String(settings.reminder.hoursBefore)} onChange={(event) => setReminder({ hoursBefore: Number(event.target.value) })} className="h-10 w-full">
-                                {REMINDER_HOURS.map((hours) => <option key={hours} value={hours}>{`${hours} horas antes`}</option>)}
-                            </ThemeSelect>
+                {AGENDA_AREAS.has(area) && (
+                    <div className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-[var(--radius-panel)] border border-border bg-card/95 p-3 shadow-[var(--shadow-card)] backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 space-y-1">
+                            {dirty && <p role="status" className="ds-type-body font-medium text-warning-readable">Alterações não salvas</p>}
+                            {issues.length > 0 && (
+                                <ul className="space-y-1 text-metadata-ui text-muted-foreground">
+                                    {issues.map((issue) => <li key={issue}>{issue}</li>)}
+                                </ul>
+                            )}
+                            {!dirty && !issues.length && <p className="text-metadata-ui text-muted-foreground">Tudo salvo.</p>}
                         </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="scheduling-reminder-send-hour" className={labelClass}>Horário do envio</Label>
-                            <ThemeSelect id="scheduling-reminder-send-hour" value={String(settings.reminder.sendHour)} onChange={(event) => setReminder({ sendHour: Number(event.target.value) })} className="h-10 w-full">
-                                {REMINDER_SEND_HOURS.map((hour) => <option key={hour} value={hour}>{`${hour}h`}</option>)}
-                            </ThemeSelect>
-                        </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="scheduling-reminder-template" className={labelClass}>Modelo aprovado (opcional)</Label>
-                            <Input id="scheduling-reminder-template" value={settings.reminder.templateName || ''} placeholder="lembrete_consulta" aria-describedby="scheduling-reminder-template-help"
-                                onChange={(event) => setReminder({ templateName: event.target.value.trim().toLowerCase() || null })} />
-                        </div>
-                        <div className="space-y-1">
-                            <Label htmlFor="scheduling-reminder-language" className={labelClass}>Idioma do modelo</Label>
-                            <Input id="scheduling-reminder-language" value={settings.reminder.templateLanguage} placeholder="pt_BR" onChange={(event) => setReminder({ templateLanguage: event.target.value.trim() })} />
-                        </div>
-                        <p id="scheduling-reminder-template-help" className="text-metadata-ui text-muted-foreground sm:col-span-2 lg:col-span-4">
-                            Nome do modelo criado no WhatsApp Manager, com três valores no corpo: serviço, profissional, data e hora. Sem modelo, o lembrete só sai para quem escreveu nas últimas 24 horas.
-                        </p>
+                        <Button type="button" onClick={() => void saveAgenda()} disabled={saving || !dirty}>
+                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar agenda
+                        </Button>
                     </div>
                 )}
-                <div className="flex flex-wrap items-center gap-3">
-                    <Button type="button" variant="outline" size="sm" onClick={runReminders} disabled={running || !saved.reminder.enabled}>
-                        {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar lembretes pendentes agora
-                    </Button>
-                    <span className="text-metadata-ui text-muted-foreground">
-                        {saved.reminder.enabled ? 'Com o agendador do servidor ligado, o envio é automático.' : 'Ligue e salve o lembrete para enviar.'}
-                    </span>
-                </div>
-            </Block>
-
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                {issues.length > 0 ? (
-                    <ul role="status" className="space-y-1 text-metadata-ui text-muted-foreground">
-                        {issues.map((issue) => <li key={issue}>{issue}</li>)}
-                    </ul>
-                ) : <span />}
-                <Button type="button" onClick={save} disabled={saving}>
-                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar agenda
-                </Button>
             </div>
+
+            {opened && (
+                <ProfessionalPanel
+                    key={opened.id}
+                    professional={opened}
+                    savedProfessional={saved.professionals.find((item) => item.id === opened.id) ?? null}
+                    settings={settings}
+                    unitNames={unitNames}
+                    profile={records.profiles?.get(opened.id) ?? null}
+                    saving={saving}
+                    onChange={(patch) => setProfessional(opened.id, patch)}
+                    onRevert={(previous) => setSettings((current) => ({
+                        ...current,
+                        professionals: previous
+                            ? current.professionals.map((item) => (item.id === opened.id ? previous : item))
+                            : current.professionals.filter((item) => item.id !== opened.id),
+                    }))}
+                    onRemove={() => { update({ professionals: settings.professionals.filter((item) => item.id !== opened.id) }); setOpenId(null); toast.info('Profissional removido. Salve a agenda para confirmar.'); }}
+                    onSave={async (record) => {
+                        const next = await save();
+                        if (!next) return false;
+                        if (record) {
+                            const result = await saveProfessionalProfile(opened.id, record).catch(() => null);
+                            if (!result || !result.success) { toast.error(result && !result.success ? result.error : 'Não foi possível salvar o cadastro.'); return false; }
+                            records.store(opened.id, result.value);
+                        }
+                        toast.success(`${opened.name} salvo.`);
+                        return true;
+                    }}
+                    onClose={() => setOpenId(null)}
+                />
+            )}
         </div>
+    );
+}
+
+/** One professional, everything in one panel: who, what, where, for whom, when and the complete record. */
+function ProfessionalPanel({ professional, savedProfessional, settings, unitNames, profile, saving, onChange, onRevert, onRemove, onSave, onClose }: {
+    professional: SchedulingProfessional;
+    savedProfessional: SchedulingProfessional | null;
+    settings: Settings;
+    unitNames: string[];
+    profile: ProfessionalProfile | null;
+    saving: boolean;
+    onChange: (patch: Partial<SchedulingProfessional>) => void;
+    onRevert: (previous: SchedulingProfessional | null) => void;
+    onRemove: () => void;
+    onSave: (record: ProfessionalRecord | null) => Promise<boolean>;
+    onClose: () => void;
+}) {
+    // How the professional and the record were when the panel opened: Cancelar goes back to them.
+    const [snapshot] = useState(professional);
+    const [firstRecord] = useState<ProfessionalRecord>(profile?.record ?? EMPTY_PROFESSIONAL_RECORD);
+    const [record, setRecord] = useState<ProfessionalRecord>(firstRecord);
+    const recordChanged = JSON.stringify(record) !== JSON.stringify(firstRecord);
+    const changed = recordChanged || JSON.stringify(professional) !== JSON.stringify(snapshot);
+    const id = professional.id;
+    const label = professional.name || 'Profissional';
+
+    const close = () => {
+        if (changed && !window.confirm('Descartar as mudanças deste profissional?')) return;
+        // A professional just added and never saved leaves the list; one already saved goes back to how it was.
+        if (!savedProfessional && !snapshot.name) onRevert(null);
+        else if (changed) onRevert(snapshot);
+        onClose();
+    };
+    const save = async () => {
+        if (!professional.name.trim()) { toast.error('Escreva o nome do profissional.'); return; }
+        if (await onSave(recordChanged ? record : null)) onClose();
+    };
+
+    return (
+        <Sheet open onOpenChange={(open) => { if (!open) close(); }}>
+            <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-2xl" showCloseButton={false}>
+                <div className="border-b border-border px-5 py-4">
+                    <SheetTitle className="ds-type-section-title text-foreground">{professional.name || 'Novo profissional'}</SheetTitle>
+                    <SheetDescription className="text-metadata-ui text-muted-foreground">Tudo deste profissional em um lugar. Salve no fim.</SheetDescription>
+                </div>
+                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="flex flex-col gap-1">
+                            <Label htmlFor={`professional-${id}`} className={labelClass}>Nome</Label>
+                            <Input id={`professional-${id}`} value={professional.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Nome como o contato deve ler" onChange={(event) => onChange({ name: event.target.value })} />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                            <Label htmlFor={`professional-${id}-profession`} className={labelClass}>Profissão</Label>
+                            <Input id={`professional-${id}-profession`} value={professional.profession} maxLength={SCHEDULING_LIMITS.name} placeholder="Psicóloga" onChange={(event) => onChange({ profession: event.target.value })} />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                            <Label htmlFor={`professional-${id}-phone`} className={labelClass}>WhatsApp</Label>
+                            <Input id={`professional-${id}-phone`} type="tel" inputMode="tel" value={professional.phone} maxLength={25} placeholder="(11) 98888-7777" aria-describedby={`professional-${id}-phone-help`}
+                                onChange={(event) => onChange({ phone: event.target.value })} />
+                            <p id={`professional-${id}-phone-help`} className="text-metadata-ui text-muted-foreground">Por este número, fala direto com a equipe, sem o assistente.</p>
+                        </div>
+                        <label className="flex items-start gap-2 self-center ds-type-body text-foreground">
+                            <Switch checked={professional.acceptsNewPatients} onCheckedChange={(value) => onChange({ acceptsNewPatients: value })} aria-label={`${label} recebe novos pacientes`} />
+                            <span>Recebe novos pacientes<span className="block text-metadata-ui text-muted-foreground">Desligado: a agenda continua, mas não é oferecido a quem chega.</span></span>
+                        </label>
+                    </div>
+
+                    <fieldset className="space-y-2">
+                        <legend className={labelClass}>Serviços</legend>
+                        {settings.services.length > 0 ? (
+                            <div className="flex flex-wrap gap-x-4 gap-y-2">
+                                {settings.services.map((service) => {
+                                    const fieldId = `professional-${id}-${service.id}`;
+                                    return (
+                                        <span key={service.id} className="flex items-center gap-2">
+                                            <Checkbox id={fieldId} checked={professional.serviceIds.includes(service.id)} onCheckedChange={(value) => onChange({
+                                                serviceIds: value === true ? [...professional.serviceIds, service.id] : professional.serviceIds.filter((item) => item !== service.id),
+                                            })} />
+                                            <Label htmlFor={fieldId} className="text-metadata-ui text-foreground">{service.name || 'Serviço sem nome'}</Label>
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        ) : <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços em Agenda → Serviços.</p>}
+                    </fieldset>
+
+                    <fieldset className="space-y-2">
+                        <legend className={labelClass}>Unidades</legend>
+                        {unitNames.length > 0 ? (
+                            <div className="flex flex-wrap gap-x-4 gap-y-2">
+                                {unitNames.map((unit) => {
+                                    const fieldId = `professional-${id}-unit-${unit.replace(/[^a-z0-9]+/gi, '-')}`;
+                                    return (
+                                        <span key={unit} className="flex items-center gap-2">
+                                            <Checkbox id={fieldId} checked={professional.units.includes(unit)} onCheckedChange={(value) => onChange({
+                                                units: value === true ? [...professional.units, unit] : professional.units.filter((item) => item !== unit),
+                                            })} />
+                                            <Label htmlFor={fieldId} className="text-metadata-ui text-foreground">{unit}</Label>
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agenda → Unidades.</p>}
+                        {unitNames.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
+                    </fieldset>
+
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <fieldset className="space-y-1">
+                            <legend className={labelClass}>Idades que atende</legend>
+                            <div className="flex items-center gap-2">
+                                <Label htmlFor={`professional-${id}-age-min`} className="sr-only">Idade mínima</Label>
+                                <Input id={`professional-${id}-age-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
+                                    value={professional.ageMin ?? ''} onChange={(event) => onChange({ ageMin: ageValue(event.target.value) })} />
+                                <span className="text-metadata-ui text-muted-foreground">a</span>
+                                <Label htmlFor={`professional-${id}-age-max`} className="sr-only">Idade máxima</Label>
+                                <Input id={`professional-${id}-age-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
+                                    value={professional.ageMax ?? ''} onChange={(event) => onChange({ ageMax: ageValue(event.target.value) })} />
+                            </div>
+                            <p className="text-metadata-ui text-muted-foreground">Em branco: sem limite.</p>
+                        </fieldset>
+                        <fieldset className="space-y-1">
+                            <legend className={labelClass}>Prefere atender</legend>
+                            <div className="flex items-center gap-2">
+                                <Label htmlFor={`professional-${id}-pref-min`} className="sr-only">Idade preferencial mínima</Label>
+                                <Input id={`professional-${id}-pref-min`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="De"
+                                    value={professional.preferredAgeMin ?? ''} onChange={(event) => onChange({ preferredAgeMin: ageValue(event.target.value) })} />
+                                <span className="text-metadata-ui text-muted-foreground">a</span>
+                                <Label htmlFor={`professional-${id}-pref-max`} className="sr-only">Idade preferencial máxima</Label>
+                                <Input id={`professional-${id}-pref-max`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="Até"
+                                    value={professional.preferredAgeMax ?? ''} onChange={(event) => onChange({ preferredAgeMax: ageValue(event.target.value) })} />
+                            </div>
+                            <p className="text-metadata-ui text-muted-foreground">Oferecido primeiro; não exclui os outros.</p>
+                        </fieldset>
+                        <div className="flex flex-col gap-1">
+                            <Label htmlFor={`professional-${id}-online`} className={labelClass}>Online a partir de</Label>
+                            <div className="flex items-center gap-2">
+                                <Input id={`professional-${id}-online`} type="number" inputMode="numeric" min={0} max={PROFESSIONAL_MAX_AGE} className="w-20" placeholder="—"
+                                    value={professional.onlineMinAge ?? ''} onChange={(event) => onChange({ onlineMinAge: ageValue(event.target.value) })} />
+                                <span className="text-metadata-ui text-muted-foreground">anos</span>
+                            </div>
+                            <p className="text-metadata-ui text-muted-foreground">Em branco: não atende online.</p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                        <Label htmlFor={`professional-${id}-notes`} className={labelClass}>Observações para a equipe</Label>
+                        <Textarea id={`professional-${id}-notes`} rows={2} maxLength={PROFESSIONAL_NOTES_MAX} value={professional.notes} placeholder="Ex.: experiência com autismo"
+                            onChange={(event) => onChange({ notes: event.target.value })} />
+                    </div>
+
+                    <section aria-labelledby={`professional-${id}-hours-title`} className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+                        <h3 id={`professional-${id}-hours-title`} className="ds-type-body font-semibold text-foreground">
+                            Horário semanal <span className="font-normal text-muted-foreground">· {professional.hours ? weekSummary(professional.hours) : 'segue o horário da clínica'}</span>
+                        </h3>
+                        {professional.hours ? (
+                            <>
+                                <WeekHours hours={professional.hours} label={label} onChange={(hours) => onChange({ hours })} />
+                                <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ hours: null })}>Voltar ao horário da clínica</Button>
+                            </>
+                        ) : (
+                            <Button type="button" variant="outline" size="sm" onClick={() => onChange({ hours: settings.hours.map((day) => [...day]) })}>
+                                <Clock className="h-4 w-4" /> Usar horário próprio
+                            </Button>
+                        )}
+                        {settings.provider === 'clinica_total' && professional.clinicaTotalId ? (
+                            <p className="text-metadata-ui text-muted-foreground">Enquanto o Clínica Total for a agenda oficial, este horário é copiado de lá todo dia.</p>
+                        ) : null}
+                    </section>
+
+                    <section aria-labelledby={`professional-${id}-record-title`} className="space-y-3 rounded-[var(--radius-control)] border border-border p-3">
+                        <h3 id={`professional-${id}-record-title`} className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
+                            <Lock aria-hidden="true" className="size-4 text-muted-foreground" /> Cadastro completo <span className="font-normal text-muted-foreground">· só administradores veem</span>
+                        </h3>
+                        <ProfessionalRecordFields professional={professional} profile={profile} record={record} onChange={setRecord} />
+                    </section>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
+                    <Button type="button" variant="ghost" className="text-destructive" onClick={() => { if (window.confirm(`Remover ${label} da agenda?`)) onRemove(); }}>
+                        <Trash2 className="h-4 w-4" /> Remover
+                    </Button>
+                    <span className="flex-1" />
+                    <Button type="button" variant="outline" onClick={close}>Cancelar</Button>
+                    <Button type="button" onClick={() => void save()} disabled={saving}>
+                        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar
+                    </Button>
+                </div>
+            </SheetContent>
+        </Sheet>
     );
 }

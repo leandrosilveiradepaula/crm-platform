@@ -69,7 +69,7 @@ export function QuickReplyPicker({ onPick, disabled }: { onPick: (text: string) 
                     ) : replies.length === 0 ? (
                         <p role="status" className="p-2 ds-type-label text-muted-foreground">
                             {failed ? 'Não foi possível carregar as respostas prontas.' : 'Nenhuma resposta pronta ainda. Elas vêm das respostas prontas, unidades, convênios, serviços e horário em '}
-                            {!failed && <Link href="/settings?tab=assistant" className="font-medium text-primary underline-offset-4 hover:underline">Configurações, Assistente</Link>}
+                            {!failed && <Link href="/assistente?area=knowledge" className="font-medium text-primary underline-offset-4 hover:underline">Agente de IA, Base de conhecimento</Link>}
                             {!failed && '.'}
                         </p>
                     ) : shown.length === 0 ? (

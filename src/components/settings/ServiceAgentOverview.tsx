@@ -9,6 +9,14 @@ import {
 } from '@/config/service-agent';
 import type { ServiceStats } from '@/config/service-stats';
 
+
+/** Items edited outside the Agente de IA page: the channel, and services and units (one list, in the Agenda). */
+const ITEM_LINKS: Partial<Record<string, string>> = {
+    channel: '/settings?tab=channels',
+    services: '/settings?tab=scheduling&area=services',
+    units: '/settings?tab=scheduling&area=units',
+};
+
 export interface ServiceAgentOverviewFacts {
     channelConnected: boolean;
     agentCanBook: boolean;
@@ -89,8 +97,8 @@ export function ServiceAgentOverview({ settings, documents, llm, facts, onOpen }
                                 <p className="ds-type-label text-muted-foreground">{item.hint}</p>
                             </div>
                             {!item.done && (
-                                item.key === 'channel' || item.key === 'agenda'
-                                    ? <Button asChild variant="ghost" size="sm"><Link href={item.key === 'channel' ? '/settings?tab=channels' : '/settings?tab=scheduling'}>Configurar</Link></Button>
+                                ITEM_LINKS[item.key]
+                                    ? <Button asChild variant="ghost" size="sm"><Link href={ITEM_LINKS[item.key]!}>Configurar</Link></Button>
                                     : <Button variant="ghost" size="sm" onClick={() => onOpen(item.area)}>{SERVICE_AGENT_AREA_LABELS[item.area]}</Button>
                             )}
                         </li>
