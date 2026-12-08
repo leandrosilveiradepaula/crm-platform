@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Smile, Users } from 'lucide-react';
+import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Smile, Tv, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -242,6 +242,11 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
     return (
         <div className="flex-1 space-y-6 pb-10" data-qa-region="lead-journey-report">
             <PageHeader title={care ? 'Indicadores' : 'Indicadores de leads'} description={care ? 'De onde as pessoas vêm, até onde chegam na jornada e por que saem.' : 'De onde os leads vêm, até onde chegam na jornada e por que saem.'}>
+                {report.ownerDashboard && (
+                    <Button asChild variant="outline" size="lg">
+                        <Link href="/painel" target="_blank" rel="noopener"><Tv /> Painel da TV</Link>
+                    </Button>
+                )}
                 {report.attendanceReport && (
                     <Button asChild variant="outline" size="lg">
                         <Link href="/leads/indicadores/cancelamentos"><CalendarX /> Cancelamentos e faltas</Link>
