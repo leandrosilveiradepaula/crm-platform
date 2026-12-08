@@ -282,13 +282,13 @@ export function serviceAgentReadiness(input: {
         { key: 'identity', area: 'behavior', label: 'Nome, tom e saudação', hint: 'Como o assistente se apresenta.', done: filled(settings.assistantName) && filled(settings.greeting) },
         { key: 'privacy', area: 'behavior', label: 'Aviso de privacidade', hint: 'Vai na primeira resposta (LGPD).', done: filled(settings.privacyNotice) },
         { key: 'about', area: 'knowledge', label: 'Sobre a organização', hint: 'Quem atende, para quem e como.', done: filled(settings.about) },
-        { key: 'services', area: 'knowledge', label: 'Serviços', hint: 'O que a organização oferece.', done: settings.services.some((item) => filled(item.name)) },
-        { key: 'units', area: 'knowledge', label: 'Unidades e horários', hint: 'Onde e quando o atendimento acontece.', done: settings.units.some((item) => filled(item.name)) },
+        { key: 'services', area: 'knowledge', label: 'Serviços', hint: 'O que a organização oferece (Configurações → Agenda).', done: settings.services.some((item) => filled(item.name)) },
+        { key: 'units', area: 'knowledge', label: 'Unidades', hint: 'Onde o atendimento acontece (Configurações → Agenda).', done: settings.units.some((item) => filled(item.name)) },
         { key: 'faq', area: 'knowledge', label: 'Respostas prontas', hint: 'Ao menos 3 respostas que o assistente usa.', done: assistantFaq(settings).filter((item) => filled(item.question) && filled(item.answer)).length >= 3 },
         { key: 'documents', area: 'knowledge', label: 'Documentos de referência', hint: 'Material que o assistente consulta.', done: input.documents.some((document) => document.enabled) },
         { key: 'handoff', area: 'guidelines', label: 'Quando passar para a equipe', hint: 'Assuntos que vão para uma pessoa.', done: settings.handoffTopics.length > 0 },
         { key: 'llm', area: 'connection', label: 'Conexão com a IA testada', hint: 'Chave salva e teste com sucesso.', done: input.llmReady && input.llmTested },
-        { key: 'agenda', area: 'guidelines', label: 'Agenda liberada para o assistente', hint: 'Ele consulta horários e agenda sozinho.', done: input.agentCanBook },
+        { key: 'agenda', area: 'guidelines', label: 'Agenda liberada para o assistente', hint: 'Ele consulta horários e marca sozinho (Diretrizes).', done: input.agentCanBook },
         { key: 'channel', area: 'connection', label: 'WhatsApp oficial conectado', hint: 'Sem ele, o assistente responde só no simulador.', done: input.channelConnected },
     ];
     const done = items.filter((item) => item.done).length;

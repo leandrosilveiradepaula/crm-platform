@@ -12,7 +12,9 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import Link from 'next/link';
 import { saveServiceAgentSettings } from '@/app/(dashboard)/settings/actions';
+import { saveAgentCanBook } from '@/app/(dashboard)/settings/scheduling-actions';
 import { ServiceAgentDocuments } from '@/components/settings/ServiceAgentDocuments';
 import { ServiceAgentLlm } from '@/components/settings/ServiceAgentLlm';
 import { ServiceAgentTestChat } from '@/components/settings/ServiceAgentTestChat';
@@ -21,8 +23,6 @@ import { APPOINTMENT_CHANGE_MODES, APPOINTMENT_CHANGE_MODE_LABELS } from '@/conf
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     SERVICE_AGENT_LIMITS as L,
-    SERVICE_AGENT_MODALITIES,
-    SERVICE_AGENT_MODALITY_LABELS,
     SERVICE_AGENT_PRICE_POLICIES,
     SERVICE_AGENT_PRICE_POLICY_LABELS,
     SERVICE_AGENT_TONES,
@@ -33,7 +33,6 @@ import {
     sanitizeServiceAgentSettings,
     serviceAgentFixedRules,
     type ServiceAgentDocument,
-    type ServiceAgentModality,
     type ServiceAgentPricePolicy,
     type ServiceAgentSettings as AgentSettings,
     type ServiceAgentTone,
@@ -126,6 +125,22 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
     const [documents, setDocuments] = useState<ServiceAgentDocument[]>(initialDocuments);
     const [llm, setLlm] = useState<ServiceAgentLlmView | null>(initialLlm);
     const [faqQuery, setFaqQuery] = useState('');
+    const [agentCanBook, setAgentCanBook] = useState(Boolean(facts?.agentCanBook));
+    const [savingBook, setSavingBook] = useState(false);
+    const toggleBooking = async (enabled: boolean) => {
+        setSavingBook(true);
+        try {
+            const result = await saveAgentCanBook(enabled);
+            if (!result.success) { toast.error(result.error); return; }
+            setAgentCanBook(result.value);
+            toast.success(result.value ? 'O assistente pode marcar consultas.' : 'O agendamento fica com a equipe.');
+            router.refresh();
+        } catch {
+            toast.error('Você não tem permissão para mudar isso.');
+        } finally {
+            setSavingBook(false);
+        }
+    };
     const set = <K extends keyof AgentSettings>(key: K, value: AgentSettings[K]) => setSettings((current) => ({ ...current, [key]: value }));
 
     const preview = useMemo(() => buildServiceAgentInstructions(
@@ -194,7 +209,7 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
             </>)}
 
             {paged && area === 'overview' && (
-                <ServiceAgentOverview settings={settings} documents={documents} llm={llm} facts={facts} onOpen={setArea} />
+                <ServiceAgentOverview settings={settings} documents={documents} llm={llm} facts={facts ? { ...facts, agentCanBook } : facts} onOpen={setArea} />
             )}
 
  {show('connection') && <Section icon={BrainCircuit} region="llm" title="Conexão com a IA" description="Qual inteligência artificial responde e com qual chave. Esta parte tem botão de salvar próprio.">
@@ -236,40 +251,26 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 </div>
             </Section>}
 
-            {show('knowledge') && <Section icon={Stethoscope} region="services" title="Serviços" description="O que a organização oferece. Inclua valores só se o assistente puder informá-los.">
-                <ul className="space-y-3">
-                    {settings.services.map((service, index) => (
-                        <li key={index} className="grid grid-cols-1 gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
-                            <Input aria-label={`Serviço ${index + 1}: nome`} value={service.name} maxLength={L.item} disabled={disabled} placeholder="Nome do serviço" onChange={(event) => updateRow('services', index, { name: event.target.value })} />
-                            <Input aria-label={`Serviço ${index + 1}: detalhes`} value={service.details} maxLength={L.details} disabled={disabled} placeholder="Para quem é, duração, modalidade, valor" onChange={(event) => updateRow('services', index, { details: event.target.value })} />
-                            <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover serviço ${index + 1}`} onClick={() => removeRow('services', index)}><Trash2 className="h-4 w-4" /></Button>
-                        </li>
-                    ))}
-                </ul>
-                <Button type="button" variant="outline" disabled={disabled || settings.services.length >= L.services} onClick={() => set('services', [...settings.services, { name: '', details: '' }])}>
-                    <Plus className="h-4 w-4" /> Adicionar serviço
-                </Button>
+            {show('knowledge') && <Section icon={Stethoscope} region="services" title="Serviços e unidades" description="O assistente usa a lista da Agenda. Para mudar, edite lá: vale para a agenda, o assistente e as Respostas prontas.">
+                <div className="grid gap-3 md:grid-cols-2">
+                    <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                        <p className="ds-type-body font-semibold text-foreground">{settings.services.length === 1 ? '1 serviço' : `${settings.services.length} serviços`}</p>
+                        {settings.services.length > 0
+                            ? <p className="text-metadata-ui text-muted-foreground">{settings.services.map((service) => service.name).join(', ')}</p>
+                            : <p className="text-metadata-ui text-muted-foreground">Nenhum serviço cadastrado.</p>}
+                        <Button asChild variant="outline" size="sm"><Link href="/settings?tab=scheduling&area=services"><Stethoscope className="h-4 w-4" /> Editar serviços</Link></Button>
+                    </div>
+                    <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                        <p className="ds-type-body font-semibold text-foreground">{settings.units.length === 1 ? '1 unidade' : `${settings.units.length} unidades`}</p>
+                        {settings.units.length > 0
+                            ? <p className="text-metadata-ui text-muted-foreground">{settings.units.map((unit) => unit.address ? `${unit.name} (${unit.address})` : unit.name).join(', ')}</p>
+                            : <p className="text-metadata-ui text-muted-foreground">Nenhuma unidade cadastrada.</p>}
+                        <Button asChild variant="outline" size="sm"><Link href="/settings?tab=scheduling&area=units"><Building2 className="h-4 w-4" /> Editar unidades</Link></Button>
+                    </div>
+                </div>
             </Section>}
 
-            {show('knowledge') && <Section icon={Building2} region="units" title="Unidades e convênios" description="Onde e como o atendimento acontece.">
-                <ul className="space-y-3">
-                    {settings.units.map((unit, index) => (
-                        <li key={index} className="grid grid-cols-1 gap-2 rounded-[var(--radius-control)] border border-border bg-card p-3 md:grid-cols-2">
-                            <Input aria-label={`Unidade ${index + 1}: nome`} value={unit.name} maxLength={L.item} disabled={disabled} placeholder="Nome da unidade" onChange={(event) => updateRow('units', index, { name: event.target.value })} />
-                            <ThemeSelect aria-label={`Unidade ${index + 1}: modalidade`} value={unit.modality} disabled={disabled} onChange={(event) => updateRow('units', index, { modality: event.target.value as ServiceAgentModality })}>
-                                {SERVICE_AGENT_MODALITIES.map((modality) => <option key={modality} value={modality}>{SERVICE_AGENT_MODALITY_LABELS[modality]}</option>)}
-                            </ThemeSelect>
-                            <Input aria-label={`Unidade ${index + 1}: endereço`} value={unit.address} maxLength={L.address} disabled={disabled} placeholder="Endereço ou bairro" onChange={(event) => updateRow('units', index, { address: event.target.value })} />
-                            <div className="flex gap-2">
-                                <Input aria-label={`Unidade ${index + 1}: horário`} value={unit.hours} maxLength={L.hours} disabled={disabled} placeholder="Horário de atendimento" onChange={(event) => updateRow('units', index, { hours: event.target.value })} />
-                                <Button type="button" variant="ghost" size="icon" disabled={disabled} aria-label={`Remover unidade ${index + 1}`} onClick={() => removeRow('units', index)}><Trash2 className="h-4 w-4" /></Button>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-                <Button type="button" variant="outline" disabled={disabled || settings.units.length >= L.units} onClick={() => set('units', [...settings.units, { name: '', address: '', modality: 'in_person', hours: '' }])}>
-                    <Plus className="h-4 w-4" /> Adicionar unidade
-                </Button>
+            {show('knowledge') && <Section icon={Building2} region="insurance" title="Convênios aceitos" description="Planos de saúde que a clínica aceita. O assistente e o fluxo de atendimento usam esta lista.">
                 <TagList id="agent-insurance" label="Convênios aceitos" items={settings.insurance} max={L.insurance} length={L.item} placeholder="Nome do convênio" disabled={disabled} onChange={(items) => set('insurance', items)} />
             </Section>}
 
@@ -331,9 +332,19 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                     </div>
                     <Switch id="agent-health" checked={settings.healthMode} disabled={disabled} onCheckedChange={(checked) => set('healthMode', checked)} />
                 </div>
+                <div className="flex items-start justify-between gap-4 rounded-[var(--radius-control)] border border-border bg-card p-3" data-qa-region="agent-can-book">
+                    <div>
+                        <Label htmlFor="agent-can-book" className="ds-type-body font-semibold text-foreground">Marcar consultas sozinho</Label>
+                        <p id="agent-can-book-help" className="text-metadata-ui text-muted-foreground">Ligado: o assistente consulta os horários livres, confirma com a pessoa e marca. Desligado: ele passa o agendamento para a equipe. Vale na hora, sem precisar salvar.</p>
+                    </div>
+                    <span className="flex items-center gap-2">
+                        {savingBook && <Loader2 aria-label="Salvando" className="h-4 w-4 animate-spin text-muted-foreground" />}
+                        <Switch id="agent-can-book" aria-describedby="agent-can-book-help" checked={agentCanBook} disabled={disabled || savingBook} onCheckedChange={(checked) => void toggleBooking(checked)} />
+                    </span>
+                </div>
                 <fieldset className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3" data-qa-region="agent-appointment-changes" disabled={disabled}>
                     <legend className="px-1 ds-type-body font-semibold text-foreground">Remarcar e cancelar pelo WhatsApp</legend>
-                    <p className="text-metadata-ui text-muted-foreground">O assistente confere a consulta marcada, pergunta de qual paciente é quando o telefone tem mais de um e só muda depois do &quot;sim&quot;. Dentro do prazo de cancelamento grátis (Configurações, Pagamento), sempre passa para a recepção.</p>
+                    <p className="text-metadata-ui text-muted-foreground">O assistente confere a consulta marcada, pergunta de qual paciente é quando o telefone tem mais de um e só muda depois do &quot;sim&quot;. Dentro do prazo de cancelamento grátis (Configurações → Agenda → Pagamento), sempre passa para a recepção.</p>
                     <div className="grid gap-2 md:grid-cols-3">
                         {APPOINTMENT_CHANGE_MODES.map((mode) => (
                             <label key={mode} className={cn('flex cursor-pointer gap-2 rounded-[var(--radius-control)] border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',

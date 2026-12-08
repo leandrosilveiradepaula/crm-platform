@@ -22,12 +22,31 @@ export async function getSchedulingSettings(): Promise<SchedulingSettings> {
 export async function saveSchedulingSettings(input: unknown): Promise<Result<SchedulingSettings>> {
     const { organizationId } = await requireAuditedAdminAction('scheduling.save');
     try {
-        const value = await SchedulingService.saveSettings(organizationId, input);
+        // Whether the assistant may book is changed only in Agente de IA → Diretrizes.
+        const current = await SchedulingService.settings(organizationId);
+        const raw = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+        const value = await SchedulingService.saveSettings(organizationId, { ...raw, agentCanBook: current.agentCanBook });
         revalidatePath('/settings');
         revalidatePath('/atendimento');
         return { success: true, value };
     } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Não foi possível salvar a agenda.' };
+    }
+}
+
+/** Agente de IA → Diretrizes: the assistant searches and books on its own (on) or hands scheduling to the team (off). */
+export async function saveAgentCanBook(enabled: unknown): Promise<Result<boolean>> {
+    const { organizationId } = await requireAuditedAdminAction('scheduling.agent_can_book');
+    if (typeof enabled !== 'boolean') return { success: false, error: 'Pedido inválido.' };
+    try {
+        const current = await SchedulingService.settings(organizationId);
+        const value = await SchedulingService.saveSettings(organizationId, { ...current, agentCanBook: enabled });
+        revalidatePath('/assistente');
+        revalidatePath('/fluxos');
+        revalidatePath('/settings');
+        return { success: true, value: value.agentCanBook };
+    } catch {
+        return { success: false, error: 'Não foi possível salvar.' };
     }
 }
 

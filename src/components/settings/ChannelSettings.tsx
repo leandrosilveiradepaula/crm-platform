@@ -124,30 +124,42 @@ function WhatsAppConnection({ initial }: { initial: ChannelView | null }) {
                     O servidor ainda não tem a chave de criptografia (variável CRM_SECRETS_KEY). Sem ela, o CRM não guarda as chaves do WhatsApp. Peça a quem cuida da hospedagem para configurar.
                 </p>
             )}
-            <ol className="list-decimal space-y-1 pl-5 text-metadata-ui text-foreground">
-                <li>No app da Meta da organização, adicione o produto WhatsApp e o número oficial.</li>
-                <li>Preencha o ID do número, a chave secreta do app e um token permanente de usuário do sistema, e salve.</li>
-                <li>Na Meta, em WhatsApp, Configuração, cadastre o endereço e o token de verificação abaixo e assine o campo messages.</li>
-                <li>Teste a conexão e mande uma mensagem para o número.</li>
-            </ol>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="space-y-2">
-                    <Label htmlFor="whatsapp-number" className={labelClass}>ID do número de telefone</Label>
-                    <Input id="whatsapp-number" inputMode="numeric" autoComplete="off" value={numberId} maxLength={32} disabled={blocked}
-                        placeholder="Ex.: 109876543210987" onChange={(event) => setNumberId(event.target.value.replace(/\D/g, ''))} />
+            <details className="group rounded-[var(--radius-control)] border border-border bg-card" open={!connected && Boolean(numberId)}>
+                <summary className="focus-ring cursor-pointer rounded-[var(--radius-control)] px-3 py-2 ds-type-body font-medium text-foreground">
+                    {connected ? 'Dados técnicos da conexão' : 'Como conectar o número'} <span className="font-normal text-muted-foreground">· passo a passo e dados da Meta</span>
+                </summary>
+                <div className="space-y-4 border-t border-border p-3">
+                <ol className="list-decimal space-y-1 pl-5 text-metadata-ui text-foreground">
+                    <li>No app da Meta da organização, adicione o produto WhatsApp e o número oficial.</li>
+                    <li>Preencha o ID do número, a chave secreta do app e um token permanente de usuário do sistema, e salve.</li>
+                    <li>Na Meta, em WhatsApp, Configuração, cadastre o endereço e o token de verificação abaixo e assine o campo messages.</li>
+                    <li>Teste a conexão e mande uma mensagem para o número.</li>
+                </ol>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    <div className="space-y-2">
+                        <Label htmlFor="whatsapp-number" className={labelClass}>ID do número de telefone</Label>
+                        <Input id="whatsapp-number" inputMode="numeric" autoComplete="off" value={numberId} maxLength={32} disabled={blocked}
+                            placeholder="Ex.: 109876543210987" onChange={(event) => setNumberId(event.target.value.replace(/\D/g, ''))} />
+                    </div>
+                    <SecretInput id="whatsapp-secret" label="Chave secreta do app" saved={view.hasAppSecret ? 'Chave salva' : null} placeholder="32 letras e números"
+                        value={appSecret} disabled={blocked} onChange={setAppSecret} />
+                    <SecretInput id="whatsapp-token" label="Token de acesso" saved={view.hasAccessToken ? `Token salvo, final ${view.tokenHint}` : null} placeholder="EAAG..."
+                        value={accessToken} disabled={blocked} onChange={setAccessToken} />
                 </div>
-                <SecretInput id="whatsapp-secret" label="Chave secreta do app" saved={view.hasAppSecret ? 'Chave salva' : null} placeholder="32 letras e números"
-                    value={appSecret} disabled={blocked} onChange={setAppSecret} />
-                <SecretInput id="whatsapp-token" label="Token de acesso" saved={view.hasAccessToken ? `Token salvo, final ${view.tokenHint}` : null} placeholder="EAAG..."
-                    value={accessToken} disabled={blocked} onChange={setAccessToken} />
-            </div>
-            <p className="text-metadata-ui text-muted-foreground">As chaves ficam cifradas no servidor e nunca aparecem de novo. Para trocar, digite a nova e salve.</p>
-            {view.verifyToken && (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <CopyField id="whatsapp-webhook" label="Endereço do webhook" value={`${origin}${WHATSAPP_WEBHOOK_PATH}`} help="URL de retorno de chamada no painel da Meta." />
-                    <CopyField id="whatsapp-verify" label="Token de verificação" value={view.verifyToken} help="Gerado pelo CRM só para esta organização." />
+                <p className="text-metadata-ui text-muted-foreground">As chaves ficam cifradas no servidor e nunca aparecem de novo. Para trocar, digite a nova e salve.</p>
+                {view.verifyToken && (
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <CopyField id="whatsapp-webhook" label="Endereço do webhook" value={`${origin}${WHATSAPP_WEBHOOK_PATH}`} help="URL de retorno de chamada no painel da Meta." />
+                        <CopyField id="whatsapp-verify" label="Token de verificação" value={view.verifyToken} help="Gerado pelo CRM só para esta organização." />
+                    </div>
+                )}
+                    <div className="flex justify-end">
+                        <Button type="button" disabled={blocked || busy !== null || !numberId} onClick={() => void save()}>
+                            {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar conexão
+                        </Button>
+                    </div>
                 </div>
-            )}
+            </details>
             <div className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-border bg-card p-3 lg:flex-row lg:items-center lg:justify-between">
                 <div role="status" className="space-y-1">
                     <p className="flex items-center gap-2 ds-type-body text-foreground">
@@ -170,9 +182,6 @@ function WhatsAppConnection({ initial }: { initial: ChannelView | null }) {
                     )}
                     <Button type="button" variant="outline" disabled={!connected || busy !== null} onClick={() => void test()}>
                         {busy === 'test' ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />} Testar conexão
-                    </Button>
-                    <Button type="button" disabled={blocked || busy !== null || !numberId} onClick={() => void save()}>
-                        {busy === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar conexão
                     </Button>
                 </div>
             </div>
@@ -362,7 +371,7 @@ function WebChatPanel() {
     );
 }
 
-export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsApp: ChannelView | null; canManage: boolean }) {
+export function ChannelSettings({ initialWhatsApp, canManage, children }: { initialWhatsApp: ChannelView | null; canManage: boolean; children?: ReactNode }) {
     return (
         <div className="space-y-6" data-qa-region="channel-settings">
             <div>
@@ -373,14 +382,22 @@ export function ChannelSettings({ initialWhatsApp, canManage }: { initialWhatsAp
                 <>
                     <WhatsAppConnection initial={initialWhatsApp} />
                     <FirstContactTemplate />
+                    <WebChatPanel />
+                    {children}
+                    <div className="space-y-1 border-t border-border pt-6">
+                        <h3 className="ds-type-section-title text-foreground">Testes</h3>
+                        <p className="text-metadata-ui text-muted-foreground">Simule mensagens sem o número oficial. Nada sai do CRM.</p>
+                    </div>
                     <WhatsAppSimulator />
                     <ProfessionalAudioSimulator />
-                    <WebChatPanel />
                 </>
             ) : (
-                <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 text-metadata-ui text-foreground">
-                    Só administradores podem ver e alterar os canais.
-                </p>
+                <>
+                    <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 text-metadata-ui text-foreground">
+                        Só administradores podem ver e alterar os canais.
+                    </p>
+                    {children}
+                </>
             )}
         </div>
     );

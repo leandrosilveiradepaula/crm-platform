@@ -3,6 +3,8 @@ import { WORKSPACE_SETTINGS_KEY, sanitizeWorkspaceSettings, type StoredWorkspace
 import { defaultVocabularyPresetFor, sanitizeVocabularySettings, type VocabularySettings } from '../config/vocabulary';
 import { sanitizeLeadFunnelSettings, type LeadFunnelSettings, type StoredLeadFunnelSettings } from '../config/lead-funnel';
 import { SERVICE_AGENT_SETTINGS_KEY, sanitizeServiceAgentSettings, type ServiceAgentSettings } from '../config/service-agent';
+import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '../config/scheduling';
+import { withAgendaKnowledge } from '../config/clinic-knowledge';
 import { SERVICE_FLOWS_SETTINGS_KEY, sanitizeServiceFlowsSettings, type ServiceFlowsSettings } from '../config/service-flows';
 
 export interface PipelineStage {
@@ -147,7 +149,25 @@ export class SettingsService {
     }
 
     /** Virtual assistant configuration; health rules default on for health-care funnels. */
+    /**
+     * The assistant's configuration, with the services and units of
+     * Configurações → Agenda (the one place they are edited).
+     */
     static async getServiceAgentSettings(organizationId: string, healthModeDefault = false): Promise<ServiceAgentSettings> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase
+            .from('app_settings')
+            .select('key, value')
+            .in('key', [SERVICE_AGENT_SETTINGS_KEY, SCHEDULING_SETTINGS_KEY])
+            .eq('organization_id', organizationId);
+        const rows = error || !data ? [] : data as { key: string; value: unknown }[];
+        const agent = sanitizeServiceAgentSettings(rows.find((row) => row.key === SERVICE_AGENT_SETTINGS_KEY)?.value ?? null, healthModeDefault);
+        const scheduling = rows.find((row) => row.key === SCHEDULING_SETTINGS_KEY);
+        return scheduling ? withAgendaKnowledge(agent, sanitizeSchedulingSettings(scheduling.value)) : agent;
+    }
+
+    /** The assistant's configuration exactly as saved, without the agenda's services and units. */
+    static async getStoredServiceAgentSettings(organizationId: string): Promise<ServiceAgentSettings> {
         const supabase = createAdminClient();
         const { data, error } = await supabase
             .from('app_settings')
@@ -155,7 +175,7 @@ export class SettingsService {
             .eq('key', SERVICE_AGENT_SETTINGS_KEY)
             .eq('organization_id', organizationId)
             .maybeSingle();
-        return sanitizeServiceAgentSettings(error || !data ? null : data.value, healthModeDefault);
+        return sanitizeServiceAgentSettings(error || !data ? null : data.value);
     }
 
     /** Fluxos de atendimento; the ready-made flows (turned off) until the organization saves its own. */
@@ -186,9 +206,14 @@ export class SettingsService {
         return { success: true as const, value };
     }
 
+    /**
+     * Saves the assistant's own settings. Services and units are edited in
+     * Configurações → Agenda, so the ones already stored here are kept as they are.
+     */
     static async saveServiceAgentSettings(organizationId: string, settings: unknown) {
         const supabase = createAdminClient();
-        const value = sanitizeServiceAgentSettings(settings);
+        const stored = await SettingsService.getStoredServiceAgentSettings(organizationId);
+        const value = { ...sanitizeServiceAgentSettings(settings), services: stored.services, units: stored.units };
         const { error } = await supabase
             .from('app_settings')
             .upsert({

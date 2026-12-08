@@ -44,7 +44,7 @@ export default async function FlowsPage() {
                             stages: funnel.stages.map((stage) => ({ key: stage.key, label: stage.label })),
                             insurance: agent.insurance,
                             services: agent.services.map((service) => service.name),
-                            units: agent.units.map((unit) => unit.name),
+                            units: scheduling?.units.length ? scheduling.units.map((unit) => unit.name) : agent.units.map((unit) => unit.name),
                             professionals: (scheduling?.professionals ?? []).map((professional) => ({
                                 id: professional.id, name: professional.name, units: professional.units, ageMin: professional.ageMin, ageMax: professional.ageMax,
                                 services: professional.serviceIds.map((id) => serviceNames.get(id)).filter((name): name is string => Boolean(name)),

@@ -51,7 +51,26 @@ export const SCHEDULING_LIMITS = {
 export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90] as const;
 export const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
 
-export interface SchedulingServiceItem { id: string; name: string; durationMinutes: number }
+/** `details` (for whom, modality, price) is what the assistant tells people about the service. */
+export interface SchedulingServiceItem { id: string; name: string; durationMinutes: number; details?: string }
+export const SERVICE_DETAILS_MAX = 400;
+
+/** Where the clinic attends. The one list of units: the agenda, the assistant and Respostas prontas read it. */
+export const CLINIC_UNIT_MODALITIES = ['in_person', 'online', 'both'] as const;
+export type ClinicUnitModality = typeof CLINIC_UNIT_MODALITIES[number];
+export const CLINIC_UNIT_MODALITY_LABELS: Readonly<Record<ClinicUnitModality, string>> = Object.freeze({
+    in_person: 'Presencial', online: 'On-line', both: 'Presencial e on-line',
+});
+export interface ClinicUnit {
+    name: string;
+    address: string;
+    modality: ClinicUnitModality;
+    hours: string;
+    /** Never offered to the general public; `rule` says who may go. */
+    restricted: boolean;
+    rule: string;
+}
+export const CLINIC_UNIT_LIMITS = { units: 10, address: 200, hours: 200, rule: 300 } as const;
 /**
  * Who attends. `units` (names from Agente de IA → Unidades) and the age range
  * pick the professional of a first appointment; empty means no restriction.
@@ -109,7 +128,9 @@ export interface SchedulingSettings {
     agentCanBook: boolean;
     /** Reminder sent to the contact before the appointment. */
     reminder: ReminderSettings;
-    /** Units the assistant never offers to the general public. */
+    /** Where the clinic attends (address, modality, hours, restricted or not). */
+    units: ClinicUnit[];
+    /** Units the assistant never offers to the general public: always the restricted ones of `units`. */
     restrictedUnits: RestrictedUnit[];
 }
 
@@ -146,6 +167,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     horizonDays: 14,
     agentCanBook: false,
     reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
+    units: [],
     restrictedUnits: [],
 }) as SchedulingSettings;
 
@@ -206,7 +228,8 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         const label = name(row.name);
         if (!id || !label || seen.has(id) || services.length >= SCHEDULING_LIMITS.services) continue;
         seen.add(id);
-        services.push({ id, name: label, durationMinutes: int(row.durationMinutes, SCHEDULING_LIMITS.minDuration, SCHEDULING_LIMITS.maxDuration, 50) });
+        const details = typeof row.details === 'string' ? row.details.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, SERVICE_DETAILS_MAX) : '';
+        services.push({ id, name: label, durationMinutes: int(row.durationMinutes, SCHEDULING_LIMITS.minDuration, SCHEDULING_LIMITS.maxDuration, 50), details });
     }
     const serviceIds = new Set(services.map((service) => service.id));
     const professionals: SchedulingProfessional[] = [];
@@ -244,6 +267,9 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
+    const units = Array.isArray(raw.units)
+        ? sanitizeClinicUnits(raw.units)
+        : legacyClinicUnits(sanitizeRestrictedUnits(raw.restrictedUnits), professionals);
     return {
         provider,
         timeZone: isValidTimeZone(raw.timeZone) ? raw.timeZone : DEFAULT_SCHEDULING_SETTINGS.timeZone,
@@ -254,8 +280,42 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
         agentCanBook: raw.agentCanBook === true,
         reminder: sanitizeReminder(raw.reminder),
-        restrictedUnits: sanitizeRestrictedUnits(raw.restrictedUnits),
+        units,
+        restrictedUnits: units.filter((unit) => unit.restricted).map((unit) => ({ name: unit.name, rule: unit.rule })),
     };
+}
+
+const oneLine = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
+
+/** The clinic's units, unique by name (case ignored), bounded. */
+export function sanitizeClinicUnits(input: unknown): ClinicUnit[] {
+    const seen = new Set<string>();
+    const list: ClinicUnit[] = [];
+    for (const item of Array.isArray(input) ? input : []) {
+        const row = record(item);
+        const unitName = oneLine(row.name, SCHEDULING_LIMITS.name);
+        if (!unitName || seen.has(unitName.toLowerCase()) || list.length >= CLINIC_UNIT_LIMITS.units) continue;
+        seen.add(unitName.toLowerCase());
+        const restricted = row.restricted === true;
+        list.push({
+            name: unitName,
+            address: oneLine(row.address, CLINIC_UNIT_LIMITS.address),
+            modality: CLINIC_UNIT_MODALITIES.includes(row.modality as ClinicUnitModality) ? row.modality as ClinicUnitModality : 'in_person',
+            hours: oneLine(row.hours, CLINIC_UNIT_LIMITS.hours),
+            restricted,
+            rule: restricted ? oneLine(row.rule, CLINIC_UNIT_LIMITS.rule) : '',
+        });
+    }
+    return list;
+}
+
+/** Settings saved before the list of units existed: the restricted units and the names marked on professionals. */
+function legacyClinicUnits(restricted: RestrictedUnit[], professionals: SchedulingProfessional[]): ClinicUnit[] {
+    const names = [...restricted.map((item) => item.name), ...professionals.flatMap((item) => item.units)];
+    return sanitizeClinicUnits(names.map((unitName) => {
+        const rule = restricted.find((item) => item.name.toLowerCase() === unitName.toLowerCase());
+        return { name: unitName, restricted: Boolean(rule), rule: rule?.rule ?? '' };
+    }));
 }
 
 function sanitizeRestrictedUnits(input: unknown): RestrictedUnit[] {

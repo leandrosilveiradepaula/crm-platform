@@ -59,7 +59,7 @@ describe('Quick replies', () => {
         expect(inbox).toContain('insertQuickReply(current, text)');
         const picker = read('src/components/inbox/QuickReplyPicker.tsx');
         expect(picker).toContain('Respostas prontas');
-        expect(picker).toContain('/settings?tab=assistant');
+        expect(picker).toContain('/assistente?area=knowledge');
     });
 
     it('are the same answers the assistant is told to follow', () => {

@@ -6,6 +6,8 @@ import { UserService } from '@/services/UserService';
 import { TeamService, type TeamOverview } from '@/services/TeamService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 import { PaymentService } from '@/services/PaymentService';
+import { SchedulingService } from '@/services/SchedulingService';
+import { legacyAgentKnowledge } from '../../../config/clinic-knowledge';
 import { paymentAgentNote } from '../../../config/payment';
 import { LeadInactivityService } from '@/services/LeadInactivityService';
 import { ServiceAgentDocumentService } from '@/services/ServiceAgentDocumentService';
@@ -231,6 +233,16 @@ export async function getServiceAgentSettings() {
     return await SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic');
 }
 
+/** Services and units saved only in the assistant before they moved to Configurações → Agenda. */
+export async function getAgendaLegacyKnowledge() {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    const [stored, scheduling] = await Promise.all([
+        SettingsService.getStoredServiceAgentSettings(organizationId),
+        SchedulingService.settings(organizationId),
+    ]);
+    return legacyAgentKnowledge(stored, scheduling);
+}
+
 export async function getServiceAgentDocuments() {
     const { organizationId } = await requirePermission('settings:manage_organization');
     return await ServiceAgentDocumentService.list(organizationId);
@@ -332,8 +344,11 @@ export async function testServiceAgentConversation(settings: unknown, messages: 
 export async function saveServiceAgentSettings(settings: unknown) {
     const { organizationId } = await requireAuditedAdminAction('service_agent.save');
     const result = await SettingsService.saveServiceAgentSettings(organizationId, settings);
-    if (result.success) revalidatePath('/settings');
-    return result;
+    if (!result.success) return result;
+    revalidatePath('/settings');
+    revalidatePath('/assistente');
+    // Back with the agenda's services and units, as the screen shows them.
+    return { success: true as const, value: await SettingsService.getServiceAgentSettings(organizationId, result.value.healthMode) };
 }
 
 // ─── SERVICE FLOWS (Fluxos de atendimento) ──────────────────────────────────

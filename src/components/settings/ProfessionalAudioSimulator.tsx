@@ -107,7 +107,7 @@ export function ProfessionalAudioSimulator() {
             </div>
             {professionals && !professionals.length ? (
                 <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 text-metadata-ui text-foreground">
-                    Cadastre o WhatsApp de um profissional em <Link href="/settings?tab=scheduling" className="font-medium text-primary underline-offset-4 hover:underline">Configurações → Agenda → Profissionais</Link> para simular.
+                    Cadastre o WhatsApp de um profissional em <Link href="/settings?tab=scheduling&area=professionals" className="font-medium text-primary underline-offset-4 hover:underline">Configurações → Agenda → Profissionais</Link> para simular.
                 </p>
             ) : (
                 <>

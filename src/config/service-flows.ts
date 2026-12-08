@@ -295,7 +295,7 @@ export function serviceFlowIssues(flow: ServiceFlow, context: ServiceFlowCheckCo
         if (!step.goal) issues.push({ stepId: step.id, message: `"${step.title}": diga ao assistente o que ele precisa descobrir.` });
         if (step.kind === 'choice' && step.outcomes.length < 2) issues.push({ stepId: step.id, message: `"${step.title}": uma pergunta com opções precisa de pelo menos duas respostas.` });
         if (step.kind === 'insurance' && !context.insurance.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre os convênios aceitos em Agente de IA → Base de conhecimento.` });
-        if (step.kind === 'service' && !context.services.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre os serviços em Agente de IA → Base de conhecimento.` });
+        if (step.kind === 'service' && !context.services.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre os serviços em Configurações → Agenda → Serviços.` });
         if (step.kind === 'form' && !step.fields.length) issues.push({ stepId: step.id, message: `"${step.title}": escolha os dados que o assistente vai pedir.` });
         if (step.kind === 'triage' && !step.questions.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre as perguntas da triagem.` });
         if (step.kind === 'professional') {
@@ -305,7 +305,7 @@ export function serviceFlowIssues(flow: ServiceFlow, context: ServiceFlowCheckCo
             const stray = context.professionals.flatMap((professional) => professional.units.filter((unit) => !context.units.includes(unit)).map((unit) => `${professional.name} (${unit})`));
             if (stray.length) issues.push({ stepId: step.id, message: `"${step.title}": unidade que não existe mais em ${stray.join(', ')}.` });
         }
-        if (step.kind === 'booking' && !context.agentCanBook) issues.push({ stepId: step.id, message: `"${step.title}": libere a agenda para o assistente em Configurações → Agenda; até lá ele passa o agendamento para a equipe.` });
+        if (step.kind === 'booking' && !context.agentCanBook) issues.push({ stepId: step.id, message: `"${step.title}": ligue "Marcar consultas sozinho" em Agente de IA → Diretrizes; até lá ele passa o agendamento para a equipe.` });
         if (!reachable.has(step.id)) issues.push({ stepId: step.id, message: `"${step.title}": nenhuma resposta leva a esta etapa.` });
         for (const outcome of step.outcomes) {
             for (const action of outcome.actions) {

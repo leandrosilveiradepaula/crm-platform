@@ -99,7 +99,7 @@ export function careFlows(facts: CareFlowFacts): CareFlow[] {
                 ],
             },
         ],
-        settingsHref: '/settings?tab=scheduling',
+        settingsHref: '/settings?tab=scheduling&area=reminder',
         settingsLabel: 'Agenda',
     };
 

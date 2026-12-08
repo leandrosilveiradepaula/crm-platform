@@ -28,7 +28,7 @@ const MONDAY_6AM = Date.UTC(2025, 11, 1, 9, 0);
 
 describe('Scheduling settings', () => {
     it('keeps valid services and professionals and drops what does not fit', () => {
-        expect(settings.services).toEqual([{ id: 'aval', name: 'Avaliação inicial', durationMinutes: 50 }]);
+        expect(settings.services).toEqual([{ id: 'aval', name: 'Avaliação inicial', durationMinutes: 50, details: '' }]);
         expect(settings.professionals.find((item) => item.id === 'ana')?.serviceIds).toEqual(['aval']);
         expect(settings.hours).toHaveLength(7);
         expect(sanitizeSchedulingSettings({ provider: 'external', timeZone: 'Mars/Base', minNoticeHours: -1, horizonDays: 999 }))

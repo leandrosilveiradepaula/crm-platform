@@ -7,14 +7,12 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import { saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
 import {
-    CARE_FLOW_REMINDER_HOURS, CARE_FLOW_STATE_LABELS, careFlows, type CareFlow, type CareFlowFacts, type CareFlowStep,
+    CARE_FLOW_STATE_LABELS, careFlows, type CareFlow, type CareFlowFacts, type CareFlowStep,
 } from '@/config/care-flows';
 import { LEAD_INACTIVITY_DAY_OPTIONS, type StoredLeadFunnelSettings } from '@/config/lead-funnel';
-import { DEFAULT_SCHEDULING_SETTINGS, REMINDER_SEND_HOURS, reminderTimingLabel, type SchedulingSettings } from '@/config/scheduling';
+import { DEFAULT_SCHEDULING_SETTINGS, reminderTimingLabel, type SchedulingSettings } from '@/config/scheduling';
 
 const STEP_ICONS = { trigger: Zap, wait: Clock, action: MessageCircle, branch: GitBranch, outcome: CheckCircle2 } as const;
 const STEP_LABELS = { trigger: 'Quando', wait: 'Espera', action: 'Faz', branch: 'Se', outcome: 'Resultado' } as const;
@@ -89,23 +87,13 @@ export interface CareFlowsViewProps {
 
 /** Fluxos: the clinic's automatic steps as flows, with the switches that drive them. */
 export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: initialFunnel, facts, canEdit }: CareFlowsViewProps) {
-    const [scheduling, setScheduling] = useState(initialScheduling);
+    const scheduling = initialScheduling;
     const [funnel, setFunnel] = useState(initialFunnel);
-    const [saving, setSaving] = useState<'reminder' | 'inactivity' | null>(null);
+    const [saving, setSaving] = useState<'inactivity' | null>(null);
 
     const reminder = useMemo(() => scheduling?.reminder ?? DEFAULT_SCHEDULING_SETTINGS.reminder, [scheduling]);
     const flows = useMemo(() => careFlows({ ...facts, reminder, inactivityDays: funnel.inactivityDays ?? null }), [facts, reminder, funnel.inactivityDays]);
 
-    const saveReminder = async (patch: Partial<SchedulingSettings['reminder']>) => {
-        if (!scheduling) return;
-        const next = { ...scheduling, reminder: { ...scheduling.reminder, ...patch } };
-        setSaving('reminder');
-        const result = await saveSchedulingSettings(next);
-        setSaving(null);
-        if (!result.success) { toast.error(result.error); return; }
-        setScheduling(result.value);
-        toast.success(result.value.reminder.enabled ? `Confirmação ligada: ${reminderTimingLabel(result.value.reminder.hoursBefore).toLowerCase()}, às ${result.value.reminder.sendHour}h.` : 'Confirmação desligada.');
-    };
     const saveInactivity = async (days: number | null) => {
         setSaving('inactivity');
         const result = await saveLeadFunnelSettings({ ...funnel, inactivityDays: days }).catch(() => ({ success: false as const, error: 'Você não tem permissão para mudar este fluxo.' }));
@@ -116,7 +104,7 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
     };
 
     const on = flows.filter((flow) => flow.state === 'on').length;
-    const busy = (key: 'reminder' | 'inactivity') => saving === key && <Loader2 aria-label="Salvando" className="size-4 animate-spin text-muted-foreground" />;
+    const busy = (key: 'inactivity') => saving === key && <Loader2 aria-label="Salvando" className="size-4 animate-spin text-muted-foreground" />;
 
     return (
         <div className="space-y-4" data-qa-region="care-flows">
@@ -133,24 +121,10 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
             <div className="grid gap-4 lg:grid-cols-2">
                 {flows.map((flow) => (
                     <FlowCard key={flow.key} flow={flow}>
-                        {flow.key === 'confirmation' && scheduling && facts.agendaReady && canEdit && (
-                            <>
-                                <label className="flex items-center gap-2 ds-type-body text-foreground">
-                                    <Switch checked={reminder.enabled} disabled={saving !== null} onCheckedChange={(checked) => void saveReminder({ enabled: checked })} aria-label="Ligar a confirmação de presença" />
-                                    Ligado
-                                </label>
-                                <label htmlFor="flow-reminder-timing" className="sr-only">Quando lembrar</label>
-                                <select id="flow-reminder-timing" value={CARE_FLOW_REMINDER_HOURS.includes(reminder.hoursBefore as 24) ? reminder.hoursBefore : 24} disabled={saving !== null}
-                                    onChange={(event) => void saveReminder({ hoursBefore: Number(event.target.value) })} className={SELECT_CLASS}>
-                                    {CARE_FLOW_REMINDER_HOURS.map((hours) => <option key={hours} value={hours}>{reminderTimingLabel(hours)}</option>)}
-                                </select>
-                                <label htmlFor="flow-reminder-hour" className="sr-only">Horário do envio</label>
-                                <select id="flow-reminder-hour" value={reminder.sendHour} disabled={saving !== null}
-                                    onChange={(event) => void saveReminder({ sendHour: Number(event.target.value) })} className={SELECT_CLASS}>
-                                    {REMINDER_SEND_HOURS.map((hour) => <option key={hour} value={hour}>às {hour}h</option>)}
-                                </select>
-                                {busy('reminder')}
-                            </>
+                        {flow.key === 'confirmation' && facts.agendaReady && (
+                            <p className="ds-type-label text-muted-foreground">
+                                {reminder.enabled ? `${reminderTimingLabel(reminder.hoursBefore)}, às ${reminder.sendHour}h.` : 'Desligado.'} Muda em Agenda → Lembrete.
+                            </p>
                         )}
                         {flow.key === 'no-answer' && canEdit && (
                             <>
