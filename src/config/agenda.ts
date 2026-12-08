@@ -188,7 +188,7 @@ export type AgendaShow = 'all' | 'booked' | SlotKind;
 const same = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }) === 0;
 
 /** Units to filter by: those of the professionals, plus any found only on appointments. */
-export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'>, appointments: readonly AgendaAppointment[]): string[] {
+export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'>, appointments: readonly { unit?: string | null }[]): string[] {
     const names: string[] = [];
     for (const name of [...settings.professionals.flatMap((item) => item.units), ...appointments.map((item) => item.unit || '')]) {
         const trimmed = name.trim();
@@ -198,7 +198,7 @@ export function agendaUnits(settings: Pick<SchedulingSettings, 'professionals'>,
 }
 
 /** Services to filter by: those of the settings, plus any found only on appointments (e.g. read from the Clínica Total). */
-export function agendaServices(settings: Pick<SchedulingSettings, 'services'>, appointments: readonly AgendaAppointment[]): string[] {
+export function agendaServices(settings: Pick<SchedulingSettings, 'services'>, appointments: readonly { serviceName: string }[]): string[] {
     const names: string[] = [];
     for (const name of [...settings.services.map((item) => item.name), ...appointments.map((item) => item.serviceName)]) {
         const trimmed = (name || '').trim();
@@ -213,15 +213,20 @@ export function agendaServices(settings: Pick<SchedulingSettings, 'services'>, a
  * no unit); free time by what the professional attends.
  */
 export function matchesAgendaFilters(item: AgendaItem, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
-    if (filters.professional && item.professionalKey !== filters.professional) return false;
-    const professional = settings.professionals.find((entry) => entry.id === item.professionalKey);
+    return matchesFilterFields(item.kind === 'appointment'
+        ? { professionalKey: item.professionalKey, booked: true, unit: item.appointment.unit ?? null, service: item.appointment.serviceName }
+        : { professionalKey: item.professionalKey, booked: false, unit: null, service: null }, settings, filters);
+}
+
+function matchesFilterFields(entry: { professionalKey: string; booked: boolean; unit: string | null; service: string | null }, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
+    if (filters.professional && entry.professionalKey !== filters.professional) return false;
+    const professional = settings.professionals.find((item) => item.id === entry.professionalKey);
     if (filters.unit) {
-        const unit = item.kind === 'appointment' ? item.appointment.unit : null;
-        if (unit ? !same(unit, filters.unit) : !professional?.units.some((entry) => same(entry, filters.unit!))) return false;
+        if (entry.unit ? !same(entry.unit, filters.unit) : !professional?.units.some((item) => same(item, filters.unit!))) return false;
     }
     if (filters.service) {
-        if (item.kind === 'appointment') return same(item.appointment.serviceName || '', filters.service);
-        const service = settings.services.find((entry) => same(entry.name, filters.service!));
+        if (entry.booked) return same(entry.service || '', filters.service);
+        const service = settings.services.find((item) => same(item.name, filters.service!));
         return Boolean(service && professional?.serviceIds.includes(service.id));
     }
     return true;
@@ -249,4 +254,71 @@ export function matchesAgendaShow(item: AgendaItem, show: AgendaShow, kindOf: (i
 export function agendaColumns(items: readonly AgendaItem[], order: readonly { key: string; name: string }[]): { key: string; name: string; items: AgendaItem[] }[] {
     const columns = order.map((entry) => ({ ...entry, items: items.filter((item) => item.professionalKey === entry.key) }));
     return columns.filter((column) => column.items.length > 0);
+}
+
+// ── Month view ──────────────────────────────────────────────────────────────
+
+/** A month, as YYYY-MM: the requested one when valid, else the current month in the time zone. */
+export function agendaMonthStart(now: number, timeZone: string, requested?: unknown): string {
+    if (typeof requested === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(requested)) return requested;
+    const today = zonedParts(now, timeZone);
+    return `${today.year}-${pad(today.month)}`;
+}
+
+/** The month `months` months away. */
+export function shiftAgendaMonth(month: string, months: number): string {
+    const [year, number] = month.split('-').map(Number);
+    const date = new Date(Date.UTC(year, number - 1 + months, 1));
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}`;
+}
+
+/** Days of the calendar of a month: whole weeks, Monday first, from the week of day 1 to the week of the last day. */
+export function agendaMonthDays(month: string, settings: Parameters<typeof agendaDays>[1], now: number): AgendaDay[] {
+    const [year, number] = month.split('-').map(Number);
+    const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+    const days: AgendaDay[] = [];
+    for (let week = agendaWeekStart(now, settings.timeZone, `${month}-01`); week <= `${month}-${pad(last)}`; week = shiftAgendaWeek(week, 1)) {
+        days.push(...agendaDays(week, settings, now));
+    }
+    return days;
+}
+
+/** "dezembro de 2026". */
+export function agendaMonthLabel(month: string): string {
+    const [year, number] = month.split('-').map(Number);
+    return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, number - 1, 1)));
+}
+
+/** One booked time or free time of the month, kept small: the month view only counts them per day. */
+export interface AgendaMonthEntry {
+    date: string;
+    professionalKey: string;
+    /** Booked: 'booked'; free: its kind, or 'free' when the agenda cannot tell. */
+    kind: 'booked' | SlotKind | 'free';
+    /** Of a booked time only. */
+    unit: string | null;
+    service: string | null;
+}
+
+/**
+ * Booked and free times of the calendar days, by local date. Free times are
+ * the external agenda's (`free`) or, in the CRM agenda, computed from the
+ * opening hours, "only this date" when a fixed weekly patient skipped it.
+ */
+export function agendaMonthEntries(settings: SchedulingSettings, days: readonly AgendaDay[], appointments: readonly AgendaAppointment[],
+    options: { now: number; free: readonly FreeWindow[] | null; series: readonly WeeklySeries[] }): AgendaMonthEntry[] {
+    const entries: AgendaMonthEntry[] = [];
+    for (const day of days) {
+        for (const item of agendaItems(settings, day, appointments, { now: options.now, showFree: true, free: options.free })) {
+            entries.push(item.kind === 'appointment'
+                ? { date: day.date, professionalKey: item.professionalKey, kind: 'booked', unit: item.appointment.unit ?? null, service: item.appointment.serviceName || null }
+                : { date: day.date, professionalKey: item.professionalKey, kind: freeKindOf(item, options.series, settings.timeZone, options.free !== null) ?? 'free', unit: null, service: null });
+        }
+    }
+    return entries;
+}
+
+/** Whether an entry of the month passes the filters (same rules as the day and week). */
+export function matchesMonthEntry(entry: AgendaMonthEntry, settings: Pick<SchedulingSettings, 'professionals' | 'services'>, filters: AgendaFilters): boolean {
+    return matchesFilterFields({ professionalKey: entry.professionalKey, booked: entry.kind === 'booked', unit: entry.unit, service: entry.service }, settings, filters);
 }
