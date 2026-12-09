@@ -18,9 +18,10 @@ describe('Resume a conversation after 24 hours', () => {
 
     it('sends only the approved template outside the window and the team takes over', () => {
         expect(resume).toContain('if (isInsideCustomerWindow(conversation.last_inbound_at)) return { ok: false');
-        expect(resume).toContain('if (!settings.templateName) return { ok: false');
-        expect(resume).toContain('cloudApiProvider.sendTemplate(row.external_id, accessToken, conversation.external_id');
-        expect(resume).not.toContain('cloudApiProvider.sendText(');
+        expect(resume).toContain("if (line?.kind === 'evolution' ? !settings.text : !settings.templateName) return { ok: false");
+        // Cloud API: the approved template; Evolution (no templates) sends the template's text.
+        expect(resume).toContain('WhatsAppService.sendTemplateOn(line, conversation.external_id');
+        expect(resume).not.toContain('sendTextOn(');
         // Simulated conversations never leave the CRM.
         expect(resume).toContain('if (conversation.is_simulated) sent = await simulatedProvider.sendText(');
         expect(resume).toContain(".update({ handled_by: 'human', status: 'active' })");

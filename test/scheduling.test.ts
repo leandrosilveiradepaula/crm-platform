@@ -180,7 +180,7 @@ describe('Appointment reminders', () => {
         const whatsapp = read('src/services/WhatsAppService.ts');
         const automated = whatsapp.slice(whatsapp.indexOf('static async sendAutomated('), whatsapp.indexOf('private static async handToTeam('));
         expect(automated).toMatch(/if \(conversation\.is_simulated\) sent = await simulatedProvider/);
-        expect(automated).toMatch(/if \(inside\) sent = await cloudApiProvider\.sendText[\s\S]*else if \(message\.template\) sent = await cloudApiProvider\.sendTemplate/);
+        expect(automated).toMatch(/if \(inside \|\| line\.kind === 'evolution'\) sent = await WhatsAppService\.sendTextOn[\s\S]*else if \(message\.template\) sent = await WhatsAppService\.sendTemplateOn/);
         expect(whatsapp).toMatch(/SchedulingService\.noteContactReply\(organizationId, conversation\.id, inbound\.text\)/);
     });
 

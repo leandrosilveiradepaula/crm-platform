@@ -22,6 +22,8 @@ import { startServiceFlowState } from '@/config/service-flow-runtime';
 import { whatsappDigits } from '@/utils/whatsapp';
 import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
 import { SESSION_NOTE_LIMITS, SESSION_NOTE_TEXTS } from '@/config/session-notes';
+import { EvolutionError, EvolutionService, describeEvolutionError, type EvolutionLine } from './EvolutionService';
+import { EVOLUTION_CHANNEL } from '@/config/evolution';
 
 /** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
 export interface WhatsAppProvider {
@@ -30,6 +32,10 @@ export interface WhatsAppProvider {
     /** Approved template, the only kind of message WhatsApp takes outside the 24-hour window. */
     sendTemplate(phoneNumberId: string, accessToken: string, to: string, template: { name: string; language: string; values: string[] }): Promise<{ id: string; waId?: string | null }>;
 }
+
+type WhatsAppLine =
+    | { kind: 'cloud'; phoneNumberId: string; accessToken: string }
+    | { kind: 'evolution'; evolution: EvolutionLine };
 
 class GraphError extends Error {
     constructor(public status: number) { super('GRAPH_ERROR'); }
@@ -91,6 +97,7 @@ export const simulatedProvider: WhatsAppProvider = {
 };
 
 export function describeWhatsAppError(error: unknown): string {
+    if (error instanceof EvolutionError) return describeEvolutionError(error);
     if (error instanceof GraphError) {
         if (error.status === 400) return 'O WhatsApp recusou o envio. Confira o número e se a conversa está dentro da janela de 24 horas.';
         if (error.status === 401) return 'O WhatsApp recusou o token. Gere um token permanente de usuário do sistema.';
@@ -213,14 +220,15 @@ export class WhatsAppService {
     }
 
     /** One incoming message. Delivered twice, it is stored once. */
-    static async receive(organizationId: string, inbound: WhatsAppInbound, options: { simulated?: boolean } = {}): Promise<InboundResult> {
+    static async receive(organizationId: string, inbound: WhatsAppInbound, options: { simulated?: boolean; via?: 'cloud' | 'evolution' } = {}): Promise<InboundResult> {
         const supabase = createAdminClient();
         const simulated = Boolean(options.simulated);
+        const channel = options.via === 'evolution' ? EVOLUTION_CHANNEL : 'whatsapp';
         const externalId = simulated ? `sim:${inbound.waId}` : inbound.waId;
         // A professional of the Agenda sends an audio: it becomes an anotação de atendimento, not a message to the team.
         if (inbound.media?.kind === 'audio') {
             const owner = await SessionNoteService.professionalFor(organizationId, phoneFromWaId(inbound.waId)).catch(() => null);
-            if (owner) return WhatsAppService.receiveSessionAudio(organizationId, inbound, externalId, simulated, owner.professional);
+            if (owner) return WhatsAppService.receiveSessionAudio(organizationId, inbound, externalId, simulated, owner.professional, channel);
         }
         let conversation = await WhatsAppService.conversationFor(organizationId, externalId);
         let leadCreated = false;
@@ -229,7 +237,7 @@ export class WhatsAppService {
         if (!conversation) {
             // Someone of the team writes: no lead, no assistant, straight to a person, in its own queue.
             const member = await ServiceFlowService.teamMemberFor(organizationId, phoneFromWaId(inbound.waId)).catch(() => null);
-            if (member) return WhatsAppService.receiveFromTeam(organizationId, inbound, externalId, simulated, member);
+            if (member) return WhatsAppService.receiveFromTeam(organizationId, inbound, externalId, simulated, member, options.via);
             const lead = await WhatsAppService.leadFor(organizationId, inbound, `whatsapp:${externalId}`, simulated);
             leadCreated = lead.created;
             linkedLead = lead.linked;
@@ -272,7 +280,7 @@ export class WhatsAppService {
             ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
         }).eq('id', conversation.id).eq('organization_id', organizationId);
         await WhatsAppService.reopenOnReturn(organizationId, conversation.lead_id, conversation.id).catch(() => undefined);
-        if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
+        if (!simulated) await ChannelConnectionService.touch(organizationId, channel);
         await SchedulingService.noteContactReply(organizationId, conversation.id, inbound.text).catch(() => false);
         return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy };
     }
@@ -301,21 +309,21 @@ export class WhatsAppService {
      * and posts a notice in the team chat with its card. Later messages follow
      * the normal path and stay with the team.
      */
-    private static async receiveFromTeam(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean, member: string): Promise<InboundResult> {
+    private static async receiveFromTeam(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean, member: string, via?: 'cloud' | 'evolution'): Promise<InboundResult> {
         const supabase = createAdminClient();
         const conversation = await WhatsAppService.openTeamConversation(organizationId, inbound, externalId, simulated, member);
         if (!conversation) {
             // Two deliveries raced: the other one created it.
             const existing = await WhatsAppService.conversationFor(organizationId, externalId);
             if (!existing) throw new Error('Não foi possível abrir a conversa.');
-            return WhatsAppService.receive(organizationId, inbound, { simulated });
+            return WhatsAppService.receive(organizationId, inbound, { simulated, via });
         }
         await WhatsAppService.systemLine(organizationId, conversation.id, `Mensagem de ${member}, da equipe. O assistente não responde: a conversa fica com a equipe.`);
         await supabase.from('team_messages').insert([{
             organization_id: organizationId, author_id: null, conversation_id: conversation.id,
             content: `${member} chamou no WhatsApp da clínica.`,
         }]);
-        return WhatsAppService.receive(organizationId, inbound, { simulated });
+        return WhatsAppService.receive(organizationId, inbound, { simulated, via });
     }
 
     /**
@@ -326,7 +334,7 @@ export class WhatsAppService {
      * does the slow part afterwards.
      */
     private static async receiveSessionAudio(organizationId: string, inbound: WhatsAppInbound, externalId: string, simulated: boolean,
-        professional: SchedulingProfessional): Promise<InboundResult> {
+        professional: SchedulingProfessional, channel: 'whatsapp' | typeof EVOLUTION_CHANNEL = 'whatsapp'): Promise<InboundResult> {
         const supabase = createAdminClient();
         let conversation = await WhatsAppService.conversationFor(organizationId, externalId)
             ?? await WhatsAppService.openTeamConversation(organizationId, inbound, externalId, simulated, professional.name)
@@ -344,7 +352,7 @@ export class WhatsAppService {
             ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
         }).eq('id', conversation.id).eq('organization_id', organizationId);
         conversation = { ...conversation, last_inbound_at: inbound.timestamp };
-        if (!simulated) await ChannelConnectionService.touch(organizationId, 'whatsapp');
+        if (!simulated) await ChannelConnectionService.touch(organizationId, channel);
         return { conversationId: conversation.id, leadCreated: false, duplicate: false, handledBy, sessionNoteId: noteId };
     }
 
@@ -396,6 +404,32 @@ export class WhatsAppService {
         }).eq('organization_id', organizationId).eq('external_id', status.messageId).eq('direction', 'outbound');
     }
 
+    /**
+     * How the organization's WhatsApp goes out: Evolution API while that
+     * connection is on (waiting for Meta), otherwise the official Cloud API.
+     */
+    private static async line(organizationId: string): Promise<WhatsAppLine | null> {
+        const evolution = await EvolutionService.line(organizationId);
+        if (evolution) return { kind: 'evolution', evolution };
+        const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
+        const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
+        if (!row?.external_id || !row.enabled || !accessToken) return null;
+        return { kind: 'cloud', phoneNumberId: row.external_id, accessToken };
+    }
+
+    private static sendTextOn(line: WhatsAppLine, to: string, text: string): Promise<{ id: string }> {
+        return line.kind === 'evolution'
+            ? EvolutionService.sendText(line.evolution, to, text)
+            : cloudApiProvider.sendText(line.phoneNumberId, line.accessToken, to, text);
+    }
+
+    /** Cloud API: the approved template. Evolution has no templates nor 24-hour window: the template's text goes as a message. */
+    private static sendTemplateOn(line: WhatsAppLine, to: string, template: { name: string; language: string; values: string[] }, text: string): Promise<{ id: string; waId?: string | null }> {
+        return line.kind === 'evolution'
+            ? EvolutionService.sendText(line.evolution, to, text)
+            : cloudApiProvider.sendTemplate(line.phoneNumberId, line.accessToken, to, template);
+    }
+
     private static async conversation(organizationId: string, conversationId: string): Promise<ConversationRow> {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('omnichannel_conversations').select(CONVERSATION)
@@ -410,10 +444,9 @@ export class WhatsAppService {
         // Site chat: the message stays in the CRM and the visitor's page reads it.
         if (conversation.channel === 'webchat') return { id: `web:${randomUUID()}` };
         if (conversation.is_simulated) return simulatedProvider.sendText('', '', conversation.external_id, text);
-        const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
-        const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
-        if (!row?.external_id || !row.enabled || !accessToken) throw new Error('NOT_CONNECTED');
-        return cloudApiProvider.sendText(row.external_id, accessToken, conversation.external_id, text);
+        const line = await WhatsAppService.line(organizationId);
+        if (!line) throw new Error('NOT_CONNECTED');
+        return WhatsAppService.sendTextOn(line, conversation.external_id, text);
     }
 
     private static async storeOutbound(organizationId: string, conversationId: string, senderType: 'human' | 'agent', senderId: string | null, text: string, externalId: string, extra: Record<string, unknown> = {}) {
@@ -472,11 +505,10 @@ export class WhatsAppService {
         try {
             if (conversation.is_simulated) sent = await simulatedProvider.sendText('', '', conversation.external_id, text);
             else {
-                const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
-                const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
-                if (!row?.external_id || !row.enabled || !accessToken) return { ok: false, message: 'O WhatsApp da organização não está conectado.' };
-                if (inside) sent = await cloudApiProvider.sendText(row.external_id, accessToken, conversation.external_id, text);
-                else if (message.template) sent = await cloudApiProvider.sendTemplate(row.external_id, accessToken, conversation.external_id, message.template);
+                const line = await WhatsAppService.line(organizationId);
+                if (!line) return { ok: false, message: 'O WhatsApp da organização não está conectado.' };
+                if (inside || line.kind === 'evolution') sent = await WhatsAppService.sendTextOn(line, conversation.external_id, text);
+                else if (message.template) sent = await WhatsAppService.sendTemplateOn(line, conversation.external_id, message.template, text);
                 else return { ok: false, message: 'Já passaram 24 horas da última mensagem do contato e não há modelo aprovado configurado.' };
             }
         } catch (error) {
@@ -591,7 +623,8 @@ export class WhatsAppService {
         if (conversation.channel !== 'whatsapp' || !conversation.external_id) return { ok: false, message: 'Esta conversa não é do WhatsApp.' };
         if (isInsideCustomerWindow(conversation.last_inbound_at)) return { ok: false, message: 'O contato escreveu nas últimas 24 horas: responda normalmente.' };
         const settings = await WhatsAppService.firstContactSettings(organizationId);
-        if (!settings.templateName) return { ok: false, message: 'Falta o modelo aprovado. Um administrador configura em Configurações, Canais, Primeira mensagem.' };
+        const line = conversation.is_simulated ? null : await WhatsAppService.line(organizationId);
+        if (line?.kind === 'evolution' ? !settings.text : !settings.templateName) return { ok: false, message: 'Falta o modelo aprovado. Um administrador configura em Configurações, Canais, Primeira mensagem.' };
         const supabase = createAdminClient();
         const { data: named } = await supabase.from('omnichannel_conversations').select('contact_name')
             .eq('id', conversationId).eq('organization_id', organizationId).maybeSingle();
@@ -601,12 +634,10 @@ export class WhatsAppService {
         try {
             if (conversation.is_simulated) sent = await simulatedProvider.sendText('', '', conversation.external_id, firstContactText(settings, name));
             else {
-                const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
-                const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
-                if (!row?.external_id || !row.enabled || !accessToken) return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
-                sent = await cloudApiProvider.sendTemplate(row.external_id, accessToken, conversation.external_id, {
-                    name: settings.templateName, language: settings.templateLanguage, values,
-                });
+                if (!line) return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
+                sent = await WhatsAppService.sendTemplateOn(line, conversation.external_id, {
+                    name: settings.templateName || '', language: settings.templateLanguage, values,
+                }, firstContactText(settings, name));
             }
         } catch (error) {
             return { ok: false, message: describeWhatsAppError(error) };
@@ -644,19 +675,16 @@ export class WhatsAppService {
         if (taken) return { ok: false, message: 'Este número já tem uma conversa na central, ligada a outro lead.', conversationId: taken.id };
 
         const settings = await WhatsAppService.firstContactSettings(organizationId);
-        if (!settings.templateName) return { ok: false, message: 'Falta o modelo de primeira mensagem. Um administrador configura em Configurações, Canais.' };
-        const connection = await ChannelConnectionService.row(organizationId, 'whatsapp');
-        const { accessToken } = connection ? ChannelConnectionService.secrets(connection) : { accessToken: null };
-        if (!connection?.external_id || !connection.enabled || !accessToken) {
-            return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
-        }
+        const line = await WhatsAppService.line(organizationId);
+        if (line?.kind === 'evolution' ? !settings.text : !settings.templateName) return { ok: false, message: 'Falta o modelo de primeira mensagem. Um administrador configura em Configurações, Canais.' };
+        if (!line) return { ok: false, message: 'O WhatsApp da organização não está conectado. Veja em Configurações, Canais.' };
 
         const name = row.contact_name || row.company;
         let sent: { id: string; waId?: string | null };
         try {
-            sent = await cloudApiProvider.sendTemplate(connection.external_id, accessToken, to, {
-                name: settings.templateName, language: settings.templateLanguage, values: settings.withName ? [firstNameOf(name)] : [],
-            });
+            sent = await WhatsAppService.sendTemplateOn(line, to, {
+                name: settings.templateName || '', language: settings.templateLanguage, values: settings.withName ? [firstNameOf(name)] : [],
+            }, firstContactText(settings, name));
         } catch (error) {
             return { ok: false, message: describeWhatsAppError(error) };
         }

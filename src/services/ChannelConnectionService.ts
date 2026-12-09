@@ -5,7 +5,7 @@ import type { ChannelView } from '@/config/channels';
 
 export type { ChannelView };
 
-export type ChannelKind = 'whatsapp';
+export type ChannelKind = 'whatsapp' | 'whatsapp_evolution';
 
 export type ChannelRow = {
     organization_id: string;
