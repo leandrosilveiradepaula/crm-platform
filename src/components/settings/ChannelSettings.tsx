@@ -18,6 +18,7 @@ import {
 import { DEFAULT_FIRST_CONTACT, WHATSAPP_WEBHOOK_PATH, firstContactText, type FirstContactSettings } from '@/config/whatsapp';
 import type { ChannelView } from '@/config/channels';
 import { ProfessionalAudioSimulator } from './ProfessionalAudioSimulator';
+import { EvolutionConnection } from './EvolutionConnection';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -380,6 +381,7 @@ export function ChannelSettings({ initialWhatsApp, canManage, children }: { init
             </div>
             {canManage ? (
                 <>
+                    <EvolutionConnection />
                     <WhatsAppConnection initial={initialWhatsApp} />
                     <FirstContactTemplate />
                     <WebChatPanel />

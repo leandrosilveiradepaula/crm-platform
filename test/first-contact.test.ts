@@ -23,8 +23,8 @@ describe('first WhatsApp message to a lead registered by hand', () => {
     it('sends only the approved template, as the team, inside the organization', () => {
         const service = read('src/services/WhatsAppService.ts');
         const start = service.slice(service.indexOf('static async startConversation('), service.indexOf('static async testConnection('));
-        expect(start).toContain('cloudApiProvider.sendTemplate(');
-        expect(start).not.toContain('sendText(');
+        expect(start).toContain('WhatsAppService.sendTemplateOn(line, to,');
+        expect(start).not.toContain('sendTextOn(');
         expect(start).toContain("handled_by: 'human', assigned_to: userId");
         expect(start).toContain('const externalId = sent.waId || to;');
         expect(start).toContain("if (taken) return { ok: false");

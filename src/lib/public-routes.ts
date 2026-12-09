@@ -8,6 +8,7 @@ export const PUBLIC_PATHS = new Set([
     // Provider webhooks authenticate each delivery by signature, and the
     // scheduler by its secret, not by session.
     '/api/webhooks/whatsapp',
+    '/api/webhooks/evolution',
     '/api/cron/appointment-reminders',
     '/api/cron/lead-inactivity',
     // Site chat: the embed script; the chat page and its API check the chat key.
