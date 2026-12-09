@@ -9,8 +9,8 @@ import { leadOwnerName, leadSourceOf, type LeadMember } from '@/config/lead-jour
 import { formatAppointmentShort, formatDaysAgo, journeyPhaseGroups, type JourneyCardState } from '@/config/journey-board';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { LEAD_STAGE_TONE_RING } from './LeadKanban';
-import { TagChips, TemperatureBadge } from './LeadQualifiers';
-import { leadTagsOf, sanitizeLeadTemperature } from '@/config/lead-tags';
+import { TagChips } from './LeadQualifiers';
+import { leadTagsOf } from '@/config/lead-tags';
 
 const initials = (value?: string | null) =>
     (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
@@ -110,6 +110,7 @@ function JourneyCard({ lead, index, ownerName, state, timeZone, now, onOpen }: {
 }) {
     const name = lead.contact_name || lead.company || 'Pessoa sem nome';
     const source = leadSourceOf(lead);
+    const tags = leadTagsOf(lead).filter((tag) => !source || tag.trim().toLowerCase() !== source.trim().toLowerCase());
     const owner = initials(ownerName);
     const appointment = appointmentText(state, timeZone, now);
 
@@ -126,10 +127,10 @@ function JourneyCard({ lead, index, ownerName, state, timeZone, now, onOpen }: {
                             <p className="min-w-0 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">{name}</p>
                             {owner && <span title={ownerName ? `Responsável: ${ownerName}` : ''} className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface-subtle ds-type-label font-medium text-foreground">{owner}<span className="sr-only">{`, responsável ${ownerName}`}</span></span>}
                         </div>
-                        {(sanitizeLeadTemperature(lead.temperature) || leadTagsOf(lead).length > 0) && (
+                        {/* A tag that only repeats the origin (the "kommo" import tag) is not shown twice. */}
+                        {tags.length > 0 && (
                             <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                                <TemperatureBadge temperature={lead.temperature} />
-                                <TagChips tags={lead.tags} max={2} />
+                                <TagChips tags={tags} max={2} />
                             </div>
                         )}
                         {(source || lead.unit) && (

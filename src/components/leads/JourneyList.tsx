@@ -7,11 +7,11 @@ import type { Lead } from '@/types/lead';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import { leadOwnerName, leadSourceOf, type LeadMember } from '@/config/lead-journey';
 import { formatAppointmentShort, formatDaysAgo, type JourneyCardState } from '@/config/journey-board';
-import { LEAD_TEMPERATURES, LEAD_TEMPERATURE_LABELS, cleanLeadTag, type LeadBulkChange } from '@/config/lead-tags';
+import { cleanLeadTag, type LeadBulkChange } from '@/config/lead-tags';
 import { bulkUpdateLeads } from '@/app/(dashboard)/leads/actions';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { TagChips, TemperatureBadge } from './LeadQualifiers';
+import { TagChips } from './LeadQualifiers';
 import { LEAD_STAGE_TONE_RING } from './LeadKanban';
 
 const formatArrival = (iso: string, timeZone: string) => {
@@ -91,12 +91,6 @@ export function JourneyList({ funnel, leads, members, cardState, timeZone, now, 
                         <option value="none">Sem responsável</option>
                         {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                     </select>
-                    <select aria-label="Definir temperatura" className={SELECT} value="" disabled={busy}
-                        onChange={(event) => { const value = event.target.value; if (value) void apply({ kind: 'temperature', temperature: value === 'none' ? null : value as typeof LEAD_TEMPERATURES[number] }); }}>
-                        <option value="">Temperatura…</option>
-                        {LEAD_TEMPERATURES.map((item) => <option key={item} value={item}>{LEAD_TEMPERATURE_LABELS[item]}</option>)}
-                        <option value="none">Sem temperatura</option>
-                    </select>
                     <form className="flex min-w-0 items-center gap-1" onSubmit={(event) => {
                         event.preventDefault();
                         const tag = cleanLeadTag(tagDraft);
@@ -125,7 +119,6 @@ export function JourneyList({ funnel, leads, members, cardState, timeZone, now, 
                             )}
                             <th scope="col" className="px-3 py-2">Pessoa</th>
                             <th scope="col" className="px-3 py-2">Etapa</th>
-                            <th scope="col" className="px-3 py-2">Temperatura</th>
                             <th scope="col" className="px-3 py-2">Etiquetas</th>
                             <th scope="col" className="hidden px-3 py-2 lg:table-cell">Origem</th>
                             <th scope="col" className="hidden px-3 py-2 md:table-cell">Responsável</th>
@@ -161,7 +154,6 @@ export function JourneyList({ funnel, leads, members, cardState, timeZone, now, 
                                         </span>
                                         {stage.kind === 'lost' && lead.lost_reason && <span className="block ds-type-label text-muted-foreground">{lead.lost_reason}</span>}
                                     </td>
-                                    <td className="px-3 py-2.5"><TemperatureBadge temperature={lead.temperature} /></td>
                                     <td className="px-3 py-2.5"><TagChips tags={lead.tags} max={3} /></td>
                                     <td className="hidden px-3 py-2.5 text-muted-foreground lg:table-cell">{leadSourceOf(lead) || '—'}</td>
                                     <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">{leadOwnerName(lead, members) || 'Sem responsável'}</td>

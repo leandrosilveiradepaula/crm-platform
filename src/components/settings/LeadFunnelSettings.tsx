@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Kanban, Loader2, Play, RotateCcw, Save } from 'lucide-react';
+import Link from 'next/link';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+import { ArrowRight, Kanban, Loader2, Play, RotateCcw, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,6 +36,9 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
     const router = useRouter();
     const { can } = usePermissions();
     const canEdit = can('settings:configure_pipeline');
+    // A clinic sees only its journey: the sales model, the B2B choice and the
+    // rules edited in Fluxos stay out of this screen (their values are kept).
+    const clinic = useWorkspaceLayout() === 'care' && initial.preset === 'psychology_clinic';
     const [preset, setPreset] = useState<LeadFunnelPresetId>(initial.preset);
     const [labels, setLabels] = useState<Record<string, string>>(initial.labels);
     const [contactModel, setContactModel] = useState<LeadContactModel>(
@@ -59,7 +64,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
         try {
             const result = await saveLeadFunnelSettings({ preset, labels, contactModel, inactivityDays: inactivityDays ? Number(inactivityDays) : null, returnMonths: Number(returnMonths), lossReasons: lines(lossText), endReasons: lines(endText) });
             if (result.success) {
-                toast.success('Funil de leads atualizado!');
+                toast.success(clinic ? 'Jornada salva.' : 'Funil de leads atualizado!');
                 router.refresh();
             } else {
                 toast.error('Erro ao salvar: ' + result.error);
@@ -99,13 +104,21 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                     <Kanban className="h-5 w-5 text-primary" />
                 </div>
                 <div>
-                    <h3 className="text-section-title font-black text-foreground tracking-tight">Funil de Leads</h3>
+                    <h3 className="text-section-title font-black text-foreground tracking-tight">{clinic ? 'Etapas da jornada' : 'Funil de Leads'}</h3>
                     <p className="text-metadata-ui text-muted-foreground font-medium">
-                        Colunas do quadro de Leads. Trocar o modelo só muda os nomes e as etapas do meio; nenhum lead é apagado.
+                        {clinic ? 'Os nomes das colunas da Jornada e os motivos de saída. Mudar um nome não apaga ninguém.' : 'Colunas do quadro de Leads. Trocar o modelo só muda os nomes e as etapas do meio; nenhum lead é apagado.'}
                     </p>
                 </div>
             </div>
 
+            {clinic ? (
+                <div className="flex justify-end">
+                    <Button type="button" variant="outline" disabled={!canEdit || Object.keys(customized).length === 0} onClick={() => setLabels({})}>
+                        <RotateCcw className="h-4 w-4 mr-2" />
+                        Voltar aos nomes padrão
+                    </Button>
+                </div>
+            ) : (<>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
                     <Label htmlFor="lead-funnel-preset" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Modelo de funil</Label>
@@ -152,6 +165,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                 </ThemeSelect>
                 <p className="text-metadata-ui text-muted-foreground">Define os campos obrigatórios do cadastro de lead.</p>
             </div>
+            </>)}
 
             <Separator className="bg-border/50" />
             <ol className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -179,6 +193,12 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
             </ol>
 
             <Separator className="bg-border/50" />
+            {clinic ? (
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3 ds-type-body text-foreground">
+                    &quot;Contato sem resposta&quot; e &quot;Quem pode voltar&quot; mudam em Fluxos.
+                    <Link href="/fluxos?aba=automaticos" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">Abrir Fluxos automáticos <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+                </p>
+            ) : (<>
             <div className="space-y-2 md:max-w-xl">
                 <Label htmlFor="lead-inactivity-days" className="text-muted-foreground text-metadata-ui font-black tracking-normal">Tirar da jornada quem não responde</Label>
                 <ThemeSelect
@@ -222,6 +242,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                     </p>
                 </div>
             )}
+            </>)}
 
             <Separator className="bg-border/50" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -231,7 +252,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
                         placeholder={definition.lossReasons.filter((item) => item !== LEAD_LOSS_REASON_OTHER).join('\n')}
                         onChange={(e) => setLossText(e.target.value)} />
                     <p id="lead-loss-reasons-help" className="text-metadata-ui text-muted-foreground">
-                        Um motivo por linha, até {LEAD_REASON_LIMITS.items}. &quot;{LEAD_LOSS_REASON_OTHER}&quot; entra sempre no fim. Em branco, vale a lista do modelo (em cinza). Para a regra de quem não responde, inclua &quot;Sem resposta&quot;.
+                        Um motivo por linha, até {LEAD_REASON_LIMITS.items}. &quot;{LEAD_LOSS_REASON_OTHER}&quot; entra sempre no fim. Em branco, vale a lista padrão (em cinza). Para a regra de quem não responde, inclua &quot;Sem resposta&quot;.
                     </p>
                 </div>
                 {definition.stages.some((stage) => stage.kind === 'closed') && (
@@ -250,7 +271,7 @@ export function LeadFunnelSettings({ initial }: { initial: StoredLeadFunnelSetti
             <div className="flex justify-end pt-2">
                 <Button onClick={handleSave} disabled={saving || !canEdit} size="lg">
                     {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
-                    Salvar Funil de Leads
+                    {clinic ? 'Salvar jornada' : 'Salvar Funil de Leads'}
                 </Button>
             </div>
         </div>

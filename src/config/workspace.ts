@@ -161,16 +161,35 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/leads', label: 'Jornada', icon: 'journey' },
         { href: '/agenda', label: 'Agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
-        { href: '/atendimento/equipe', label: 'Equipe', icon: 'team-chat' },
-        { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
+        { href: '/atendimento/equipe', label: 'Chat da equipe', icon: 'team-chat' },
     ] },
     { label: 'Gestão', items: [
-        { href: '/leads/indicadores', label: 'Indicadores', icon: 'indicators' },
-        { href: '/atendimento/estatisticas', label: 'Estatísticas', icon: 'statistics' },
-        { href: '/assistente', label: 'Agente IA', icon: 'assistant' },
-        { href: '/fluxos', label: 'Fluxos', icon: 'flows' },
+        // One place for the numbers: patients, conversations, cancellations, satisfaction and the TV.
+        { href: '/leads/indicadores', label: 'Relatórios', icon: 'indicators', also: ['/atendimento/estatisticas'] },
+        // Fluxos is part of the assistant: it opens from Agente IA.
+        { href: '/assistente', label: 'Agente IA', icon: 'assistant', also: ['/fluxos'] },
         { href: '/settings', label: 'Configurações', icon: 'settings' },
     ] },
+];
+
+/**
+ * A professional's own day. Only in the menu of someone who sees patients:
+ * the reception and administrators open any professional's day from the
+ * Agenda ("Dia do profissional").
+ */
+const MY_AGENDA_ITEM: NavItem = { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' };
+
+/**
+ * Screens of the service layout that open from inside another one (Relatórios,
+ * Agente IA, Agenda) rather than from the menu. The search (Ctrl+K) still
+ * lists them, so nothing becomes hard to find.
+ */
+export const CARE_SEARCH_EXTRAS: readonly NavItem[] = [
+    { href: '/atendimento/estatisticas', label: 'Relatórios de conversas', icon: 'statistics' },
+    { href: '/leads/indicadores/cancelamentos', label: 'Cancelamentos e faltas', icon: 'indicators' },
+    { href: '/leads/indicadores/satisfacao', label: 'Satisfação', icon: 'indicators' },
+    { href: '/fluxos', label: 'Fluxos', icon: 'flows' },
+    { ...MY_AGENDA_ITEM, label: 'Dia do profissional' },
 ];
 
 export const WORKSPACE_NAVIGATION: Readonly<Record<WorkspaceLayout, WorkspaceNavigation>> = Object.freeze({
@@ -199,7 +218,7 @@ const RECEPTION_SECTIONS: readonly NavSection[] = [
         CARE_SECTIONS[0].items[1], // Conversas
         CARE_SECTIONS[0].items[3], // Agenda
         CARE_SECTIONS[0].items[4], // Tarefas
-        CARE_SECTIONS[0].items[5], // Equipe (chat da equipe)
+        CARE_SECTIONS[0].items[5], // Chat da equipe
     ] },
 ];
 
@@ -222,7 +241,7 @@ export function isReceptionRole(role: string | null | undefined): boolean {
  * professional whose role does not run the agenda (no `leads:edit`).
  */
 const PROFESSIONAL_SECTIONS: readonly NavSection[] = [
-    { items: [CARE_SECTIONS[0].items.find((item) => item.href === '/minha-agenda')!] },
+    { items: [MY_AGENDA_ITEM] },
 ];
 
 export const PROFESSIONAL_NAVIGATION: WorkspaceNavigation = Object.freeze({

@@ -55,6 +55,7 @@ const REMINDER_BADGE: Record<TomorrowReminderState, { label: string; className: 
     failed: { label: 'Lembrete não enviado', className: 'bg-warning-subtle text-warning-readable' },
     sent: { label: 'Lembrete enviado', className: 'bg-primary/10 text-primary' },
     confirmed: { label: 'Confirmou', className: 'bg-success-subtle text-success-readable' },
+    external: { label: '', className: '' },
 };
 
 /** Tomorrow's appointments and one button to send the reminders that are still missing. */
@@ -63,6 +64,7 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
     const [sending, setSending] = useState(false);
     const items = overview.tomorrow;
     const pending = items?.filter((item) => item.state === 'pending').length ?? 0;
+    const external = overview.agendaSource === 'clinica_total';
     const send = async () => {
         setSending(true);
         try {
@@ -81,6 +83,9 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
             {!items ? <Empty>Não foi possível carregar a agenda de amanhã agora.</Empty>
                 : items.length === 0 ? <Empty>Nenhum horário marcado para amanhã.</Empty> : (
                     <>
+                        {external ? (
+                            <p className="border-t border-border px-4 py-2.5 ds-type-label text-muted-foreground">Lida do Clínica Total. O lembrete desses horários não sai pelo CRM.</p>
+                        ) : (
                         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5">
                             <span className="ds-type-label text-muted-foreground">
                                 {pending === 0 ? 'Todos já receberam lembrete ou confirmaram.' : `${pending} ${pending === 1 ? 'pessoa ainda sem lembrete' : 'pessoas ainda sem lembrete'}.`}
@@ -89,7 +94,8 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
                                 <BellRing className="h-4 w-4" /> {sending ? 'Enviando…' : 'Enviar lembretes'}
                             </Button>
                         </div>
-                        <ul>
+                        )}
+                        <ul className="max-h-[26rem] overflow-y-auto">
                             {items.map((item) => (
                                 <li key={item.appointmentId} className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-3 border-t border-border px-4 py-2.5">
                                     <span className="ds-type-body font-semibold tabular-nums text-muted-foreground">{time(item.start)}</span>
@@ -97,7 +103,7 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
                                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                             {item.leadId ? <Link href={`/leads?lead=${item.leadId}`} className="focus-ring truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{item.leadName}</Link>
                                                 : <span className="truncate ds-type-body font-semibold text-foreground">{item.leadName}</span>}
-                                            <span className={cn('shrink-0 rounded-full px-2 ds-type-metadata font-semibold', REMINDER_BADGE[item.state].className)}>{REMINDER_BADGE[item.state].label}</span>
+                                            {item.state !== 'external' && <span className={cn('shrink-0 rounded-full px-2 ds-type-metadata font-semibold', REMINDER_BADGE[item.state].className)}>{REMINDER_BADGE[item.state].label}</span>}
                                         </span>
                                         <span className="block truncate ds-type-label text-muted-foreground">{item.serviceName} com {item.professionalName}</span>
                                     </span>
@@ -336,7 +342,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                         <Empty>A agenda ainda não está ligada. Um administrador liga em <Link className="font-semibold text-primary hover:underline" href="/settings">Configurações, Agenda</Link>.</Empty>
                     ) : !appointments ? <Empty>Não foi possível carregar a agenda agora.</Empty>
                         : appointments.length === 0 ? <Empty>Nenhum horário marcado para hoje.</Empty> : (
-                            <ol className="space-y-2 px-4 pb-4">
+                            <ol className="max-h-[32rem] space-y-2 overflow-y-auto px-4 pb-4">
                                 {appointments.map((item, index) => {
                                     const past = Date.parse(item.end) <= now;
                                     return (
@@ -493,7 +499,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                 {[
                     { href: '/atendimento', icon: MessagesSquare, title: 'Conversas', text: 'Responder e passar para o assistente' },
                     { href: '/leads', icon: Route, title: 'Jornada', text: 'Mover pessoas entre as etapas' },
-                    { href: '/settings', icon: overview.agendaConfigured ? CalendarDays : Bot, title: overview.agendaConfigured ? 'Agenda e assistente' : 'Assistente', text: 'Horários, regras e respostas' },
+                    { href: overview.agendaConfigured ? '/settings?tab=scheduling' : '/assistente', icon: overview.agendaConfigured ? CalendarDays : Bot, title: overview.agendaConfigured ? 'Agenda e assistente' : 'Assistente', text: 'Horários, regras e respostas' },
                 ].map((item) => (
                     <Link key={item.href + item.title} href={item.href} className="focus-ring flex items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card px-4 py-3 hover:border-primary/40">
                         <span className="flex size-9 items-center justify-center rounded-[var(--radius-control)] bg-primary/10 text-primary"><item.icon className="size-5" aria-hidden="true" /></span>

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Bot, BrainCircuit, MessagesSquare, Building2, CircleHelp, Clock, FileText, Gauge, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound } from 'lucide-react';
+import { BookOpen, Bot, BrainCircuit, MessagesSquare, Building2, CircleHelp, Clock, FileText, Gauge, Info, Loader2, Lock, Plus, Save, ShieldCheck, Stethoscope, Trash2, UserRound, Workflow } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ServiceAgentOverview, type ServiceAgentOverviewFacts } from '@/components/settings/ServiceAgentOverview';
 import { toast } from 'sonner';
@@ -188,7 +188,14 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                                     </button>
                                 </li>
                             );
-                        })}
+                        }).flatMap((node, index) => SERVICE_AGENT_AREAS[index] === 'guidelines' ? [node, (
+                            // Fluxos is its own page, listed here so everything about the assistant is in one place.
+                            <li key="flows" className="shrink-0">
+                                <Link href="/fluxos" className="focus-ring flex w-full items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-left ds-type-body text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                                    <Workflow aria-hidden="true" className="size-4 shrink-0" />Fluxos
+                                </Link>
+                            </li>
+                        )] : [node])}
                     </ul>
                 </nav>
             )}

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Smile, Tv, Users } from 'lucide-react';
+import { ArrowLeft, CalendarX, CheckCircle2, Clock, Info, Loader2, LogOut, Tv, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -81,7 +81,7 @@ function GroupTable({ rows, label, wonLabel, caption }: { rows: LeadReportRow[];
                 <caption className="sr-only">{caption}</caption>
                 <thead><tr className="border-b border-border bg-muted/30">
                     <th scope="col" className={th}>{label}</th>
-                    <th scope="col" className={thNum}>Leads</th>
+                    <th scope="col" className={thNum}>{noun.Many}</th>
                     <th scope="col" className={th}><span className="sr-only">Proporção</span></th>
                     <th scope="col" className={thNum}>Chegaram a “{wonLabel}”</th>
                     <th scope="col" className={thNum}>Taxa</th>
@@ -241,25 +241,23 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
 
     return (
         <div className="flex-1 space-y-6 pb-10" data-qa-region="lead-journey-report">
-            <PageHeader title={care ? 'Indicadores' : 'Indicadores de leads'} description={care ? 'De onde as pessoas vêm, até onde chegam na jornada e por que saem.' : 'De onde os leads vêm, até onde chegam na jornada e por que saem.'}>
-                {report.ownerDashboard && (
+            <PageHeader title={care ? 'Pacientes' : 'Indicadores de leads'} description={care ? 'De onde as pessoas vêm, até onde chegam na jornada e por que saem.' : 'De onde os leads vêm, até onde chegam na jornada e por que saem.'}>
+                {/* In the service layout these links are the tabs of Relatórios. */}
+                {!care && report.ownerDashboard && (
                     <Button asChild variant="outline" size="lg">
                         <Link href="/painel" target="_blank" rel="noopener"><Tv /> Painel da TV</Link>
                     </Button>
                 )}
-                {report.attendanceReport && (
+                {!care && report.attendanceReport && (
                     <Button asChild variant="outline" size="lg">
                         <Link href="/leads/indicadores/cancelamentos"><CalendarX /> Cancelamentos e faltas</Link>
                     </Button>
                 )}
-                {care && (
+                {!care && (
                     <Button asChild variant="outline" size="lg">
-                        <Link href="/leads/indicadores/satisfacao"><Smile /> Satisfação</Link>
+                        <Link href="/leads"><ArrowLeft /> Voltar ao quadro</Link>
                     </Button>
                 )}
-                <Button asChild variant="outline" size="lg">
-                    <Link href="/leads"><ArrowLeft /> {care ? 'Voltar à jornada' : 'Voltar ao quadro'}</Link>
-                </Button>
             </PageHeader>
 
             <div className="flex flex-wrap items-center gap-3">

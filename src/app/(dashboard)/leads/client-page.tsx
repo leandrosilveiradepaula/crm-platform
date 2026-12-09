@@ -19,7 +19,7 @@ import { toast } from 'sonner';
 import { deleteLead, type JourneyBoardContext } from '@/app/(dashboard)/leads/actions';
 import { JourneyBoard, JourneyExits } from '@/components/leads/JourneyBoard';
 import { JourneyList } from '@/components/leads/JourneyList';
-import { LEAD_TEMPERATURES, LEAD_TEMPERATURE_LABELS, addLeadTag, leadTagOptions, matchesLeadQualifiers, type LeadBulkChange } from '@/config/lead-tags';
+import { addLeadTag, leadTagOptions, matchesLeadQualifiers, type LeadBulkChange } from '@/config/lead-tags';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     JOURNEY_QUICK_FILTERS, JOURNEY_QUICK_FILTER_LABELS, journeyCardState, matchesJourneyQuickFilter, type JourneyQuickFilter,
@@ -353,11 +353,6 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                             <option value="all">Responsável: todos</option>
                             <option value={LEAD_NO_OWNER}>Sem responsável</option>
                             {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-                        </ThemeSelect>
-                        <ThemeSelect aria-label="Filtrar por temperatura" value={qualifiers.temperature} onChange={e => setQualifiers(current => ({ ...current, temperature: e.target.value }))} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
-                            <option value="all">Temperatura: todas</option>
-                            {LEAD_TEMPERATURES.map(item => <option key={item} value={item}>{LEAD_TEMPERATURE_LABELS[item]}</option>)}
-                            <option value="none">Sem temperatura</option>
                         </ThemeSelect>
                         {tagsInUse.length > 0 && (
                             <ThemeSelect aria-label="Filtrar por etiqueta" value={qualifiers.tag} onChange={e => setQualifiers(current => ({ ...current, tag: e.target.value }))} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">

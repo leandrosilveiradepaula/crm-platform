@@ -24,7 +24,8 @@ describe('dashboard navigation information architecture', () => {
 
     it('puts service first in the care layout and keeps sales modules out of its menu', () => {
         expect(WORKSPACE_NAVIGATION.care.home).toBe('/hoje');
-        expect(hrefs('care')).toEqual(['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/atendimento/equipe', '/minha-agenda', '/leads/indicadores', '/atendimento/estatisticas', '/assistente', '/fluxos', '/settings']);
+        // Relatórios groups Indicadores and Estatísticas; Fluxos opens from Agente IA; Minha agenda is the professionals' menu.
+        expect(hrefs('care')).toEqual(['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/atendimento/equipe', '/leads/indicadores', '/assistente', '/settings']);
         for (const route of ['/pipeline', '/proposals', '/sales', '/goals', '/goals-commissions']) expect(hrefs('care')).not.toContain(route);
         expect(WORKSPACE_NAVIGATION.care.tabs.map((item) => item.href)).toEqual(['/hoje', '/atendimento', '/leads', '/agenda']);
     });
@@ -32,6 +33,8 @@ describe('dashboard navigation information architecture', () => {
     it('selects the most specific item for nested routes', () => {
         expect(activeNavHref(WORKSPACE_NAVIGATION.care, '/leads/indicadores')).toBe('/leads/indicadores');
         expect(activeNavHref(WORKSPACE_NAVIGATION.care, '/leads')).toBe('/leads');
+        expect(activeNavHref(WORKSPACE_NAVIGATION.care, '/atendimento/estatisticas')).toBe('/leads/indicadores');
+        expect(activeNavHref(WORKSPACE_NAVIGATION.care, '/fluxos')).toBe('/assistente');
         expect(activeNavHref(WORKSPACE_NAVIGATION.sales, '/goals-commissions')).toBe('/goals');
         expect(activeNavHref(WORKSPACE_NAVIGATION.sales, '/service-desk/knowledge')).toBe('/service-desk');
         expect(activeNavHref(WORKSPACE_NAVIGATION.sales, '/pipeline-old')).toBeNull();

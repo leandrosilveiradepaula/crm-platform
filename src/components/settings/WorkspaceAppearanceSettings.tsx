@@ -73,7 +73,7 @@ export function WorkspaceAppearanceSettings({ initial, canManage }: { initial: W
                         <span>
                             <span className="block ds-type-body font-semibold text-foreground">Menu simples para a recepção</span>
                             <span className="block ds-type-label text-muted-foreground">
-                                Quem tem o perfil Recepção vê só Hoje, Conversas, Agenda, Tarefas e Equipe. Administradores e gestores continuam vendo o menu completo. A busca (Ctrl+K) continua achando todas as telas e nenhuma permissão muda.
+                                Quem tem o perfil Recepção vê só Hoje, Conversas, Agenda, Tarefas e Chat da equipe. Administradores e gestores continuam vendo o menu completo. A busca (Ctrl+K) continua achando todas as telas e nenhuma permissão muda.
                             </span>
                         </span>
                     </label>

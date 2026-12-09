@@ -1,3 +1,4 @@
+import { ReportsTabs } from '@/components/reports/ReportsTabs';
 import { redirect } from 'next/navigation';
 import { getAttendanceReport } from '../../actions';
 import { AttendanceReport } from '@/components/leads/AttendanceReport';
@@ -14,5 +15,5 @@ export default async function AttendanceIndicatorsPage() {
     } catch {
         redirect('/leads/indicadores');
     }
-    return <AttendanceReport initial={report} />;
+    return <div className="space-y-4"><ReportsTabs /><AttendanceReport initial={report} /></div>;
 }
