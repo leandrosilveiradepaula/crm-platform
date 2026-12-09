@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-    RECEPTION_NAVIGATION, WORKSPACE_NAVIGATION, careNavigationFor, isReceptionRole, resolveWorkspace, sanitizeWorkspaceSettings, usesReceptionMenu,
+    CARE_SEARCH_EXTRAS, RECEPTION_NAVIGATION, WORKSPACE_NAVIGATION, careNavigationFor, isReceptionRole, resolveWorkspace, sanitizeWorkspaceSettings, usesReceptionMenu,
 } from '../src/config/workspace';
 import { RECEPTION_INBOX_TABS, matchesReceptionTab, type InboxConversation } from '../src/config/service-inbox';
 import {
@@ -32,8 +32,10 @@ describe('Reception menu (T1)', () => {
     it('removes no screen: every reception item is also in the full menu, and search lists the full menu', () => {
         const full = hrefs(WORKSPACE_NAVIGATION.care);
         for (const href of hrefs(RECEPTION_NAVIGATION)) expect(full).toContain(href);
-        expect(full).toEqual(expect.arrayContaining(['/leads', '/leads/indicadores', '/atendimento/estatisticas', '/assistente', '/fluxos', '/settings']));
+        const searchable = [...full, ...CARE_SEARCH_EXTRAS.map((item) => item.href)];
+        expect(searchable).toEqual(expect.arrayContaining(['/leads', '/leads/indicadores', '/atendimento/estatisticas', '/assistente', '/fluxos', '/minha-agenda', '/settings']));
         expect(source('src/components/layout/CareCommandBar.tsx')).toContain('WORKSPACE_NAVIGATION.care.sections');
+        expect(source('src/components/layout/CareCommandBar.tsx')).toContain('CARE_SEARCH_EXTRAS');
     });
 
     it('stores the switch, defaults it on and keeps it when the appearance is saved without it', () => {

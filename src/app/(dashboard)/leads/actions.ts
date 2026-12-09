@@ -380,7 +380,9 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
         const cutoff = leadReportCutoff(safePeriod, now);
         const [period, upcoming] = await Promise.all([
             SchedulingService.reportRows(organizationId, cutoff, now).catch(() => null),
-            SchedulingService.between(organizationId, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString()).catch(() => null),
+            // The official agenda: the Clínica Total when it is the source, as on the Agenda screen.
+            SchedulingService.agendaBetween(organizationId, scheduling, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString(), { now })
+                .then((read) => read.appointments).catch(() => null),
         ]);
         // Comparing professionals (who came, who missed) and the reasons stay with administrators.
         const detailed = await isOrganizationAdmin();

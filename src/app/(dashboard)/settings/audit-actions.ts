@@ -2,6 +2,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/server-authorization';
+import { isAuditUserId } from '../../../config/audit-labels';
 
 export interface AuditLog {
     id: string;
@@ -26,9 +27,24 @@ export async function getAuditLogs(): Promise<AuditLog[]> {
 
         if (error) throw error;
 
+        // Administrative records keep the user id: show the person's name instead.
+        const ids = Array.from(new Set(((data || []) as { user_name?: unknown }[]).map((item) => String(item.user_name || '').trim()).filter(isAuditUserId)));
+        const names = new Map<string, string>();
+        if (ids.length) {
+            const { data: people } = await supabase.from('profiles').select('id,full_name,email').eq('organization_id', organizationId).in('id', ids);
+            for (const person of (people || []) as { id: string; full_name: string | null; email: string | null }[]) {
+                names.set(person.id.toLowerCase(), person.full_name?.trim() || person.email?.trim() || 'Pessoa da equipe');
+            }
+        }
+        const userLabel = (value: unknown) => {
+            const raw = String(value || '').trim();
+            if (isAuditUserId(raw)) return names.get(raw.toLowerCase()) ?? 'Pessoa removida';
+            return !raw || /^system\/unknown$/i.test(raw) ? 'Sistema' : raw;
+        };
+
         return data.map((item: any) => ({
             id: item.id,
-            user: item.user_name,
+            user: userLabel(item.user_name),
             action: item.action,
             details: item.details,
             category: item.category as any,

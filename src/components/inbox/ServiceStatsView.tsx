@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
 import { getServiceStats } from '@/app/(dashboard)/atendimento/estatisticas/actions';
 import {
@@ -95,6 +96,7 @@ function AssistantFigure({ icon: Icon, label, value, hint }: { icon: typeof Bot;
  * spreadsheet export.
  */
 export function ServiceStatsView({ initial }: { initial: Stats | null }) {
+    const care = useWorkspaceLayout() === 'care';
     const [stats, setStats] = useState<Stats | null>(initial);
     const [period, setPeriod] = useState<ServiceStatsPeriod>(initial?.period || '30');
     const [loading, setLoading] = useState(false);
@@ -127,7 +129,7 @@ export function ServiceStatsView({ initial }: { initial: Stats | null }) {
 
     return (
         <div className="flex-1 space-y-4 pb-10" data-qa-region="service-stats">
-            <PageHeader title="Estatísticas" description="Como está o atendimento: volume, prazos, assistente virtual e equipe.">
+            <PageHeader title={care ? 'Conversas' : 'Estatísticas'} description="Como está o atendimento: volume, prazos, assistente virtual e equipe.">
                 <ThemeSelect aria-label="Período" value={period} onChange={(event) => void changePeriod(event.target.value as ServiceStatsPeriod)} fullWidth={false} className="h-10 w-auto">
                     {SERVICE_STATS_PERIODS.map((item) => <option key={item} value={item}>{SERVICE_STATS_PERIOD_LABELS[item]}</option>)}
                 </ThemeSelect>

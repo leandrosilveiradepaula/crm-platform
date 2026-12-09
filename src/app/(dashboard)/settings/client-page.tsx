@@ -42,7 +42,7 @@ import { useAuth } from '@/hooks/useAuth';
 import type { PipelineStage, OrgSettings } from '@/services/SettingsService';
 import { PageHeader } from '@/components/layout/PageHeader';
 
-function BrandingSettings({ initial }: { initial: OrgSettings }) {
+function BrandingSettings({ initial, care = false }: { initial: OrgSettings; care?: boolean }) {
     const [form, setForm] = useState<OrgSettings>(initial);
     const [saving, setSaving] = useState(false);
 
@@ -53,6 +53,24 @@ function BrandingSettings({ initial }: { initial: OrgSettings }) {
         if (result.success) toast.success('Identidade visual atualizada!');
         else toast.error('Erro ao salvar: ' + result.error);
     };
+
+    // A clinic picks its colour above (Menu e cor): here only the logo, which saves on upload.
+    if (care) {
+        return (
+            <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-primary/10 rounded-[var(--radius-panel)]"><Palette className="h-5 w-5 text-primary" /></div>
+                    <div>
+                        <h3 className="text-section-title font-black text-foreground tracking-tight">Logo</h3>
+                        <p className="text-metadata-ui text-muted-foreground font-medium">Aparece no menu. Fica salvo assim que você escolhe o arquivo.</p>
+                    </div>
+                </div>
+                <div className="max-w-xl">
+                    <OrganizationLogoUpload initialUrl={form.logo_url || null} initialTone={form.logo_tone ?? null} onChange={(logo_url) => setForm((current) => ({ ...current, logo_url: logo_url || undefined }))} />
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-6">
@@ -373,7 +391,7 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                 description="Gestão organizacional, segurança e personalização." 
             />
 
-            <Tabs defaultValue={initialTab && SETTINGS_TABS.includes(initialTab) ? initialTab : 'general'} className="w-full">
+            <Tabs defaultValue={initialTab && SETTINGS_TABS.includes(initialTab) && !(care && initialTab === 'vocabulary') ? initialTab : 'general'} className="w-full">
                 <TabsList layout="workspace" aria-label="Seções de configurações" className="mb-3">
                     <TabsTrigger value="general">
                         <Building2 className="h-4 w-4" /> Geral
@@ -381,9 +399,12 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
                     <TabsTrigger value="branding">
                         <Palette className="h-4 w-4" /> Identidade
                     </TabsTrigger>
-                    <TabsTrigger value="vocabulary">
-                        <BookText className="h-4 w-4" /> Vocabulário
-                    </TabsTrigger>
+                    {/* The vocabulary names what a business sells (products, licences, proposals): not for a clinic. */}
+                    {!care && (
+                        <TabsTrigger value="vocabulary">
+                            <BookText className="h-4 w-4" /> Vocabulário
+                        </TabsTrigger>
+                    )}
                     {!care && (
                         <TabsTrigger value="profile">
                             <UserRound className="h-4 w-4" /> Perfil
@@ -416,8 +437,8 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
 
                 <div className="min-h-[600px] rounded-[var(--radius-panel)] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
                     <TabsContent value="general" className="mt-0 outline-none"><GeneralSettings initial={initialOrgSettings} care={initialWorkspace.layout === 'care'} /></TabsContent>
-                    <TabsContent value="branding" className="mt-0 outline-none space-y-8"><WorkspaceAppearanceSettings initial={initialWorkspace} canManage={can('settings:manage_organization')} /><BrandingSettings initial={initialOrgSettings} /></TabsContent>
-                    <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>
+                    <TabsContent value="branding" className="mt-0 outline-none space-y-8"><WorkspaceAppearanceSettings initial={initialWorkspace} canManage={can('settings:manage_organization')} /><BrandingSettings initial={initialOrgSettings} care={care} /></TabsContent>
+                    {!care && <TabsContent value="vocabulary" className="mt-0 outline-none"><VocabularySettings initial={initialVocabulary} /></TabsContent>}
                     <TabsContent value="profile" className="mt-0 outline-none"><ProfileSettings /></TabsContent>
                     <TabsContent value="pipeline" className="mt-0 outline-none space-y-8"><LeadFunnelSettings initial={initialLeadFunnel} />{/* Sales deal stages; the care layout has no sales pipeline. */}{initialWorkspace.layout !== 'care' && <PipelineSettings />}</TabsContent>
                     <TabsContent value="channels" className="mt-0 outline-none"><ChannelSettings initialWhatsApp={initialWhatsApp} canManage={can('integrations:manage')}><InboxSlaSettings initial={initialSla} canManage={can('settings:manage_organization')} /></ChannelSettings></TabsContent>

@@ -3,15 +3,15 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-    ArrowDown, CalendarClock, CheckCircle2, CircleDashed, Clock, GitBranch, Loader2, MessageCircle, PauseCircle, Settings2, Sparkles, Zap,
+    ArrowDown, CalendarClock, CheckCircle2, CircleDashed, Clock, GitBranch, Loader2, MessageCircle, PauseCircle, Play, Settings2, Sparkles, Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
+import { runLeadInactivityRule, saveLeadFunnelSettings } from '@/app/(dashboard)/settings/actions';
 import {
     CARE_FLOW_STATE_LABELS, careFlows, type CareFlow, type CareFlowFacts, type CareFlowStep,
 } from '@/config/care-flows';
-import { LEAD_INACTIVITY_DAY_OPTIONS, type StoredLeadFunnelSettings } from '@/config/lead-funnel';
+import { DEFAULT_LEAD_RETURN_MONTHS, LEAD_INACTIVITY_DAY_OPTIONS, LEAD_RETURN_MONTH_OPTIONS, type StoredLeadFunnelSettings } from '@/config/lead-funnel';
 import { DEFAULT_SCHEDULING_SETTINGS, reminderTimingLabel, type SchedulingSettings } from '@/config/scheduling';
 
 const STEP_ICONS = { trigger: Zap, wait: Clock, action: MessageCircle, branch: GitBranch, outcome: CheckCircle2 } as const;
@@ -81,18 +81,46 @@ function FlowCard({ flow, children }: { flow: CareFlow; children?: React.ReactNo
 export interface CareFlowsViewProps {
     scheduling: SchedulingSettings | null;
     funnelSettings: StoredLeadFunnelSettings;
-    facts: Omit<CareFlowFacts, 'reminder' | 'inactivityDays'>;
+    facts: Omit<CareFlowFacts, 'reminder' | 'inactivityDays' | 'returnMonths'>;
+    /** The funnel has a discharge stage: "Quem pode voltar" can be set. */
+    hasClosedStage: boolean;
     canEdit: boolean;
 }
 
 /** Fluxos: the clinic's automatic steps as flows, with the switches that drive them. */
-export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: initialFunnel, facts, canEdit }: CareFlowsViewProps) {
+export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: initialFunnel, facts, hasClosedStage, canEdit }: CareFlowsViewProps) {
     const scheduling = initialScheduling;
     const [funnel, setFunnel] = useState(initialFunnel);
-    const [saving, setSaving] = useState<'inactivity' | null>(null);
+    const [saving, setSaving] = useState<'inactivity' | 'return' | 'run' | null>(null);
 
     const reminder = useMemo(() => scheduling?.reminder ?? DEFAULT_SCHEDULING_SETTINGS.reminder, [scheduling]);
-    const flows = useMemo(() => careFlows({ ...facts, reminder, inactivityDays: funnel.inactivityDays ?? null }), [facts, reminder, funnel.inactivityDays]);
+    // "Quem pode voltar": 0 is off; absent is the default.
+    const storedReturn = funnel.returnMonths === undefined || funnel.returnMonths === null ? DEFAULT_LEAD_RETURN_MONTHS : Number(funnel.returnMonths);
+    const returnMonths = hasClosedStage && storedReturn > 0 ? storedReturn : null;
+    const flows = useMemo(() => careFlows({ ...facts, reminder, inactivityDays: funnel.inactivityDays ?? null, returnMonths }), [facts, reminder, funnel.inactivityDays, returnMonths]);
+
+    const saveReturn = async (months: number) => {
+        setSaving('return');
+        const result = await saveLeadFunnelSettings({ ...funnel, returnMonths: months }).catch(() => ({ success: false as const, error: 'Você não tem permissão para mudar este fluxo.' }));
+        setSaving(null);
+        if (!result.success) { toast.error('error' in result && result.error ? String(result.error) : 'Não foi possível salvar.'); return; }
+        setFunnel({ ...funnel, returnMonths: months });
+        toast.success(months ? `Quem pode voltar: ${months} ${months === 1 ? 'mês' : 'meses'} depois da alta.` : 'Quem pode voltar desligado.');
+    };
+
+    const runNow = async () => {
+        setSaving('run');
+        try {
+            const result = await runLeadInactivityRule();
+            if (!result.success) { toast.error(result.error); return; }
+            toast.success(result.moved === 0 ? 'Ninguém estava sem resposta há tempo suficiente.'
+                : result.moved === 1 ? '1 pessoa saiu da fila por falta de resposta.' : `${result.moved} pessoas saíram da fila por falta de resposta.`);
+        } catch {
+            toast.error('Você não tem permissão para aplicar a regra.');
+        } finally {
+            setSaving(null);
+        }
+    };
 
     const saveInactivity = async (days: number | null) => {
         setSaving('inactivity');
@@ -104,7 +132,7 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
     };
 
     const on = flows.filter((flow) => flow.state === 'on').length;
-    const busy = (key: 'inactivity') => saving === key && <Loader2 aria-label="Salvando" className="size-4 animate-spin text-muted-foreground" />;
+    const busy = (key: 'inactivity' | 'return' | 'run') => saving === key && <Loader2 aria-label="Salvando" className="size-4 animate-spin text-muted-foreground" />;
 
     return (
         <div className="space-y-4" data-qa-region="care-flows">
@@ -135,6 +163,22 @@ export function CareFlowsView({ scheduling: initialScheduling, funnelSettings: i
                                     {LEAD_INACTIVITY_DAY_OPTIONS.map((days) => <option key={days} value={days}>{days} dias</option>)}
                                 </select>
                                 {busy('inactivity')}
+                                {funnel.inactivityDays ? (
+                                    <Button type="button" variant="outline" size="sm" disabled={saving !== null} onClick={() => void runNow()}>
+                                        {saving === 'run' ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />} Aplicar agora
+                                    </Button>
+                                ) : null}
+                            </>
+                        )}
+                        {flow.key === 'no-show' && canEdit && hasClosedStage && (
+                            <>
+                                <label htmlFor="flow-return-months" className="ds-type-body text-foreground">Quem pode voltar</label>
+                                <select id="flow-return-months" value={String(returnMonths ?? 0)} disabled={saving !== null}
+                                    onChange={(event) => void saveReturn(Number(event.target.value))} className={SELECT_CLASS}>
+                                    <option value="0">Desligado</option>
+                                    {LEAD_RETURN_MONTH_OPTIONS.map((months) => <option key={months} value={months}>{months} {months === 1 ? 'mês' : 'meses'} depois da alta</option>)}
+                                </select>
+                                {busy('return')}
                             </>
                         )}
                         {flow.key === 'confirmation' && !facts.agendaReady && (

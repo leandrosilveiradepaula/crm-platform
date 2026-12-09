@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, Info, Loader2, MessageSquareQuote, Smile, Sparkles, Star, ThumbsUp } from 'lucide-react';
+import { AlertTriangle, Info, Loader2, MessageSquareQuote, Smile, Sparkles, Star, ThumbsUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
@@ -133,9 +133,6 @@ export function SatisfactionReport({ initial }: { initial: SurveyReportResult })
     return (
         <div className="flex-1 space-y-6 pb-10" data-qa-region="satisfaction-report">
             <PageHeader title="Satisfação" description="O que os pacientes responderam na pesquisa de satisfação.">
-                <Button asChild variant="outline" size="lg">
-                    <Link href="/leads/indicadores"><ArrowLeft /> Voltar aos indicadores</Link>
-                </Button>
             </PageHeader>
 
             <div className="flex flex-wrap items-center gap-3">

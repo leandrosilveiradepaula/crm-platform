@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CalendarCheck2, CalendarX, Info, Loader2, Lock, UserX, Building2 } from 'lucide-react';
+import { CalendarCheck2, CalendarX, Info, Loader2, Lock, UserX, Building2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatsGrid, type StatItem } from '@/components/layout/StatsGrid';
@@ -134,9 +133,6 @@ export function AttendanceReport({ initial }: { initial: Report | null }) {
 
     const header = (
         <PageHeader title="Cancelamentos e faltas" description="Por que os pacientes cancelam, faltam e param, por profissional, dia e horário.">
-            <Button asChild variant="outline" size="lg">
-                <Link href="/leads/indicadores"><ArrowLeft /> Voltar aos indicadores</Link>
-            </Button>
         </PageHeader>
     );
     if (!report) {

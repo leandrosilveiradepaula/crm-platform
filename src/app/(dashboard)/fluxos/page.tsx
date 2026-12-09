@@ -1,3 +1,6 @@
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CareFlowsView } from '@/components/flows/CareFlowsView';
 import { dailyRunLabel } from '@/config/care-flows';
@@ -17,7 +20,8 @@ export const metadata = {
 const REMINDER_RUN_UTC_HOUR = 12;
 
 /** Fluxos: what the clinic does on its own, drawn as flows, with the switches that drive them. */
-export default async function FlowsPage() {
+export default async function FlowsPage({ searchParams }: { searchParams?: Promise<{ aba?: string | string[] }> }) {
+    const initialTab = (await searchParams)?.aba === 'automaticos' ? 'automatic' as const : 'attendance' as const;
     const [scheduling, funnelSettings, llm, channel, agent, serviceFlows] = await Promise.all([
         getSchedulingSettings().catch(() => null),
         getLeadFunnelSettings().catch(() => sanitizeLeadFunnelSettings({})),
@@ -34,8 +38,11 @@ export default async function FlowsPage() {
 
     return (
         <div className="flex-1 space-y-4 pb-10">
-            <PageHeader title="Fluxos" description="Como o assistente conduz cada atendimento, etapa por etapa, e o que a clínica faz sozinha." />
+            <PageHeader title="Fluxos" description="Parte do Agente IA: como o assistente conduz cada atendimento, etapa por etapa, e o que a clínica faz sozinha.">
+                <Button asChild variant="outline" size="sm"><Link href="/assistente"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Agente IA</Link></Button>
+            </PageHeader>
             <FlowsTabs
+                initial={initialTab}
                 attendance={serviceFlows && agent ? (
                     <ServiceFlowsEditor
                         initial={serviceFlows}
@@ -63,11 +70,11 @@ export default async function FlowsPage() {
                         scheduling={scheduling}
                         funnelSettings={funnelSettings}
                         canEdit={canEdit}
+                        hasClosedStage={funnel.stages.some((stage) => stage.kind === 'closed')}
                         facts={{
                             agendaReady: Boolean(scheduling && scheduling.provider !== 'none' && schedulingIssues(scheduling).length === 0),
                             inactivityWatched: funnel.stages.filter((stage) => stage.kind === 'open' && (stage.phase ?? 'arrival') === 'arrival').map((stage) => stage.label),
                             inactivityExit: funnel.stages.find((stage) => stage.kind === 'lost')?.label ?? null,
-                            returnMonths: funnel.returnMonths,
                             assistantReady,
                             agentCanBook: Boolean(scheduling?.agentCanBook),
                             channelConnected: Boolean(channel?.enabled && channel.hasAccessToken && channel.externalId),

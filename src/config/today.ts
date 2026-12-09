@@ -194,7 +194,8 @@ export function returningLeads(
     return result.sort((a, b) => Number(b.authorized) - Number(a.authorized) || a.since.localeCompare(b.since));
 }
 
-export type TomorrowReminderState = 'confirmed' | 'sent' | 'failed' | 'pending';
+/** `external`: read from the Clínica Total, which the CRM does not remind. */
+export type TomorrowReminderState = 'confirmed' | 'sent' | 'failed' | 'pending' | 'external';
 
 export interface TomorrowAppointment {
     appointmentId: string;
@@ -211,12 +212,12 @@ export interface TomorrowAppointment {
  * contact confirmed, the reminder went out, it failed, or nothing was sent
  * yet (what the "Enviar lembretes" button sends). Pending and failed first.
  */
-export function tomorrowReminders(appointments: TodayAppointment[]): TomorrowAppointment[] {
-    const order: Record<TomorrowReminderState, number> = { pending: 0, failed: 1, sent: 2, confirmed: 3 };
+export function tomorrowReminders(appointments: TodayAppointment[], external = false): TomorrowAppointment[] {
+    const order: Record<TomorrowReminderState, number> = { pending: 0, failed: 1, sent: 2, confirmed: 3, external: 4 };
     return appointments.filter((item) => item.status === 'confirmed').map((item) => ({
         appointmentId: item.id, leadId: item.leadId, leadName: item.leadName || 'Contato', start: item.start,
         serviceName: item.serviceName, professionalName: item.professionalName,
-        state: (item.contactConfirmed ? 'confirmed' : item.reminder ?? 'pending') as TomorrowReminderState,
+        state: (external ? 'external' : item.contactConfirmed ? 'confirmed' : item.reminder ?? 'pending') as TomorrowReminderState,
     })).sort((a, b) => order[a.state] - order[b.state] || a.start.localeCompare(b.start));
 }
 

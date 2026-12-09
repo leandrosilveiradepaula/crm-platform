@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Plus, User } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useDialogBackgroundInert } from '@/components/ui/useDialogBackgroundInert';
-import { WORKSPACE_NAVIGATION } from '@/config/workspace';
+import { CARE_SEARCH_EXTRAS, WORKSPACE_NAVIGATION } from '@/config/workspace';
 import { searchPeople, type PersonSearchResult } from '@/app/(dashboard)/leads/actions';
 import './CommandPalette.css';
 
@@ -52,7 +52,7 @@ export function CareCommandBar({ open, onOpenChange }: CareCommandBarProps) {
         if (pathname === '/leads') window.dispatchEvent(new Event(NEW_PERSON_EVENT));
         else router.push('/leads?novo=1');
     };
-    const destinations = WORKSPACE_NAVIGATION.care.sections.flatMap(section => section.items);
+    const destinations = [...WORKSPACE_NAVIGATION.care.sections.flatMap(section => section.items), ...CARE_SEARCH_EXTRAS];
     const term = search.trim().toLocaleLowerCase('pt-BR');
     const matchingDestinations = term ? destinations.filter(item => item.label.toLocaleLowerCase('pt-BR').includes(term)) : destinations;
 

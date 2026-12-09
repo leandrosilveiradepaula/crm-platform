@@ -25,6 +25,8 @@ export interface TodayOverview {
     conversations: ConversationSummary | null;
     appointments: TodayAppointment[] | null;
     agendaConfigured: boolean;
+    /** Where today's and tomorrow's times come from: the Clínica Total is read-only (no CRM reminders). */
+    agendaSource: 'crm' | 'clinica_total';
     /** Tomorrow's appointments and their reminders; null when unavailable. */
     tomorrow: TomorrowAppointment[] | null;
     /** Missed and not booked again (last 30 days); null when unavailable. */
@@ -68,10 +70,10 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     const alertsFrom = new Date(now - ATTENDANCE_RULES.goneLookbackDays * 86_400_000).toISOString();
     const [inbox, appointments, journey, recent, tomorrow, tasks, history] = await Promise.all([
         Promise.all([InboxService.listConversations(organizationId), InboxService.slaSettings(organizationId)]).catch(() => null),
-        scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, range.from, range.to).catch(() => null),
+        scheduling.provider === 'none' ? Promise.resolve(null) : SchedulingService.agendaBetween(organizationId, scheduling, range.from, range.to, { now }).catch(() => null),
         LeadService.getTodayJourneyRows(organizationId).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, missedFrom, new Date(now + 365 * 86_400_000).toISOString()).catch(() => null),
-        scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.between(organizationId, tomorrowRange.from, tomorrowRange.to).catch(() => null),
+        scheduling.provider === 'none' ? Promise.resolve(null) : SchedulingService.agendaBetween(organizationId, scheduling, tomorrowRange.from, tomorrowRange.to, { now }).catch(() => null),
         ActivityService.dueTasks(organizationId, today).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.attendanceRows(organizationId, alertsFrom).catch(() => null),
     ]);
@@ -125,9 +127,10 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         serverNow: new Date(now).toISOString(),
         slaMinutes,
         conversations: inbox ? summarizeConversations(inbox[0], now, slaMinutes) : null,
-        appointments: appointments ? todaysAppointments(appointments) : null,
+        appointments: scheduling.provider === 'none' ? [] : appointments ? todaysAppointments(appointments.appointments) : null,
+        agendaSource: appointments?.source ?? (scheduling.provider === 'clinica_total' ? 'clinica_total' : 'crm'),
         agendaConfigured: scheduling.provider !== 'none',
-        tomorrow: tomorrow ? tomorrowReminders(tomorrow) : null,
+        tomorrow: scheduling.provider === 'none' ? [] : tomorrow ? tomorrowReminders(tomorrow.appointments, tomorrow.source === 'clinica_total') : null,
         noShows,
         returnMonths,
         returning,

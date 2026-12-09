@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import Link from 'next/link';
-import { CalendarDays, CalendarRange, Columns3, Search, X } from 'lucide-react';
+import { CalendarDays, CalendarRange, ChevronDown, Columns3, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { NO_AGENDA_FILTERS, type AgendaFilters, type AgendaShow } from '@/config/agenda';
@@ -77,10 +77,23 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
     notes?: AgendaNotes;
 }) {
     const filtered = filters.professional !== null || filters.unit !== null || filters.service !== null;
+    const active = [filters.professional, filters.unit, filters.service].filter((value) => value !== null).length + (show !== 'all' ? 1 : 0);
+    // On a phone the filters start folded behind one button, so the day shows first.
+    const [open, setOpen] = useState(false);
+    const folded = open ? '' : 'max-sm:hidden';
     return (
         <section aria-label="Filtros da agenda" data-qa-region="agenda-filters" className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-                <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)]">
+            <div className="flex items-center justify-between gap-2 sm:hidden">
+                <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-controls="agenda-filter-fields" onClick={() => setOpen(!open)}>
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Filtros{active > 0 ? ` (${active})` : ''}
+                    <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </Button>
+                {filtered && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(() => NO_AGENDA_FILTERS)}><X className="h-4 w-4" /> Limpar</Button>
+                )}
+            </div>
+            <div id="agenda-filter-fields" className="flex flex-col gap-3 lg:flex-row lg:items-end">
+                <div className={`grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] ${folded}`}>
                     <ProfessionalPicker options={professionals} value={filters.professional} dotOf={(key) => toneOf(key).dot}
                         onChange={(professional) => setFilters((current) => ({ ...current, professional }))} />
                     {units.length > 0 && (
@@ -102,7 +115,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     {filtered && (
-                        <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(() => NO_AGENDA_FILTERS)}><X className="h-4 w-4" /> Limpar filtros</Button>
+                        <Button type="button" variant="ghost" size="sm" className="max-sm:hidden" onClick={() => setFilters(() => NO_AGENDA_FILTERS)}><X className="h-4 w-4" /> Limpar filtros</Button>
                     )}
                     <div role="group" aria-label="Ver por" className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border bg-muted p-0.5">
                         {views.map(({ value, label, Icon, href, onSelect }) => {
@@ -116,7 +129,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     </div>
                 </div>
             </div>
-            <div role="group" aria-label="Mostrar" className="flex flex-wrap items-center gap-1.5">
+            <div role="group" aria-label="Mostrar" className={`flex flex-wrap items-center gap-1.5 ${folded}`}>
                 <span className="mr-1 ds-type-label font-medium text-muted-foreground">Mostrar:</span>
                 <ShowChip active={show === 'all'} onClick={() => setShow('all')}>Tudo</ShowChip>
                 <ShowChip active={show === 'booked'} onClick={() => setShow('booked')}>Marcados <Count value={counts.booked} /></ShowChip>
@@ -129,7 +142,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     <span aria-hidden="true" className="size-2.5 rounded-full bg-success" /> {SLOT_KIND_LABELS.every_week} <Count value={counts.every_week} />
                 </ShowChip>
             </div>
-            {notes && <AgendaNoteList notes={notes} unit={filters.unit} />}
+            {notes && <div className={folded}><AgendaNoteList notes={notes} unit={filters.unit} /></div>}
         </section>
     );
 }

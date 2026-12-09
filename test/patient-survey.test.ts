@@ -227,7 +227,7 @@ describe('Pesquisa de satisfação: segurança e telas', () => {
         expect(read('src/app/api/cron/appointment-reminders/route.ts')).toContain('PatientSurveyService.runAll()');
         expect(read('src/components/today/TodayView.tsx')).toContain('<SurveyTodayPanel />');
         expect(read('src/components/leads/LeadDrawer.tsx')).toContain('<PatientSurveys leadId={lead.id} />');
-        expect(read('src/components/leads/LeadJourneyReport.tsx')).toContain('/leads/indicadores/satisfacao');
+        expect(read('src/components/reports/ReportsTabs.tsx')).toContain('/leads/indicadores/satisfacao');
         expect(read('src/app/(dashboard)/settings/client-page.tsx')).toContain('<PatientSurveySettings');
     });
 });

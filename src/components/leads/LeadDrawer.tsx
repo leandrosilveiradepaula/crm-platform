@@ -29,6 +29,8 @@ import { useRouter } from 'next/navigation';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { LeadTagsEditor, LeadTemperaturePicker } from './LeadQualifiers';
+import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+import { cn } from '@/lib/utils';
 import { SUGGESTED_LEAD_TAGS } from '@/config/lead-tags';
 
 const TONE_DOT: Record<LeadStageTone, string> = {
@@ -90,6 +92,7 @@ export function LeadDrawer({ lead, ...props }: LeadDrawerProps) {
 
 function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, members = [], historyVersion = 0, onOwnerChanged, onErased, tagOptions = [...SUGGESTED_LEAD_TAGS], onQualifiersChanged }: LeadDrawerProps & { lead: Lead }) {
     const { can } = usePermissions();
+    const care = useWorkspaceLayout() === 'care';
     const [ownerVersion, setOwnerVersion] = useState(0);
     const stageKey = leadStageKeyFor(funnel, lead.status);
     const stage = funnel.stages.find((item) => item.key === stageKey) || funnel.stages[0];
@@ -241,12 +244,15 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     {can('leads:edit') && <LeadNextStep leadId={lead.id} stageKind={leadStageKind(funnel, stageKey)} onSchedule={() => setScheduling(true)} version={scheduling ? 1 : 0} />}
                     {can('leads:edit') && <LeadFrequency leadId={lead.id} version={scheduling ? 1 : 0} />}
 
-                    <div className="grid gap-4 rounded-[var(--radius-panel)] border border-border p-3 sm:grid-cols-2" data-qa-region="lead-qualifiers">
+                    <div className={cn('grid gap-4 rounded-[var(--radius-panel)] border border-border p-3', !care && 'sm:grid-cols-2')} data-qa-region="lead-qualifiers">
+                        {/* "Quente, morno, frio" is a sales idea: a clinic uses the tags only. */}
+                        {!care && (
                         <div className="space-y-2">
                             <p className="ds-type-label font-semibold text-muted-foreground">Temperatura</p>
                             <LeadTemperaturePicker leadId={lead.id} value={lead.temperature} disabled={!can('leads:edit')}
                                 onChanged={(temperature) => onQualifiersChanged?.(lead.id, { temperature })} />
                         </div>
+                        )}
                         <div className="space-y-2">
                             <p className="ds-type-label font-semibold text-muted-foreground">Etiquetas</p>
                             <LeadTagsEditor leadId={lead.id} tags={lead.tags} options={tagOptions} disabled={!can('leads:edit')}
@@ -470,6 +476,7 @@ const TIMELINE_TONE: Partial<Record<LeadTimelineIcon, string>> = { attended: 'te
 
 /** Everything that happened with the lead in one list: journey, agenda and conversation. */
 function LeadHistory({ lead, version }: { lead: Lead; version: number }) {
+    const care = useWorkspaceLayout() === 'care';
     const [timeline, setTimeline] = useState<{ entries: LeadTimelineEntry[]; partial: boolean } | null>(null);
     const [group, setGroup] = useState<LeadTimelineGroup | 'all'>('all');
     useEffect(() => {
@@ -504,7 +511,7 @@ function LeadHistory({ lead, version }: { lead: Lead; version: number }) {
                                 <Icon aria-hidden="true" className={`h-3.5 w-3.5 ${TIMELINE_TONE[entry.icon] || 'text-muted-foreground'}`} />
                             </span>
                             <div className="min-w-0">
-                                <p className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{entry.title}</p>
+                                <p className="ds-type-body font-medium text-foreground [overflow-wrap:anywhere]">{care ? entry.title.replace(/^Lead criado/, 'Chegou') : entry.title}</p>
                                 {entry.detail && <p className={`ds-type-label text-foreground [overflow-wrap:anywhere] ${entry.group === 'conversation' ? 'italic' : ''}`}>{entry.detail}</p>}
                                 <p className="ds-type-label text-muted-foreground">{entry.actor ? `${entry.actor} · ` : ''}{formatDate(entry.at, true)}</p>
                             </div>
@@ -517,7 +524,7 @@ function LeadHistory({ lead, version }: { lead: Lead; version: number }) {
                             <Flag aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
                         </span>
                         <div className="min-w-0">
-                            <p className="ds-type-body font-medium text-foreground">Lead criado</p>
+                            <p className="ds-type-body font-medium text-foreground">{care ? 'Chegou' : 'Lead criado'}</p>
                             <p className="ds-type-label text-muted-foreground">{lead.source ? `Origem: ${lead.source} · ` : ''}{formatDate(lead.created_at, true)}</p>
                         </div>
                     </li>

@@ -105,8 +105,8 @@ export function careFlows(facts: CareFlowFacts): CareFlow[] {
 
     const firstContact: CareFlow = {
         key: 'first-contact',
-        name: 'Primeiro atendimento',
-        summary: 'O assistente virtual responde na hora e passa para a equipe quando precisa.',
+        name: 'Assistente responde no WhatsApp',
+        summary: 'O assistente virtual responde na hora e passa para a equipe quando precisa. Os roteiros de cada caso ficam na aba Atendimento.',
         state: facts.assistantReady ? 'on' : 'setup',
         stateNote: facts.assistantReady
             ? (facts.channelConnected ? 'Respondendo no WhatsApp.' : 'Em teste: responde no simulador.')
@@ -138,7 +138,7 @@ export function careFlows(facts: CareFlowFacts): CareFlow[] {
             { kind: 'wait', title: facts.inactivityDays ? `${facts.inactivityDays} dias sem resposta` : 'Prazo a escolher' },
             { kind: 'outcome', title: `Vai para "${facts.inactivityExit || 'Não agendou'}"`, detail: 'Com o motivo registrado na ficha. Se voltar a escrever, retorna à fila.' },
         ],
-        settingsHref: '/settings?tab=pipeline',
+        settingsHref: '/leads',
         settingsLabel: 'Jornada',
     };
 
