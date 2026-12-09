@@ -12,6 +12,36 @@ export const EVOLUTION_WEBHOOK_PATH = '/api/webhooks/evolution';
 /** Header the CRM asks Evolution to send with each webhook; its value is the connection's secret. */
 export const EVOLUTION_TOKEN_HEADER = 'x-crm-token';
 export const EVOLUTION_DEFAULT_INSTANCE = 'clinica';
+export const EVOLUTION_TEST_NUMBERS_MAX = 10;
+
+/**
+ * Test mode numbers typed by the team (one per line or comma separated).
+ * Returns the digits of each number, or null when one is not a phone number.
+ */
+export function parseTestNumbers(input: unknown): string[] | null {
+    if (typeof input !== 'string') return [];
+    const parts = input.split(/[\n,;]+/).map((part) => part.trim()).filter(Boolean);
+    const numbers: string[] = [];
+    for (const part of parts) {
+        if (!/^[+\d\s().-]+$/.test(part)) return null;
+        const digits = part.replace(/\D/g, '');
+        if (digits.length < 10 || digits.length > 15) return null;
+        if (!numbers.includes(digits)) numbers.push(digits);
+    }
+    return numbers.length > EVOLUTION_TEST_NUMBERS_MAX ? null : numbers;
+}
+
+/**
+ * Whether a WhatsApp number may be used in test mode. An empty list lets every
+ * number through. The last 8 digits are compared, because WhatsApp may report
+ * a Brazilian mobile without the extra 9.
+ */
+export function isTestNumberAllowed(waId: string, allowed: readonly string[]): boolean {
+    if (!allowed.length) return true;
+    const digits = waId.replace(/\D/g, '');
+    if (digits.length < 8) return false;
+    return allowed.some((number) => number.slice(-8) === digits.slice(-8) && number.slice(0, 2) === digits.slice(0, 2));
+}
 
 /** Instance names Evolution accepts and the CRM stores as the connection id. */
 export const isEvolutionInstance = (value: string) => /^[A-Za-z0-9_-]{2,40}$/.test(value);
@@ -139,4 +169,6 @@ export interface EvolutionView {
     encryptionReady: boolean;
     lastEventAt: string | null;
     lastTest: { at: string; ok: boolean; message: string } | null;
+    /** Test mode: only these numbers are received and sent to. Empty means everyone. */
+    testNumbers: string[];
 }

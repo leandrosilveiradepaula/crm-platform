@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { checkEvolution, connectEvolution, getEvolutionConnection, removeEvolution } from '@/app/(dashboard)/settings/evolution-actions';
 import { EVOLUTION_DEFAULT_INSTANCE, type EvolutionView } from '@/config/evolution';
 
@@ -21,11 +22,12 @@ export function EvolutionConnection() {
     const [view, setView] = useState<EvolutionView | null>(null);
     const [serverUrl, setServerUrl] = useState('');
     const [apiKey, setApiKey] = useState('');
+    const [testNumbers, setTestNumbers] = useState('');
     const [qr, setQr] = useState<string | null>(null);
     const [busy, setBusy] = useState<'connect' | 'check' | 'remove' | null>(null);
 
     useEffect(() => {
-        getEvolutionConnection().then((value) => { setView(value); setServerUrl(value.serverUrl || ''); }).catch(() => setView(null));
+        getEvolutionConnection().then((value) => { setView(value); setServerUrl(value.serverUrl || ''); setTestNumbers(value.testNumbers.join('\n')); }).catch(() => setView(null));
     }, []);
 
     const connected = Boolean(view?.lastTest?.ok && view.serverUrl);
@@ -38,11 +40,12 @@ export function EvolutionConnection() {
         finally { setBusy(null); }
     };
     const connect = () => run('connect', () => connectEvolution({
-        serverUrl, apiKey: apiKey || undefined, instance: view?.instance || EVOLUTION_DEFAULT_INSTANCE, appOrigin: window.location.origin,
+        serverUrl, apiKey: apiKey || undefined, instance: view?.instance || EVOLUTION_DEFAULT_INSTANCE, appOrigin: window.location.origin, testNumbers,
     }), (result) => {
         if (!result.success) { toast.error(result.error); return; }
         setView(result.value.view); setApiKey(''); setQr(result.value.qr);
-        toast.success(result.value.qr ? 'Leia o QR Code com o WhatsApp do chip.' : 'Celular conectado.');
+        setTestNumbers(result.value.view.testNumbers.join('\n'));
+        toast.success(result.value.qr ? 'Leia o QR Code com o WhatsApp do celular.' : 'Salvo.');
     });
     const check = () => run('check', checkEvolution, (result) => {
         if (!result.success) { toast.error(result.error); return; }
@@ -92,12 +95,21 @@ export function EvolutionConnection() {
                         onChange={(event) => setApiKey(event.target.value.trim())} />
                 </div>
             </div>
+            <div className="space-y-2">
+                <Label htmlFor="evolution-test-numbers" className={labelClass}>Modo de teste: só estes números (opcional)</Label>
+                <Textarea id="evolution-test-numbers" value={testNumbers} rows={3} maxLength={400}
+                    placeholder={'55 51 99999-9999\n55 51 98888-8888'}
+                    onChange={(event) => setTestNumbers(event.target.value)} />
+                <p className="text-metadata-ui text-muted-foreground">
+                    Use quando conectar um WhatsApp pessoal. Preenchido, o CRM só recebe e só envia para estes números: as outras conversas do celular ficam fora do CRM e a IA não responde ninguém além deles. Deixe vazio quando for o número da clínica.
+                </p>
+            </div>
             {qr && (
                 <figure className="flex flex-col items-center gap-2 rounded-[var(--radius-control)] border border-border bg-card p-4">
                     {/* eslint-disable-next-line @next/next/no-img-element -- a data URL from the clinic's own server */}
                     <img src={qr} alt="QR Code para conectar o WhatsApp" className="size-64" />
                     <figcaption className="text-center text-metadata-ui text-muted-foreground">
-                        No celular do chip: WhatsApp → Aparelhos conectados → Conectar aparelho. Depois clique em Conferir.
+                        No celular: WhatsApp → Aparelhos conectados → Conectar aparelho. Depois clique em Conferir.
                     </figcaption>
                 </figure>
             )}

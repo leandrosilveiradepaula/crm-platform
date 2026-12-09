@@ -6,7 +6,7 @@ import { isSecretBoxReady, openSecret } from '@/lib/secret-box';
 import { ChannelConnectionService } from '@/services/ChannelConnectionService';
 import { EvolutionService, describeEvolutionError } from '@/services/EvolutionService';
 import {
-    EVOLUTION_CHANNEL, EVOLUTION_DEFAULT_INSTANCE, evolutionServerUrl, isEvolutionInstance, type EvolutionView,
+    EVOLUTION_CHANNEL, EVOLUTION_DEFAULT_INSTANCE, EVOLUTION_TEST_NUMBERS_MAX, evolutionServerUrl, isEvolutionInstance, parseTestNumbers, type EvolutionView,
 } from '../../../config/evolution';
 
 type Result<T> = { success: true; value: T } | { success: false; error: string };
@@ -25,6 +25,7 @@ async function view(organizationId: string): Promise<EvolutionView> {
         encryptionReady: isSecretBoxReady(),
         lastEventAt: row?.last_event_at ?? null,
         lastTest: row?.last_test_at ? { at: row.last_test_at, ok: Boolean(row.last_test_ok), message: row.last_test_message || '' } : null,
+        testNumbers: row?.allowed_numbers ?? [],
     };
 }
 
@@ -38,7 +39,7 @@ export async function getEvolutionConnection(): Promise<EvolutionView> {
  * Saves the server and key, points the instance's webhook at this CRM and
  * returns the QR code to read with the phone (null when already connected).
  */
-export async function connectEvolution(input: { serverUrl: string; apiKey?: string; instance?: string; appOrigin: string }):
+export async function connectEvolution(input: { serverUrl: string; apiKey?: string; instance?: string; appOrigin: string; testNumbers?: string }):
     Promise<Result<{ view: EvolutionView; qr: string | null }>> {
     const { organizationId, userId } = await requireAuditedAdminAction('channels.whatsapp.manage');
     const serverUrl = evolutionServerUrl(input?.serverUrl);
@@ -49,11 +50,13 @@ export async function connectEvolution(input: { serverUrl: string; apiKey?: stri
     if (apiKey && !isApiKey(apiKey)) return { success: false, error: 'A chave da API não parece válida. Copie sem espaços.' };
     if (!isEvolutionInstance(instance)) return { success: false, error: 'O nome da conexão usa só letras, números, - e _.' };
     if (!appOrigin) return { success: false, error: 'Abra o CRM pelo endereço com https para conectar.' };
+    const testNumbers = parseTestNumbers(input?.testNumbers);
+    if (!testNumbers) return { success: false, error: `Números de teste: até ${EVOLUTION_TEST_NUMBERS_MAX}, com DDI e DDD, um por linha (ex.: 55 51 99999-9999).` };
     const current = await EvolutionService.row(organizationId).catch(() => null);
     if (!apiKey && !current?.access_token_ciphertext) return { success: false, error: 'Informe a chave da API.' };
     try {
         await ChannelConnectionService.save(organizationId, EVOLUTION_CHANNEL, userId, {
-            externalId: instance, appSecret: null, accessToken: apiKey || null, extra: { server_url: serverUrl },
+            externalId: instance, appSecret: null, accessToken: apiKey || null, extra: { server_url: serverUrl, allowed_numbers: testNumbers },
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : '';

@@ -1,6 +1,6 @@
 import { after, NextResponse } from 'next/server';
 import { WHATSAPP_LIMITS } from '@/config/whatsapp';
-import { EVOLUTION_TOKEN_HEADER, parseEvolutionWebhook } from '@/config/evolution';
+import { EVOLUTION_TOKEN_HEADER, isTestNumberAllowed, parseEvolutionWebhook } from '@/config/evolution';
 import { EvolutionService } from '@/services/EvolutionService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
@@ -29,13 +29,16 @@ export async function POST(request: Request) {
     if (!connection) return new NextResponse('Forbidden', { status: 403 });
 
     const organizationId = connection.organization_id;
+    // Test mode (a personal phone): messages from numbers off the test list are ignored, not stored.
+    const allowed = (await EvolutionService.row(organizationId).catch(() => null))?.allowed_numbers ?? [];
+    const inbound = delivery.inbound.filter((message) => isTestNumberAllowed(message.waId, allowed));
     const replies = new Set<string>();
     const notes: Array<{ noteId: string; messageId: string }> = [];
     let failed = 0;
-    for (const inbound of delivery.inbound) {
+    for (const message of inbound) {
         try {
-            const result = await WhatsAppService.receive(organizationId, inbound, { via: 'evolution' });
-            if (result.sessionNoteId && inbound.media) notes.push({ noteId: result.sessionNoteId, messageId: inbound.media.id });
+            const result = await WhatsAppService.receive(organizationId, message, { via: 'evolution' });
+            if (result.sessionNoteId && message.media) notes.push({ noteId: result.sessionNoteId, messageId: message.media.id });
             else if (!result.duplicate && result.handledBy === 'agent') replies.add(result.conversationId);
         } catch {
             failed++;
@@ -63,5 +66,5 @@ export async function POST(request: Request) {
             }
         });
     }
-    return NextResponse.json({ received: delivery.inbound.length });
+    return NextResponse.json({ received: inbound.length });
 }

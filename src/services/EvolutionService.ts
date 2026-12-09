@@ -3,16 +3,23 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { openSecret } from '@/lib/secret-box';
 import { ChannelConnectionService, type ChannelRow } from './ChannelConnectionService';
 import {
-    EVOLUTION_CHANNEL, EVOLUTION_TOKEN_HEADER, EVOLUTION_WEBHOOK_PATH, evolutionServerUrl,
+    EVOLUTION_CHANNEL, EVOLUTION_TOKEN_HEADER, EVOLUTION_WEBHOOK_PATH, evolutionServerUrl, isTestNumberAllowed,
 } from '@/config/evolution';
 import { SESSION_NOTE_LIMITS } from '@/config/session-notes';
 
 /** What the CRM needs to talk to the organization's Evolution server. */
-export interface EvolutionLine { serverUrl: string; apiKey: string; instance: string }
+export interface EvolutionLine {
+    serverUrl: string; apiKey: string; instance: string;
+    /** Test mode: only these numbers receive messages. Empty means everyone. */
+    allowed?: readonly string[];
+}
 
 export class EvolutionError extends Error {
     constructor(public status: number) { super('EVOLUTION_ERROR'); }
 }
+
+/** A send blocked by the test mode (the number is not on the test list). */
+export const EVOLUTION_TEST_MODE_BLOCKED = 451;
 
 export type EvolutionState = 'open' | 'connecting' | 'close' | 'unknown';
 
@@ -35,6 +42,7 @@ const record = (value: unknown): Record<string, unknown> =>
 
 export function describeEvolutionError(error: unknown): string {
     if (error instanceof EvolutionError) {
+        if (error.status === EVOLUTION_TEST_MODE_BLOCKED) return 'Modo de teste ligado: o CRM só envia para os números de teste (Configurações → Canais).';
         if (error.status === 401 || error.status === 403) return 'A Evolution recusou a chave da API. Confira a chave e salve de novo.';
         if (error.status === 404) return 'A Evolution não encontrou a conexão. Clique em Conectar de novo.';
         if (error.status === 400) return 'A Evolution recusou o envio. Confira se o celular está conectado e o número existe no WhatsApp.';
@@ -48,13 +56,14 @@ export function describeEvolutionError(error: unknown): string {
  * connection is on, the CRM sends and receives through it.
  */
 export class EvolutionService {
-    static async row(organizationId: string): Promise<(ChannelRow & { server_url: string | null }) | null> {
+    static async row(organizationId: string): Promise<(ChannelRow & { server_url: string | null; allowed_numbers: string[] }) | null> {
         const row = await ChannelConnectionService.row(organizationId, EVOLUTION_CHANNEL);
         if (!row) return null;
         const supabase = createAdminClient();
-        const { data } = await supabase.from('channel_connections').select('server_url')
+        const { data } = await supabase.from('channel_connections').select('server_url,allowed_numbers')
             .eq('organization_id', organizationId).eq('channel', EVOLUTION_CHANNEL).maybeSingle();
-        return { ...row, server_url: (data as { server_url: string | null } | null)?.server_url ?? null };
+        const extra = data as { server_url: string | null; allowed_numbers: string[] | null } | null;
+        return { ...row, server_url: extra?.server_url ?? null, allowed_numbers: extra?.allowed_numbers ?? [] };
     }
 
     /** The enabled Evolution connection, ready to use; null when there is none. */
@@ -64,7 +73,7 @@ export class EvolutionService {
         const serverUrl = evolutionServerUrl(row.server_url);
         const { accessToken } = ChannelConnectionService.secrets(row);
         if (!serverUrl || !accessToken) return null;
-        return { serverUrl, apiKey: accessToken, instance: row.external_id };
+        return { serverUrl, apiKey: accessToken, instance: row.external_id, allowed: row.allowed_numbers };
     }
 
     /** Webhook: the connection of an instance, when the secret header matches it. */
@@ -80,6 +89,7 @@ export class EvolutionService {
     }
 
     static async sendText(line: EvolutionLine, to: string, text: string): Promise<{ id: string }> {
+        if (!isTestNumberAllowed(to, line.allowed ?? [])) throw new EvolutionError(EVOLUTION_TEST_MODE_BLOCKED);
         const data = await call(line, `/message/sendText/${encodeURIComponent(line.instance)}`, { body: { number: to, text } });
         const id = record(data.key).id;
         if (typeof id !== 'string' || !id) throw new EvolutionError(502);

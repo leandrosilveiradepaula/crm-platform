@@ -59,3 +59,35 @@ describe('Evolution connection', () => {
         expect(isPublicRoute('/api/webhooks/evolution')).toBe(true);
     });
 });
+
+describe('Evolution test mode', () => {
+    it('reads the typed numbers and refuses invalid ones', async () => {
+        const { parseTestNumbers } = await import('../src/config/evolution');
+        expect(parseTestNumbers('55 51 99999-9999\n+55 (51) 98888-8888, 5551999999999')).toEqual(['5551999999999', '5551988888888']);
+        expect(parseTestNumbers('')).toEqual([]);
+        expect(parseTestNumbers(undefined)).toEqual([]);
+        expect(parseTestNumbers('abc')).toBeNull();
+        expect(parseTestNumbers('123')).toBeNull();
+        expect(parseTestNumbers(Array.from({ length: 11 }, (_, i) => `55519999900${String(i).padStart(2, '0')}`).join('\n'))).toBeNull();
+    });
+
+    it('lets only the test numbers through, with or without the extra 9', async () => {
+        const { isTestNumberAllowed } = await import('../src/config/evolution');
+        const list = ['5551999991234'];
+        expect(isTestNumberAllowed('555199991234', list)).toBe(true);
+        expect(isTestNumberAllowed('5551999991234', list)).toBe(true);
+        expect(isTestNumberAllowed('5551988887777', list)).toBe(false);
+        expect(isTestNumberAllowed('4951999991234', list)).toBe(false);
+        expect(isTestNumberAllowed('5551988887777', [])).toBe(true);
+    });
+
+    it('filters the webhook and blocks sends off the list', async () => {
+        const fs = await import('node:fs');
+        const route = fs.readFileSync('src/app/api/webhooks/evolution/route.ts', 'utf8');
+        expect(route).toMatch(/isTestNumberAllowed\(message\.waId, allowed\)/);
+        const service = fs.readFileSync('src/services/EvolutionService.ts', 'utf8');
+        expect(service).toMatch(/if \(!isTestNumberAllowed\(to, line\.allowed \?\? \[\]\)\) throw new EvolutionError\(EVOLUTION_TEST_MODE_BLOCKED\)/);
+        const migration = fs.readFileSync('supabase/migrations/20261222000000_platform_whatsapp_evolution.sql', 'utf8');
+        expect(migration).toMatch(/allowed_numbers text\[\] NOT NULL DEFAULT/);
+    });
+});

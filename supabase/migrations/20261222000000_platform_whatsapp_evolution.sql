@@ -5,6 +5,8 @@
 --   server_url = the organization's Evolution server (https),
 --   access_token_ciphertext = its API key (sealed by the application),
 --   verify_token_* = the secret the CRM asks Evolution to send in each webhook.
+--   allowed_numbers = test mode: when filled, the CRM only receives from and
+--   sends to these numbers (for tests on a personal phone).
 -- The CRM uses it instead of the Cloud API while it is enabled.
 
 ALTER TABLE public.channel_connections
@@ -21,3 +23,11 @@ ALTER TABLE public.channel_connections
 ALTER TABLE public.channel_connections
   ADD CONSTRAINT channel_connections_server_url_check
   CHECK (server_url IS NULL OR (char_length(server_url) <= 200 AND server_url ~ '^https://'));
+
+ALTER TABLE public.channel_connections
+  ADD COLUMN IF NOT EXISTS allowed_numbers text[] NOT NULL DEFAULT '{}'::text[];
+ALTER TABLE public.channel_connections
+  DROP CONSTRAINT IF EXISTS channel_connections_allowed_numbers_check;
+ALTER TABLE public.channel_connections
+  ADD CONSTRAINT channel_connections_allowed_numbers_check
+  CHECK (cardinality(allowed_numbers) <= 10);
