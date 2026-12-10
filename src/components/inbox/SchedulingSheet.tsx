@@ -16,7 +16,7 @@ import {
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
 import { cancellationCharged, cancellationRuleText } from '@/config/payment';
-import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
+import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -300,6 +300,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                         {data.services.map((service) => <option key={service.id} value={service.id}>{`${service.name} (${service.durationMinutes} min)`}</option>)}
                                     </ThemeSelect>
                                 </label>
+                                <ServicePrices service={data.services.find((service) => service.id === serviceId) ?? null} plans={data.healthPlans} contactPlanId={data.contactPlanId} />
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Profissional</span>
                                     <ThemeSelect value={professionalId} onChange={(event) => { setProfessionalId(event.target.value); setSlots(null); setSelected(null); }} className="h-10 w-full">
@@ -403,6 +404,35 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                     </footer>
                 )}
         </>
+    );
+}
+
+/** Value of the chosen service: particular and each plan; the contact's plan first when the conversation told it. */
+function ServicePrices({ service, plans, contactPlanId }: { service: SchedulingServiceItem | null; plans: HealthPlan[]; contactPlanId: string | null }) {
+    if (!service) return null;
+    const lines = servicePriceLines(service, plans);
+    if (!lines.length) return null;
+    const contactPlan = contactPlanId ? plans.find((plan) => plan.id === contactPlanId) ?? null : null;
+    const covered = contactPlan ? lines.some((line) => line.planId === contactPlan.id) : true;
+    const ordered = contactPlan ? [...lines.filter((line) => line.planId === contactPlan.id), ...lines.filter((line) => line.planId !== contactPlan.id)] : lines;
+    return (
+        <div data-qa-region="scheduling-prices" className="space-y-1 rounded-[var(--radius-control)] border border-border bg-surface-subtle px-3 py-2">
+            <p className="ds-type-label font-medium text-muted-foreground">Valor</p>
+            {contactPlan && !covered && (
+                <p className="ds-type-label font-medium text-warning-readable">{`${contactPlan.name}, o plano do contato, não cobre este serviço.`}</p>
+            )}
+            <ul className="space-y-0.5">
+                {ordered.map((line) => {
+                    const mine = Boolean(contactPlan && line.planId === contactPlan.id);
+                    return (
+                        <li key={line.planId ?? 'particular'} className={`flex flex-wrap justify-between gap-x-3 ds-type-label ${mine ? 'font-semibold text-foreground' : 'text-foreground'}`}>
+                            <span>{line.label}{mine ? ' (plano do contato)' : ''}</span>
+                            <span className="tabular-nums">{line.value}</span>
+                        </li>
+                    );
+                })}
+            </ul>
+        </div>
     );
 }
 

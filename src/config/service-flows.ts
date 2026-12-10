@@ -19,7 +19,7 @@ export type ServiceFlowAudience = typeof SERVICE_FLOW_AUDIENCES[number];
 /**
  * What a step asks for, and how its outcome is decided:
  * - choice: the organization lists the options (e.g. Particular / Plano de saúde);
- * - insurance: asks which plan; the system checks it against the accepted plans (Agente de IA → Conhecimento);
+ * - insurance: asks which plan; the system checks it against the accepted plans (Configurações → Agenda → Planos de saúde);
  * - service: asks what the person is looking for; the system checks it against the services offered;
  * - form: asks for the person's data the organization lists and fills the record;
  * - triage: asks the organization's questions, one at a time, and records the answers
@@ -294,7 +294,7 @@ export function serviceFlowIssues(flow: ServiceFlow, context: ServiceFlowCheckCo
     for (const step of flow.steps) {
         if (!step.goal) issues.push({ stepId: step.id, message: `"${step.title}": diga ao assistente o que ele precisa descobrir.` });
         if (step.kind === 'choice' && step.outcomes.length < 2) issues.push({ stepId: step.id, message: `"${step.title}": uma pergunta com opções precisa de pelo menos duas respostas.` });
-        if (step.kind === 'insurance' && !context.insurance.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre os convênios aceitos em Agente de IA → Base de conhecimento.` });
+        if (step.kind === 'insurance' && !context.insurance.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre os planos aceitos em Configurações → Agenda → Planos de saúde.` });
         if (step.kind === 'service' && !context.services.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre os serviços em Configurações → Agenda → Serviços.` });
         if (step.kind === 'form' && !step.fields.length) issues.push({ stepId: step.id, message: `"${step.title}": escolha os dados que o assistente vai pedir.` });
         if (step.kind === 'triage' && !step.questions.length) issues.push({ stepId: step.id, message: `"${step.title}": cadastre as perguntas da triagem.` });

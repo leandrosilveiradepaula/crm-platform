@@ -213,7 +213,7 @@ export class SettingsService {
     static async saveServiceAgentSettings(organizationId: string, settings: unknown) {
         const supabase = createAdminClient();
         const stored = await SettingsService.getStoredServiceAgentSettings(organizationId);
-        const value = { ...sanitizeServiceAgentSettings(settings), services: stored.services, units: stored.units };
+        const value = { ...sanitizeServiceAgentSettings(settings), services: stored.services, units: stored.units, insurance: stored.insurance };
         const { error } = await supabase
             .from('app_settings')
             .upsert({
@@ -225,6 +225,25 @@ export class SettingsService {
 
         if (error) return { success: false as const, error: 'Não foi possível salvar o assistente virtual.' };
         return { success: true as const, value };
+    }
+
+    /**
+     * Health plans moved to Configurações → Agenda → Planos de saúde: once the
+     * agenda is saved with them, those names leave the old list kept in the
+     * assistant, so a plan removed there later does not come back.
+     */
+    static async clearAssistantInsurance(organizationId: string, planNames: readonly string[]) {
+        const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+        const saved = new Set(planNames.map(fold));
+        const stored = await SettingsService.getStoredServiceAgentSettings(organizationId);
+        const insurance = stored.insurance.filter((name) => !saved.has(fold(name)));
+        if (insurance.length === stored.insurance.length) return;
+        const supabase = createAdminClient();
+        await supabase
+            .from('app_settings')
+            .update({ value: { ...stored, insurance }, updated_at: new Date().toISOString() })
+            .eq('key', SERVICE_AGENT_SETTINGS_KEY)
+            .eq('organization_id', organizationId);
     }
 
     static async saveLeadFunnelSettings(organizationId: string, settings: LeadFunnelSettings) {

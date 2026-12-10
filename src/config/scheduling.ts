@@ -67,7 +67,17 @@ export interface SchedulingServiceItem {
     requiresServiceId?: string | null;
     /** Group only: weekly sessions (turns), Sunday first; null: the clinic's hours. */
     sessionHours?: TimeInterval[][] | null;
+    /**
+     * Health plans that cover this service and their value; `price` above is
+     * the private (particular) value. A plan missing here does not cover it.
+     */
+    planPrices?: ServicePlanPrice[];
 }
+/** One health plan that covers a service; price null: covered, value not set. */
+export interface ServicePlanPrice { planId: string; price: number | null }
+/** A health plan (convênio) the clinic accepts: Configurações → Agenda → Planos de saúde. */
+export interface HealthPlan { id: string; name: string }
+export const HEALTH_PLAN_LIMITS = { plans: 40 } as const;
 export const SERVICE_DETAILS_MAX = 400;
 export const SERVICE_FORMATS = ['individual', 'group'] as const;
 export type ServiceFormat = typeof SERVICE_FORMATS[number];
@@ -80,8 +90,32 @@ export const SERVICE_LIMITS = { capacity: 50, staff: 10, price: 100_000 } as con
 /** "R$ 1.800,00" */
 export const formatPrice = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 
+/** Value of a service for a plan (null: particular); undefined: the plan does not cover it. */
+export function servicePriceFor(service: Pick<SchedulingServiceItem, 'price' | 'planPrices'>, planId: string | null): number | null | undefined {
+    if (!planId) return typeof service.price === 'number' ? service.price : null;
+    const entry = (service.planPrices ?? []).find((item) => item.planId === planId);
+    return entry ? entry.price : undefined;
+}
+
+/**
+ * Values of a service, particular first, then each plan that covers it:
+ * "Particular: R$ 150,00 por sessão; Unimed: R$ 90,00; Cassi: valor a confirmar".
+ * Empty when nothing is set.
+ */
+export function servicePriceLines(service: Pick<SchedulingServiceItem, 'price' | 'pricePeriod' | 'planPrices'>, plans: readonly HealthPlan[] = []): { label: string; value: string; planId: string | null }[] {
+    const period = SERVICE_PRICE_PERIOD_LABELS[service.pricePeriod ?? 'session'];
+    const lines: { label: string; value: string; planId: string | null }[] = [];
+    if (typeof service.price === 'number') lines.push({ label: 'Particular', value: `${formatPrice(service.price)} ${period}`, planId: null });
+    for (const plan of plans) {
+        const entry = (service.planPrices ?? []).find((item) => item.planId === plan.id);
+        if (!entry) continue;
+        lines.push({ label: plan.name, value: typeof entry.price === 'number' ? `${formatPrice(entry.price)} ${period}` : 'valor a confirmar com a equipe', planId: plan.id });
+    }
+    return lines;
+}
+
 /** What the team and the assistant should know about a service beyond its name, in one line. */
-export function serviceFacts(service: SchedulingServiceItem, services: readonly Pick<SchedulingServiceItem, 'id' | 'name'>[] = []): string {
+export function serviceFacts(service: SchedulingServiceItem, services: readonly Pick<SchedulingServiceItem, 'id' | 'name'>[] = [], plans: readonly HealthPlan[] = []): string {
     const parts: string[] = [];
     const minutes = service.durationMinutes;
     parts.push(minutes >= 180 ? `dura um turno (${minutes} min)` : `${minutes} min`);
@@ -91,7 +125,10 @@ export function serviceFacts(service: SchedulingServiceItem, services: readonly 
         if (service.staffPerSession) group.push(`${service.staffPerSession} ${service.staffPerSession === 1 ? 'profissional' : 'profissionais'} por sessão`);
         parts.push(group.join(', '));
     }
-    if (typeof service.price === 'number') parts.push(`${formatPrice(service.price)} ${SERVICE_PRICE_PERIOD_LABELS[service.pricePeriod ?? 'session']}`);
+    if (plans.length) {
+        const values = servicePriceLines(service, plans);
+        if (values.length) parts.push(values.map((line) => `${line.label}: ${line.value}`).join('; '));
+    } else if (typeof service.price === 'number') parts.push(`${formatPrice(service.price)} ${SERVICE_PRICE_PERIOD_LABELS[service.pricePeriod ?? 'session']}`);
     const first = service.requiresServiceId ? services.find((item) => item.id === service.requiresServiceId) : null;
     if (first) parts.push(`antes, é preciso fazer ${first.name}`);
     return parts.join('; ');
@@ -176,6 +213,8 @@ export interface SchedulingSettings {
     units: ClinicUnit[];
     /** Units the assistant never offers to the general public: always the restricted ones of `units`. */
     restrictedUnits: RestrictedUnit[];
+    /** Health plans (convênios) the clinic accepts; each service says which cover it and the value. */
+    healthPlans: HealthPlan[];
 }
 
 export const REMINDER_HOURS = [2, 12, 24, 48] as const;
@@ -213,6 +252,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
     units: [],
     restrictedUnits: [],
+    healthPlans: [],
 }) as SchedulingSettings;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -264,6 +304,8 @@ function sanitizeReminder(input: unknown): ReminderSettings {
 export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
     const raw = record(input);
     const provider = SCHEDULING_PROVIDERS.includes(raw.provider as SchedulingProviderId) ? raw.provider as SchedulingProviderId : DEFAULT_SCHEDULING_SETTINGS.provider;
+    const healthPlans = sanitizeHealthPlans(raw.healthPlans);
+    const planIds = new Set(healthPlans.map((plan) => plan.id));
     const seen = new Set<string>();
     const services: SchedulingServiceItem[] = [];
     for (const item of Array.isArray(raw.services) ? raw.services : []) {
@@ -284,6 +326,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
             pricePeriod: row.pricePeriod === 'month' ? 'month' : 'session',
             requiresServiceId: typeof row.requiresServiceId === 'string' && ID.test(row.requiresServiceId) && row.requiresServiceId !== id ? row.requiresServiceId : null,
             sessionHours: format === 'group' && Array.isArray(row.sessionHours) && row.sessionHours.length === 7 ? row.sessionHours.map(cleanIntervals) : null,
+            planPrices: sanitizePlanPrices(row.planPrices, planIds),
         });
     }
     // A required service must exist.
@@ -339,7 +382,43 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         reminder: sanitizeReminder(raw.reminder),
         units,
         restrictedUnits: units.filter((unit) => unit.restricted).map((unit) => ({ name: unit.name, rule: unit.rule })),
+        healthPlans,
     };
+}
+
+const priceValue = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= SERVICE_LIMITS.price ? Math.round(number * 100) / 100 : null;
+};
+
+/** Named, unique (ignoring case and accents) and bounded; the id stays when the name changes. */
+export function sanitizeHealthPlans(value: unknown): HealthPlan[] {
+    const plans: HealthPlan[] = [];
+    const ids = new Set<string>();
+    const names = new Set<string>();
+    for (const item of Array.isArray(value) ? value : []) {
+        const row = record(item);
+        const id = typeof row.id === 'string' && ID.test(row.id) ? row.id : '';
+        const label = name(row.name);
+        const folded = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        if (!id || !label || ids.has(id) || names.has(folded) || plans.length >= HEALTH_PLAN_LIMITS.plans) continue;
+        ids.add(id);
+        names.add(folded);
+        plans.push({ id, name: label });
+    }
+    return plans;
+}
+
+function sanitizePlanPrices(value: unknown, planIds: ReadonlySet<string>): ServicePlanPrice[] {
+    const out: ServicePlanPrice[] = [];
+    for (const item of Array.isArray(value) ? value : []) {
+        const row = record(item);
+        const planId = typeof row.planId === 'string' ? row.planId : '';
+        if (!planIds.has(planId) || out.some((entry) => entry.planId === planId)) continue;
+        out.push({ planId, price: priceValue(row.price) });
+    }
+    return out;
 }
 
 const oneLine = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -668,7 +747,7 @@ export const AGENT_SCHEDULING_TOOLS = {
 
 /** What the assistant learns about the agenda: services and professionals by id. */
 export function schedulingAgentNote(settings: SchedulingSettings): string {
-    const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${serviceFacts(service, settings.services)})`).join('\n');
+    const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${serviceFacts(service, settings.services, settings.healthPlans ?? [])})`).join('\n');
     const professionals = settings.professionals.filter((item) => item.serviceIds.length)
         .map((item) => `- ${item.id}: ${item.name} (atende: ${item.serviceIds.map((id) => settings.services.find((service) => service.id === id)?.name).filter(Boolean).join(', ')})`).join('\n');
     return [

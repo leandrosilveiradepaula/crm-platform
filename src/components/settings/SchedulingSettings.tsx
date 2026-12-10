@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-    BellRing, Building2, CalendarClock, ChevronRight, Clock, Info, Loader2, Lock, Mic, Plus, RefreshCw, Save, Search, Send, Stethoscope, Trash2, UserRound, Wallet,
+    BellRing, Building2, CalendarClock, ChevronRight, Clock, Info, Loader2, Lock, Mic, Plus, RefreshCw, Save, Search, Send, ShieldCheck, Stethoscope, Trash2, UserRound, Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -26,9 +26,9 @@ import { EMPTY_PROFESSIONAL_RECORD, type ProfessionalProfile, type ProfessionalR
 import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
 import { clinicKnowledgeGaps } from '@/config/clinic-knowledge';
 import {
-    CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
+    CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, HEALTH_PLAN_LIMITS, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
     REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
-    newProfessional, reminderTimingLabel, schedulingIssues, type ClinicUnit, type ClinicUnitModality, type SchedulingProfessional, type SchedulingSettings as Settings,
+    newProfessional, reminderTimingLabel, schedulingIssues, type ClinicUnit, type ClinicUnitModality, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -51,18 +51,18 @@ const PROVIDER_ORDER: Settings['provider'][] = ['crm', 'clinica_total', 'simulat
 const PROVIDER_BADGE: Partial<Record<Settings['provider'], string>> = { clinica_total: 'Só leitura' };
 
 /** Parts of Configurações → Agenda, each on its own page. */
-export const SCHEDULING_AREAS = ['official', 'services', 'units', 'professionals', 'hours', 'reminder', 'payment', 'audio'] as const;
+export const SCHEDULING_AREAS = ['official', 'services', 'plans', 'units', 'professionals', 'hours', 'reminder', 'payment', 'audio'] as const;
 export type SchedulingArea = typeof SCHEDULING_AREAS[number];
 const AREA_LABELS: Record<SchedulingArea, string> = {
-    official: 'Agenda oficial', services: 'Serviços', units: 'Unidades', professionals: 'Profissionais',
+    official: 'Agenda oficial', services: 'Serviços', plans: 'Planos de saúde', units: 'Unidades', professionals: 'Profissionais',
     hours: 'Horários', reminder: 'Lembrete', payment: 'Pagamento', audio: 'Anotações por áudio',
 };
 const AREA_ICONS: Record<SchedulingArea, typeof Clock> = {
-    official: CalendarClock, services: Stethoscope, units: Building2, professionals: UserRound,
+    official: CalendarClock, services: Stethoscope, plans: ShieldCheck, units: Building2, professionals: UserRound,
     hours: Clock, reminder: BellRing, payment: Wallet, audio: Mic,
 };
 /** Parts saved with the "Salvar agenda" button; Pagamento and Áudio have their own. */
-const AGENDA_AREAS = new Set<SchedulingArea>(['official', 'services', 'units', 'professionals', 'hours', 'reminder']);
+const AGENDA_AREAS = new Set<SchedulingArea>(['official', 'services', 'plans', 'units', 'professionals', 'hours', 'reminder']);
 export const isSchedulingArea = (value: unknown): value is SchedulingArea => typeof value === 'string' && (SCHEDULING_AREAS as readonly string[]).includes(value);
 
 function Block({ id, icon: Icon, title, description, children }: { id: string; icon: typeof Clock; title: string; description: string; children: ReactNode }) {
@@ -120,8 +120,9 @@ function WeekHours({ hours, onChange, label = '' }: { hours: Week; onChange: (ne
 }
 
 /** What an older assistant configuration had and the agenda did not: brought in once, saved with the agenda. */
-function withLegacy(settings: Settings, legacy: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null | undefined): Settings {
-    if (!legacy || (!legacy.services.length && !legacy.units.length)) return settings;
+type Legacy = { services: ServiceAgentService[]; units: ServiceAgentUnit[]; insurance?: string[] };
+function withLegacy(settings: Settings, legacy: Legacy | null | undefined): Settings {
+    if (!legacy || (!legacy.services.length && !legacy.units.length && !legacy.insurance?.length)) return settings;
     const services = [...settings.services];
     for (const service of legacy.services) {
         if (services.length >= SCHEDULING_LIMITS.services) break;
@@ -132,19 +133,44 @@ function withLegacy(settings: Settings, legacy: { services: ServiceAgentService[
         if (units.length >= CLINIC_UNIT_LIMITS.units) break;
         units.push({ name: unit.name, address: unit.address, modality: unit.modality, hours: unit.hours, restricted: false, rule: '' });
     }
-    return { ...settings, services, units };
+    const healthPlans = [...settings.healthPlans];
+    for (const name of legacy.insurance ?? []) {
+        if (healthPlans.length >= HEALTH_PLAN_LIMITS.plans) break;
+        healthPlans.push({ id: newId('pl'), name });
+    }
+    return { ...settings, services, units, healthPlans };
+}
+
+/** One plan on one service: covers it or not, and the value. */
+function PlanPriceRow({ id, label, entry, onChange }: {
+    id: string; label: string; entry: { price: number | null } | undefined; onChange: (next: { price: number | null } | null) => void;
+}) {
+    return (
+        <li className="flex flex-wrap items-center gap-2 py-1.5">
+            <label className="flex min-w-0 flex-1 basis-40 items-center gap-2 ds-type-body text-foreground">
+                <Checkbox checked={Boolean(entry)} onCheckedChange={(value) => onChange(value === true ? { price: entry?.price ?? null } : null)} aria-label={`${label}: atende por este plano`} />
+                <span className="min-w-0 break-words">{label}</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="text-metadata-ui text-muted-foreground">R$</span>
+                <Input id={id} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="w-32" disabled={!entry}
+                    aria-label={`Valor de ${label}`} placeholder={entry ? 'A confirmar' : 'Não atende'} value={entry?.price ?? ''}
+                    onChange={(event) => onChange({ price: event.target.value === '' ? null : Number(event.target.value) })} />
+            </div>
+        </li>
+    );
 }
 
 export function SchedulingSettings({ initial, canManage, legacy = null, initialArea = null }: {
     initial: Settings | null; canManage: boolean;
     /** Services and units still saved only in the assistant (before they moved here). */
-    legacy?: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null;
+    legacy?: Legacy | null;
     initialArea?: string | null;
 }) {
     const start = initial ?? DEFAULT_SCHEDULING_SETTINGS;
     const [saved, setSaved] = useState<Settings>(start);
     const [settings, setSettings] = useState<Settings>(() => withLegacy(start, legacy));
-    const broughtIn = (legacy?.services.length ?? 0) + (legacy?.units.length ?? 0);
+    const broughtIn = (legacy?.services.length ?? 0) + (legacy?.units.length ?? 0) + (legacy?.insurance?.length ?? 0);
     const [area, setAreaState] = useState<SchedulingArea>(isSchedulingArea(initialArea) ? initialArea : 'official');
     const [saving, setSaving] = useState(false);
     const [running, setRunning] = useState(false);
@@ -179,6 +205,25 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     };
     const setService = (id: string, patch: Partial<Settings['services'][number]>) =>
         update({ services: settings.services.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+    /** A plan on a service: null takes the plan off the service. */
+    const setPlanPrice = (serviceId: string, planId: string, next: { price: number | null } | null) => setSettings((current) => ({
+        ...current,
+        services: current.services.map((item) => {
+            if (item.id !== serviceId) return item;
+            const others = (item.planPrices ?? []).filter((entry) => entry.planId !== planId);
+            if (!next) return { ...item, planPrices: others };
+            // Keep the plans in the order of the list.
+            const all = [...others, { planId, price: next.price }];
+            return { ...item, planPrices: current.healthPlans.map((plan) => all.find((entry) => entry.planId === plan.id)).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry)) };
+        }),
+    }));
+    const setPlan = (id: string, patch: Partial<HealthPlan>) => setSettings((current) => ({ ...current, healthPlans: current.healthPlans.map((plan) => (plan.id === id ? { ...plan, ...patch } : plan)) }));
+    const removePlan = (id: string) => setSettings((current) => ({
+        ...current,
+        healthPlans: current.healthPlans.filter((plan) => plan.id !== id),
+        services: current.services.map((item) => ({ ...item, planPrices: (item.planPrices ?? []).filter((entry) => entry.planId !== id) })),
+    }));
+    const planEntry = (service: SchedulingServiceItem, planId: string) => (service.planPrices ?? []).find((entry) => entry.planId === planId);
     const removeService = (id: string) => update({
         services: settings.services.filter((item) => item.id !== id),
         professionals: settings.professionals.map((item) => ({ ...item, serviceIds: item.serviceIds.filter((serviceId) => serviceId !== id) })),
@@ -205,8 +250,8 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     });
 
     const save = async (): Promise<Settings | null> => {
-        if (settings.services.some((item) => !item.name.trim()) || settings.professionals.some((item) => !item.name.trim()) || settings.units.some((item) => !item.name.trim())) {
-            toast.error('Dê um nome a cada serviço, unidade e profissional, ou remova a linha.');
+        if (settings.services.some((item) => !item.name.trim()) || settings.professionals.some((item) => !item.name.trim()) || settings.units.some((item) => !item.name.trim()) || settings.healthPlans.some((item) => !item.name.trim())) {
+            toast.error('Dê um nome a cada serviço, plano, unidade e profissional, ou remova a linha.');
             return null;
         }
         setSaving(true);
@@ -267,7 +312,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                 {broughtIn > 0 && dirty && (
                     <p role="status" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info bg-info-subtle p-3 ds-type-body text-foreground">
                         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-                        Serviços e unidades agora ficam só aqui. Trouxemos {broughtIn === 1 ? '1 item' : `${broughtIn} itens`} que estavam no Agente de IA: confira e salve a agenda.
+                        Serviços, planos e unidades agora ficam só aqui. Trouxemos {broughtIn === 1 ? '1 item' : `${broughtIn} itens`} que estavam no Agente de IA: confira e salve a agenda.
                     </p>
                 )}
 
@@ -341,7 +386,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                             </ThemeSelect>
                                         </div>
                                         <div className="space-y-1">
-                                            <Label htmlFor={`service-${service.id}-price`} className={labelClass}>Valor (R$)</Label>
+                                            <Label htmlFor={`service-${service.id}-price`} className={labelClass}>Valor particular (R$)</Label>
                                             <div className="flex gap-2">
                                                 <Input id={`service-${service.id}-price`} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="min-w-0" value={service.price ?? ''}
                                                     onChange={(event) => setService(service.id, { price: event.target.value === '' ? null : Number(event.target.value) })} />
@@ -388,9 +433,28 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                             <p className="text-metadata-ui text-muted-foreground">Em grupo, o assistente explica como funciona e passa para a equipe combinar a entrada no grupo.</p>
                                         </div>
                                     )}
+                                    <div className="space-y-1 rounded-[var(--radius-control)] border border-border p-2" data-qa-region="service-plan-prices">
+                                        <p className={labelClass}>Planos de saúde</p>
+                                        {settings.healthPlans.length === 0 ? (
+                                            <p className="text-metadata-ui text-muted-foreground">
+                                                Só particular. Para atender por plano, cadastre os planos em{' '}
+                                                <button type="button" className="focus-ring rounded-[var(--radius-control)] font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setArea('plans')}>Planos de saúde</button>.
+                                            </p>
+                                        ) : (
+                                            <>
+                                                <ul className="divide-y divide-border">
+                                                    {settings.healthPlans.map((plan) => (
+                                                        <PlanPriceRow key={plan.id} id={`service-${service.id}-plan-${plan.id}`} label={plan.name || 'Plano sem nome'} entry={planEntry(service, plan.id)}
+                                                            onChange={(next) => setPlanPrice(service.id, plan.id, next)} />
+                                                    ))}
+                                                </ul>
+                                                <p className="text-metadata-ui text-muted-foreground">Marque os planos que cobrem este serviço. Sem valor, o assistente diz que a equipe confirma.</p>
+                                            </>
+                                        )}
+                                    </div>
                                     <div className="space-y-1">
                                         <Label htmlFor={`service-${service.id}-details`} className={labelClass}>O que o assistente conta (opcional)</Label>
-                                        <Input id={`service-${service.id}-details`} value={service.details ?? ''} maxLength={SERVICE_DETAILS_MAX} placeholder="Para quem é, online ou presencial, valor"
+                                        <Input id={`service-${service.id}-details`} value={service.details ?? ''} maxLength={SERVICE_DETAILS_MAX} placeholder="Para quem é, online ou presencial"
                                             onChange={(event) => setService(service.id, { details: event.target.value })} />
                                     </div>
                                 </li>
@@ -401,6 +465,50 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                             <Plus className="h-4 w-4" /> Adicionar serviço
                         </Button>
                         <p className="text-metadata-ui text-muted-foreground">O valor só é informado se, em Agente de IA → Diretrizes, ele puder falar de valores.</p>
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'plans'}>
+                    <Block id="scheduling-plans" icon={ShieldCheck} title="Planos de saúde" description="Os convênios que a clínica aceita. Em cada plano, marque os serviços que ele cobre e o valor. O assistente, os Fluxos e o agendamento usam esta lista.">
+                        {settings.healthPlans.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum plano ainda: a clínica atende só particular.</p>}
+                        <ul className="space-y-3">
+                            {settings.healthPlans.map((plan, index) => {
+                                const covered = settings.services.filter((service) => planEntry(service, plan.id)).length;
+                                return (
+                                    <li key={plan.id} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                                        <div className="flex flex-wrap items-end gap-2">
+                                            <div className="min-w-0 flex-1 basis-48 space-y-1">
+                                                <Label htmlFor={`plan-${plan.id}`} className={labelClass}>{`Plano ${index + 1}`}</Label>
+                                                <Input id={`plan-${plan.id}`} value={plan.name} maxLength={SCHEDULING_LIMITS.name} placeholder="Nome do plano" onChange={(event) => setPlan(plan.id, { name: event.target.value })} />
+                                            </div>
+                                            <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${plan.name || `plano ${index + 1}`}`} onClick={() => removePlan(plan.id)}>
+                                                <Trash2 className="h-4 w-4" />
+                                            </Button>
+                                        </div>
+                                        <details>
+                                            <summary className="cursor-pointer ds-type-label font-medium text-foreground">
+                                                Serviços e valores <span className="font-normal text-muted-foreground">· {covered === 0 ? 'nenhum serviço marcado' : covered === 1 ? '1 serviço' : `${covered} serviços`}</span>
+                                            </summary>
+                                            {settings.services.length === 0
+                                                ? <p className="pt-2 text-metadata-ui text-muted-foreground">Cadastre os serviços primeiro.</p>
+                                                : (
+                                                    <ul className="divide-y divide-border pt-1">
+                                                        {settings.services.map((service) => (
+                                                            <PlanPriceRow key={service.id} id={`plan-${plan.id}-service-${service.id}`} label={service.name || 'Serviço sem nome'} entry={planEntry(service, plan.id)}
+                                                                onChange={(next) => setPlanPrice(service.id, plan.id, next)} />
+                                                        ))}
+                                                    </ul>
+                                                )}
+                                        </details>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        <Button type="button" variant="outline" size="sm" disabled={settings.healthPlans.length >= HEALTH_PLAN_LIMITS.plans}
+                            onClick={() => update({ healthPlans: [...settings.healthPlans, { id: newId('pl'), name: '' }] })}>
+                            <Plus className="h-4 w-4" /> Adicionar plano
+                        </Button>
+                        <p className="text-metadata-ui text-muted-foreground">O valor particular de cada serviço fica em Serviços. O assistente só fala de valores se, em Agente de IA → Diretrizes, ele puder.</p>
                     </Block>
                 </div>
 

@@ -59,7 +59,7 @@ describe('Fluxos de atendimento', () => {
         const first = defaultServiceFlows().flows[0];
         const messages = serviceFlowIssues(first, context({ insurance: [], agentCanBook: false, professionals: [{ name: 'Bia', units: ['Leste'], ageMin: null, ageMax: null }], stageKeys: ['Novo'] }))
             .map((issue) => issue.message).join('\n');
-        expect(messages).toMatch(/convênios aceitos/);
+        expect(messages).toMatch(/planos aceitos em Configurações → Agenda → Planos de saúde/);
         expect(messages).toMatch(/Marcar consultas sozinho/);
         expect(messages).toMatch(/Bia sem faixa de idade/);
         expect(messages).toMatch(/unidade que não existe mais em Bia \(Leste\)/);
