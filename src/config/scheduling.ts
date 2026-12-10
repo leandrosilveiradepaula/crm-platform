@@ -181,6 +181,11 @@ export interface SchedulingProfessional {
     notes: string;
     /** Weekly hours of this professional, Sunday first; null: follows the clinic's hours. */
     hours: TimeInterval[][] | null;
+    /**
+     * Health plans this professional attends. Missing or null: all of them,
+     * including plans added later (the usual case); a list: only those.
+     */
+    healthPlanIds?: string[] | null;
 }
 export const PROFESSIONAL_NOTES_MAX = 500;
 /** A unit offered only to a specific public (e.g. children in institutional care): never to the general public. */
@@ -189,8 +194,11 @@ export const PROFESSIONAL_MAX_AGE = 120;
 /** A professional just added: takes new patients, no online, no preference. */
 export const newProfessional = (id: string, name: string, serviceIds: string[], clinicaTotalId: number | null = null): SchedulingProfessional => ({
     id, name, serviceIds, phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId,
-    profession: '', acceptsNewPatients: true, attendsInPerson: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null,
+    profession: '', acceptsNewPatients: true, attendsInPerson: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null, healthPlanIds: null,
 });
+/** The professional attends this plan (every plan unless a list was chosen). */
+export const attendsPlan = (professional: Pick<SchedulingProfessional, 'healthPlanIds'>, planId: string) =>
+    !Array.isArray(professional.healthPlanIds) || professional.healthPlanIds.includes(planId);
 /** The hours a professional attends: their own, or the clinic's. */
 export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'>, professional: Pick<SchedulingProfessional, 'hours'>): TimeInterval[][] =>
     professional.hours ?? settings.hours;
@@ -364,6 +372,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
             id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId,
             profession, acceptsNewPatients: row.acceptsNewPatients !== false, attendsInPerson: row.attendsInPerson !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
             hours: Array.isArray(row.hours) && row.hours.length === 7 ? row.hours.map(cleanIntervals) : null,
+            healthPlanIds: professionalPlans(row.healthPlanIds, healthPlans.map((plan) => plan.id)),
         });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
@@ -408,6 +417,13 @@ export function sanitizeHealthPlans(value: unknown): HealthPlan[] {
         plans.push({ id, name: label });
     }
     return plans;
+}
+
+/** Null (all plans) unless a list leaves some plan out; then only the plans that exist. */
+function professionalPlans(value: unknown, planIds: readonly string[]): string[] | null {
+    if (!Array.isArray(value)) return null;
+    const chosen = planIds.filter((id) => value.includes(id));
+    return chosen.length === planIds.length ? null : chosen;
 }
 
 function sanitizePlanPrices(value: unknown, planIds: ReadonlySet<string>): ServicePlanPrice[] {
@@ -749,7 +765,14 @@ export const AGENT_SCHEDULING_TOOLS = {
 export function schedulingAgentNote(settings: SchedulingSettings): string {
     const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${serviceFacts(service, settings.services, settings.healthPlans ?? [])})`).join('\n');
     const professionals = settings.professionals.filter((item) => item.serviceIds.length)
-        .map((item) => `- ${item.id}: ${item.name} (atende: ${item.serviceIds.map((id) => settings.services.find((service) => service.id === id)?.name).filter(Boolean).join(', ')})`).join('\n');
+        .map((item) => {
+            const offered = item.serviceIds.map((id) => settings.services.find((service) => service.id === id)?.name).filter(Boolean).join(', ');
+            // Only a professional who leaves some plan out says so; the rest attend every plan.
+            const plans = Array.isArray(item.healthPlanIds) && settings.healthPlans?.length
+                ? `; planos: ${settings.healthPlans.filter((plan) => item.healthPlanIds!.includes(plan.id)).map((plan) => plan.name).join(', ') || 'nenhum, só particular'}`
+                : '';
+            return `- ${item.id}: ${item.name} (atende: ${offered}${plans})`;
+        }).join('\n');
     return [
         `Você pode consultar horários livres com ${AGENT_SCHEDULING_TOOLS.search} e marcar com ${AGENT_SCHEDULING_TOOLS.book}.`,
         'Ofereça no máximo três horários por mensagem. Antes de marcar, confirme com o contato o horário e o profissional escolhidos.',
@@ -879,11 +902,12 @@ const sameText = (a: string, b: string) =>
  */
 export function matchingProfessionals(
     settings: Pick<SchedulingSettings, 'professionals'>,
-    need: { serviceId?: string | null; unit?: string | null; age?: number | null; modality?: AppointmentModality | null },
+    need: { serviceId?: string | null; unit?: string | null; age?: number | null; modality?: AppointmentModality | null; planId?: string | null },
 ): SchedulingProfessional[] {
     const found = settings.professionals.filter((professional) => {
         // A new person is never offered to who stopped taking new patients.
         if (professional.acceptsNewPatients === false) return false;
+        if (need.planId && !attendsPlan(professional, need.planId)) return false;
         if (need.serviceId && !professional.serviceIds.includes(need.serviceId)) return false;
         if (need.unit && professional.units.length && !professional.units.some((unit) => sameText(unit, need.unit!))) return false;
         if (typeof need.age === 'number') {

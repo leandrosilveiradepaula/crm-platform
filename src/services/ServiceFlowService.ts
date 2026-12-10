@@ -5,7 +5,7 @@ import { AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, slotsForAgent, type Scheduli
 import type { ServiceAgentSettings } from '@/config/service-agent';
 import { serviceFlowAudienceFor, type ServiceFlowAction, type ServiceFlowRoute } from '@/config/service-flows';
 import {
-    SERVICE_FLOW_TOOL, advanceServiceFlow, currentServiceFlowStep, resolveServiceFlowAnswer, sanitizeServiceFlowState, serviceFlowInstructions,
+    SERVICE_FLOW_TOOL, advanceServiceFlow, currentServiceFlowStep, flowPlanId, resolveServiceFlowAnswer, sanitizeServiceFlowState, serviceFlowInstructions,
     serviceFlowTool, startServiceFlowState, type ServiceFlowRunContext, type ServiceFlowState,
 } from '@/config/service-flow-runtime';
 import type { AgentTools } from './ServiceAgentLlmService';
@@ -105,6 +105,7 @@ export class ServiceFlowService {
             units: input.agent.units.map((unit) => unit.name),
             scheduling: input.scheduling,
             canBook: Boolean(input.schedulingTools),
+            planId: flowPlanId(state, input.scheduling.healthPlans ?? []),
         };
         let handoff: string | null = null;
         const current = () => currentServiceFlowStep(settings, state);
@@ -142,7 +143,8 @@ export class ServiceFlowService {
                     if (name === SERVICE_FLOW_TOOL) {
                         const step = current();
                         if (!step) return { text: 'O fluxo já terminou. Siga atendendo normalmente.' };
-                        const resolution = resolveServiceFlowAnswer(step.step, args, context);
+                        // The plan may have been told earlier in this same turn.
+                        const resolution = resolveServiceFlowAnswer(step.step, args, { ...context, planId: flowPlanId(state, input.scheduling.healthPlans ?? []) });
                         if (!resolution.ok) return { text: resolution.message, isError: true };
                         return { text: await record(resolution) };
                     }

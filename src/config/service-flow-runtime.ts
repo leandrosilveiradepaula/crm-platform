@@ -97,6 +97,15 @@ export interface ServiceFlowRunContext {
     scheduling: Pick<SchedulingSettings, 'services' | 'professionals'> & Partial<Pick<SchedulingSettings, 'restrictedUnits'>>;
     /** The agenda tools are available in this conversation. */
     canBook: boolean;
+    /** Accepted plan the person told (Plano de saúde step): only professionals who attend it. */
+    planId?: string | null;
+}
+
+/** The accepted plan told in the flow, as an id of the agenda's plans; null when particular or unknown. */
+export function flowPlanId(state: Pick<ServiceFlowState, 'answers'> | null, plans: readonly { id: string; name: string }[]): string | null {
+    const told = Object.values(state?.answers ?? {}).filter((answer) => answer.outcome === 'accepted').pop()?.value;
+    if (!told) return null;
+    return plans.find((plan) => fold(plan.name) === fold(told))?.id ?? null;
 }
 
 // ── What the assistant reads ───────────────────────────────────────────────
@@ -253,7 +262,7 @@ export function resolveServiceFlowAnswer(step: ServiceFlowStep, input: unknown, 
                 return { ok: false, message: `${restricted.name}: ${restricted.rule || 'unidade restrita'}. Não ofereça ao público geral; registre outra unidade.` };
             }
             const modality = args.formato === 'online' ? 'online' as const : args.formato === 'presencial' ? 'in_person' as const : null;
-            const found = matchingProfessionals(context.scheduling, { serviceId: service?.id, unit, age, modality });
+            const found = matchingProfessionals(context.scheduling, { serviceId: service?.id, unit, age, modality, planId: context.planId ?? null });
             const value = [`${age} anos`, unit, asked && service !== asked ? `${service?.name} (antes de ${asked.name})` : service?.name, modality === 'online' ? 'online' : modality ? 'presencial' : null].filter(Boolean).join(', ');
             return found.length
                 ? { ok: true, outcome: 'chosen', value: `${value} → ${found.map((item) => item.name).join(', ')}`, professionalIds: found.map((item) => item.id), serviceId: service?.id ?? null, lead: unit ? { unit } : undefined }

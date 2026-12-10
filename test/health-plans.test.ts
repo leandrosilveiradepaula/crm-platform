@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { sanitizeSchedulingSettings, serviceFacts, servicePriceFor, servicePriceLines } from '../src/config/scheduling';
+import { attendsPlan, matchingProfessionals, newProfessional, sanitizeSchedulingSettings, schedulingAgentNote, serviceFacts, servicePriceFor, servicePriceLines } from '../src/config/scheduling';
 import { legacyAgentKnowledge, withAgendaKnowledge } from '../src/config/clinic-knowledge';
+import { flowPlanId } from '../src/config/service-flow-runtime';
 import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../src/config/service-agent';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -70,5 +71,26 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
         const save = read('src/app/(dashboard)/settings/scheduling-actions.ts');
         expect(save).toContain('SettingsService.clearAssistantInsurance(organizationId, value.healthPlans.map((plan) => plan.name))');
         expect(read('src/components/inbox/SchedulingSheet.tsx')).toContain('data-qa-region="scheduling-prices"');
+    });
+
+    it('professionals attend every plan by default, also plans added later', () => {
+        const base = { healthPlans: [{ id: 'pl-a', name: 'Plano A' }, { id: 'pl-b', name: 'Plano B' }], services: [{ id: 's1', name: 'Psicoterapia', durationMinutes: 50 }] };
+        const agenda = sanitizeSchedulingSettings({ ...base, professionals: [
+            { id: 'p1', name: 'Ana', serviceIds: ['s1'] },
+            { id: 'p2', name: 'Bia', serviceIds: ['s1'], healthPlanIds: ['pl-a', 'pl-b', 'gone'] },
+            { id: 'p3', name: 'Caio', serviceIds: ['s1'], healthPlanIds: ['pl-a'] },
+        ] });
+        expect(agenda.professionals.map((item) => item.healthPlanIds)).toEqual([null, null, ['pl-a']]);
+        expect(newProfessional('p9', 'Nova', []).healthPlanIds).toBeNull();
+        expect(attendsPlan(agenda.professionals[0], 'pl-new')).toBe(true);
+        expect(attendsPlan(agenda.professionals[2], 'pl-b')).toBe(false);
+        expect(matchingProfessionals(agenda, { serviceId: 's1', planId: 'pl-b' }).map((item) => item.name)).toEqual(['Ana', 'Bia']);
+        expect(matchingProfessionals(agenda, { serviceId: 's1' })).toHaveLength(3);
+        expect(schedulingAgentNote(agenda)).toContain('Caio (atende: Psicoterapia; planos: Plano A)');
+        expect(schedulingAgentNote(agenda)).toContain('Ana (atende: Psicoterapia)');
+        const state = { answers: { plano: { title: 'Qual plano', fieldLabel: 'Plano', outcome: 'accepted', outcomeLabel: 'Plano aceito', value: 'plano b', at: '' } } };
+        expect(flowPlanId(state, agenda.healthPlans)).toBe('pl-b');
+        expect(flowPlanId({ answers: {} }, agenda.healthPlans)).toBeNull();
+        expect(read('src/components/settings/ProfessionalRecords.tsx')).toContain('data-qa-region="professional-plans"');
     });
 });

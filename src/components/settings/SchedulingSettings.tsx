@@ -986,7 +986,8 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                             <p className="flex items-center gap-2 text-metadata-ui text-muted-foreground">
                                 <Lock aria-hidden="true" className="size-4" /> Cadastro completo · só administradores veem.
                             </p>
-                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} suggestions={suggestions} onChange={setRecord} />
+                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} suggestions={suggestions} plans={settings.healthPlans}
+                                onPlansChange={(healthPlanIds) => onChange({ healthPlanIds })} onChange={setRecord} />
                         </TabsContent>
                     </div>
                 </Tabs>
