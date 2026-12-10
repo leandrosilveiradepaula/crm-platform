@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { BlockReasonsEditor } from '@/components/settings/BlockReasonsEditor';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import { saveProfessionalProfile } from '@/app/(dashboard)/settings/professional-profile-actions';
 import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
@@ -535,6 +536,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                         </div>
                         <p className="text-metadata-ui text-muted-foreground">Fuso horário: {settings.timeZone.replace('_', ' ')}.</p>
                     </Block>
+                    <div className="mt-4"><BlockReasonsEditor reasons={settings.blockReasons} disabled={!canManage} onChange={(blockReasons) => update({ blockReasons })} /></div>
                 </div>
 
                 <div hidden={area !== 'reminder'}>

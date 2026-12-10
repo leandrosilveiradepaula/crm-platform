@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -48,8 +49,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const filtered = filters.professional !== null || filters.unit !== null || filters.service !== null;
 
     // Everything of each day that passes the filters, before the "Mostrar" choice (so the counts stay visible).
-    const byDay = useMemo(() => new Map(shown.map((day) => [day.date, agendaItems(settings, day, appointments, { now, showFree: true, free: week.free })
-        .filter((item) => matchesAgendaFilters(item, settings, filters))])), [shown, settings, appointments, now, week.free, filters]);
+    const byDay = useMemo(() => new Map(shown.map((day) => [day.date, agendaItems(settings, day, appointments, { now, showFree: true, free: week.free, blocks: week.blocks })
+        .filter((item) => matchesAgendaFilters(item, settings, filters))])), [shown, settings, appointments, now, week.free, week.blocks, filters]);
     const kindOf = (item: Extract<AgendaItem, { kind: 'free' }>): SlotKind | undefined => freeKindOf(item, series, settings.timeZone, external);
     const activeDay = shown.find((day) => day.date === pickedDay) ?? shown.find((day) => day.isToday) ?? shown[0] ?? null;
     const scope = view === 'day' ? (activeDay ? byDay.get(activeDay.date) ?? [] : []) : [...byDay.values()].flat();
@@ -150,6 +151,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                             );
                         })}
                     </nav>
+                    {activeDay && <AgendaClosedTimes blocks={week.blocks} from={activeDay.from} to={activeDay.to} timeZone={settings.timeZone} professional={filters.professional} />}
                     {activeDay && (() => {
                         const columns = agendaColumns(itemsOf(activeDay), professionals);
                         return (
@@ -196,6 +198,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                                     <span className="ds-type-section-title font-semibold text-foreground">{dayNumber}</span>
                                     {day.isToday && <span className="rounded-full bg-primary px-2 py-0.5 ds-type-label font-semibold text-primary-foreground">hoje</span>}
                                 </h2>
+                                <div className="px-1 pb-2 empty:hidden"><AgendaClosedTimes blocks={week.blocks} from={day.from} to={day.to} timeZone={settings.timeZone} professional={filters.professional} /></div>
                                 <ol className="space-y-2">
                                     {items.map((item) => <li key={itemKey(item)}>{entry(item)}</li>)}
                                     {items.length === 0 && (
@@ -246,9 +249,9 @@ function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
     const entries = week.waitlist;
     const fits = useMemo(() => {
         if (!entries?.length) return new Map<string, FreeWindow>();
-        const windows = week.free ?? days.flatMap((day) => freeWindows(settings, day, appointments, now));
+        const windows = week.free ?? days.flatMap((day) => freeWindows(settings, day, appointments, now, week.blocks ?? []));
         return firstFitPerEntry(entries, windows, settings, now);
-    }, [entries, week.free, days, settings, appointments, now]);
+    }, [entries, week.free, week.blocks, days, settings, appointments, now]);
     const when = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: settings.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
     const remove = async (entry: WaitlistEntry) => {

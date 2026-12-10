@@ -15,6 +15,7 @@ import { LeadService, type LeadDataExport } from '@/services/LeadService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
+import { AgendaBlockService } from '@/services/AgendaBlockService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
 import {
@@ -384,12 +385,14 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
             SchedulingService.agendaBetween(organizationId, scheduling, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString(), { now })
                 .then((read) => read.appointments).catch(() => null),
         ]);
+        // Time the professionals closed is neither booked nor free.
+        const blocks = await AgendaBlockService.between(organizationId, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString()).catch(() => []);
         // Comparing professionals (who came, who missed) and the reasons stay with administrators.
         const detailed = await isOrganizationAdmin();
         report.agenda = period && upcoming
             ? {
                 cancelReasons: detailed ? cancelReasonCounts(period, cutoff) : [],
-                professionals: professionalLoad(scheduling, upcoming, period, now).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null }),
+                professionals: professionalLoad(scheduling, upcoming, period, now, blocks).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null }),
                 detailed,
             }
             : null;

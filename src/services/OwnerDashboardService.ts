@@ -76,7 +76,7 @@ export class OwnerDashboardService {
             free = read.free.map((window) => ({ ...window }));
         } else {
             const series = await SchedulingService.activeSeries(organizationId, settings.timeZone, now).catch(() => []);
-            free = days.flatMap((day) => freeWindows(settings, day, appointments, now)).map((window) => ({
+            free = days.flatMap((day) => freeWindows(settings, day, appointments, now, read.blocks)).map((window) => ({
                 ...window,
                 kind: seriesHolesIn(series, { professionalId: window.professionalId, start: Date.parse(window.start), end: Date.parse(window.end) }, settings.timeZone).length
                     ? 'single_date' as const : 'every_week' as const,
