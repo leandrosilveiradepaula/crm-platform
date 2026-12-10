@@ -162,6 +162,8 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/agenda', label: 'Agenda', icon: 'agenda' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
         { href: '/atendimento/equipe', label: 'Chat da equipe', icon: 'team-chat' },
+        // Back in the full menu at Leandro's request (10/12): administrators show it to the owner.
+        { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
     ] },
     { label: 'Gestão', items: [
         // One place for the numbers: patients, conversations, cancellations, satisfaction and the TV.
@@ -173,9 +175,9 @@ const CARE_SECTIONS: readonly NavSection[] = [
 ];
 
 /**
- * A professional's own day. Only in the menu of someone who sees patients:
- * the reception and administrators open any professional's day from the
- * Agenda ("Dia do profissional").
+ * A professional's own day. In the full menu (administrators, managers) and
+ * the only item of a professional-only user; the reception still opens any
+ * professional's day from the Agenda ("Dia do profissional").
  */
 const MY_AGENDA_ITEM: NavItem = { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' };
 
@@ -189,7 +191,6 @@ export const CARE_SEARCH_EXTRAS: readonly NavItem[] = [
     { href: '/leads/indicadores/cancelamentos', label: 'Cancelamentos e faltas', icon: 'indicators' },
     { href: '/leads/indicadores/satisfacao', label: 'Satisfação', icon: 'indicators' },
     { href: '/fluxos', label: 'Fluxos', icon: 'flows' },
-    { ...MY_AGENDA_ITEM, label: 'Dia do profissional' },
 ];
 
 export const WORKSPACE_NAVIGATION: Readonly<Record<WorkspaceLayout, WorkspaceNavigation>> = Object.freeze({
