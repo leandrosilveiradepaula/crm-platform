@@ -52,6 +52,7 @@ describe('Serviços e unidades num lugar só (Configurações → Agenda)', () =
         expect(legacyAgentKnowledge(agent, scheduling)).toEqual({
             services: [{ name: 'Orientação de pais', details: '' }],
             units: [{ name: 'Online', address: '', modality: 'online', hours: '' }],
+            insurance: [],
         });
     });
 

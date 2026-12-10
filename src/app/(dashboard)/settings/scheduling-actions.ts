@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
+import { SettingsService } from '@/services/SettingsService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { PaymentService } from '@/services/PaymentService';
 import { SessionNoteService } from '@/services/SessionNoteService';
@@ -26,6 +27,8 @@ export async function saveSchedulingSettings(input: unknown): Promise<Result<Sch
         const current = await SchedulingService.settings(organizationId);
         const raw = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
         const value = await SchedulingService.saveSettings(organizationId, { ...raw, agentCanBook: current.agentCanBook });
+        // The editor brought in the plans that were only in the assistant: from now on they live here.
+        await SettingsService.clearAssistantInsurance(organizationId, value.healthPlans.map((plan) => plan.name)).catch(() => undefined);
         revalidatePath('/settings');
         revalidatePath('/atendimento');
         return { success: true, value };
