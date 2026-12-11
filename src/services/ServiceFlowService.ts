@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { samePhone } from '@/lib/phone-match';
 import { isLeadStageKey, leadStageKeyFor, lossReasonFor, resolveLeadFunnel } from '@/config/lead-funnel';
-import { AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, slotsForAgent, type SchedulingSettings, type Slot } from '@/config/scheduling';
+import { AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, attendsPlan, parseSlotRef, slotsForAgent, type SchedulingSettings, type Slot } from '@/config/scheduling';
 import type { ServiceAgentSettings } from '@/config/service-agent';
 import { serviceFlowAudienceFor, type ServiceFlowAction, type ServiceFlowRoute } from '@/config/service-flows';
 import {
@@ -153,7 +153,17 @@ export class ServiceFlowService {
                         return { text: await record(resolution) };
                     }
                     if (!scheduling) return { text: 'Ferramenta desconhecida.', isError: true };
-                    const allowed = state!.professionalIds;
+                    const activeFlow = current()?.flow ?? now.flow;
+                    const plans = input.scheduling.healthPlans ?? [];
+                    if ((name === AGENT_SCHEDULING_TOOLS.search || name === AGENT_SCHEDULING_TOOLS.book) && flowHasUnresolvedPlan(state, plans, activeFlow)) {
+                        handoff = 'Convênio sem correspondência na Agenda: a equipe precisa confirmar o atendimento.';
+                        return { text: 'Não foi possível confirmar o convênio na Agenda. A equipe continuará o atendimento.', isError: true };
+                    }
+                    const planId = flowPlanId(state, plans, activeFlow);
+                    const initialAllowed = state!.professionalIds;
+                    const allowed = planId
+                        ? input.scheduling.professionals.filter((professional) => (!initialAllowed || initialAllowed.includes(professional.id)) && attendsPlan(professional, planId)).map((professional) => professional.id)
+                        : initialAllowed;
                     if (name === AGENT_SCHEDULING_TOOLS.search && Array.isArray(allowed)) {
                         if (!allowed.length) return { text: 'Nenhum profissional compatível foi encontrado. Encaminhe para a equipe.', isError: true };
                         const raw = args && typeof args === 'object' ? args as Record<string, unknown> : {};
@@ -168,6 +178,11 @@ export class ServiceFlowService {
                         }
                         slots.sort((a, b) => a.start.localeCompare(b.start));
                         return { text: slotsForAgent(slots.slice(0, SCHEDULING_LIMITS.agentSlots), input.scheduling.timeZone) };
+                    }
+                    if (name === AGENT_SCHEDULING_TOOLS.book && Array.isArray(allowed)) {
+                        const raw = args && typeof args === 'object' ? args as Record<string, unknown> : {};
+                        const slot = parseSlotRef(raw.ref);
+                        if (!slot || !allowed.includes(slot.professionalId)) return { text: 'Este horário não pertence a um profissional compatível com o atendimento. Consulte novos horários ou encaminhe para a equipe.', isError: true };
                     }
                     const output = await scheduling.run(name, args);
                     const step = current();

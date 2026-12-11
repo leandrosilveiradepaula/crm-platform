@@ -57,4 +57,22 @@ describe('Planos no fluxo de atendimento', () => {
         expect(result.isError).toBe(true);
         expect(tools.run).not.toHaveBeenCalled();
     });
+
+    it('blocks booking a previously seen slot of an excluded professional', async () => {
+        const { scheduling, tools } = setup('agendar', ['p1']);
+        const flow = await ServiceFlowService.prepare('org', { id: 'conversation', leadId: null }, { agent: sanitizeServiceAgentSettings({}), scheduling, schedulingTools: tools });
+        const result = await flow!.tools.run(AGENT_SCHEDULING_TOOLS.book, { servico_id: 's1', ref: 'p2@2026-12-12T12:00:00.000Z' });
+        expect(result.isError).toBe(true);
+        expect(tools.run).not.toHaveBeenCalled();
+    });
+
+    it('rechecks the plan when it was recorded after the professional was selected', async () => {
+        const { scheduling, tools } = setup('agendar', ['p1']);
+        const state = mocked.state as { answers: Record<string, unknown> };
+        state.answers = { plano: { title: 'Plano', fieldLabel: 'Plano', outcome: 'accepted', outcomeLabel: 'Plano aceito', value: 'Plano B', planId: 'pl-b', at: '2026-12-11T12:00:00Z' } };
+        const flow = await ServiceFlowService.prepare('org', { id: 'conversation', leadId: null }, { agent: sanitizeServiceAgentSettings({}), scheduling, schedulingTools: tools });
+        const result = await flow!.tools.run(AGENT_SCHEDULING_TOOLS.book, { servico_id: 's1', ref: 'p1@2026-12-12T12:00:00.000Z' });
+        expect(result.isError).toBe(true);
+        expect(tools.run).not.toHaveBeenCalled();
+    });
 });

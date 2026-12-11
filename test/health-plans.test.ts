@@ -135,6 +135,11 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
         expect(flowHasUnresolvedPlan(restored, [{ id: 'pl-a', name: 'Plano renomeado' }], flow)).toBe(false);
         const legacy = { answers: { plano: { title: 'Plano', fieldLabel: 'Plano', outcome: 'accepted', outcomeLabel: '', value: 'Nome antigo', at: '2026-12-11T10:00:00Z' } } };
         expect(flowHasUnresolvedPlan(legacy, [{ id: 'pl-a', name: 'Plano A' }], flow)).toBe(true);
+        const secondPlan = { ...flow.steps.find((step) => step.kind === 'insurance')!, id: 'novo-plano' };
+        const twoPlans = { steps: [...flow.steps, secondPlan] };
+        const rejectedLater = { answers: { ...legacy.answers, 'novo-plano': { ...legacy.answers.plano, outcome: 'not_accepted', at: '2026-12-11T10:01:00Z' } } };
+        expect(flowPlanId(rejectedLater, [{ id: 'pl-a', name: 'Nome antigo' }], twoPlans)).toBeNull();
+        expect(flowHasUnresolvedPlan(rejectedLater, [{ id: 'pl-a', name: 'Nome antigo' }], twoPlans)).toBe(false);
     });
 
     it('keeps imported plan coverage unknown until it is reviewed', () => {
