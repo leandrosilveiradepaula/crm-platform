@@ -272,7 +272,7 @@ BEGIN
     ('t7', 20, 0, '11:00', 'psicoterapia', 'camila', false, NULL, true,  false),
     -- próximos dias
     ('n1', 12, 1, '09:00', 'avaliacao',    'camila', true,  NULL, true,  false),
-    ('n2', 19, 1, '10:00', 'psicoterapia', 'camila', false, NULL, true,  false),
+    ('n2', 19, 1, '10:00', 'psicoterapia', 'camila', false, NULL, false, false),
     ('n3', 14, 2, '10:00', 'neuro',        'rafael', true,  NULL, false, false),
     ('n4', 16, 7, '08:00', 'psicoterapia', 'helena', false, NULL, false, false),
     ('n5', 17, 7, '09:00', 'psicoterapia', 'rafael', false, NULL, false, false),
@@ -297,7 +297,9 @@ BEGIN
     ('p15', 19, -20, '10:00', 'avaliacao',   'camila', false, NULL, false, false),
     ('p16', 24, -9,  '16:00', 'neuro',       'rafael', false, 'Convênio não atendido', false, false),
     ('p17', 23, -8,  '14:00', 'avaliacao',   'helena', true,  NULL, false, true),
-    ('p18', 21, -35, '13:00', 'psicoterapia', 'helena', false, NULL, false, false)
+    ('p18', 21, -35, '13:00', 'psicoterapia', 'helena', false, NULL, false, false),
+    -- falta sem novo horário: aparece em Hoje → Faltaram e ainda não remarcaram
+    ('p19', 10, -3,  '16:00', 'avaliacao',   'camila', false, NULL, true,  true)
   ) AS a(k, n, day_offset, at_time, service, prof, by_agent, cancel, confirmed, no_show)
   JOIN demo_leads l ON l.n = a.n
   LEFT JOIN demo_conv dc ON dc.n = a.n AND a.by_agent
