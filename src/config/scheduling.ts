@@ -76,7 +76,7 @@ export interface SchedulingServiceItem {
 /** One health plan that covers a service; price null: covered, value not set. */
 export interface ServicePlanPrice { planId: string; price: number | null }
 /** A health plan (convênio) the clinic accepts: Configurações → Agenda → Planos de saúde. */
-export interface HealthPlan { id: string; name: string }
+export interface HealthPlan { id: string; name: string; coveragePending?: boolean }
 export const HEALTH_PLAN_LIMITS = { plans: 40 } as const;
 export const SERVICE_DETAILS_MAX = 400;
 export const SERVICE_FORMATS = ['individual', 'group'] as const;
@@ -108,7 +108,10 @@ export function servicePriceLines(service: Pick<SchedulingServiceItem, 'price' |
     if (typeof service.price === 'number') lines.push({ label: 'Particular', value: `${formatPrice(service.price)} ${period}`, planId: null });
     for (const plan of plans) {
         const entry = (service.planPrices ?? []).find((item) => item.planId === plan.id);
-        if (!entry) continue;
+        if (!entry) {
+            if (plan.coveragePending) lines.push({ label: plan.name, value: 'cobertura e valor a confirmar com a equipe', planId: plan.id });
+            continue;
+        }
         lines.push({ label: plan.name, value: typeof entry.price === 'number' ? `${formatPrice(entry.price)} ${period}` : 'valor a confirmar com a equipe', planId: plan.id });
     }
     return lines;
@@ -199,6 +202,12 @@ export const newProfessional = (id: string, name: string, serviceIds: string[], 
 /** The professional attends this plan (every plan unless a list was chosen). */
 export const attendsPlan = (professional: Pick<SchedulingProfessional, 'healthPlanIds'>, planId: string) =>
     !Array.isArray(professional.healthPlanIds) || professional.healthPlanIds.includes(planId);
+/** Choosing all current plans restores the default of accepting future plans too. */
+export function toggleProfessionalPlan(professional: Pick<SchedulingProfessional, 'healthPlanIds'>, planIds: readonly string[], planId: string, enabled: boolean): string[] | null {
+    const current = planIds.filter((id) => attendsPlan(professional, id));
+    const next = enabled ? [...new Set([...current, planId])] : current.filter((id) => id !== planId);
+    return next.length === planIds.length ? null : next;
+}
 /** The hours a professional attends: their own, or the clinic's. */
 export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'>, professional: Pick<SchedulingProfessional, 'hours'>): TimeInterval[][] =>
     professional.hours ?? settings.hours;
@@ -414,16 +423,15 @@ export function sanitizeHealthPlans(value: unknown): HealthPlan[] {
         if (!id || !label || ids.has(id) || names.has(folded) || plans.length >= HEALTH_PLAN_LIMITS.plans) continue;
         ids.add(id);
         names.add(folded);
-        plans.push({ id, name: label });
+        plans.push({ id, name: label, ...(row.coveragePending === true ? { coveragePending: true } : {}) });
     }
     return plans;
 }
 
-/** Null (all plans) unless a list leaves some plan out; then only the plans that exist. */
+/** Null means all current and future plans; an explicit list stays restricted. */
 function professionalPlans(value: unknown, planIds: readonly string[]): string[] | null {
     if (!Array.isArray(value)) return null;
-    const chosen = planIds.filter((id) => value.includes(id));
-    return chosen.length === planIds.length ? null : chosen;
+    return planIds.filter((id) => value.includes(id));
 }
 
 function sanitizePlanPrices(value: unknown, planIds: ReadonlySet<string>): ServicePlanPrice[] {

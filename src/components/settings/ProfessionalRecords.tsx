@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { getProfessionalProfiles, syncProfessionalProfiles } from '@/app/(dashboard)/settings/professional-profile-actions';
 import type { ProfessionalProfile, ProfessionalRecord } from '@/config/professional-profile';
-import { attendsPlan, type HealthPlan, type SchedulingProfessional } from '@/config/scheduling';
+import { attendsPlan, toggleProfessionalPlan, type HealthPlan, type SchedulingProfessional } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 const DAY = 86_400_000;
@@ -174,9 +174,7 @@ export function ProfessionalRecordFields({ professional, profile, record, sugges
 }) {
     const allPlans = plans.map((plan) => plan.id);
     const togglePlan = (planId: string, on: boolean) => {
-        const current = allPlans.filter((id) => attendsPlan(professional, id));
-        const next = on ? [...new Set([...current, planId])] : current.filter((id) => id !== planId);
-        onPlansChange?.(next.length === allPlans.length ? null : next);
+        onPlansChange?.(toggleProfessionalPlan(professional, allPlans, planId, on));
     };
     const set = (patch: Partial<ProfessionalRecord>) => onChange({ ...record, ...patch });
     const setAddress = (patch: Partial<ProfessionalRecord['address']>) => onChange({ ...record, address: { ...record.address, ...patch } });

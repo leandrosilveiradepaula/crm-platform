@@ -37,6 +37,23 @@ export interface ProfessionalProfile {
     updatedAt: string | null;
 }
 
+/** Existing names remain available for deliberate import into the central plan list. */
+export function unregisteredProfessionalPlans(profiles: Iterable<ProfessionalProfile>, plans: readonly { name: string }[]): string[] {
+    const key = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const known = new Set(plans.map((plan) => key(plan.name)));
+    const result: string[] = [];
+    for (const profile of profiles) {
+        for (const raw of [...profile.record.insurances, ...(profile.clinicaTotal?.insurances ?? [])]) {
+            const name = raw.replace(/\s+/g, ' ').trim();
+            const normalized = key(name);
+            if (!normalized || known.has(normalized)) continue;
+            known.add(normalized);
+            result.push(name);
+        }
+    }
+    return result.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
 export const EMPTY_ADDRESS: ProfessionalAddress = Object.freeze({ street: '', number: '', district: '', city: '', state: '', zip: '' }) as ProfessionalAddress;
 export const EMPTY_PROFESSIONAL_RECORD: ProfessionalRecord = Object.freeze({
     fullName: '', specialty: '', license: '', email: '', phone: '', cpf: '', birthDate: '', sex: '', address: EMPTY_ADDRESS, insurances: [], services: [], since: '',

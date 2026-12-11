@@ -23,6 +23,8 @@ export interface ServiceFlowAnswer {
     outcomeLabel: string;
     value: string;
     at: string;
+    /** Stable identity for an accepted plan, when known at the time. */
+    planId?: string | null;
 }
 
 export interface ServiceFlowState {
@@ -56,6 +58,7 @@ export function sanitizeServiceFlowState(value: unknown): ServiceFlowState | nul
         answers[key.slice(0, 40)] = {
             title: text(row.title, 80), fieldLabel: text(row.fieldLabel, 40), outcome: text(row.outcome, 40),
             outcomeLabel: text(row.outcomeLabel, 60), value: text(row.value, 2000), at: text(row.at, 40),
+            ...(typeof row.planId === 'string' ? { planId: text(row.planId, 40) } : {}),
         };
     }
     const ids = Array.isArray(raw.professionalIds) ? raw.professionalIds.filter((id): id is string => typeof id === 'string').slice(0, 30) : null;
@@ -94,18 +97,30 @@ export interface ServiceFlowRunContext {
     /** Services of the knowledge base (Agente de IA). */
     services: string[];
     units: string[];
-    scheduling: Pick<SchedulingSettings, 'services' | 'professionals'> & Partial<Pick<SchedulingSettings, 'restrictedUnits'>>;
+    scheduling: Pick<SchedulingSettings, 'services' | 'professionals'> & Partial<Pick<SchedulingSettings, 'restrictedUnits' | 'healthPlans'>>;
     /** The agenda tools are available in this conversation. */
     canBook: boolean;
     /** Accepted plan the person told (Plano de saúde step): only professionals who attend it. */
     planId?: string | null;
 }
 
+function latestInsuranceAnswer(state: Pick<ServiceFlowState, 'answers'> | null, flow: Pick<ServiceFlow, 'steps'>): ServiceFlowAnswer | undefined {
+    const insuranceSteps = new Set(flow.steps.filter((step) => step.kind === 'insurance').map((step) => step.id));
+    return Object.entries(state?.answers ?? {}).filter(([id]) => insuranceSteps.has(id))
+        .map(([, value]) => value).sort((a, b) => a.at.localeCompare(b.at)).pop();
+}
+
 /** The accepted plan told in the flow, as an id of the agenda's plans; null when particular or unknown. */
-export function flowPlanId(state: Pick<ServiceFlowState, 'answers'> | null, plans: readonly { id: string; name: string }[]): string | null {
-    const told = Object.values(state?.answers ?? {}).filter((answer) => answer.outcome === 'accepted').pop()?.value;
-    if (!told) return null;
-    return plans.find((plan) => fold(plan.name) === fold(told))?.id ?? null;
+export function flowPlanId(state: Pick<ServiceFlowState, 'answers'> | null, plans: readonly { id: string; name: string }[], flow: Pick<ServiceFlow, 'steps'>): string | null {
+    const answer = latestInsuranceAnswer(state, flow);
+    if (!answer || answer.outcome !== 'accepted') return null;
+    if (answer.planId) return plans.some((plan) => plan.id === answer.planId) ? answer.planId : null;
+    return plans.find((plan) => fold(plan.name) === fold(answer.value))?.id ?? null;
+}
+
+/** An accepted name that cannot be mapped must not bypass professional restrictions. */
+export function flowHasUnresolvedPlan(state: Pick<ServiceFlowState, 'answers'> | null, plans: readonly { id: string; name: string }[], flow: Pick<ServiceFlow, 'steps'>): boolean {
+    return latestInsuranceAnswer(state, flow)?.outcome === 'accepted' && !flowPlanId(state, plans, flow);
 }
 
 // ── What the assistant reads ───────────────────────────────────────────────
@@ -203,7 +218,7 @@ export function serviceFlowTool(step: ServiceFlowStep, context: ServiceFlowRunCo
 // ── Deciding the outcome ───────────────────────────────────────────────────
 
 export type ServiceFlowResolution =
-    | { ok: true; outcome: string; value: string; professionalIds?: string[]; serviceId?: string | null; lead?: { contact_name?: string; email?: string; interest?: string; unit?: string } }
+    | { ok: true; outcome: string; value: string; planId?: string | null; professionalIds?: string[]; serviceId?: string | null; lead?: { contact_name?: string; email?: string; interest?: string; unit?: string } }
     | { ok: false; message: string };
 
 /** Turns what the assistant recorded into one outcome of the step. */
@@ -221,7 +236,8 @@ export function resolveServiceFlowAnswer(step: ServiceFlowStep, input: unknown, 
             if (!plan) return { ok: false, message: 'Informe o nome do plano.' };
             const wanted = fold(plan);
             const accepted = context.insurance.find((item) => { const name = fold(item); return name === wanted || (name.length >= 3 && wanted.includes(name)) || (wanted.length >= 3 && name.includes(wanted)); });
-            return { ok: true, outcome: accepted ? 'accepted' : 'not_accepted', value: accepted ?? plan };
+            const planId = accepted ? context.scheduling.healthPlans?.find((item) => fold(item.name) === fold(accepted))?.id ?? null : null;
+            return { ok: true, outcome: accepted ? 'accepted' : 'not_accepted', value: accepted ?? plan, planId };
         }
         case 'service': {
             const chosen = text(args.servico, 120);
@@ -290,7 +306,8 @@ export function advanceServiceFlow(flow: ServiceFlow, step: ServiceFlowStep, sta
     const next = ended ? null : flow.steps.find((item) => item.id === outcome.next) ?? null;
     const answers = {
         ...state.answers,
-        [step.id]: { title: step.title, fieldLabel: step.fieldLabel, outcome: outcome.key, outcomeLabel: outcome.label, value: resolution.value, at: now },
+        [step.id]: { title: step.title, fieldLabel: step.fieldLabel, outcome: outcome.key, outcomeLabel: outcome.label, value: resolution.value, at: now,
+            ...(resolution.planId ? { planId: resolution.planId } : {}) },
     };
     const nextState: ServiceFlowState = {
         ...state, answers, stepId: next?.id ?? null, status: next ? 'active' : 'done', updatedAt: now,

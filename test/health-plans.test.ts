@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { attendsPlan, matchingProfessionals, newProfessional, sanitizeSchedulingSettings, schedulingAgentNote, serviceFacts, servicePriceFor, servicePriceLines } from '../src/config/scheduling';
+import { attendsPlan, matchingProfessionals, newProfessional, sanitizeSchedulingSettings, schedulingAgentNote, serviceFacts, servicePriceFor, servicePriceLines, toggleProfessionalPlan } from '../src/config/scheduling';
 import { legacyAgentKnowledge, withAgendaKnowledge } from '../src/config/clinic-knowledge';
-import { flowPlanId } from '../src/config/service-flow-runtime';
+import { advanceServiceFlow, flowHasUnresolvedPlan, flowPlanId, resolveServiceFlowAnswer, sanitizeServiceFlowState, startServiceFlowState } from '../src/config/service-flow-runtime';
+import { defaultServiceFlows } from '../src/config/service-flows';
+import { EMPTY_PROFESSIONAL_RECORD, unregisteredProfessionalPlans, type ProfessionalProfile } from '../src/config/professional-profile';
 import { buildServiceAgentInstructions, sanitizeServiceAgentSettings } from '../src/config/service-agent';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -80,17 +82,70 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
             { id: 'p2', name: 'Bia', serviceIds: ['s1'], healthPlanIds: ['pl-a', 'pl-b', 'gone'] },
             { id: 'p3', name: 'Caio', serviceIds: ['s1'], healthPlanIds: ['pl-a'] },
         ] });
-        expect(agenda.professionals.map((item) => item.healthPlanIds)).toEqual([null, null, ['pl-a']]);
+        expect(agenda.professionals.map((item) => item.healthPlanIds)).toEqual([null, ['pl-a', 'pl-b'], ['pl-a']]);
         expect(newProfessional('p9', 'Nova', []).healthPlanIds).toBeNull();
         expect(attendsPlan(agenda.professionals[0], 'pl-new')).toBe(true);
         expect(attendsPlan(agenda.professionals[2], 'pl-b')).toBe(false);
+        expect(attendsPlan(agenda.professionals[1], 'pl-new')).toBe(false);
         expect(matchingProfessionals(agenda, { serviceId: 's1', planId: 'pl-b' }).map((item) => item.name)).toEqual(['Ana', 'Bia']);
         expect(matchingProfessionals(agenda, { serviceId: 's1' })).toHaveLength(3);
         expect(schedulingAgentNote(agenda)).toContain('Caio (atende: Psicoterapia; planos: Plano A)');
         expect(schedulingAgentNote(agenda)).toContain('Ana (atende: Psicoterapia)');
         const state = { answers: { plano: { title: 'Qual plano', fieldLabel: 'Plano', outcome: 'accepted', outcomeLabel: 'Plano aceito', value: 'plano b', at: '' } } };
-        expect(flowPlanId(state, agenda.healthPlans)).toBe('pl-b');
-        expect(flowPlanId({ answers: {} }, agenda.healthPlans)).toBeNull();
+        const flow = defaultServiceFlows().flows[0];
+        expect(flowPlanId(state, agenda.healthPlans, flow)).toBe('pl-b');
+        expect(flowPlanId({ answers: {} }, agenda.healthPlans, flow)).toBeNull();
         expect(read('src/components/settings/ProfessionalRecords.tsx')).toContain('data-qa-region="professional-plans"');
+    });
+
+    it('preserves an explicit restriction after removing all excluded plans', () => {
+        const base = { healthPlans: [{ id: 'pl-a', name: 'Plano A' }], professionals: [{ id: 'p1', name: 'Ana', healthPlanIds: ['pl-a'] }] };
+        const reduced = sanitizeSchedulingSettings(base);
+        expect(reduced.professionals[0].healthPlanIds).toEqual(['pl-a']);
+        expect(attendsPlan(reduced.professionals[0], 'pl-new')).toBe(false);
+        const empty = sanitizeSchedulingSettings({ ...base, healthPlans: [], professionals: [{ id: 'p1', name: 'Ana', healthPlanIds: [] }] });
+        expect(empty.professionals[0].healthPlanIds).toEqual([]);
+        expect(attendsPlan(empty.professionals[0], 'pl-new')).toBe(false);
+    });
+
+    it('saves an unchecked plan and restores all-future-plan default when checked again', () => {
+        const planIds = ['pl-a', 'pl-b'];
+        const base = { healthPlans: [{ id: 'pl-a', name: 'A' }, { id: 'pl-b', name: 'B' }], professionals: [{ id: 'p1', name: 'Ana' }] };
+        const unchecked = toggleProfessionalPlan({ healthPlanIds: null }, planIds, 'pl-b', false);
+        const saved = sanitizeSchedulingSettings({ ...base, professionals: [{ id: 'p1', name: 'Ana', healthPlanIds: unchecked }] });
+        expect(saved.professionals[0].healthPlanIds).toEqual(['pl-a']);
+        const checked = toggleProfessionalPlan(saved.professionals[0], planIds, 'pl-b', true);
+        const savedAgain = sanitizeSchedulingSettings({ ...base, professionals: [{ id: 'p1', name: 'Ana', healthPlanIds: checked }] });
+        expect(savedAgain.professionals[0].healthPlanIds).toBeNull();
+        expect(attendsPlan(savedAgain.professionals[0], 'pl-new')).toBe(true);
+    });
+
+    it('keeps a plan identity across renames and ignores unrelated accepted choices', () => {
+        const settings = defaultServiceFlows();
+        const flow = settings.flows[0];
+        const insurance = flow.steps.find((step) => step.kind === 'insurance')!;
+        const context = { insurance: ['Plano A'], services: [], units: [], scheduling: { services: [], professionals: [], healthPlans: [{ id: 'pl-a', name: 'Plano A' }] }, canBook: true };
+        const state = startServiceFlowState('new_contact', { ...settings, flows: [{ ...flow, enabled: true }] });
+        const resolution = resolveServiceFlowAnswer(insurance, { plano: 'Plano A' }, context);
+        if (!resolution.ok) throw new Error(resolution.message);
+        const saved = advanceServiceFlow(flow, insurance, state, resolution, context, '2026-12-11T10:00:00Z').state;
+        const restored = sanitizeServiceFlowState({ ...saved, answers: { ...saved.answers, pagamento: { title: 'Outro', fieldLabel: 'Outro', outcome: 'accepted', outcomeLabel: '', value: 'Outra resposta', at: '2026-12-11T10:01:00Z' } } });
+        expect(flowPlanId(restored, [{ id: 'pl-a', name: 'Plano renomeado' }], flow)).toBe('pl-a');
+        expect(flowHasUnresolvedPlan(restored, [], flow)).toBe(true);
+        expect(flowHasUnresolvedPlan(restored, [{ id: 'pl-a', name: 'Plano renomeado' }], flow)).toBe(false);
+        const legacy = { answers: { plano: { title: 'Plano', fieldLabel: 'Plano', outcome: 'accepted', outcomeLabel: '', value: 'Nome antigo', at: '2026-12-11T10:00:00Z' } } };
+        expect(flowHasUnresolvedPlan(legacy, [{ id: 'pl-a', name: 'Plano A' }], flow)).toBe(true);
+    });
+
+    it('keeps imported plan coverage unknown until it is reviewed', () => {
+        const imported = sanitizeSchedulingSettings({ healthPlans: [{ id: 'pl-a', name: 'Plano A', coveragePending: true }], services: [{ id: 's1', name: 'Consulta', durationMinutes: 50 }] });
+        expect(imported.healthPlans[0].coveragePending).toBe(true);
+        expect(servicePriceLines(imported.services[0], imported.healthPlans)).toEqual([{ label: 'Plano A', value: 'cobertura e valor a confirmar com a equipe', planId: 'pl-a' }]);
+    });
+
+    it('finds old professional plans without duplicates or modifying the source', () => {
+        const profile = { professionalId: 'p1', record: { ...EMPTY_PROFESSIONAL_RECORD, insurances: ['Unimed', ' Plano B '] }, clinicaTotal: null, updatedAt: null } satisfies ProfessionalProfile;
+        expect(unregisteredProfessionalPlans([profile], [{ name: 'UNIMED' }])).toEqual(['Plano B']);
+        expect(profile.record.insurances).toEqual(['Unimed', ' Plano B ']);
     });
 });
