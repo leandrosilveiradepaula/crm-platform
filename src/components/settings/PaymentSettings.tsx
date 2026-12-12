@@ -111,6 +111,24 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Início da cobrança mensal</legend>
+                <p className="text-metadata-ui text-muted-foreground">
+                    Defina o primeiro dia elegível depois da troca para a agenda do CRM. Antes dele, as consultas continuam sendo cobradas manualmente. Salvar essa data não gera cobranças, Pix nem mensagens; a automação ainda não está ativa.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-billing-starts-on" className={labelClass}>Primeiro dia elegível</Label>
+                        <Input id="monthly-billing-starts-on" type="date" value={settings.monthlyBilling.startsOn ?? ''}
+                            onChange={(event) => setSettings({ ...settings, monthlyBilling: { startsOn: event.target.value || null } })} />
+                    </div>
+                    <Button type="button" variant="outline" size="sm" disabled={!settings.monthlyBilling.startsOn}
+                        onClick={() => setSettings({ ...settings, monthlyBilling: { startsOn: null } })}>
+                        Limpar data
+                    </Button>
+                </div>
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
                 <legend className="ds-type-body font-medium text-foreground">Primeira consulta (triagem)</legend>
                 <div role="radiogroup" aria-label="Como a primeira consulta é paga" className="grid gap-2 sm:grid-cols-3">
                     {FIRST_VISIT_PAYMENT_MODES.map((mode) => (

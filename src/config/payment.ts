@@ -42,6 +42,8 @@ export interface PaymentSettings {
         /** At least this many hours before the appointment, cancelling is free. */
         freeHours: number;
     };
+    /** First local calendar day considered for future monthly billing; setting it does not issue charges. */
+    monthlyBilling: { startsOn: string | null };
 }
 
 export const PAYMENT_LIMITS = { methods: 10, method: 60, instructions: 600 } as const;
@@ -50,11 +52,18 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
     methods: ['Ao final de cada consulta', 'No agendamento', 'Mensal'],
     firstVisit: { mode: 'on_day', holdHours: 24, instructions: '' },
     cancellation: { enabled: true, freeHours: 48 },
+    monthlyBilling: { startsOn: null },
 }) as PaymentSettings;
 
 const record = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '';
+export function isMonthlyBillingStartDate(value: unknown): value is string | null {
+    if (value === null) return true;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = Date.parse(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+}
 const oneOf = <T extends number | string>(value: unknown, options: readonly T[], fallback: T): T =>
     (options as readonly unknown[]).includes(value) ? value as T : fallback;
 
@@ -62,6 +71,7 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
     const raw = record(value);
     const first = record(raw.firstVisit);
     const cancellation = record(raw.cancellation);
+    const monthlyBilling = record(raw.monthlyBilling);
     const seen = new Set<string>();
     const methods = Array.isArray(raw.methods)
         ? raw.methods.map((item) => text(item, PAYMENT_LIMITS.method)).filter((item) => {
@@ -82,6 +92,7 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
             enabled: typeof cancellation.enabled === 'boolean' ? cancellation.enabled : DEFAULT_PAYMENT_SETTINGS.cancellation.enabled,
             freeHours: oneOf(cancellation.freeHours, CANCELLATION_FREE_HOURS, DEFAULT_PAYMENT_SETTINGS.cancellation.freeHours),
         },
+        monthlyBilling: { startsOn: isMonthlyBillingStartDate(monthlyBilling.startsOn) ? monthlyBilling.startsOn : null },
     };
 }
 

@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
+    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
 } from '@/config/payment';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 
@@ -45,6 +45,12 @@ export class PaymentService {
     }
 
     static async saveSettings(organizationId: string, input: unknown): Promise<{ success: true; value: PaymentSettings } | { success: false; error: string }> {
+        const raw = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+        const monthlyBilling = raw.monthlyBilling && typeof raw.monthlyBilling === 'object' && !Array.isArray(raw.monthlyBilling)
+            ? raw.monthlyBilling as Record<string, unknown> : {};
+        if (Object.hasOwn(raw, 'monthlyBilling') && !isMonthlyBillingStartDate(monthlyBilling.startsOn)) {
+            return { success: false, error: 'Confira a data de início da cobrança mensal.' };
+        }
         const supabase = createAdminClient();
         const value = sanitizePaymentSettings(input);
         const { error } = await supabase.from('app_settings').upsert({

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
-    DEFAULT_PAYMENT_SETTINGS, cancellationCharged, cancellationRuleText, paymentAgentNote, paymentDueAt, sanitizePaymentSettings,
+    DEFAULT_PAYMENT_SETTINGS, cancellationCharged, cancellationRuleText, isMonthlyBillingStartDate, paymentAgentNote, paymentDueAt, sanitizePaymentSettings,
 } from '../src/config/payment';
 
 const HOUR = 3_600_000;
@@ -14,7 +14,20 @@ describe('Pagamento', () => {
         expect(settings.methods).toEqual(['Ao final de cada consulta', 'No agendamento', 'Mensal']);
         expect(settings.firstVisit.mode).toBe('on_day');
         expect(settings.cancellation).toEqual({ enabled: true, freeHours: 48 });
+        expect(settings.monthlyBilling.startsOn).toBeNull();
         expect(DEFAULT_PAYMENT_SETTINGS.methods).toHaveLength(3);
+    });
+
+    it('stores only a real calendar date for the future monthly billing boundary', () => {
+        expect(isMonthlyBillingStartDate(null)).toBe(true);
+        expect(isMonthlyBillingStartDate('2027-01-05')).toBe(true);
+        expect(isMonthlyBillingStartDate('2027-02-29')).toBe(false);
+        expect(isMonthlyBillingStartDate('2027-1-05')).toBe(false);
+        expect(sanitizePaymentSettings({ monthlyBilling: { startsOn: '2027-01-05' } }).monthlyBilling.startsOn).toBe('2027-01-05');
+        expect(sanitizePaymentSettings({ monthlyBilling: { startsOn: '2027-02-29' } }).monthlyBilling.startsOn).toBeNull();
+        const ui = readFileSync('src/components/settings/PaymentSettings.tsx', 'utf8');
+        expect(ui).toContain('Primeiro dia elegível');
+        expect(ui).toContain('a automação ainda não está ativa');
     });
 
     it('cleans the methods: trims, drops blanks and repeats, caps the list', () => {
