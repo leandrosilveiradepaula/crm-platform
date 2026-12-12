@@ -22,7 +22,7 @@ import { PaymentSettings } from '@/components/settings/PaymentSettings';
 import { SessionNotesSettings } from '@/components/settings/SessionNotesSettings';
 import { cn } from '@/lib/utils';
 import { CARE_FLOW_REMINDER_HOURS } from '@/config/care-flows';
-import { EMPTY_PROFESSIONAL_RECORD, type ProfessionalProfile, type ProfessionalRecord } from '@/config/professional-profile';
+import { EMPTY_PROFESSIONAL_RECORD, unregisteredProfessionalPlans, type ProfessionalProfile, type ProfessionalRecord } from '@/config/professional-profile';
 import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
 import { clinicKnowledgeGaps } from '@/config/clinic-knowledge';
 import {
@@ -136,14 +136,14 @@ function withLegacy(settings: Settings, legacy: Legacy | null | undefined): Sett
     const healthPlans = [...settings.healthPlans];
     for (const name of legacy.insurance ?? []) {
         if (healthPlans.length >= HEALTH_PLAN_LIMITS.plans) break;
-        healthPlans.push({ id: newId('pl'), name });
+        healthPlans.push({ id: newId('pl'), name, coveragePending: true });
     }
     return { ...settings, services, units, healthPlans };
 }
 
 /** One plan on one service: covers it or not, and the value. */
-function PlanPriceRow({ id, label, entry, onChange }: {
-    id: string; label: string; entry: { price: number | null } | undefined; onChange: (next: { price: number | null } | null) => void;
+function PlanPriceRow({ id, label, entry, coveragePending = false, onChange }: {
+    id: string; label: string; entry: { price: number | null } | undefined; coveragePending?: boolean; onChange: (next: { price: number | null } | null) => void;
 }) {
     return (
         <li className="flex flex-wrap items-center gap-2 py-1.5">
@@ -154,7 +154,7 @@ function PlanPriceRow({ id, label, entry, onChange }: {
             <div className="flex items-center gap-1.5">
                 <span aria-hidden="true" className="text-metadata-ui text-muted-foreground">R$</span>
                 <Input id={id} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="w-32" disabled={!entry}
-                    aria-label={`Valor de ${label}`} placeholder={entry ? 'A confirmar' : 'Não atende'} value={entry?.price ?? ''}
+                    aria-label={`Valor de ${label}`} placeholder={entry || coveragePending ? 'A confirmar' : 'Não atende'} value={entry?.price ?? ''}
                     onChange={(event) => onChange({ price: event.target.value === '' ? null : Number(event.target.value) })} />
             </div>
         </li>
@@ -179,6 +179,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     const issues = useMemo(() => schedulingIssues(settings), [settings]);
     const dirty = useMemo(() => JSON.stringify(settings) !== JSON.stringify(saved), [settings, saved]);
     const records = useProfessionalProfiles(saved.professionals, saved.provider === 'clinica_total');
+    const existingPlans = useMemo(() => unregisteredProfessionalPlans(records.profiles?.values() ?? [], settings.healthPlans), [records.profiles, settings.healthPlans]);
     const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
     useEffect(() => {
@@ -470,7 +471,19 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
 
                 <div hidden={area !== 'plans'}>
                     <Block id="scheduling-plans" icon={ShieldCheck} title="Planos de saúde" description="Os convênios que a clínica aceita. Em cada plano, marque os serviços que ele cobre e o valor. O assistente, os Fluxos e o agendamento usam esta lista.">
-                        {settings.healthPlans.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum plano ainda: a clínica atende só particular.</p>}
+                        {existingPlans.length > 0 && (
+                            <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3" role="status">
+                                <p className="ds-type-body text-foreground">Convênios encontrados nos cadastros dos profissionais: {existingPlans.join(', ')}.</p>
+                                <p className="text-metadata-ui text-muted-foreground">Adicione-os à lista central, confira os serviços e valores e salve a agenda. Os dados originais dos profissionais serão mantidos.</p>
+                                <Button type="button" variant="outline" size="sm" disabled={settings.healthPlans.length >= HEALTH_PLAN_LIMITS.plans || !existingPlans.some((name) => name.length <= SCHEDULING_LIMITS.name)}
+                                    onClick={() => setSettings((current) => ({ ...current, healthPlans: [...current.healthPlans, ...unregisteredProfessionalPlans(records.profiles?.values() ?? [], current.healthPlans).filter((name) => name.length <= SCHEDULING_LIMITS.name).slice(0, HEALTH_PLAN_LIMITS.plans - current.healthPlans.length).map((name) => ({ id: newId('pl'), name, coveragePending: true }))] }))}>
+                                    Adicionar convênios existentes
+                                </Button>
+                                {existingPlans.some((name) => name.length > SCHEDULING_LIMITS.name) && <p className="text-metadata-ui text-muted-foreground">Nomes maiores que o limite da Agenda não serão adicionados automaticamente e permanecem preservados nos cadastros de origem.</p>}
+                                {settings.healthPlans.length >= HEALTH_PLAN_LIMITS.plans && <p className="text-metadata-ui text-muted-foreground">A Agenda atingiu o limite de convênios; os nomes restantes continuam preservados nos cadastros de origem.</p>}
+                            </div>
+                        )}
+                        {settings.healthPlans.length === 0 && existingPlans.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhum plano cadastrado na Agenda.</p>}
                         <ul className="space-y-3">
                             {settings.healthPlans.map((plan, index) => {
                                 const covered = settings.services.filter((service) => planEntry(service, plan.id)).length;
@@ -487,18 +500,19 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                         </div>
                                         <details>
                                             <summary className="cursor-pointer ds-type-label font-medium text-foreground">
-                                                Serviços e valores <span className="font-normal text-muted-foreground">· {covered === 0 ? 'nenhum serviço marcado' : covered === 1 ? '1 serviço' : `${covered} serviços`}</span>
+                                                Serviços e valores <span className="font-normal text-muted-foreground">· {plan.coveragePending ? 'cobertura a revisar' : covered === 0 ? 'nenhum serviço marcado' : covered === 1 ? '1 serviço' : `${covered} serviços`}</span>
                                             </summary>
                                             {settings.services.length === 0
                                                 ? <p className="pt-2 text-metadata-ui text-muted-foreground">Cadastre os serviços primeiro.</p>
                                                 : (
                                                     <ul className="divide-y divide-border pt-1">
                                                         {settings.services.map((service) => (
-                                                            <PlanPriceRow key={service.id} id={`plan-${plan.id}-service-${service.id}`} label={service.name || 'Serviço sem nome'} entry={planEntry(service, plan.id)}
+                                                            <PlanPriceRow key={service.id} id={`plan-${plan.id}-service-${service.id}`} label={service.name || 'Serviço sem nome'} entry={planEntry(service, plan.id)} coveragePending={plan.coveragePending}
                                                                 onChange={(next) => setPlanPrice(service.id, plan.id, next)} />
                                                         ))}
                                                     </ul>
                                                 )}
+                                            {plan.coveragePending && <div className="space-y-2 pt-2"><p className="text-metadata-ui text-muted-foreground">A cobertura dos serviços ainda não foi confirmada. Marque os serviços cobertos e revise os valores antes de concluir.</p><Button type="button" variant="outline" size="sm" onClick={() => setPlan(plan.id, { coveragePending: false })}>Concluir revisão das coberturas</Button></div>}
                                         </details>
                                     </li>
                                 );
@@ -986,7 +1000,8 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                             <p className="flex items-center gap-2 text-metadata-ui text-muted-foreground">
                                 <Lock aria-hidden="true" className="size-4" /> Cadastro completo · só administradores veem.
                             </p>
-                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} suggestions={suggestions} onChange={setRecord} />
+                            <ProfessionalRecordFields professional={professional} profile={profile} record={record} suggestions={suggestions} plans={settings.healthPlans}
+                                onPlansChange={(healthPlanIds) => onChange({ healthPlanIds })} onChange={setRecord} />
                         </TabsContent>
                     </div>
                 </Tabs>
