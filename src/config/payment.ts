@@ -8,6 +8,12 @@
 
 export const PAYMENT_SETTINGS_KEY = 'payment_policy';
 
+/** Optional preference only; this does not calculate or create a charge. */
+export const DEFAULT_MONTHLY_DUE_DAY = 5;
+export function isMonthlyDueDay(value: unknown): value is number | null {
+    return value === null || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 31);
+}
+
 export const FIRST_VISIT_PAYMENT_MODES = ['advance', 'on_day', 'free'] as const;
 export type FirstVisitPaymentMode = typeof FIRST_VISIT_PAYMENT_MODES[number];
 export const FIRST_VISIT_PAYMENT_LABELS: Record<FirstVisitPaymentMode, { name: string; hint: string }> = {
