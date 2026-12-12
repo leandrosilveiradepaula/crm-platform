@@ -59,6 +59,7 @@ export type DealHealthStatus = typeof DEAL_HEALTH_STATUS[keyof typeof DEAL_HEALT
 export const USER_ROLES = {
     ADMIN: 'admin',
     MANAGER: 'manager',
+    FINANCE: 'finance',
     SALES: 'sales',
     VENDEDOR: 'vendedor',
 } as const;

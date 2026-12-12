@@ -142,12 +142,13 @@ export async function markAppointmentAttendance(appointmentId: string, attendanc
     return { success: true, leadMoved: result.leadMoved };
 }
 
-/** The reception confirms the payment of an appointment waiting for it (first appointment paid in advance). */
+/** Finance or an administrator confirms a payment already checked against the bank. */
 export async function markAppointmentPaid(appointmentId: string): Promise<{ success: true } | { success: false; error: string }> {
-    const { organizationId, userId } = await requirePermission('leads:edit');
+    const { organizationId, userId } = await requirePermission('billing:confirm');
     if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
     if (!(await PaymentService.markPaid(organizationId, appointmentId, userId))) return { success: false, error: 'Este agendamento não está aguardando pagamento.' };
     revalidatePath('/agenda');
     revalidatePath('/atendimento');
+    revalidatePath('/financeiro/revisao');
     return { success: true };
 }

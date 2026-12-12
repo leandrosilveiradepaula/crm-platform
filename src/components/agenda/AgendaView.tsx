@@ -12,6 +12,7 @@ import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
+import { usePermissions } from '@/hooks/usePermissions';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -324,6 +325,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
+    const { can } = usePermissions();
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
         // A free slot of the Clínica Total, classified by the weeks around it (see clinicaTotalSlotKinds).
@@ -438,9 +440,9 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     <span className="font-medium text-warning-readable">
                         {`Aguardando pagamento${appointment.paymentDueAt ? ` até ${formatSlotTime(appointment.paymentDueAt, timeZone)}` : ''}`}
                     </span>
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
+                    {can('billing:confirm') && <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
                         <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
-                    </Button>
+                    </Button>}
                 </div>
             )}
             {appointment.status === 'confirmed' && appointment.payment === 'paid' && (

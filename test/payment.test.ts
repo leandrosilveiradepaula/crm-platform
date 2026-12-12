@@ -88,8 +88,10 @@ describe('Pagamento', () => {
         expect(readFileSync('src/lib/admin-audit.ts', 'utf8')).toContain("'payment.save': 'settings:manage_organization'");
         const agenda = readFileSync('src/app/(dashboard)/agenda/actions.ts', 'utf8');
         const paid = agenda.slice(agenda.indexOf('export async function markAppointmentPaid'));
-        expect(paid).toContain("requirePermission('leads:edit')");
+        expect(paid).toContain("requirePermission('billing:confirm')");
         expect(paid).toContain('PaymentService.markPaid(organizationId, appointmentId, userId)');
+        expect(readFileSync('src/components/agenda/AgendaView.tsx', 'utf8')).toContain("can('billing:confirm') && <Button");
+        expect(readFileSync('src/components/inbox/SchedulingSheet.tsx', 'utf8')).toContain("item.payment === 'pending' && can('billing:confirm')");
         // A reschedule and a release for missing payment are never charged.
         const scheduling = readFileSync('src/services/SchedulingService.ts', 'utf8');
         expect(scheduling).toContain("SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true })");

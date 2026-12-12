@@ -39,6 +39,10 @@ describe('financial review queue', () => {
     it('limits access to the designated management roles', () => {
         expect(roleAllowsPermission('admin', 'billing:view')).toBe(true);
         expect(roleAllowsPermission('manager', 'billing:view')).toBe(true);
+        expect(roleAllowsPermission('finance', 'billing:view')).toBe(true);
+        expect(roleAllowsPermission('finance', 'billing:confirm')).toBe(true);
+        expect(roleAllowsPermission('admin', 'billing:confirm')).toBe(true);
+        expect(roleAllowsPermission('manager', 'billing:confirm')).toBe(false);
         expect(roleAllowsPermission('vendedor', 'billing:view')).toBe(false);
         expect(roleAllowsPermission('therapist', 'billing:view')).toBe(false);
     });

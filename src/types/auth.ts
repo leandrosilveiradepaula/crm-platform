@@ -2,7 +2,7 @@ import { Profile } from './profile';
 
 export type { Profile };
 
-export type Role = 'admin' | 'manager' | 'vendedor' | 'support' | 'therapist';
+export type Role = 'admin' | 'manager' | 'vendedor' | 'support' | 'therapist' | 'finance';
 
 export type Permission =
     | 'leads:view_all'
@@ -24,6 +24,7 @@ export type Permission =
     | 'integrations:manage'
     | 'audit:view'
     | 'billing:view'
+    | 'billing:confirm'
     | 'goals:manage';
 
 export interface AuthContextType {

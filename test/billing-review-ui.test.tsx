@@ -11,7 +11,7 @@ import type { BillingReviewPage } from '../src/services/BillingReviewService';
 const sample: BillingReviewPage = {
     timeZone: 'America/Sao_Paulo', next: { before: '2026-12-01T10:00:00.123456+00:00', id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
     items: [{ appointmentId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', startsAt: '2026-12-01T10:00:00Z',
-        leadId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', patientName: 'Paciente de teste', serviceName: 'Consulta',
+        patientName: 'Paciente de teste', serviceName: 'Consulta',
         professionalName: 'Profissional', paymentStatus: null, price: { amountCents: 9000, coverageLabel: 'Plano A' }, priceMismatch: false }],
 };
 

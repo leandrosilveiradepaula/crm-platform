@@ -16,6 +16,7 @@ import {
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
 import { cancellationCharged, cancellationRuleText } from '@/config/payment';
+import { usePermissions } from '@/hooks/usePermissions';
 import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
@@ -51,6 +52,7 @@ export function SchedulingSheet({ open, onOpenChange, ...props }: SchedulingShee
 }
 
 function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
+    const { can } = usePermissions();
     const [data, setData] = useState<ConversationScheduling | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [serviceId, setServiceId] = useState('');
@@ -257,7 +259,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                         <CalendarClock className="h-4 w-4" /> Remarcar
                                                     </Button>
                                                 )}
-                                                {item.payment === 'pending' && (
+                                                {item.payment === 'pending' && can('billing:confirm') && (
                                                     <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void markPaid(item)}>
                                                         <BadgeCheck className="h-4 w-4" /> Marcar pago
                                                     </Button>

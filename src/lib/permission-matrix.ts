@@ -14,7 +14,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'clients:view_all',
     'settings:manage_users', 'settings:configure_pipeline',
     'settings:manage_organization', 'integrations:manage', 'audit:view',
-    'goals:manage', 'billing:view',
+    'goals:manage', 'billing:view', 'billing:confirm',
   ],
   manager: [
     'leads:view_all', 'leads:create', 'leads:edit', 'leads:delete',
@@ -33,6 +33,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   // "Minha agenda" (their own linked professional) and, through the link,
   // their own session notes. Every other server action refuses them.
   therapist: [],
+  // Financial staff can see the financial review and confirm verified receipts only.
+  finance: ['billing:view', 'billing:confirm'],
 };
 
 /**
@@ -43,6 +45,11 @@ export const OWN_AGENDA_ONLY_ROLES: readonly Role[] = ['therapist'];
 
 export function isOwnAgendaOnlyRole(role: string | null | undefined): boolean {
   return typeof role === 'string' && (OWN_AGENDA_ONLY_ROLES as readonly string[]).includes(role);
+}
+
+/** Financial users cannot use the rest of the CRM session surface. */
+export function isBillingOnlyRole(role: string | null | undefined): boolean {
+  return role === 'finance';
 }
 
 export function roleAllowsPermission(role: string | null | undefined, permission: Permission): boolean {

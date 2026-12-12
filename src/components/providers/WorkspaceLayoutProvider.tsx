@@ -7,13 +7,16 @@ import { useAuth } from '@/hooks/useAuth';
 const WorkspaceLayoutContext = createContext<WorkspaceLayout>('sales');
 const ReceptionMenuContext = createContext<boolean>(true);
 const ProfessionalOnlyContext = createContext<boolean>(false);
+const BillingOnlyContext = createContext<boolean>(false);
 
 /** The organization's shell layout, for screens shared by both layouts. */
-export function WorkspaceLayoutProvider({ layout, receptionMenu = true, professionalOnly = false, children }: { layout: WorkspaceLayout; receptionMenu?: boolean; professionalOnly?: boolean; children: React.ReactNode }) {
+export function WorkspaceLayoutProvider({ layout, receptionMenu = true, professionalOnly = false, billingOnly = false, children }: { layout: WorkspaceLayout; receptionMenu?: boolean; professionalOnly?: boolean; billingOnly?: boolean; children: React.ReactNode }) {
     return (
         <WorkspaceLayoutContext.Provider value={layout}>
             <ReceptionMenuContext.Provider value={receptionMenu}>
-                <ProfessionalOnlyContext.Provider value={layout === 'care' && professionalOnly}>{children}</ProfessionalOnlyContext.Provider>
+                <ProfessionalOnlyContext.Provider value={layout === 'care' && professionalOnly}>
+                    <BillingOnlyContext.Provider value={billingOnly}>{children}</BillingOnlyContext.Provider>
+                </ProfessionalOnlyContext.Provider>
             </ReceptionMenuContext.Provider>
         </WorkspaceLayoutContext.Provider>
     );
@@ -21,6 +24,7 @@ export function WorkspaceLayoutProvider({ layout, receptionMenu = true, professi
 
 /** The signed-in user only attends patients (linked professional without `leads:edit`): the menu shows Minha agenda alone. */
 export const useProfessionalOnly = (): boolean => useContext(ProfessionalOnlyContext);
+export const useBillingOnly = (): boolean => useContext(BillingOnlyContext);
 
 export const useWorkspaceLayout = (): WorkspaceLayout => useContext(WorkspaceLayoutContext);
 

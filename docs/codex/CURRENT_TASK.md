@@ -49,10 +49,13 @@ Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consult
 - [x] Configurar preferência do dia de vencimento por paciente, com padrão 5.
 - [x] Disponibilizar uma data explícita para separar consultas cobradas manualmente das futuras consultas elegíveis, sem ativar a cobrança automática ao salvá-la.
 - [x] Implementar cálculo puro que encaminha dados ausentes ou ambíguos para revisão, sem gerar cobrança.
-- [x] Criar fila somente de leitura de consultas realizadas da agenda CRM, valores conhecidos e estado de pagamento existente. O endpoint usa a organização autenticada, paginação estável e função SQL sem acesso direto do navegador. Administrador e gerente podem consultar; vendedor e terapeuta não.
-- [x] Testar função SQL em PostgreSQL descartável; validar TypeScript, lint, suíte completa (1082 testes), build local com credenciais fictícias e componente em navegador automatizado.
-- [ ] Definir quais perfis financeiros poderão confirmar baixa. A ação nova de baixa permanece ausente; a confirmação antiga de pagamentos antecipados ainda usa `leads:edit` e não faz parte da fila.
+- [x] Criar fila de revisão financeira de consultas realizadas da agenda CRM, valores conhecidos e estado de pagamento existente. O endpoint usa a organização autenticada, paginação estável e função SQL sem acesso direto do navegador. Administrador, gerente e Financeiro podem consultar; vendedor e terapeuta não.
+- [x] Autorizar somente Administrador e o novo perfil restrito Financeiro a confirmar pagamentos; gerente pode consultar, mas não confirmar. O perfil Financeiro vê apenas a revisão financeira, sem acesso à agenda completa, ficha de paciente, conversas ou configurações. Cada confirmação exige a conferência do extrato e grava o usuário e horário nos campos de pagamento existentes.
+- [x] Disponibilizar a confirmação de um agendamento pendente dentro da revisão financeira. A ausência de confirmação continua sem ser tratada como dívida; a ação só aparece quando o status existente é `pending`.
+- [x] A confirmação preexistente de pagamentos antecipados agora exige `billing:confirm`, em vez de `leads:edit`; os controles da interface também respeitam a permissão.
+- [x] A função SQL já foi validada em PostgreSQL descartável; validação anterior de TypeScript, lint, suíte completa (1082 testes), build local com credenciais fictícias e componente em navegador automatizado corresponde à fila anterior, não a esta mudança de perfil.
 - [ ] Definir a data efetiva de início/corte e concluir a adoção da agenda CRM; o campo de configuração está vazio por padrão e os atendimentos antigos continuam manuais.
-- [ ] Implementar geração idempotente de saldo, baixa auditada, Pix/WhatsApp e integração bancária somente depois de verificar provedor, regras, dados e permissões.
+- [ ] Implementar saldo mensal idempotente de todas as consultas realizadas e geração de cobrança Pix. A confirmação atual só muda o estado de um agendamento que já estava pendente; ela não liquida um saldo mensal agregado nem substitui conciliação bancária.
+- [ ] Investigar integração com Bradesco e fluxo de comprovante/WhatsApp; validar provedor, regras, dados e permissões antes de integrar. Não há integração real ativada.
 
 Não conectar a testes ou validação da interface aos dados financeiros reais. Migrations não aplicadas ao banco hospedado; build e QA locais usam placeholders e dados sintéticos. Continuar em `codex/cobranca-pix`, sem push, merge ou deploy automáticos.

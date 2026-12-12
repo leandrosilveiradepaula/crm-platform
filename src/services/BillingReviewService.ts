@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 export type BillingReviewCursor = { before: string; id: string };
 export type BillingReviewRow = {
-    appointmentId: string; startsAt: string; leadId: string | null; patientName: string;
+    appointmentId: string; startsAt: string; patientName: string;
     serviceName: string; professionalName: string; paymentStatus: 'pending' | 'paid' | null;
     price: { amountCents: number; coverageLabel: string } | null; priceMismatch: boolean;
 };
@@ -54,7 +54,7 @@ export class BillingReviewService {
                 throw new Error('BILLING_REVIEW_INVALID_DATA');
             }
             return {
-                appointmentId: row.appointment_id, startsAt: row.starts_at, leadId: row.lead_id as string | null,
+                appointmentId: row.appointment_id, startsAt: row.starts_at,
                 patientName: row.patient_name, serviceName: row.service_name, professionalName: row.professional_name,
                 paymentStatus: row.payment_status as BillingReviewRow['paymentStatus'], price, priceMismatch: row.price_mismatch,
             };

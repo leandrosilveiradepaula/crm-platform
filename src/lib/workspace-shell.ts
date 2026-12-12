@@ -22,18 +22,21 @@ export interface WorkspaceShell {
      * refuses every other screen, so the dashboard sends them back there.
      */
     ownAgendaOnly: boolean;
+    /** The finance profile is confined to the financial review screen. */
+    billingOnly: boolean;
 }
 
-const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, professionalOnly: false, ownAgendaOnly: false };
+const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, professionalOnly: false, ownAgendaOnly: false, billingOnly: false };
 
-async function professionalAccess(organizationId: string, userId: string): Promise<{ professionalOnly: boolean; ownAgendaOnly: boolean }> {
+async function professionalAccess(organizationId: string, userId: string): Promise<{ professionalOnly: boolean; ownAgendaOnly: boolean; billingOnly: boolean }> {
     const { data } = await createAdminClient().from('profiles').select('role').eq('id', userId).eq('organization_id', organizationId).maybeSingle();
     const role = (data as { role: string | null } | null)?.role;
+    if (role === 'finance') return { professionalOnly: false, ownAgendaOnly: false, billingOnly: true };
     // A therapist always gets only "Minha agenda", linked to a professional or not yet.
-    if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true };
-    if (roleAllowsPermission(role, 'leads:edit')) return { professionalOnly: false, ownAgendaOnly: false };
+    if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true, billingOnly: false };
+    if (roleAllowsPermission(role, 'leads:edit')) return { professionalOnly: false, ownAgendaOnly: false, billingOnly: false };
     const notes = await SessionNoteService.settings(organizationId);
-    return { professionalOnly: Object.values(notes.professionalUsers).includes(userId.toLowerCase()), ownAgendaOnly: false };
+    return { professionalOnly: Object.values(notes.professionalUsers).includes(userId.toLowerCase()), ownAgendaOnly: false, billingOnly: false };
 }
 
 /**
@@ -43,12 +46,12 @@ async function professionalAccess(organizationId: string, userId: string): Promi
  */
 export const loadWorkspaceShell = cache(async (): Promise<WorkspaceShell> => {
     try {
-        const { organizationId, userId } = await requireSessionContext({ allowOwnAgendaOnly: true });
+        const { organizationId, userId } = await requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true });
         const [stored, funnel, org, professional] = await Promise.all([
             SettingsService.getWorkspaceSettings(organizationId),
             SettingsService.getLeadFunnelSettings(organizationId),
             SettingsService.getOrgSettings(organizationId).catch(() => null),
-            professionalAccess(organizationId, userId).catch(() => ({ professionalOnly: false, ownAgendaOnly: false })),
+            professionalAccess(organizationId, userId).catch(() => ({ professionalOnly: false, ownAgendaOnly: false, billingOnly: false })),
         ]);
         const brand = resolveOrganizationBrand(org);
         return {
@@ -60,6 +63,7 @@ export const loadWorkspaceShell = cache(async (): Promise<WorkspaceShell> => {
             },
             professionalOnly: professional.professionalOnly,
             ownAgendaOnly: professional.ownAgendaOnly,
+            billingOnly: professional.billingOnly,
         };
     } catch {
         return FALLBACK;

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-    CARE_SEARCH_EXTRAS, RECEPTION_NAVIGATION, WORKSPACE_NAVIGATION, careNavigationFor, isReceptionRole, resolveWorkspace, sanitizeWorkspaceSettings, usesReceptionMenu,
+    BILLING_NAVIGATION, CARE_SEARCH_EXTRAS, RECEPTION_NAVIGATION, WORKSPACE_NAVIGATION, careNavigationFor, isReceptionRole, resolveWorkspace, sanitizeWorkspaceSettings, usesReceptionMenu,
 } from '../src/config/workspace';
 import { RECEPTION_INBOX_TABS, matchesReceptionTab, type InboxConversation } from '../src/config/service-inbox';
 import {
@@ -27,6 +27,11 @@ describe('Reception menu (T1)', () => {
         expect(careNavigationFor(null, true)).toBe(WORKSPACE_NAVIGATION.care);
         expect(isReceptionRole('admin')).toBe(false);
         expect(usesReceptionMenu('vendedor', true)).toBe(true);
+    });
+
+    it('limits the financial profile navigation to the review queue', () => {
+        expect(careNavigationFor('finance', true)).toBe(BILLING_NAVIGATION);
+        expect(hrefs(BILLING_NAVIGATION)).toEqual(['/financeiro/revisao']);
     });
 
     it('removes no screen: every reception item is also in the full menu, and search lists the full menu', () => {
