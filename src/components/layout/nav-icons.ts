@@ -35,4 +35,5 @@ export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
     'team-chat': MessageSquareMore,
     flows: Workflow,
     wallet: Wallet,
+    receipt: Receipt,
 };

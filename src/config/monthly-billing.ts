@@ -55,6 +55,20 @@ export type BillingIssue = {
     appointmentId: string | null;
     reason: 'invalid_scope' | 'incomplete_source' | 'invalid_record' | 'wrong_patient' | 'duplicate' | 'unsupported_source' | 'attendance_unknown' | 'payment_unknown' | 'partial_payment' | 'previous_pix_unknown' | 'previous_pix_payable' | 'missing_price';
 };
+export const BILLING_ISSUE_LABELS: Readonly<Record<BillingIssue['reason'], string>> = Object.freeze({
+    invalid_scope: 'Período de cobrança inválido',
+    incomplete_source: 'A leitura das consultas está incompleta',
+    invalid_record: 'Dados da consulta precisam de conferência',
+    wrong_patient: 'A consulta não está vinculada ao paciente correto',
+    duplicate: 'A consulta aparece mais de uma vez',
+    unsupported_source: 'A origem da consulta não pode ser cobrada aqui',
+    attendance_unknown: 'A presença ainda não foi confirmada',
+    payment_unknown: 'A situação do pagamento precisa de conferência',
+    partial_payment: 'Pagamento parcial precisa de análise manual',
+    previous_pix_unknown: 'Não foi possível verificar um Pix anterior',
+    previous_pix_payable: 'Há um Pix anterior que ainda pode ser pago',
+    missing_price: 'Falta confirmar o valor do serviço ou plano',
+});
 export type MonthlyBalance =
     | { status: 'ready'; totalCents: number; items: Array<{ appointmentId: string; amountCents: number }> }
     | { status: 'empty'; items: [] }

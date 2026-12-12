@@ -96,7 +96,7 @@ export type NavIcon =
     | 'today' | 'dashboard' | 'conversations' | 'journey' | 'agenda' | 'tasks' | 'indicators' | 'settings'
     | 'pipeline' | 'leads' | 'companies' | 'contacts' | 'contracts' | 'sales' | 'orders' | 'products'
     | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations'
-    | 'statistics' | 'assistant' | 'team-chat' | 'flows' | 'wallet';
+    | 'statistics' | 'assistant' | 'team-chat' | 'flows' | 'wallet' | 'receipt';
 
 export interface NavItem {
     href: string;
@@ -177,8 +177,14 @@ const CARE_SECTIONS: readonly NavSection[] = [
 /** Financial profile: one destination and no person or sales search. */
 export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
     home: '/financeiro/revisao',
-    sections: [{ items: [{ href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet' as const }] }],
-    tabs: [{ href: '/financeiro/revisao', label: 'Financeiro', icon: 'wallet' as const }],
+    sections: [{ items: [
+        { href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet' as const },
+        { href: '/financeiro/saldos', label: 'Saldos mensais', icon: 'receipt' as const },
+    ] }],
+    tabs: [
+        { href: '/financeiro/revisao', label: 'Revisão', icon: 'wallet' as const },
+        { href: '/financeiro/saldos', label: 'Saldos', icon: 'receipt' as const },
+    ],
 });
 
 /**

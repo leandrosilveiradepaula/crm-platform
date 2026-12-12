@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation';
 
 /** The only screen of a role confined to its own agenda (Terapeuta). */
 const OWN_AGENDA_PATH = '/minha-agenda';
-const BILLING_PATH = '/financeiro/revisao';
+const BILLING_PATHS = ['/financeiro/revisao', '/financeiro/saldos'];
 
 export default async function DashboardLayout({
     children,
@@ -28,7 +28,7 @@ export default async function DashboardLayout({
     }
     if (shell.billingOnly) {
         const pathname = (await headers()).get('X-Crm-Pathname') || '';
-        if (pathname !== BILLING_PATH && !pathname.startsWith(BILLING_PATH + '/')) redirect(BILLING_PATH);
+        if (!BILLING_PATHS.includes(pathname)) redirect(BILLING_PATHS[0]);
     }
 
     return (
