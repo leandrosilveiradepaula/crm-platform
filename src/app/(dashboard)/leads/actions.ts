@@ -13,6 +13,7 @@ import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingL
 
 import { LeadService, type LeadDataExportWithPaymentPreference } from '@/services/LeadService';
 import { PaymentService } from '@/services/PaymentService';
+import { AppointmentPriceService } from '@/services/AppointmentPriceService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
@@ -140,15 +141,17 @@ export async function deleteLead(id: string) {
 export async function exportLeadData(id: string): Promise<LeadDataExportWithPaymentPreference> {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_export');
-    const [data, sessionNotes, surveys, monthlyDueDayPreference] = await Promise.all([
+    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory] = await Promise.all([
         LeadService.exportLeadData(organizationId, id),
         SessionNoteService.exportForLead(organizationId, id),
         PatientSurveyService.forLead(organizationId, id).catch(() => null),
         PaymentService.leadMonthlyDueDay(organizationId, id),
+        AppointmentPriceService.exportForLead(organizationId, id),
     ]);
     return {
         ...data,
         monthlyDueDayPreference,
+        appointmentPriceHistory,
         ...(sessionNotes ? { sessionNotes } : {}),
         ...(surveys && (surveys.surveys.length || surveys.optedOut) ? { satisfactionSurveys: surveys } : {}),
     };

@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -460,6 +461,9 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void mark(null)}>
                     Desfazer marcação
                 </button>
+            )}
+            {appointment.attendance === 'attended' && appointment.status === 'confirmed' && !external && !appointment.isSimulated && appointment.leadId && (
+                <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
                 <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2 h-7 px-2" onClick={() => onReschedule(appointment)}>

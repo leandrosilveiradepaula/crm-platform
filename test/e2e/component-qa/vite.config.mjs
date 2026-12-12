@@ -9,6 +9,7 @@ export default defineConfig({
     root: fixture,
     resolve: {
         alias: [
+            { find: '@/app/(dashboard)/agenda/appointment-price-actions', replacement: path.join(fixture, 'stub-appointment-price-actions.ts') },
             { find: '@/app/(dashboard)/leads/payment-preference-actions', replacement: path.join(fixture, 'stub-monthly-due-day-actions.ts') },
             {
                 find: '@/app/(dashboard)/activities/actions',

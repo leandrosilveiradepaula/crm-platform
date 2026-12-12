@@ -29,7 +29,7 @@ export interface LeadDataExport {
 }
 
 /** Complete action export, including the optional individual payment preference. */
-export type LeadDataExportWithPaymentPreference = LeadDataExport & { monthlyDueDayPreference: number | null };
+export type LeadDataExportWithPaymentPreference = LeadDataExport & { monthlyDueDayPreference: number | null; appointmentPriceHistory: unknown[] };
 
 export type PhoneMatch = Pick<Lead, 'id' | 'contact_name' | 'company' | 'phone' | 'status' | 'source' | 'created_at'>;
 
