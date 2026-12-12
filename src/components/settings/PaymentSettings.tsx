@@ -76,7 +76,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                 <div className="min-w-0">
                     <h4 id="payment-title" className="ds-type-body font-semibold text-foreground">Pagamento</h4>
                     <p className="text-metadata-ui text-muted-foreground">
-                        Sem cobrança automática: o assistente envia as instruções da clínica e a equipe marca o que foi pago.
+                        O Pix mensal é preparado para envio manual. O financeiro confere o crédito no banco antes de registrar o pagamento.
                     </p>
                 </div>
             </div>
@@ -108,6 +108,54 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                         </Button>
                     </div>
                 )}
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Início da cobrança mensal</legend>
+                <p className="text-metadata-ui text-muted-foreground">
+                    Defina o primeiro dia elegível depois da troca para a agenda do CRM. Antes dele, as consultas continuam sendo cobradas manualmente. Salvar essa data não gera cobranças, Pix nem mensagens; a automação ainda não está ativa.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-billing-starts-on" className={labelClass}>Primeiro dia elegível</Label>
+                        <Input id="monthly-billing-starts-on" type="date" value={settings.monthlyBilling.startsOn ?? ''}
+                            onChange={(event) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, startsOn: event.target.value || null } })} />
+                    </div>
+                    <Button type="button" variant="outline" size="sm" disabled={!settings.monthlyBilling.startsOn}
+                        onClick={() => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, startsOn: null } })}>
+                        Limpar data
+                    </Button>
+                </div>
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Dados para Pix mensal</legend>
+                <p className="text-metadata-ui text-muted-foreground">
+                    Informe a chave que recebe os valores da clínica, o nome do favorecido e a cidade. Esses dados serão usados para preparar um Pix copia e cola e QR Code; a equipe continua conferindo o crédito no banco antes de dar baixa.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1 sm:col-span-2">
+                        <Label htmlFor="monthly-pix-key" className={labelClass}>Chave Pix da clínica</Label>
+                        <Input id="monthly-pix-key" autoComplete="off" maxLength={PAYMENT_LIMITS.pixKey}
+                            value={settings.monthlyBilling.pixRecipient.key}
+                            onChange={(event) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, pixRecipient: { ...settings.monthlyBilling.pixRecipient, key: event.target.value } } })}
+                            placeholder="Chave cadastrada no banco" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-name" className={labelClass}>Nome do favorecido</Label>
+                        <Input id="monthly-pix-name" autoComplete="organization" maxLength={PAYMENT_LIMITS.pixName}
+                            value={settings.monthlyBilling.pixRecipient.name}
+                            onChange={(event) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, pixRecipient: { ...settings.monthlyBilling.pixRecipient, name: event.target.value } } })}
+                            placeholder="Nome que aparece no banco" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-city" className={labelClass}>Cidade</Label>
+                        <Input id="monthly-pix-city" autoComplete="address-level2" maxLength={PAYMENT_LIMITS.pixCity}
+                            value={settings.monthlyBilling.pixRecipient.city}
+                            onChange={(event) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, pixRecipient: { ...settings.monthlyBilling.pixRecipient, city: event.target.value } } })}
+                            placeholder="Cidade da conta" />
+                    </div>
+                </div>
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">

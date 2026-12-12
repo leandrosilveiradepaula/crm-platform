@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { getSession } from './session';
 import { createAdminClient } from './supabase/admin';
-import { isOwnAgendaOnlyRole } from './permission-matrix';
+import { isBillingOnlyRole, isOwnAgendaOnlyRole } from './permission-matrix';
 
 export interface AuthorizedSessionContext {
     userId: string;
@@ -25,6 +25,8 @@ export interface SessionContextOptions {
      * confined to its own agenda (Terapeuta) pass.
      */
     allowOwnAgendaOnly?: boolean;
+    /** The finance profile may use only billing pages and billing permissions. */
+    allowBillingOnly?: boolean;
 }
 
 export async function requireSessionContext(options: SessionContextOptions = {}): Promise<AuthorizedSessionContext> {
@@ -50,6 +52,9 @@ export async function requireSessionContext(options: SessionContextOptions = {})
     // every other screen stay closed to them on the server, not just hidden.
     if (!options.allowOwnAgendaOnly && isOwnAgendaOnlyRole((profile as { role?: string | null }).role)) {
         throw new Error('Forbidden: this profile only opens its own agenda');
+    }
+    if (!options.allowBillingOnly && isBillingOnlyRole((profile as { role?: string | null }).role)) {
+        throw new Error('Forbidden: this profile only opens financial pages');
     }
 
     return {

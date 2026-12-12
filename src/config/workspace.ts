@@ -96,7 +96,7 @@ export type NavIcon =
     | 'today' | 'dashboard' | 'conversations' | 'journey' | 'agenda' | 'tasks' | 'indicators' | 'settings'
     | 'pipeline' | 'leads' | 'companies' | 'contacts' | 'contracts' | 'sales' | 'orders' | 'products'
     | 'price-lists' | 'proposals' | 'inbox' | 'automations' | 'service-desk' | 'reports' | 'goals' | 'integrations'
-    | 'statistics' | 'assistant' | 'team-chat' | 'flows';
+    | 'statistics' | 'assistant' | 'team-chat' | 'flows' | 'wallet' | 'receipt';
 
 export interface NavItem {
     href: string;
@@ -173,6 +173,19 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/settings', label: 'Configurações', icon: 'settings' },
     ] },
 ];
+
+/** Financial profile: one destination and no person or sales search. */
+export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
+    home: '/financeiro/revisao',
+    sections: [{ items: [
+        { href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet' as const },
+        { href: '/financeiro/saldos', label: 'Saldos mensais', icon: 'receipt' as const },
+    ] }],
+    tabs: [
+        { href: '/financeiro/revisao', label: 'Revisão', icon: 'wallet' as const },
+        { href: '/financeiro/saldos', label: 'Saldos', icon: 'receipt' as const },
+    ],
+});
 
 /**
  * A professional's own day. In the full menu (administrators, managers) and
@@ -259,6 +272,7 @@ export function usesReceptionMenu(role: string | null | undefined, receptionMenu
 /** Navigation of the service layout for one person. */
 export function careNavigationFor(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): WorkspaceNavigation {
     if (professionalOnly) return PROFESSIONAL_NAVIGATION;
+    if (role === 'finance') return BILLING_NAVIGATION;
     return usesReceptionMenu(role, receptionMenu) ? RECEPTION_NAVIGATION : WORKSPACE_NAVIGATION.care;
 }
 

@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation';
 
 /** The only screen of a role confined to its own agenda (Terapeuta). */
 const OWN_AGENDA_PATH = '/minha-agenda';
+const BILLING_PATHS = ['/financeiro/revisao', '/financeiro/saldos'];
 
 export default async function DashboardLayout({
     children,
@@ -25,10 +26,14 @@ export default async function DashboardLayout({
         const pathname = (await headers()).get('X-Crm-Pathname') || '';
         if (pathname !== OWN_AGENDA_PATH && !pathname.startsWith(OWN_AGENDA_PATH + '/')) redirect(OWN_AGENDA_PATH);
     }
+    if (shell.billingOnly) {
+        const pathname = (await headers()).get('X-Crm-Pathname') || '';
+        if (!BILLING_PATHS.includes(pathname)) redirect(BILLING_PATHS[0]);
+    }
 
     return (
         <VocabularyProvider vocabulary={vocabulary}>
-            <DashboardShell layout={shell.workspace.layout} brand={shell.brand} receptionMenu={shell.workspace.receptionMenu} professionalOnly={shell.professionalOnly}>
+            <DashboardShell layout={shell.billingOnly ? 'care' : shell.workspace.layout} brand={shell.brand} receptionMenu={shell.workspace.receptionMenu} professionalOnly={shell.professionalOnly} billingOnly={shell.billingOnly}>
                 {children}
             </DashboardShell>
         </VocabularyProvider>

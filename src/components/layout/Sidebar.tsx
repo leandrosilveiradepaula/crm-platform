@@ -30,6 +30,7 @@ interface SidebarProps {
 const ROLE_LABELS: Record<string, string> = {
     admin: 'Administrador',
     manager: 'Gestor',
+    finance: 'Financeiro',
     vendedor: 'Equipe',
     support: 'Suporte',
 };

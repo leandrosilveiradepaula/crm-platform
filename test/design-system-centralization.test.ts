@@ -129,7 +129,7 @@ describe('Central design system — source propagation and strict migrated famil
     const action = read('src/app/actions/theme-actions.ts');
     const write = action.split('export async function updateUserTheme(')[1]
       ?.split('export async function updateOrgTheme(')[0] || '';
-    expect(write).toContain('requireSessionContext({ allowOwnAgendaOnly: true })');
+    expect(write).toContain('requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true })');
     expect(write).toContain(".update({ theme_preference: theme })");
     expect(write).toContain(".eq('id', userId)");
     expect(write).toContain(".select('id,theme_preference')");

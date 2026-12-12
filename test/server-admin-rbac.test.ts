@@ -71,6 +71,20 @@ describe('shared role matrix and server-owned permissions', () => {
     });
   });
 
+  it('allows finance to view and confirm billing, with no unrelated CRM permission', async () => {
+    mocked.requireSessionContext.mockResolvedValue({ userId: USER, organizationId: ORG });
+    clientFor({ role: 'finance', status: 'active', organization_id: ORG });
+    await expect(requirePermission('billing:view')).resolves.toEqual({ userId: USER, organizationId: ORG });
+    expect(mocked.requireSessionContext).toHaveBeenCalledWith({ allowBillingOnly: true });
+
+    clientFor({ role: 'finance', status: 'active', organization_id: ORG });
+    await expect(requirePermission('billing:confirm')).resolves.toEqual({ userId: USER, organizationId: ORG });
+    clientFor({ role: 'finance', status: 'active', organization_id: ORG });
+    await expect(requirePermission('leads:edit')).rejects.toThrow('Forbidden');
+    expect(roleAllowsPermission('admin', 'billing:confirm')).toBe(true);
+    expect(roleAllowsPermission('manager', 'billing:confirm')).toBe(false);
+  });
+
   it.each([
     [null, null],
     [{ role: 'admin', status: 'inactive', organization_id: ORG }, null],

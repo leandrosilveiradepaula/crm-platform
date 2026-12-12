@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
+    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
 } from '@/config/payment';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 
@@ -13,6 +13,30 @@ type PaymentRow = { id: string; payment_status: string | null; payment_due_at: s
  * the agenda keeps working.
  */
 export class PaymentService {
+    /** Explicit errors are essential: an unavailable record is not an unset preference. */
+    static async leadMonthlyDueDay(organizationId: string, leadId: string): Promise<number | null> {
+        const supabase = createAdminClient();
+        const { data: lead, error: leadError } = await supabase.from('leads').select('id')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (leadError || !lead) throw new Error('Não foi possível carregar o dia de vencimento.');
+        const { data, error } = await supabase.from('patient_monthly_due_preferences').select('monthly_due_day')
+            .eq('lead_id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (error || (data && !isMonthlyDueDay(data.monthly_due_day))) throw new Error('Não foi possível carregar o dia de vencimento.');
+        return data ? data.monthly_due_day : null;
+    }
+
+    static async setLeadMonthlyDueDay(organizationId: string, leadId: string, value: unknown): Promise<void> {
+        if (!isMonthlyDueDay(value)) throw new Error('Informe um dia inteiro de 1 a 31 ou use o padrão.');
+        const supabase = createAdminClient();
+        const { data: lead, error: leadError } = await supabase.from('leads').select('id')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (leadError || !lead) throw new Error('Não foi possível salvar o dia de vencimento.');
+        const { data, error } = await supabase.from('patient_monthly_due_preferences')
+            .upsert({ organization_id: organizationId, lead_id: leadId, monthly_due_day: value }, { onConflict: 'organization_id,lead_id' })
+            .select('lead_id').maybeSingle();
+        if (error || !data) throw new Error('Não foi possível salvar o dia de vencimento.');
+    }
+
     static async settings(organizationId: string): Promise<PaymentSettings> {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('app_settings').select('value')
@@ -21,6 +45,12 @@ export class PaymentService {
     }
 
     static async saveSettings(organizationId: string, input: unknown): Promise<{ success: true; value: PaymentSettings } | { success: false; error: string }> {
+        const raw = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+        const monthlyBilling = raw.monthlyBilling && typeof raw.monthlyBilling === 'object' && !Array.isArray(raw.monthlyBilling)
+            ? raw.monthlyBilling as Record<string, unknown> : {};
+        if (Object.hasOwn(raw, 'monthlyBilling') && !isMonthlyBillingStartDate(monthlyBilling.startsOn)) {
+            return { success: false, error: 'Confira a data de início da cobrança mensal.' };
+        }
         const supabase = createAdminClient();
         const value = sanitizePaymentSettings(input);
         const { error } = await supabase.from('app_settings').upsert({

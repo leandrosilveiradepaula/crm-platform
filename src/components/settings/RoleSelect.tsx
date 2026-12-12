@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Briefcase, User, Stethoscope, Eye } from 'lucide-react';
+import { Shield, Briefcase, Wallet, User, Stethoscope, Eye } from 'lucide-react';
 import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
 import { teamRoles, type TeamRoleIcon, type TeamRoleTone } from '@/config/team-roles';
 
@@ -11,7 +11,7 @@ interface RoleSelectProps {
 }
 
 const ICONS: Record<TeamRoleIcon, React.ComponentType<{ className?: string }>> = {
-    shield: Shield, briefcase: Briefcase, user: User, stethoscope: Stethoscope, eye: Eye,
+    shield: Shield, briefcase: Briefcase, wallet: Wallet, user: User, stethoscope: Stethoscope, eye: Eye,
 };
 
 const TONES: Record<TeamRoleTone, { icon: string; selected: string }> = {

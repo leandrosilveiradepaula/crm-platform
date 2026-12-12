@@ -6,8 +6,8 @@
  * reception role as "vendedor" (see invitationRole). The texts describe what
  * the permission matrix really allows: change both together.
  */
-export type TeamRoleId = 'admin' | 'manager' | 'sales' | 'therapist' | 'support';
-export type TeamRoleIcon = 'shield' | 'briefcase' | 'user' | 'stethoscope' | 'eye';
+export type TeamRoleId = 'admin' | 'manager' | 'finance' | 'sales' | 'therapist' | 'support';
+export type TeamRoleIcon = 'shield' | 'briefcase' | 'wallet' | 'user' | 'stethoscope' | 'eye';
 export type TeamRoleTone = 'info' | 'primary' | 'success' | 'accent' | 'warning';
 
 export interface TeamRole {
@@ -23,6 +23,8 @@ const CARE_ROLES: readonly TeamRole[] = [
         description: 'Pode tudo: configurações da clínica, equipe, agenda e todos os dados.' },
     { id: 'manager', label: 'Gerente', icon: 'briefcase', tone: 'primary',
         description: 'Coordena o atendimento: conversas, agenda, jornada e indicadores. Não mexe na equipe nem nas configurações.' },
+    { id: 'finance', label: 'Financeiro', icon: 'wallet', tone: 'warning',
+        description: 'Consulta a revisão financeira e confirma pagamentos após conferência no banco. Não acessa os demais dados da clínica.' },
     { id: 'sales', label: 'Recepção', icon: 'user', tone: 'success',
         description: 'Atende conversas, agenda e tarefas. Vê o menu simples da recepção.' },
     { id: 'therapist', label: 'Terapeuta', icon: 'stethoscope', tone: 'accent',
@@ -36,6 +38,8 @@ const SALES_ROLES: readonly TeamRole[] = [
         description: 'Acesso total a todas as configurações e dados.' },
     { id: 'manager', label: 'Gerente', icon: 'briefcase', tone: 'primary',
         description: 'Visão de toda a equipe, metas e relatórios. Não mexe na equipe nem nas configurações.' },
+    { id: 'finance', label: 'Financeiro', icon: 'wallet', tone: 'warning',
+        description: 'Consulta a revisão financeira e confirma pagamentos após conferência no banco. Não acessa os demais dados da clínica.' },
     { id: 'sales', label: 'Vendedor', icon: 'user', tone: 'success',
         description: 'Trabalha os próprios leads, negócios e propostas.' },
     { id: 'support', label: 'Suporte', icon: 'eye', tone: 'warning',
