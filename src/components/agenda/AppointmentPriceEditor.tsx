@@ -64,8 +64,8 @@ export function AppointmentPriceEditor({ appointmentId }: { appointmentId: strin
                         {view.saved ? <>
                             Paciente paga à clínica: {formatPrice(view.saved.amountCents / 100)} · {view.saved.label}
                             {view.saved.label !== 'Particular' && <> · {view.saved.clinicSessionPriceCents === null
-                                ? 'tarifa do convênio a cadastrar'
-                                : `valor previsto do convênio: ${formatPrice(view.saved.clinicSessionPriceCents / 100)}`}</>}
+                                ? 'valor por sessão do plano a cadastrar'
+                                : `valor por sessão do plano: ${formatPrice(view.saved.clinicSessionPriceCents / 100)}`}</>}
                         </> : 'Nenhum valor registrado para esta consulta.'}
                     </p>
                     {view.needsReview && <p role="alert" className="text-warning-readable">O paciente ou serviço mudou. Confira e registre o valor novamente.</p>}
@@ -77,8 +77,8 @@ export function AppointmentPriceEditor({ appointmentId }: { appointmentId: strin
                             {view.options.map((item) => <option key={item.key} value={item.key}>
                                 {item.label} · paciente: {formatPrice(item.amountCents / 100)}
                                 {item.key.startsWith('plan:') && <> · {item.clinicSessionPriceCents === null
-                                    ? 'tarifa do convênio a cadastrar'
-                                    : `valor previsto do convênio: ${formatPrice(item.clinicSessionPriceCents / 100)}`}</>}
+                                    ? 'valor por sessão do plano a cadastrar'
+                                    : `valor por sessão do plano: ${formatPrice(item.clinicSessionPriceCents / 100)}`}</>}
                             </option>)}
                         </ThemeSelect>
                         <Button type="button" variant="outline" size="sm" disabled={!option || saving} onClick={() => void save()}>

@@ -24,6 +24,10 @@ CREATE TABLE public.appointment_price_snapshots (
         clinic_session_price_cents IS NULL OR (coverage_kind = 'plan'
             AND clinic_session_price_cents BETWEEN 0 AND 10000000 AND clinic_session_price_cents = trunc(clinic_session_price_cents))
     ),
+    CONSTRAINT appointment_price_plan_amount_check CHECK (
+        coverage_kind <> 'plan' OR amount_cents = 0
+        OR (clinic_session_price_cents IS NOT NULL AND amount_cents = clinic_session_price_cents)
+    ),
     CONSTRAINT appointment_price_appointment_fkey FOREIGN KEY (appointment_id, organization_id)
         REFERENCES public.appointments (id, organization_id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT appointment_price_lead_fkey FOREIGN KEY (lead_id, organization_id)
@@ -81,21 +85,3 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, numeric, uuid, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, numeric, uuid, jsonb) TO service_role;
-
--- Keep the original RPC shape for a staged rollout. Existing service-role
--- callers record no insurer amount until they send the separate field.
-CREATE FUNCTION public.record_appointment_price_snapshot(
-    p_organization_id uuid, p_appointment_id uuid, p_lead_id uuid, p_expected_revision bigint,
-    p_service_id text, p_coverage_kind text, p_plan_id text, p_plan_name text,
-    p_amount_cents numeric, p_recorded_by uuid, p_expected_settings jsonb
-) RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
-BEGIN
-    RETURN public.record_appointment_price_snapshot(
-        p_organization_id, p_appointment_id, p_lead_id, p_expected_revision,
-        p_service_id, p_coverage_kind, p_plan_id, p_plan_name,
-        p_amount_cents, NULL, p_recorded_by, p_expected_settings
-    );
-END;
-$$;
-REVOKE ALL ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, uuid, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, uuid, jsonb) TO service_role;

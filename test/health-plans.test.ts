@@ -29,8 +29,8 @@ const settings = sanitizeSchedulingSettings({
 describe('Planos de saúde e valor por plano em cada serviço', () => {
     it('keeps named, unique plans and only the plans of the list on each service', () => {
         expect(settings.healthPlans).toEqual([{ id: 'pl-a', name: 'Plano A', copayInPix: true }, { id: 'pl-b', name: 'Plano B', copayInPix: false }]);
-        expect(settings.services[0].planPrices).toEqual([{ planId: 'pl-a', copayPerSession: 90, clinicSessionPrice: null }, { planId: 'pl-b', copayPerSession: null, clinicSessionPrice: null }]);
-        expect(settings.services[1].planPrices).toEqual([{ planId: 'pl-b', copayPerSession: null, clinicSessionPrice: null }]);
+        expect(settings.services[0].planPrices).toEqual([{ planId: 'pl-a', clinicSessionPrice: 90 }, { planId: 'pl-b', clinicSessionPrice: null }]);
+        expect(settings.services[1].planPrices).toEqual([{ planId: 'pl-b', clinicSessionPrice: null }]);
         expect(settings.services[2].planPrices).toEqual([]);
         expect(sanitizeSchedulingSettings({}).healthPlans).toEqual([]);
     });
@@ -43,20 +43,20 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
         expect(servicePriceFor(triagem, 'pl-a')).toBeUndefined();
         expect(servicePriceLines(psico, settings.healthPlans).map((line) => [line.label, line.value.replace(/\s/g, ' ')])).toEqual([
             ['Particular', 'R$ 150,00 por sessão'],
-            ['Plano A', 'coparticipação de R$ 90,00 por sessão'],
-            ['Plano B', 'coparticipação não cobrada pela clínica via Pix'],
+            ['Plano A', 'Pix do paciente: R$ 90,00 por sessão (mesmo valor pago pelo plano)'],
+            ['Plano B', 'Pix do paciente: não cobra o valor pago pelo plano'],
         ]);
         expect(servicePriceLines(neuro, settings.healthPlans).map((line) => line.label)).toEqual(['Particular', 'Plano B']);
         expect(servicePriceLines(triagem, settings.healthPlans)).toEqual([]);
         expect(serviceFacts(psico, settings.services, settings.healthPlans).replace(/\s/g, ' '))
-            .toBe('50 min; Particular: R$ 150,00 por sessão; Plano A: coparticipação de R$ 90,00 por sessão; Plano B: coparticipação não cobrada pela clínica via Pix');
+            .toBe('50 min; Particular: R$ 150,00 por sessão; Plano A: Pix do paciente: R$ 90,00 por sessão (mesmo valor pago pelo plano); Plano B: Pix do paciente: não cobra o valor pago pelo plano');
     });
 
     it('tells the assistant the plans and the values by plan; older plan names only in the assistant still count', () => {
         const agent = sanitizeServiceAgentSettings({ insurance: ['plano a', 'Plano Antigo'], pricePolicy: 'inform' });
         const merged = withAgendaKnowledge(agent, settings);
         expect(merged.insurance).toEqual(['Plano A', 'Plano B', 'Plano Antigo']);
-        expect(merged.services.find((service) => service.name === 'Psicoterapia individual')?.details).toContain('Plano A: coparticipação de R$');
+        expect(merged.services.find((service) => service.name === 'Psicoterapia individual')?.details).toContain('Plano A: Pix do paciente: R$');
         expect(legacyAgentKnowledge(agent, settings).insurance).toEqual(['Plano Antigo']);
         const instructions = buildServiceAgentInstructions(merged, 'Clínica');
         expect(instructions).toContain('Convênios aceitos: Plano A, Plano B, Plano Antigo.');

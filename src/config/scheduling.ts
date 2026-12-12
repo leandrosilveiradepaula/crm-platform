@@ -73,13 +73,10 @@ export interface SchedulingServiceItem {
      */
     planPrices?: ServicePlanPrice[];
 }
-/** One health plan/service pair; null copay or insurer price means the covered rate needs setup. */
+/** One health plan/service pair; this is the amount the insurer pays the clinic for one session. */
 export interface ServicePlanPrice {
     planId: string;
-    /** Patient copayment per session (charged by the clinic only when the plan toggle is enabled). */
-    copayPerSession: number | null;
-    /** Amount the insurer pays the clinic for this service/session; separate from the patient charge. */
-    clinicSessionPrice?: number | null;
+    clinicSessionPrice: number | null;
 }
 /** A health plan (convênio) the clinic accepts: Configurações → Agenda → Planos de saúde. */
 export interface HealthPlan { id: string; name: string; coveragePending?: boolean; copayInPix?: boolean }
@@ -96,11 +93,11 @@ export const SERVICE_LIMITS = { capacity: 50, staff: 10, price: 100_000 } as con
 /** "R$ 1.800,00" */
 export const formatPrice = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 
-/** Patient copayment for a service/plan (null: particular); undefined: the plan does not cover it. */
+/** Plan's payment to the clinic for a service/session (null: particular); undefined: the plan does not cover it. */
 export function servicePriceFor(service: Pick<SchedulingServiceItem, 'price' | 'planPrices'>, planId: string | null): number | null | undefined {
     if (!planId) return typeof service.price === 'number' ? service.price : null;
     const entry = (service.planPrices ?? []).find((item) => item.planId === planId);
-    return entry ? entry.copayPerSession : undefined;
+    return entry ? entry.clinicSessionPrice : undefined;
 }
 
 /**
@@ -121,8 +118,8 @@ export function servicePriceLines(service: Pick<SchedulingServiceItem, 'price' |
         lines.push({
             label: plan.name,
             value: plan.copayInPix === true
-                ? typeof entry.copayPerSession === 'number' ? `coparticipação de ${formatPrice(entry.copayPerSession)} por sessão` : 'coparticipação a confirmar com a equipe'
-                : 'coparticipação não cobrada pela clínica via Pix',
+                ? typeof entry.clinicSessionPrice === 'number' ? `Pix do paciente: ${formatPrice(entry.clinicSessionPrice)} por sessão (mesmo valor pago pelo plano)` : 'valor da coparticipação a confirmar com a equipe'
+                : 'Pix do paciente: não cobra o valor pago pelo plano',
             planId: plan.id,
         });
     }
@@ -452,10 +449,12 @@ function sanitizePlanPrices(value: unknown, planIds: ReadonlySet<string>): Servi
         const row = record(item);
         const planId = typeof row.planId === 'string' ? row.planId : '';
         if (!planIds.has(planId) || out.some((entry) => entry.planId === planId)) continue;
-        // `price` was the previous service/plan amount. Preserve it as the copay
-        // until the clinic explicitly fills the separate insurer payment field.
-        const copayValue = Object.prototype.hasOwnProperty.call(row, 'copayPerSession') ? row.copayPerSession : row.price;
-        out.push({ planId, copayPerSession: priceValue(copayValue), clinicSessionPrice: priceValue(row.clinicSessionPrice) });
+        // `price` was the previous service/plan amount. Preserve it as the plan's
+        // per-session payment amount; a copay switch can charge this same value to the patient.
+        const planSessionValue = Object.prototype.hasOwnProperty.call(row, 'clinicSessionPrice')
+            ? row.clinicSessionPrice
+            : Object.prototype.hasOwnProperty.call(row, 'price') ? row.price : row.copayPerSession;
+        out.push({ planId, clinicSessionPrice: priceValue(planSessionValue) });
     }
     return out;
 }

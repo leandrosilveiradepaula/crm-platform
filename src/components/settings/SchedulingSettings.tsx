@@ -141,30 +141,23 @@ function withLegacy(settings: Settings, legacy: Legacy | null | undefined): Sett
     return { ...settings, services, units, healthPlans };
 }
 
-/** One plan on one service: covers it or not, and the value. */
+/** One plan on one service: covers it or not, and what the insurer pays per session. */
 function PlanPriceRow({ id, label, entry, coveragePending = false, onChange }: {
-    id: string; label: string; entry: { copayPerSession: number | null; clinicSessionPrice?: number | null } | undefined; coveragePending?: boolean;
-    onChange: (next: { copayPerSession: number | null; clinicSessionPrice?: number | null } | null) => void;
+    id: string; label: string; entry: { clinicSessionPrice: number | null } | undefined; coveragePending?: boolean;
+    onChange: (next: { clinicSessionPrice: number | null } | null) => void;
 }) {
     return (
-        <li className="grid gap-2 py-2 sm:grid-cols-[minmax(10rem,1fr)_minmax(11rem,auto)_minmax(11rem,auto)] sm:items-center">
+        <li className="grid gap-2 py-2 sm:grid-cols-[minmax(10rem,1fr)_minmax(14rem,auto)] sm:items-center">
             <label className="flex min-w-0 items-center gap-2 ds-type-body text-foreground">
-                <Checkbox checked={Boolean(entry)} onCheckedChange={(value) => onChange(value === true ? { copayPerSession: entry?.copayPerSession ?? null } : null)} aria-label={`${label}: atende por este plano`} />
+                <Checkbox checked={Boolean(entry)} onCheckedChange={(value) => onChange(value === true ? { clinicSessionPrice: entry?.clinicSessionPrice ?? null } : null)} aria-label={`${label}: atende por este plano`} />
                 <span className="min-w-0 break-words">{label}</span>
             </label>
             <label className="flex min-w-0 items-center gap-2 text-metadata-ui text-muted-foreground">
-                <span className="min-w-0 flex-1">Coparticipação por sessão</span>
+                <span className="min-w-0 flex-1">Valor que o plano paga à clínica por sessão</span>
                 <span aria-hidden="true">R$</span>
-                <Input id={`${id}-copay`} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="w-28" disabled={!entry}
-                    aria-label={`Coparticipação por sessão de ${label}`} placeholder={entry || coveragePending ? 'A confirmar' : 'Não atende'} value={entry?.copayPerSession ?? ''}
-                    onChange={(event) => onChange({ copayPerSession: event.target.value === '' ? null : Number(event.target.value) })} />
-            </label>
-            <label className="flex min-w-0 items-center gap-2 text-metadata-ui text-muted-foreground">
-                <span className="min-w-0 flex-1">Valor previsto do convênio por sessão</span>
-                <span aria-hidden="true">R$</span>
-                <Input id={`${id}-clinic`} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="w-28" disabled={!entry}
-                    aria-label={`Valor previsto por sessão a receber de ${label}`} placeholder={entry || coveragePending ? 'A confirmar' : 'Não atende'} value={entry?.clinicSessionPrice ?? ''}
-                    onChange={(event) => onChange({ copayPerSession: entry?.copayPerSession ?? null, clinicSessionPrice: event.target.value === '' ? null : Number(event.target.value) })} />
+                <Input id={id} type="number" min={0} max={SERVICE_LIMITS.price} step="0.01" inputMode="decimal" className="w-28" disabled={!entry}
+                    aria-label={`Valor que ${label} paga à clínica por sessão`} placeholder={entry || coveragePending ? 'A confirmar' : 'Não atende'} value={entry?.clinicSessionPrice ?? ''}
+                    onChange={(event) => onChange({ clinicSessionPrice: event.target.value === '' ? null : Number(event.target.value) })} />
             </label>
         </li>
     );
@@ -216,17 +209,14 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     const setService = (id: string, patch: Partial<Settings['services'][number]>) =>
         update({ services: settings.services.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
     /** A plan on a service: null takes the plan off the service. */
-    const setPlanPrice = (serviceId: string, planId: string, next: { copayPerSession: number | null; clinicSessionPrice?: number | null } | null) => setSettings((current) => ({
+    const setPlanPrice = (serviceId: string, planId: string, next: { clinicSessionPrice: number | null } | null) => setSettings((current) => ({
         ...current,
         services: current.services.map((item) => {
             if (item.id !== serviceId) return item;
             const others = (item.planPrices ?? []).filter((entry) => entry.planId !== planId);
             if (!next) return { ...item, planPrices: others };
             // Keep the plans in the order of the list.
-            const previous = (item.planPrices ?? []).find((entry) => entry.planId === planId);
-            const clinicSessionPrice = Object.prototype.hasOwnProperty.call(next, 'clinicSessionPrice')
-                ? next.clinicSessionPrice ?? null : previous?.clinicSessionPrice ?? null;
-            const all = [...others, { planId, copayPerSession: next.copayPerSession, clinicSessionPrice }];
+            const all = [...others, { planId, clinicSessionPrice: next.clinicSessionPrice }];
             return { ...item, planPrices: current.healthPlans.map((plan) => all.find((entry) => entry.planId === plan.id)).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry)) };
         }),
     }));
@@ -461,7 +451,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                                             onChange={(next) => setPlanPrice(service.id, plan.id, next)} />
                                                     ))}
                                                 </ul>
-                                                <p className="text-metadata-ui text-muted-foreground">Marque os planos que cobrem este serviço. Cadastre separadamente a coparticipação do paciente e o valor recebido do convênio por sessão.</p>
+                                                <p className="text-metadata-ui text-muted-foreground">Marque os planos que cobrem este serviço e cadastre o valor que a clínica recebe por sessão. O botão de coparticipação no cadastro do plano decide se esse mesmo valor será cobrado do paciente via Pix.</p>
                                             </>
                                         )}
                                     </div>
@@ -482,7 +472,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                 </div>
 
                 <div hidden={area !== 'plans'}>
-                    <Block id="scheduling-plans" icon={ShieldCheck} title="Planos de saúde" description="Cadastre os serviços cobertos, a coparticipação do paciente e o valor previsto do convênio para a clínica, cada um por sessão.">
+                    <Block id="scheduling-plans" icon={ShieldCheck} title="Planos de saúde" description="Cadastre o valor por sessão que a clínica efetivamente recebe do convênio. A coparticipação, quando ativada, cobra esse mesmo valor do paciente via Pix.">
                         {existingPlans.length > 0 && (
                             <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3" role="status">
                                 <p className="ds-type-body text-foreground">Convênios encontrados nos cadastros dos profissionais: {existingPlans.join(', ')}.</p>
@@ -512,14 +502,14 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                         </div>
                                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3">
                                             <div className="max-w-2xl space-y-1">
-                                                <Label htmlFor={`plan-${plan.id}-copay-pix`} className="ds-type-body font-medium text-foreground">Incluir coparticipação no Pix do paciente</Label>
-                                                <p className="text-metadata-ui text-muted-foreground">Quando ativada, soma a coparticipação por sessão dos serviços realizados e ainda não pagos. Desativada, a clínica não inclui esse valor no Pix do paciente.</p>
+                                                <Label htmlFor={`plan-${plan.id}-copay-pix`} className="ds-type-body font-medium text-foreground">Cobrar do paciente via Pix o valor por sessão do plano</Label>
+                                                <p className="text-metadata-ui text-muted-foreground">Quando ativada, cada consulta realizada e ainda não paga acrescenta ao Pix o mesmo valor por sessão cadastrado para o serviço e plano. Desativada, esse valor não é cobrado do paciente.</p>
                                             </div>
                                             <Switch id={`plan-${plan.id}-copay-pix`} checked={plan.copayInPix === true} onCheckedChange={(value) => setPlan(plan.id, { copayInPix: value })} />
                                         </div>
                                         <details>
                                             <summary className="cursor-pointer ds-type-label font-medium text-foreground">
-                                                Serviços, coparticipação e recebimento do convênio <span className="font-normal text-muted-foreground">· {plan.coveragePending ? 'cobertura a revisar' : covered === 0 ? 'nenhum serviço marcado' : covered === 1 ? '1 serviço' : `${covered} serviços`}</span>
+                                                Serviços e valor pago pelo plano <span className="font-normal text-muted-foreground">· {plan.coveragePending ? 'cobertura a revisar' : covered === 0 ? 'nenhum serviço marcado' : covered === 1 ? '1 serviço' : `${covered} serviços`}</span>
                                             </summary>
                                             {settings.services.length === 0
                                                 ? <p className="pt-2 text-metadata-ui text-muted-foreground">Cadastre os serviços primeiro.</p>
@@ -541,7 +531,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                             onClick={() => update({ healthPlans: [...settings.healthPlans, { id: newId('pl'), name: '', copayInPix: false }] })}>
                             <Plus className="h-4 w-4" /> Adicionar plano
                         </Button>
-                        <p className="text-metadata-ui text-muted-foreground">O valor particular de cada serviço fica em Serviços. O Pix da clínica inclui a coparticipação apenas quando a opção do plano estiver ativada. A tarifa prevista do convênio não entra no Pix do paciente e o cadastro não confirma o recebimento bancário.</p>
+                        <p className="text-metadata-ui text-muted-foreground">O valor particular de cada serviço fica em Serviços. Com a coparticipação ativada, o Pix do paciente cobra o valor por sessão cadastrado no plano. O controle não confirma pagamentos no banco.</p>
                     </Block>
                 </div>
 

@@ -6,7 +6,7 @@ DO $$ BEGIN
  END IF;
 END $$;
 SET ROLE service_role;
-SELECT public.record_appointment_price_snapshot('00000000-0000-0000-0000-000000000001','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',NULL,'s1','plan','p1','Plano A',9000,'cccccccc-cccc-cccc-cccc-cccccccccccc','{"version":1}'::jsonb);
+SELECT public.record_appointment_price_snapshot('00000000-0000-0000-0000-000000000001','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',NULL,'s1','plan','p1','Plano A',9000,9000,'cccccccc-cccc-cccc-cccc-cccccccccccc','{"version":1}'::jsonb);
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.list_billing_review('00000000-0000-0000-0000-000000000001',NULL,NULL,51)) <> 2 THEN RAISE EXCEPTION 'unexpected row count'; END IF;
  IF EXISTS (SELECT 1 FROM public.list_billing_review('00000000-0000-0000-0000-000000000001',NULL,NULL,51) WHERE patient_name <> 'Paciente A') THEN RAISE EXCEPTION 'tenant leak'; END IF;

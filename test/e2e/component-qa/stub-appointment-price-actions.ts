@@ -4,7 +4,7 @@ export async function getAppointmentPrice() {
     const saved = sessionStorage.getItem(key);
     const parsed = saved ? JSON.parse(saved) : null;
     return { success: true as const, value: { serviceId: 'consult', patientId: 'fixture-patient', saved: parsed, latestRevision: parsed?.revision ?? null, needsReview: false, options: [
-        { key: 'particular', label: 'Particular', amountCents: 15000, clinicSessionPriceCents: null }, { key: 'plan:a', label: 'Plano A', amountCents: 9000, clinicSessionPriceCents: 7000 },
+        { key: 'particular', label: 'Particular', amountCents: 15000, clinicSessionPriceCents: null }, { key: 'plan:a', label: 'Plano A', amountCents: 9000, clinicSessionPriceCents: 9000 },
     ] } };
 }
 export async function recordAppointmentPrice(_id: string, keyValue: string, amountCents: number, clinicSessionPriceCents: number | null, revision: number | null, _serviceId: string, _patientId: string) {

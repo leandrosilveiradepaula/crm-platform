@@ -4,7 +4,7 @@ import { sanitizeSchedulingSettings } from '../src/config/scheduling';
 
 const settings = sanitizeSchedulingSettings({
     healthPlans: [{ id: 'a', name: 'Plano A', copayInPix: true }, { id: 'pending', name: 'Pendente', coveragePending: true }],
-    services: [{ id: 'consult', name: 'Consulta', price: 150, planPrices: [{ planId: 'a', price: 90, clinicSessionPrice: 65 }, { planId: 'pending', price: 80 }] }],
+    services: [{ id: 'consult', name: 'Consulta', price: 150, planPrices: [{ planId: 'a', clinicSessionPrice: 65 }, { planId: 'pending', price: 80 }] }],
 });
 const service = settings.services[0];
 const price = makeSessionPriceSnapshot(service, { kind: 'plan', planId: 'a' }, settings.healthPlans);
@@ -21,7 +21,7 @@ describe('price of an individual consultation', () => {
         expect(makeSessionPriceSnapshot(service, { kind: 'particular' }, settings.healthPlans)).toEqual({
             ok: true, snapshot: { serviceId: 'consult', coverage: { kind: 'particular' }, amountCents: 15000, clinicSessionPriceCents: null },
         });
-        expect(price.snapshot).toEqual({ serviceId: 'consult', coverage: { kind: 'plan', planId: 'a' }, amountCents: 9000, clinicSessionPriceCents: 6500 });
+        expect(price.snapshot).toEqual({ serviceId: 'consult', coverage: { kind: 'plan', planId: 'a' }, amountCents: 6500, clinicSessionPriceCents: 6500 });
         const newSettings = sanitizeSchedulingSettings({ ...settings, services: [{ ...service, price: 200, planPrices: [{ planId: 'a', price: 130 }] }] });
         expect(price.snapshot.amountCents).toBe(9000);
         expect(makeSessionPriceSnapshot(newSettings.services[0], { kind: 'plan', planId: 'a' }, newSettings.healthPlans)).toMatchObject({ snapshot: { amountCents: 13000 } });
@@ -48,8 +48,8 @@ describe('monthly balance preparation', () => {
             row('manual-before-activation', { startsAtMs: 99 }), row('after-cutoff', { startsAtMs: 500 }),
             row('simulated', { source: 'simulated' }),
         ] });
-        expect(actual).toEqual({ status: 'ready', totalCents: 18000, items: [
-            { appointmentId: 'older', amountCents: 9000 }, { appointmentId: 'newer', amountCents: 9000 },
+        expect(actual).toEqual({ status: 'ready', totalCents: 13000, items: [
+            { appointmentId: 'older', amountCents: 6500 }, { appointmentId: 'newer', amountCents: 6500 },
         ] });
     });
 
