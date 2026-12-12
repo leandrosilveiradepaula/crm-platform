@@ -60,7 +60,7 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
         expect(legacyAgentKnowledge(agent, settings).insurance).toEqual(['Plano Antigo']);
         const instructions = buildServiceAgentInstructions(merged, 'Clínica');
         expect(instructions).toContain('Convênios aceitos: Plano A, Plano B, Plano Antigo.');
-        expect(instructions).toContain('Se o plano dela não aparece no serviço, não diga valor nem se cobre');
+        expect(instructions).toContain('Se o plano não aparece no serviço, não diga valor nem se cobre');
     });
 
     it('edits plans only in Configurações → Agenda and keeps the old assistant list from coming back', () => {

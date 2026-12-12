@@ -23,7 +23,7 @@ describe('price of an individual consultation', () => {
         });
         expect(price.snapshot).toEqual({ serviceId: 'consult', coverage: { kind: 'plan', planId: 'a' }, amountCents: 6500, clinicSessionPriceCents: 6500 });
         const newSettings = sanitizeSchedulingSettings({ ...settings, services: [{ ...service, price: 200, planPrices: [{ planId: 'a', price: 130 }] }] });
-        expect(price.snapshot.amountCents).toBe(9000);
+        expect(price.snapshot.amountCents).toBe(6500);
         expect(makeSessionPriceSnapshot(newSettings.services[0], { kind: 'plan', planId: 'a' }, newSettings.healthPlans)).toMatchObject({ snapshot: { amountCents: 13000 } });
     });
 
