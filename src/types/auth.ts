@@ -23,6 +23,7 @@ export type Permission =
     | 'settings:manage_organization'
     | 'integrations:manage'
     | 'audit:view'
+    | 'billing:view'
     | 'goals:manage';
 
 export interface AuthContextType {

@@ -12,6 +12,7 @@ import {
 } from '@/config/agenda';
 import { DEFAULT_SCHEDULING_SETTINGS, type SchedulingSettings } from '@/config/scheduling';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
+import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 
 const monthHref = (month: string) => `/agenda?mes=${month}`;
 const dayHref = (date: string, view: 'day' | 'week' = 'day') => `/agenda?semana=${date}${view === 'week' ? '&ver=semana' : `&dia=${date}`}`;
@@ -74,6 +75,7 @@ export function AgendaMonthView({ month }: { month: AgendaMonth }) {
         <>
             <PageHeader title="Agenda" description={`${agendaMonthLabel(month.month)} · ${allBooked === 1 ? '1 horário marcado' : `${allBooked} horários marcados`}`}>
                 <div className="flex flex-wrap items-center gap-2">
+                    <BillingReviewLink />
                     <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>
                     <nav aria-label="Meses" className="flex items-center gap-1">
                         <Button asChild variant="outline" size="icon-sm"><Link href={monthHref(shiftAgendaMonth(month.month, -1))} aria-label="Mês anterior"><ChevronLeft className="h-4 w-4" /></Link></Button>

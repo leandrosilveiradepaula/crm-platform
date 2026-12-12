@@ -1,0 +1,34 @@
+import Link from 'next/link';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button } from '@/components/ui/button';
+import { formatPrice } from '@/config/scheduling';
+import type { BillingReviewPage } from '@/services/BillingReviewService';
+
+export function BillingReviewContent({ page }: { page: BillingReviewPage | null }) {
+    const next = page?.next ? `/financeiro/revisao?${new URLSearchParams({ antes: page.next.before, consulta: page.next.id })}` : null;
+    const date = page ? new Intl.DateTimeFormat('pt-BR', { timeZone: page.timeZone, dateStyle: 'short', timeStyle: 'short' }) : null;
+    return <div className="flex-1 space-y-4 pb-10">
+        <PageHeader title="Revisão financeira" description="Consultas realizadas na agenda do CRM e seus valores registrados.">
+            <Button asChild variant="outline" size="sm"><Link href="/agenda">Voltar à agenda</Link></Button>
+        </PageHeader>
+        <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
+            Confira cada pagamento com o banco. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.
+        </p>
+        {!page ? <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">Não foi possível carregar a revisão financeira ou seu perfil não tem acesso.</p>
+            : !page.items.length ? <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma consulta realizada encontrada nesta página.</p>
+                : <ul aria-label="Consultas para revisão financeira" className="space-y-3">
+                    {page.items.map((item) => <li key={item.appointmentId} className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                            <p className="ds-type-body font-semibold text-foreground">{item.leadId ? <Link className="focus-ring rounded-[var(--radius-control)] text-primary hover:underline" href={`/leads?lead=${encodeURIComponent(item.leadId)}`}>{item.patientName}</Link> : item.patientName}</p>
+                            <time className="ds-type-label text-muted-foreground" dateTime={item.startsAt}>{date!.format(new Date(item.startsAt))}</time>
+                        </div>
+                        <p className="mt-1 ds-type-label text-muted-foreground">{item.serviceName} · {item.professionalName}</p>
+                        <dl className="mt-3 grid gap-2 ds-type-label sm:grid-cols-2">
+                            <div><dt className="text-muted-foreground">Valor da consulta</dt><dd className="font-medium text-foreground">{item.priceMismatch ? 'Paciente ou serviço mudou; revisar valor' : item.price ? `${formatPrice(item.price.amountCents / 100)} · ${item.price.coverageLabel}` : 'Valor não registrado'}</dd></div>
+                            <div><dt className="text-muted-foreground">Pagamento</dt><dd className="font-medium text-foreground">{item.paymentStatus === 'paid' ? 'Pagamento anterior registrado; conferir' : item.paymentStatus === 'pending' ? 'Pagamento anterior pendente; conferir' : 'Pagamento não verificado'}</dd></div>
+                        </dl>
+                    </li>)}
+                </ul>}
+        {next && <Button asChild variant="outline"><Link href={next}>Mais consultas</Link></Button>}
+    </div>;
+}

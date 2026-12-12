@@ -101,3 +101,11 @@ As "Perguntas frequentes" do assistente viraram **Respostas prontas** (Configura
 - Painel da TV: link próprio sem login (`/tv/<token>`), feito em /painel → "Link da TV"; só o hash do token fica em `app_settings.owner_tv_link`.
 - Avisos "falta preencher" em Configurações → Agenda e prontidão do Agente de IA exigem descrição dos serviços e endereço das unidades.
 - Migration `20261221000000_platform_rls_initplan.sql`: políticas antigas com `(select auth.…())` e `is_manager`/`is_admin_or_manager` só para o servidor.
+
+## 12/12/2026 — fila de revisão financeira Pix (Codex)
+
+Na branch local `codex/cobranca-pix`, implementação adicional: permissão somente de leitura `billing:view` (administrador e gerente); rota Agenda → Revisão financeira para consultas realizadas pela agenda interna do CRM; consulta SQL privada com escopo da organização e paginação estável; valores e status existentes sem transformar ausência de confirmação em dívida. Valores não aplicáveis após mudança de paciente/serviço são omitidos e sinalizados. Nenhuma baixa, comprovante, cobrança, mensagem ou integração bancária foi adicionada à fila.
+
+Verificações: 1.081 testes Vitest, TypeScript, ESLint focalizado, build local com placeholders e QA de componente em navegador passaram. A função SQL foi validada em PostgreSQL descartável com fixtures sintéticas; não houve validação autenticada com banco real, replay completo de migrations, deploy ou aplicação da migration hospedada. A tela ainda não filtra pelo marco de início da cobrança automática, que depende da transição futura da agenda; portanto não deve ser usada para gerar cobranças.
+
+Pendências: definir os perfis financeiros autorizados a confirmar recebimentos; a ação preexistente de pagamento antecipado usa `leads:edit` e não foi alterada. Definir o marco e corte da cobrança automática, então implementar saldo idempotente, baixa auditada e integração Pix/WhatsApp somente após verificar provedor e acesso. Plano e execução atualizados em `docs/codex/CURRENT_TASK.md`, `_bmad-output/roteiro-execucao-cobranca-pix.md` e `docs/verticals/BILLING_REVIEW.md`.

@@ -38,3 +38,20 @@ Status: implemented on `claude/project-thread-40sws4`, separate PR, human merge 
 - [ ] Human review of the PR and rendered screens in both presets.
 
 Not in scope: clinical/segment specializations, new integrations, fixing inherited simulated stock check (recorded as pending).
+
+# P2 — Cobrança mensal Pix da clínica (em desenvolvimento)
+
+Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consultas realizadas, usando o valor particular ou o preço específico do plano; consultas anteriores ao marco futuro de adoção da agenda CRM serão cobradas manualmente. O vencimento individual varia por paciente e é dia 5 por padrão. Pagamento por Pix é realizado pelo paciente; financeiro deve comparar com o banco antes de confirmar. Bradesco é a primeira integração a investigar. Nenhuma API de banco, WhatsApp ou chave Pix foi validada para produção.
+
+## Estado no candidato local
+
+- [x] Guardar o valor registrado para a consulta sem substituir histórico por uma tabela atualizada.
+- [x] Configurar preferência do dia de vencimento por paciente, com padrão 5.
+- [x] Implementar cálculo puro que encaminha dados ausentes ou ambíguos para revisão, sem gerar cobrança.
+- [x] Criar fila somente de leitura de consultas realizadas da agenda CRM, valores conhecidos e estado de pagamento existente. O endpoint usa a organização autenticada, paginação estável e função SQL sem acesso direto do navegador. Administrador e gerente podem consultar; vendedor e terapeuta não.
+- [x] Testar função SQL em PostgreSQL descartável; validar TypeScript, lint, suíte completa (1081 testes), build local com credenciais fictícias e componente em navegador automatizado.
+- [ ] Definir quais perfis financeiros poderão confirmar baixa. A ação nova de baixa permanece ausente; a confirmação antiga de pagamentos antecipados ainda usa `leads:edit` e não faz parte da fila.
+- [ ] Definir data e hora de início/corte da cobrança automática e concluir a adoção da agenda CRM; os atendimentos antigos continuam manuais.
+- [ ] Implementar geração idempotente de saldo, baixa auditada, Pix/WhatsApp e integração bancária somente depois de verificar provedor, regras, dados e permissões.
+
+Não conectar a testes ou validação da interface aos dados financeiros reais. Migrations não aplicadas ao banco hospedado; build e QA locais usam placeholders e dados sintéticos. Continuar em `codex/cobranca-pix`, sem push, merge ou deploy automáticos.

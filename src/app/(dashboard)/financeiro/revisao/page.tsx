@@ -1,0 +1,12 @@
+import { BillingReviewContent } from '@/components/financeiro/BillingReviewContent';
+import { getBillingReview } from './actions';
+
+export const metadata = { title: 'Revisão financeira' };
+type Search = { antes?: string | string[]; consulta?: string | string[] };
+const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : null;
+
+export default async function BillingReviewPage({ searchParams }: { searchParams: Promise<Search> }) {
+    const params = await searchParams;
+    const page = await getBillingReview(one(params.antes), one(params.consulta)).catch(() => null);
+    return <BillingReviewContent page={page} />;
+}

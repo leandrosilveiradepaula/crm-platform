@@ -11,6 +11,7 @@ import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, remove
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
+import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -93,7 +94,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     if (settings.provider === 'none') {
         return (
             <>
-                <PageHeader title="Agenda" description="Horários da clínica por semana e por profissional." />
+                <PageHeader title="Agenda" description="Horários da clínica por semana e por profissional."><BillingReviewLink /></PageHeader>
                 <section className="flex flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
                     <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><CalendarDays aria-hidden="true" className="h-6 w-6" /></span>
                     <h2 className="ds-type-section-title font-semibold text-foreground">A agenda ainda não está ligada</h2>
@@ -108,6 +109,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
         <>
             <PageHeader title="Agenda" description={`${label} · ${booked === 1 ? '1 horário marcado' : `${booked} horários marcados`}`}>
                 <div className="flex flex-wrap items-center gap-2">
+                    <BillingReviewLink />
                     <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>
                     {navigation}
                 </div>

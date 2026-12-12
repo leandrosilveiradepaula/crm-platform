@@ -14,13 +14,13 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'clients:view_all',
     'settings:manage_users', 'settings:configure_pipeline',
     'settings:manage_organization', 'integrations:manage', 'audit:view',
-    'goals:manage',
+    'goals:manage', 'billing:view',
   ],
   manager: [
     'leads:view_all', 'leads:create', 'leads:edit', 'leads:delete',
     'deals:view_all', 'deals:create', 'deals:edit', 'deals:delete',
     'deals:change_owner', 'clients:view_all',
-    'settings:configure_pipeline', 'goals:manage',
+    'settings:configure_pipeline', 'goals:manage', 'billing:view',
   ],
   vendedor: [
     'leads:create', 'leads:edit',

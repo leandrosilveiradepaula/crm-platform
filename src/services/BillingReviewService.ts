@@ -1,0 +1,66 @@
+import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+export type BillingReviewCursor = { before: string; id: string };
+export type BillingReviewRow = {
+    appointmentId: string; startsAt: string; leadId: string | null; patientName: string;
+    serviceName: string; professionalName: string; paymentStatus: 'pending' | 'paid' | null;
+    price: { amountCents: number; coverageLabel: string } | null; priceMismatch: boolean;
+};
+export type BillingReviewPage = { items: BillingReviewRow[]; next: BillingReviewCursor | null; timeZone: string };
+type RawRow = {
+    appointment_id: unknown; starts_at: unknown; lead_id: unknown; patient_name: unknown;
+    service_name: unknown; professional_name: unknown; payment_status: unknown; price_revision: unknown;
+    amount_cents: unknown; coverage_kind: unknown; plan_name: unknown; price_mismatch: unknown;
+};
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Preserve the timestamp string, including microseconds, for exact cursor pagination.
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
+const validId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
+const validTime = (value: unknown): value is string => typeof value === 'string' && ISO.test(value) && Number.isFinite(Date.parse(value));
+
+export function parseBillingReviewCursor(before: unknown, id: unknown): BillingReviewCursor | null {
+    if ((before === null || before === undefined) && (id === null || id === undefined)) return null;
+    if (!validTime(before) || !validId(id)) throw new Error('INVALID_BILLING_REVIEW_PAGE');
+    return { before, id };
+}
+
+/** Read-only, tenant-scoped data. The caller must enforce billing:view. */
+export class BillingReviewService {
+    static async page(organizationId: string, cursor: BillingReviewCursor | null): Promise<BillingReviewPage> {
+        const db = createAdminClient();
+        const [rowsResult, settingsResult] = await Promise.all([
+            db.rpc('list_billing_review', { p_organization_id: organizationId, p_before_at: cursor?.before ?? null, p_before_id: cursor?.id ?? null, p_limit: 51 }),
+            db.from('app_settings').select('value').eq('organization_id', organizationId).eq('key', SCHEDULING_SETTINGS_KEY).maybeSingle(),
+        ]);
+        if (rowsResult.error || !Array.isArray(rowsResult.data) || rowsResult.data.length > 51 || settingsResult.error) throw new Error('BILLING_REVIEW_UNAVAILABLE');
+        const rows = rowsResult.data as RawRow[];
+        const items = rows.slice(0, 50).map((row): BillingReviewRow => {
+            if (!validId(row.appointment_id) || !validTime(row.starts_at) || (row.lead_id !== null && !validId(row.lead_id))
+                || typeof row.patient_name !== 'string' || typeof row.service_name !== 'string' || typeof row.professional_name !== 'string'
+                || ![null, 'pending', 'paid'].includes(row.payment_status as string | null) || typeof row.price_mismatch !== 'boolean') {
+                throw new Error('BILLING_REVIEW_INVALID_DATA');
+            }
+            let price: BillingReviewRow['price'] = null;
+            if (row.price_revision !== null) {
+                if (row.price_mismatch || !Number.isSafeInteger(row.price_revision) || (row.price_revision as number) < 1
+                    || !Number.isSafeInteger(row.amount_cents) || (row.amount_cents as number) < 0 || (row.amount_cents as number) > 10000000
+                    || (row.coverage_kind !== 'particular' && (row.coverage_kind !== 'plan' || typeof row.plan_name !== 'string' || !row.plan_name))) {
+                    throw new Error('BILLING_REVIEW_INVALID_DATA');
+                }
+                price = { amountCents: row.amount_cents as number, coverageLabel: row.coverage_kind === 'particular' ? 'Particular' : row.plan_name as string };
+            } else if (row.amount_cents !== null || row.coverage_kind !== null || row.plan_name !== null) {
+                throw new Error('BILLING_REVIEW_INVALID_DATA');
+            }
+            return {
+                appointmentId: row.appointment_id, startsAt: row.starts_at, leadId: row.lead_id as string | null,
+                patientName: row.patient_name, serviceName: row.service_name, professionalName: row.professional_name,
+                paymentStatus: row.payment_status as BillingReviewRow['paymentStatus'], price, priceMismatch: row.price_mismatch,
+            };
+        });
+        const last = items.at(-1);
+        return { items, next: rows.length > 50 && last ? { before: last.startsAt, id: last.appointmentId } : null,
+            timeZone: sanitizeSchedulingSettings(settingsResult.data?.value).timeZone };
+    }
+}
