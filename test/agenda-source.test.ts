@@ -160,7 +160,7 @@ describe('Psychologist menu', () => {
         expect(careNavigationFor('support', true, false)).toBe(RECEPTION_NAVIGATION);
         const shell = read('src/lib/workspace-shell.ts');
         expect(shell).toContain("roleAllowsPermission(role, 'leads:edit')");
-        expect(shell).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true };');
+        expect(shell).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true, billingOnly: false };');
         expect(read('src/app/(dashboard)/hoje/page.tsx')).toContain("redirect('/minha-agenda')");
     });
 });

@@ -48,7 +48,7 @@ describe('Terapeuta role', () => {
     });
 
     it('gets only "Minha agenda" from the shell and the dashboard sends it back there', () => {
-        expect(read('src/lib/workspace-shell.ts')).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true };');
+        expect(read('src/lib/workspace-shell.ts')).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true, billingOnly: false };');
         const layout = read('src/app/(dashboard)/layout.tsx');
         expect(layout).toContain("headers()).get('X-Crm-Pathname')");
         expect(layout).toContain('redirect(OWN_AGENDA_PATH)');

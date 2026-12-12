@@ -67,10 +67,10 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 <span className="font-medium text-foreground">{formatPrice(item.amountCents / 100)}</span>
             </li>)}
         </ul>
-        {charge.qrCodeDataUrl && <Image src={charge.qrCodeDataUrl} width={256} height={256} unoptimized alt={`QR Code Pix de ${formatPrice(charge.amountCents / 100)} para ${patientName}`} className="my-3 size-64 max-w-full rounded-lg border border-border bg-white p-2" />}
+        {charge.qrCodeDataUrl && <Image src={charge.qrCodeDataUrl} width={256} height={256} unoptimized alt={`QR Code Pix de ${formatPrice(charge.amountCents / 100)} para ${patientName}`} className="my-3 size-64 max-w-full rounded-[var(--radius-control)] border border-border bg-white p-2" />}
         <label htmlFor={`pix-payload-${charge.id}`} className="block ds-type-label font-medium text-foreground">Código Pix copia e cola</label>
         <textarea id={`pix-payload-${charge.id}`} readOnly value={charge.payload} rows={3}
-            className="mt-1 w-full resize-y rounded-[var(--radius-control)] border border-border bg-background p-2 font-mono text-xs text-foreground" />
+            className="mt-1 w-full resize-y rounded-[var(--radius-control)] border border-border bg-background p-2 font-mono ds-type-label text-foreground" />
         <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
                 {copied ? <Check className="mr-1 h-4 w-4" /> : <Copy className="mr-1 h-4 w-4" />}

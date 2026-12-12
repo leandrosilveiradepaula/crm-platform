@@ -50,6 +50,8 @@ const platformProduct = [
     '20261223000000_platform_patient_monthly_due_day.sql',
     '20261224000000_platform_appointment_price_snapshots.sql',
     '20261225000000_platform_billing_review.sql',
+    '20261226000000_platform_monthly_balance_preview.sql',
+    '20261227000000_platform_monthly_pix_charges.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

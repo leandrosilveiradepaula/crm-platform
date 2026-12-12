@@ -89,8 +89,11 @@ export function extractDocxText(buffer: Buffer): string {
 
 async function extractPdfText(buffer: Buffer): Promise<string> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (data: Buffer) => Promise<{ text: string }>;
-    const result = await pdfParse(buffer);
+    const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (data: Uint8Array) => Promise<{ text: string }>;
+    // The legacy pdf-parse PDF.js build can misread a Buffer from a Vitest
+    // worker realm. A plain Uint8Array is accepted by PDF.js and keeps the
+    // same bytes while avoiding cross-realm Buffer checks.
+    const result = await pdfParse(new Uint8Array(buffer));
     return result.text || '';
 }
 
