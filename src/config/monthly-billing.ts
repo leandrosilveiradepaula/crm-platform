@@ -2,7 +2,14 @@ import { servicePriceFor, type HealthPlan, type SchedulingServiceItem } from './
 
 /** The coverage must be explicitly identified; an unknown plan is not particular. */
 export type BillingCoverage = { kind: 'particular' } | { kind: 'plan'; planId: string };
-export type PriceSnapshot = { serviceId: string; coverage: BillingCoverage; amountCents: number };
+export type PriceSnapshot = {
+    serviceId: string;
+    coverage: BillingCoverage;
+    /** Amount the patient owes the clinic; for a plan, this is copay only when enabled. */
+    amountCents: number;
+    /** Insurer's per-session payment to the clinic, kept separate from the patient's Pix. */
+    clinicSessionPriceCents: number | null;
+};
 export type PriceSnapshotResult =
     | { ok: true; snapshot: PriceSnapshot }
     | { ok: false; reason: 'unknown_service' | 'unknown_coverage' | 'unknown_plan' | 'coverage_pending' | 'not_covered' | 'unknown_price' | 'monthly_price' | 'invalid_price' };
@@ -25,12 +32,26 @@ export function makeSessionPriceSnapshot(
     }
     const value = servicePriceFor(service, planId);
     if (value === undefined) return { ok: false, reason: 'not_covered' };
-    if (value === null) return { ok: false, reason: 'unknown_price' };
-    const cents = Math.round(value * 100);
-    if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(cents) || Math.abs(value * 100 - cents) > 1e-7) {
-        return { ok: false, reason: 'invalid_price' };
-    }
-    return { ok: true, snapshot: { serviceId: service.id, coverage: planId ? { kind: 'plan', planId } : { kind: 'particular' }, amountCents: cents } };
+    const planPrice = planId ? (service.planPrices ?? []).find((item) => item.planId === planId) : null;
+    const patientOwesCopay = Boolean(planId && plans.find((item) => item.id === planId)?.copayInPix === true);
+    const patientAmount = planId && !patientOwesCopay ? 0 : value;
+    if (patientAmount === null) return { ok: false, reason: 'unknown_price' };
+    const toCents = (amount: number) => {
+        const cents = Math.round(amount * 100);
+        return Number.isFinite(amount) && amount >= 0 && Number.isSafeInteger(cents) && Math.abs(amount * 100 - cents) <= 1e-7 ? cents : null;
+    };
+    const cents = toCents(patientAmount);
+    const clinicSessionPriceCents = planPrice?.clinicSessionPrice == null ? null : toCents(planPrice.clinicSessionPrice);
+    if (cents === null || (planPrice?.clinicSessionPrice != null && clinicSessionPriceCents === null)) return { ok: false, reason: 'invalid_price' };
+    return {
+        ok: true,
+        snapshot: {
+            serviceId: service.id,
+            coverage: planId ? { kind: 'plan', planId } : { kind: 'particular' },
+            amountCents: cents,
+            clinicSessionPriceCents,
+        },
+    };
 }
 
 export interface MonthlyBillingItem {
@@ -46,7 +67,7 @@ export interface MonthlyBillingItem {
     payment: 'open' | 'paid' | 'unknown';
     /** Confirmed amount already paid; partial-payment allocation is not yet defined. */
     paidCents: number | null;
-    snapshot: (PriceSnapshot & { patientId: string }) | null;
+    snapshot: (Pick<PriceSnapshot, 'serviceId' | 'coverage' | 'amountCents'> & { patientId: string }) | null;
     /** True means a previous Pix for this item may still be paid. */
     previousPixPayable: boolean | null;
 }

@@ -11,7 +11,7 @@ const read = (path: string) => readFileSync(path, 'utf8');
 
 const settings = sanitizeSchedulingSettings({
     healthPlans: [
-        { id: 'pl-a', name: 'Plano A' },
+        { id: 'pl-a', name: 'Plano A', copayInPix: true },
         { id: 'pl-b', name: 'Plano B' },
         { id: 'pl-c', name: 'plano a' },
         { id: 'bad id!', name: 'Inválido' },
@@ -28,9 +28,9 @@ const settings = sanitizeSchedulingSettings({
 
 describe('Planos de saúde e valor por plano em cada serviço', () => {
     it('keeps named, unique plans and only the plans of the list on each service', () => {
-        expect(settings.healthPlans).toEqual([{ id: 'pl-a', name: 'Plano A' }, { id: 'pl-b', name: 'Plano B' }]);
-        expect(settings.services[0].planPrices).toEqual([{ planId: 'pl-a', price: 90 }, { planId: 'pl-b', price: null }]);
-        expect(settings.services[1].planPrices).toEqual([{ planId: 'pl-b', price: null }]);
+        expect(settings.healthPlans).toEqual([{ id: 'pl-a', name: 'Plano A', copayInPix: true }, { id: 'pl-b', name: 'Plano B', copayInPix: false }]);
+        expect(settings.services[0].planPrices).toEqual([{ planId: 'pl-a', copayPerSession: 90, clinicSessionPrice: null }, { planId: 'pl-b', copayPerSession: null, clinicSessionPrice: null }]);
+        expect(settings.services[1].planPrices).toEqual([{ planId: 'pl-b', copayPerSession: null, clinicSessionPrice: null }]);
         expect(settings.services[2].planPrices).toEqual([]);
         expect(sanitizeSchedulingSettings({}).healthPlans).toEqual([]);
     });
@@ -43,20 +43,20 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
         expect(servicePriceFor(triagem, 'pl-a')).toBeUndefined();
         expect(servicePriceLines(psico, settings.healthPlans).map((line) => [line.label, line.value.replace(/\s/g, ' ')])).toEqual([
             ['Particular', 'R$ 150,00 por sessão'],
-            ['Plano A', 'R$ 90,00 por sessão'],
-            ['Plano B', 'valor a confirmar com a equipe'],
+            ['Plano A', 'coparticipação de R$ 90,00 por sessão'],
+            ['Plano B', 'coparticipação não cobrada pela clínica via Pix'],
         ]);
         expect(servicePriceLines(neuro, settings.healthPlans).map((line) => line.label)).toEqual(['Particular', 'Plano B']);
         expect(servicePriceLines(triagem, settings.healthPlans)).toEqual([]);
         expect(serviceFacts(psico, settings.services, settings.healthPlans).replace(/\s/g, ' '))
-            .toBe('50 min; Particular: R$ 150,00 por sessão; Plano A: R$ 90,00 por sessão; Plano B: valor a confirmar com a equipe');
+            .toBe('50 min; Particular: R$ 150,00 por sessão; Plano A: coparticipação de R$ 90,00 por sessão; Plano B: coparticipação não cobrada pela clínica via Pix');
     });
 
     it('tells the assistant the plans and the values by plan; older plan names only in the assistant still count', () => {
         const agent = sanitizeServiceAgentSettings({ insurance: ['plano a', 'Plano Antigo'], pricePolicy: 'inform' });
         const merged = withAgendaKnowledge(agent, settings);
         expect(merged.insurance).toEqual(['Plano A', 'Plano B', 'Plano Antigo']);
-        expect(merged.services.find((service) => service.name === 'Psicoterapia individual')?.details).toContain('Plano A: R$');
+        expect(merged.services.find((service) => service.name === 'Psicoterapia individual')?.details).toContain('Plano A: coparticipação de R$');
         expect(legacyAgentKnowledge(agent, settings).insurance).toEqual(['Plano Antigo']);
         const instructions = buildServiceAgentInstructions(merged, 'Clínica');
         expect(instructions).toContain('Convênios aceitos: Plano A, Plano B, Plano Antigo.');
@@ -145,6 +145,7 @@ describe('Planos de saúde e valor por plano em cada serviço', () => {
     it('keeps imported plan coverage unknown until it is reviewed', () => {
         const imported = sanitizeSchedulingSettings({ healthPlans: [{ id: 'pl-a', name: 'Plano A', coveragePending: true }], services: [{ id: 's1', name: 'Consulta', durationMinutes: 50 }] });
         expect(imported.healthPlans[0].coveragePending).toBe(true);
+        expect(imported.healthPlans[0].copayInPix).toBe(false);
         expect(servicePriceLines(imported.services[0], imported.healthPlans)).toEqual([{ label: 'Plano A', value: 'cobertura e valor a confirmar com a equipe', planId: 'pl-a' }]);
     });
 

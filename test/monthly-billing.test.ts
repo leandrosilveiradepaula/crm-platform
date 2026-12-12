@@ -3,8 +3,8 @@ import { makeSessionPriceSnapshot, prepareMonthlyBalance, type MonthlyBillingIte
 import { sanitizeSchedulingSettings } from '../src/config/scheduling';
 
 const settings = sanitizeSchedulingSettings({
-    healthPlans: [{ id: 'a', name: 'Plano A' }, { id: 'pending', name: 'Pendente', coveragePending: true }],
-    services: [{ id: 'consult', name: 'Consulta', price: 150, planPrices: [{ planId: 'a', price: 90 }, { planId: 'pending', price: 80 }] }],
+    healthPlans: [{ id: 'a', name: 'Plano A', copayInPix: true }, { id: 'pending', name: 'Pendente', coveragePending: true }],
+    services: [{ id: 'consult', name: 'Consulta', price: 150, planPrices: [{ planId: 'a', price: 90, clinicSessionPrice: 65 }, { planId: 'pending', price: 80 }] }],
 });
 const service = settings.services[0];
 const price = makeSessionPriceSnapshot(service, { kind: 'plan', planId: 'a' }, settings.healthPlans);
@@ -19,9 +19,9 @@ const input = { organizationId: 'org', patientId: 'patient', activationAtMs: 100
 describe('price of an individual consultation', () => {
     it('uses the particular price or only the configured service and plan price', () => {
         expect(makeSessionPriceSnapshot(service, { kind: 'particular' }, settings.healthPlans)).toEqual({
-            ok: true, snapshot: { serviceId: 'consult', coverage: { kind: 'particular' }, amountCents: 15000 },
+            ok: true, snapshot: { serviceId: 'consult', coverage: { kind: 'particular' }, amountCents: 15000, clinicSessionPriceCents: null },
         });
-        expect(price.snapshot).toEqual({ serviceId: 'consult', coverage: { kind: 'plan', planId: 'a' }, amountCents: 9000 });
+        expect(price.snapshot).toEqual({ serviceId: 'consult', coverage: { kind: 'plan', planId: 'a' }, amountCents: 9000, clinicSessionPriceCents: 6500 });
         const newSettings = sanitizeSchedulingSettings({ ...settings, services: [{ ...service, price: 200, planPrices: [{ planId: 'a', price: 130 }] }] });
         expect(price.snapshot.amountCents).toBe(9000);
         expect(makeSessionPriceSnapshot(newSettings.services[0], { kind: 'plan', planId: 'a' }, newSettings.healthPlans)).toMatchObject({ snapshot: { amountCents: 13000 } });

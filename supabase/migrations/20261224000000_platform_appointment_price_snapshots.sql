@@ -12,12 +12,17 @@ CREATE TABLE public.appointment_price_snapshots (
     plan_id text,
     plan_name text,
     amount_cents numeric NOT NULL CHECK (amount_cents BETWEEN 0 AND 10000000 AND amount_cents = trunc(amount_cents)),
+    clinic_session_price_cents numeric,
     recorded_by uuid NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT appointment_price_coverage_check CHECK (
         (coverage_kind = 'particular' AND plan_id IS NULL AND plan_name IS NULL)
         OR (coverage_kind = 'plan' AND plan_id IS NOT NULL AND plan_name IS NOT NULL
             AND char_length(plan_id) BETWEEN 1 AND 40 AND char_length(plan_name) BETWEEN 1 AND 80)
+    ),
+    CONSTRAINT appointment_price_clinic_session_price_check CHECK (
+        clinic_session_price_cents IS NULL OR (coverage_kind = 'plan'
+            AND clinic_session_price_cents BETWEEN 0 AND 10000000 AND clinic_session_price_cents = trunc(clinic_session_price_cents))
     ),
     CONSTRAINT appointment_price_appointment_fkey FOREIGN KEY (appointment_id, organization_id)
         REFERENCES public.appointments (id, organization_id) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -37,7 +42,7 @@ GRANT USAGE, SELECT ON SEQUENCE public.appointment_price_snapshots_revision_seq 
 CREATE FUNCTION public.record_appointment_price_snapshot(
     p_organization_id uuid, p_appointment_id uuid, p_lead_id uuid, p_expected_revision bigint,
     p_service_id text, p_coverage_kind text, p_plan_id text, p_plan_name text,
-    p_amount_cents numeric, p_recorded_by uuid, p_expected_settings jsonb
+    p_amount_cents numeric, p_clinic_session_price_cents numeric, p_recorded_by uuid, p_expected_settings jsonb
 ) RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
     a public.appointments%ROWTYPE;
@@ -66,12 +71,30 @@ BEGIN
     END IF;
     INSERT INTO public.appointment_price_snapshots (
         organization_id, appointment_id, lead_id, service_id, service_name,
-        coverage_kind, plan_id, plan_name, amount_cents, recorded_by
+        coverage_kind, plan_id, plan_name, amount_cents, clinic_session_price_cents, recorded_by
     ) VALUES (
         p_organization_id, p_appointment_id, a.lead_id, a.service_id, a.service_name,
-        p_coverage_kind, p_plan_id, p_plan_name, p_amount_cents, p_recorded_by
+        p_coverage_kind, p_plan_id, p_plan_name, p_amount_cents, p_clinic_session_price_cents, p_recorded_by
     ) RETURNING revision INTO new_revision;
     RETURN new_revision;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, numeric, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, numeric, uuid, jsonb) TO service_role;
+
+-- Keep the original RPC shape for a staged rollout. Existing service-role
+-- callers record no insurer amount until they send the separate field.
+CREATE FUNCTION public.record_appointment_price_snapshot(
+    p_organization_id uuid, p_appointment_id uuid, p_lead_id uuid, p_expected_revision bigint,
+    p_service_id text, p_coverage_kind text, p_plan_id text, p_plan_name text,
+    p_amount_cents numeric, p_recorded_by uuid, p_expected_settings jsonb
+) RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+BEGIN
+    RETURN public.record_appointment_price_snapshot(
+        p_organization_id, p_appointment_id, p_lead_id, p_expected_revision,
+        p_service_id, p_coverage_kind, p_plan_id, p_plan_name,
+        p_amount_cents, NULL, p_recorded_by, p_expected_settings
+    );
 END;
 $$;
 REVOKE ALL ON FUNCTION public.record_appointment_price_snapshot(uuid, uuid, uuid, bigint, text, text, text, text, numeric, uuid, jsonb) FROM PUBLIC, anon, authenticated;

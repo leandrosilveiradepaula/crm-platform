@@ -16,11 +16,11 @@ export async function getAppointmentPrice(appointmentId: string): Promise<Result
     }
 }
 
-export async function recordAppointmentPrice(appointmentId: string, key: unknown, amountCents: unknown, expectedRevision: unknown, expectedServiceId: unknown, expectedPatientId: unknown): Promise<Result<null>> {
+export async function recordAppointmentPrice(appointmentId: string, key: unknown, amountCents: unknown, clinicSessionPriceCents: unknown, expectedRevision: unknown, expectedServiceId: unknown, expectedPatientId: unknown): Promise<Result<null>> {
     try {
         const { organizationId, userId } = await requirePermission('leads:edit');
         if (!isId(appointmentId)) return { success: false, error: 'Consulta inválida.' };
-        await AppointmentPriceService.record(organizationId, appointmentId, userId, key, amountCents, expectedRevision, expectedServiceId, expectedPatientId);
+        await AppointmentPriceService.record(organizationId, appointmentId, userId, key, amountCents, clinicSessionPriceCents, expectedRevision, expectedServiceId, expectedPatientId);
         return { success: true, value: null };
     } catch (error) {
         const message = error instanceof Error ? error.message : '';

@@ -228,7 +228,7 @@ export function buildServiceAgentInstructions(
     if (settings.insurance.length) lines.push('', `Convênios aceitos: ${settings.insurance.join(', ')}.`);
     if (settings.teamHours) lines.push('', `Horário da equipe humana: ${settings.teamHours}. Fora dele, avise que a equipe responde no próximo horário.`);
     lines.push('', settings.pricePolicy === 'inform'
-        ? 'Valores: informe apenas os valores descritos nos serviços e nas respostas validadas abaixo. Cada serviço traz o valor particular e o de cada plano de saúde que o cobre: use o do jeito que a pessoa vai pagar. Se o plano dela não aparece no serviço, não diga valor nem se cobre; diga que a equipe confirma.'
+        ? 'Valores: informe apenas os valores descritos nos serviços e nas respostas validadas abaixo. Cada serviço traz o valor particular e, quando a clínica cobra, a coparticipação por plano; use só o valor que a pessoa pagaria à clínica. A tarifa que o convênio paga à clínica é interna e nunca deve ser informada ao paciente. Se o plano não aparece no serviço, não diga valor nem se cobre; diga que a equipe confirma.'
         : 'Valores: não informe valores, mesmo que apareçam nas respostas abaixo; diga que a equipe vai passar essa informação e passe a conversa.');
     const answers = assistantFaq(settings);
     if (answers.length) {

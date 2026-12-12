@@ -152,7 +152,7 @@ BEGIN
             AND a.payment_status IS DISTINCT FROM 'paid'
             AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
             AND (price.revision IS NULL OR price.lead_id IS DISTINCT FROM p_patient_id
-                OR price.service_id IS DISTINCT FROM a.service_id OR price.amount_cents IS NULL OR price.amount_cents < 1)
+                OR price.service_id IS DISTINCT FROM a.service_id OR price.amount_cents IS NULL OR price.amount_cents < 0)
     ) THEN RAISE EXCEPTION 'MONTHLY_BILLING_PRICE_REQUIRES_REVIEW'; END IF;
 
     SELECT COALESCE(array_agg(eligible.id ORDER BY eligible.id), ARRAY[]::uuid[]), COALESCE(sum(eligible.amount_cents), 0)

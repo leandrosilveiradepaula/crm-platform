@@ -47,8 +47,8 @@ const appointmentId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 beforeEach(() => {
     fixture.organizationId = 'org-a'; fixture.authorized = true; fixture.fail = ''; fixture.rpcCalls = [];
     fixture.appointment = { id: appointmentId, lead_id: 'lead-a', service_id: 's1', provider: 'crm', status: 'confirmed', attendance: 'attended' };
-    fixture.scheduling = { healthPlans: [{ id: 'p1', name: 'Plano A' }, { id: 'p2', name: 'Plano B', coveragePending: true }],
-        services: [{ id: 's1', name: 'Consulta', price: 150, planPrices: [{ planId: 'p1', price: 90 }, { planId: 'p2', price: 80 }] }] };
+    fixture.scheduling = { healthPlans: [{ id: 'p1', name: 'Plano A', copayInPix: true }, { id: 'p2', name: 'Plano B', coveragePending: true }],
+        services: [{ id: 's1', name: 'Consulta', price: 150, planPrices: [{ planId: 'p1', price: 90, clinicSessionPrice: 70 }, { planId: 'p2', price: 80 }] }] };
     fixture.latest = null;
 });
 
@@ -56,28 +56,28 @@ describe('explicit appointment price registration', () => {
     it('offers only verified per-session values and saves the selected plan as its exact amount', async () => {
         const view = await getAppointmentPrice(appointmentId);
         expect(view).toEqual({ success: true, value: { serviceId: 's1', patientId: 'lead-a', saved: null, latestRevision: null, needsReview: false, options: [
-            { key: 'particular', label: 'Particular', amountCents: 15000 }, { key: 'plan:p1', label: 'Plano A', amountCents: 9000 },
+            { key: 'particular', label: 'Particular', amountCents: 15000, clinicSessionPriceCents: null }, { key: 'plan:p1', label: 'Plano A', amountCents: 9000, clinicSessionPriceCents: 7000 },
         ] } });
-        expect(await recordAppointmentPrice(appointmentId, 'plan:p1', 9000, null, 's1', 'lead-a')).toEqual({ success: true, value: null });
+        expect(await recordAppointmentPrice(appointmentId, 'plan:p1', 9000, 7000, null, 's1', 'lead-a')).toEqual({ success: true, value: null });
         expect(fixture.rpcCalls).toHaveLength(1);
         expect(fixture.rpcCalls[0]).toMatchObject({ p_organization_id: 'org-a', p_appointment_id: appointmentId, p_lead_id: 'lead-a', p_service_id: 's1',
-            p_coverage_kind: 'plan', p_plan_id: 'p1', p_plan_name: 'Plano A', p_amount_cents: 9000, p_expected_revision: null });
+            p_coverage_kind: 'plan', p_plan_id: 'p1', p_plan_name: 'Plano A', p_amount_cents: 9000, p_clinic_session_price_cents: 7000, p_expected_revision: null });
     });
 
     it('rejects stale versions, changed prices, unknown coverage and invalid values', async () => {
         fixture.latest = { revision: 3, lead_id: 'lead-a', service_id: 's1', coverage_kind: 'particular', plan_name: null, amount_cents: 15000 };
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 's1', 'lead-a')).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 14000, 3, 's1', 'lead-a')).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'plan:p2', 8000, 3, 's1', 'lead-a')).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000.5, 3, 's1', 'lead-a')).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, 0, 's1', 'lead-a')).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, 3, 'other', 'lead-a')).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, 3, 's1', 'other')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, null, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 14000, null, 3, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'plan:p2', 8000, null, 3, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000.5, null, 3, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 0, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 3, 'other', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 3, 's1', 'other')).success).toBe(false);
         expect(fixture.rpcCalls).toHaveLength(0);
         fixture.fail = 'rpc';
-        expect(await recordAppointmentPrice(appointmentId, 'particular', 15000, 3, 's1', 'lead-a')).toMatchObject({ success: false, error: expect.stringContaining('mudou') });
+        expect(await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 3, 's1', 'lead-a')).toMatchObject({ success: false, error: expect.stringContaining('mudou') });
         fixture.fail = 'rpc-settings';
-        expect(await recordAppointmentPrice(appointmentId, 'particular', 15000, 3, 's1', 'lead-a')).toMatchObject({ success: false, error: expect.stringContaining('mudou') });
+        expect(await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 3, 's1', 'lead-a')).toMatchObject({ success: false, error: expect.stringContaining('mudou') });
     });
 
     it('does not display a value from a previous patient or service as if it belonged to the current consultation', async () => {
@@ -94,12 +94,12 @@ describe('explicit appointment price registration', () => {
         for (const change of [{ provider: 'simulated' }, { provider: 'clinica_total' }, { status: 'cancelled' }, { attendance: null }, { lead_id: null }]) {
             const original = fixture.appointment;
             fixture.appointment = { ...fixture.appointment, ...change };
-            expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 's1', 'lead-a')).success).toBe(false);
+            expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, null, 's1', 'lead-a')).success).toBe(false);
             fixture.appointment = original;
         }
         fixture.authorized = false;
         expect((await getAppointmentPrice(appointmentId)).success).toBe(false);
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, null, 's1', 'lead-a')).success).toBe(false);
         expect(fixture.rpcCalls).toHaveLength(0);
     });
 
@@ -111,7 +111,7 @@ describe('explicit appointment price registration', () => {
         fixture.fail = '';
         fixture.scheduling = { services: [{ id: 's1', name: 'Consulta', price: 150, pricePeriod: 'month' }] };
         expect(await getAppointmentPrice(appointmentId)).toMatchObject({ success: true, value: { options: [] } });
-        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, 's1', 'lead-a')).success).toBe(false);
+        expect((await recordAppointmentPrice(appointmentId, 'particular', 15000, null, null, 's1', 'lead-a')).success).toBe(false);
     });
 
     it('exports only the patient in the current organization and fails instead of hiding a read error', async () => {

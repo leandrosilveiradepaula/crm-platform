@@ -43,7 +43,7 @@ export function AppointmentPriceEditor({ appointmentId }: { appointmentId: strin
         setSaving(true);
         setError('');
         try {
-            const result = await recordAppointmentPrice(appointmentId, option.key, option.amountCents, view.latestRevision, view.serviceId, view.patientId);
+            const result = await recordAppointmentPrice(appointmentId, option.key, option.amountCents, option.clinicSessionPriceCents, view.latestRevision, view.serviceId, view.patientId);
             if (!result.success) { setError(result.error); return; }
             refresh();
         } catch {
@@ -60,14 +60,26 @@ export function AppointmentPriceEditor({ appointmentId }: { appointmentId: strin
             {open && <div className="mt-2 space-y-2">
                 {loading && <p role="status">Carregando…</p>}
                 {view && <>
-                    <p>{view.saved ? `Valor registrado: ${formatPrice(view.saved.amountCents / 100)} · ${view.saved.label}` : 'Nenhum valor registrado para esta consulta.'}</p>
+                    <p>
+                        {view.saved ? <>
+                            Paciente paga à clínica: {formatPrice(view.saved.amountCents / 100)} · {view.saved.label}
+                            {view.saved.label !== 'Particular' && <> · {view.saved.clinicSessionPriceCents === null
+                                ? 'tarifa do convênio a cadastrar'
+                                : `valor previsto do convênio: ${formatPrice(view.saved.clinicSessionPriceCents / 100)}`}</>}
+                        </> : 'Nenhum valor registrado para esta consulta.'}
+                    </p>
                     {view.needsReview && <p role="alert" className="text-warning-readable">O paciente ou serviço mudou. Confira e registre o valor novamente.</p>}
                     <p className="text-muted-foreground">Confira se o valor cadastrado corresponde à data da consulta. Registrar o valor não confirma o pagamento.</p>
                     {view.options.length ? <>
                         <label htmlFor={id} className="block text-muted-foreground">Particular ou plano</label>
                         <ThemeSelect id={id} value={selected} disabled={saving} onChange={(event) => setSelected(event.target.value)} className="h-9 w-full">
                             <option value="">Selecione…</option>
-                            {view.options.map((item) => <option key={item.key} value={item.key}>{item.label} · {formatPrice(item.amountCents / 100)}</option>)}
+                            {view.options.map((item) => <option key={item.key} value={item.key}>
+                                {item.label} · paciente: {formatPrice(item.amountCents / 100)}
+                                {item.key.startsWith('plan:') && <> · {item.clinicSessionPriceCents === null
+                                    ? 'tarifa do convênio a cadastrar'
+                                    : `valor previsto do convênio: ${formatPrice(item.clinicSessionPriceCents / 100)}`}</>}
+                            </option>)}
                         </ThemeSelect>
                         <Button type="button" variant="outline" size="sm" disabled={!option || saving} onClick={() => void save()}>
                             {saving ? 'Salvando…' : 'Confirmar valor'}
