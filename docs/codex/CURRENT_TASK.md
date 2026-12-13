@@ -39,13 +39,13 @@ Status: implemented on `claude/project-thread-40sws4`, separate PR, human merge 
 
 Not in scope: clinical/segment specializations, new integrations, fixing inherited simulated stock check (recorded as pending).
 
-# P2 — Cobrança mensal Pix da clínica (em desenvolvimento)
+# P2 — Cobrança mensal Pix da clínica (publicada; automação pendente)
 
-Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consultas realizadas ainda em aberto; consultas anteriores ao marco futuro de adoção da agenda CRM serão cobradas manualmente. O vencimento individual varia por paciente e é dia 5 por padrão. Pagamento por Pix é realizado pelo paciente; financeiro deve comparar com o banco antes de confirmar. Bradesco é a primeira integração a investigar. Nenhuma API de banco, WhatsApp ou chave Pix foi validada para produção.
+Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consultas realizadas ainda em aberto; consultas anteriores ao marco futuro de adoção da agenda CRM serão cobradas manualmente. O vencimento individual varia por paciente e é dia 5 por padrão. Pagamento por Pix é realizado pelo paciente; financeiro deve comparar com o banco antes de confirmar. A emissão manual de Pix estático foi publicada em 13/12/2026. Bradesco, envio pelo WhatsApp e chave Pix real ainda não foram integrados ou validados.
 
 Regra de valores dos convênios (12/12/2026): o Pix do paciente soma o valor particular dos atendimentos particulares e, para atendimentos por convênio, inclui o valor por sessão cadastrado para aquele serviço/plano somente quando a coparticipação do plano está ativada. Esse é o valor efetivamente recebido pela clínica do convênio e o mesmo valor cobrado do paciente via Pix quando a opção está ligada; não há um segundo valor separado de coparticipação. O total do plano é a soma dos valores das consultas realizadas e ainda não pagas. O botão começa desligado em todos os planos, inclusive os já cadastrados. A palavra “PICS” foi interpretada como “Pix” no contexto da mensagem; não foi encontrada uma categoria de serviço PICS no código.
 
-## Estado no candidato local
+## Estado publicado
 
 - [x] Guardar o valor registrado para a consulta sem substituir histórico por uma tabela atualizada.
 - [x] Configurar preferência do dia de vencimento por paciente, com padrão 5.
@@ -58,16 +58,18 @@ Regra de valores dos convênios (12/12/2026): o Pix do paciente soma o valor par
 - [x] Criar a prévia de saldos mensais por paciente, limitada à forma de pagamento `Mensal`, à agenda do CRM e às consultas realizadas depois da data de início. Dia individual de vencimento é exibido, com padrão 5. Sem data de início configurada, o relatório não calcula saldos.
 - [x] Permitir que Financeiro ou Administrador confirme um saldo mensal integral depois da conferência no banco. A operação compara novamente o paciente, a lista completa de consultas e o total; a atualização dos pagamentos é atômica e grava usuário e horário. Gerentes podem consultar, mas não confirmar.
 - [x] Levar dados ausentes, leitura acima do limite, presença indefinida e preço/serviço divergentes para revisão, sem mostrar total confirmável para esses casos.
-- [x] A função SQL da fila de revisão anterior foi validada em PostgreSQL descartável; as verificações anteriores de TypeScript, lint, suíte completa (1082 testes), build local e componente no navegador também são apenas da fila anterior.
-- [x] Validar as migrations de prévia, confirmação e cobrança Pix em PostgreSQL descartável, com replay limpo de 114/114 arquivos, verificador de bootstrap aprovado (67 tabelas e 83 políticas) e permissões das RPCs conferidas: somente `service_role` executa; `anon` e `authenticated` não leem as tabelas financeiras.
+- [x] As verificações do PR passaram para `validate`, PostgreSQL RLS, E2E local autenticado e build do Vercel; o aceite B4 autenticado foi ignorado pelo workflow.
+- [x] Validar as migrations em PostgreSQL descartável, com replay limpo de 114/114 arquivos, verificador de bootstrap aprovado (67 tabelas e 83 políticas) e permissões das RPCs conferidas: somente `service_role` executa; `anon` e `authenticated` não leem as tabelas financeiras.
+- [x] Aplicar 23 migrations ao Supabase de produção. A lista posterior confirmou zero migrations pendentes e zero versões remotas sem arquivo local. A implantação de produção do Vercel ficou `READY` no commit `d0dcfe8`.
+- [x] A implantação incluiu uma migration que mapeia os rótulos antigos de cancelamento `Valor`, `Horário não serve mais` e `Imprevisto ou saúde` para as categorias atuais. Nenhuma cobrança Pix ou baixa de pagamento foi criada durante a implantação.
 - [x] Preparar configuração da chave Pix, nome do favorecido e cidade; gerar payload Pix estático com valor/TxID e QR Code. Emissão registra valor, consultas incluídas, payload e vencimento.
 - [x] Impedir duplicação: uma cobrança Pix aberta por paciente; reenvio reutiliza o mesmo código. Confirmação financeira liquida somente as consultas daquela cobrança, preservando atendimentos feitos depois da emissão para uma cobrança posterior.
 - [x] Cadastrar um valor por serviço/plano: o que a clínica recebe do convênio por sessão. O botão por plano decide se esse mesmo valor também entra no Pix do paciente. Planos existentes recebem coparticipação desligada por padrão.
-- [ ] Confirmar com a clínica o comportamento de vencimentos em meses sem o dia escolhido antes de automatizar envios. No código atual, a data de vencimento manual usa o próximo dia configurado e limita dias inexistentes ao último dia do mês.
+- [x] Definir o comportamento manual em meses curtos: dia escolhido maior que o último dia do mês vence no último dia daquele mês.
 - [ ] Definir a data efetiva de início/corte e concluir a adoção da agenda CRM; o campo de configuração está vazio por padrão e os atendimentos antigos continuam manuais.
 - [ ] Implementar geração automática mensal e envio de mensagens pelo WhatsApp; hoje o financeiro gera o Pix manualmente e encaminha o código ao paciente.
 - [ ] Investigar integração com Bradesco e recepção/leitura assistida de comprovantes pelo WhatsApp. Não há confirmação bancária, upload ou leitura de comprovante implementados.
 - [ ] Definir política e fluxo auditado para pagamentos parciais, estornos e invalidação de Pix estático; hoje só se confirma o valor integral e o Pix aberto não expira automaticamente.
 - [ ] Fazer QA autenticado na interface após a nova emissão Pix e revisar visualmente as telas com a equipe.
 
-Não conectar testes ou validação da interface aos dados financeiros reais. Replay, cenário SQL sintético, TypeScript, ESLint focalizado e build passaram localmente antes desta alteração; Vitest e QA autenticado da interface não foram executados neste passo. A branch `codex/cobranca-pix` está no GitHub na PR #62, ainda draft; não há merge nem deploy da cobrança Pix. Vercel foi confirmado no projeto `crm-platform`; produção segue em `main` no commit `290d58a` (PR #61, deployment READY). As migrations da cobrança Pix não foram aplicadas ao Supabase hospedado. O marco de início continua indefinido e a cobrança automática, Bradesco e WhatsApp não estão ativos.
+Nenhuma cobrança, comprovante ou pagamento de paciente foi usado para validação. O banco real recebeu apenas as migrations, incluindo a normalização documentada acima. A PR #62 foi integrada e publicada; produção está em https://crm-platform-alpha.vercel.app. O marco para incluir consultas novas continua vazio. A geração automática mensal, integração Bradesco, envio por WhatsApp, leitura de comprovantes, pagamentos parciais e estornos seguem pendentes.
