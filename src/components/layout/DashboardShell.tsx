@@ -9,7 +9,7 @@ import type { ShellBrand } from './Sidebar';
 import type { WorkspaceLayout } from '@/config/workspace';
 import { WorkspaceLayoutProvider } from '@/components/providers/WorkspaceLayoutProvider';
 
-export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, receptionMenu = true, professionalOnly = false }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand; receptionMenu?: boolean; professionalOnly?: boolean }) {
+export default function DashboardShell({ children, layout = 'sales', brand = { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, receptionMenu = true, professionalOnly = false, billingOnly = false }: { children: React.ReactNode; layout?: WorkspaceLayout; brand?: ShellBrand; receptionMenu?: boolean; professionalOnly?: boolean; billingOnly?: boolean }) {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const care = layout === 'care';
@@ -62,7 +62,7 @@ export default function DashboardShell({ children, layout = 'sales', brand = { n
     }, [isMobileMenuOpen]);
 
     return (
-        <WorkspaceLayoutProvider layout={layout} receptionMenu={receptionMenu} professionalOnly={professionalOnly}>
+        <WorkspaceLayoutProvider layout={layout} receptionMenu={receptionMenu} professionalOnly={professionalOnly} billingOnly={billingOnly}>
         <div data-slot="crm-dashboard-shell" data-layout={layout}
             className={`flex h-dvh overflow-hidden transition-colors ${care ? 'bg-[var(--ds-care-canvas)]' : 'bg-surface-subtle'}`}>
             {care ? (

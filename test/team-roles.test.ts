@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ROLE_PERMISSIONS, invitationRole, isOwnAgendaOnlyRole, roleAllowsPermission } from '../src/lib/permission-matrix';
+import { ROLE_PERMISSIONS, invitationRole, isBillingOnlyRole, isOwnAgendaOnlyRole, roleAllowsPermission } from '../src/lib/permission-matrix';
 import { teamRoleLabel, teamRoles, teamRoleId, roleNeedsProfessional } from '../src/config/team-roles';
 import { keepsAnAdministrator, normalizeEmail, professionalIdInput, professionalOfUser, relinkProfessional, sanitizeMemberUpdate } from '../src/config/team';
 
@@ -18,17 +18,22 @@ describe('Terapeuta role', () => {
         for (const role of ['admin', 'manager', 'vendedor', 'support']) expect(isOwnAgendaOnlyRole(role)).toBe(false);
         expect(invitationRole('therapist')).toBe('therapist');
         expect(invitationRole('sales')).toBe('vendedor');
+        expect(invitationRole('finance')).toBe('finance');
         expect(invitationRole('owner')).toBeNull();
+        expect(isBillingOnlyRole('finance')).toBe(true);
+        expect(isBillingOnlyRole('manager')).toBe(false);
     });
 
     it('is offered in the clinic layout only, with plain descriptions', () => {
         const care = teamRoles(true).map((role) => role.id);
-        expect(care).toEqual(['admin', 'manager', 'sales', 'therapist', 'support']);
+        expect(care).toEqual(['admin', 'manager', 'finance', 'sales', 'therapist', 'support']);
+        expect(teamRoles(false).map((role) => role.id)).toContain('finance');
         expect(teamRoles(false).map((role) => role.id)).not.toContain('therapist');
         expect(teamRoleLabel('therapist', true)).toBe('Terapeuta');
         expect(teamRoleLabel('vendedor', true)).toBe('Recepção');
         expect(teamRoleLabel('vendedor', false)).toBe('Vendedor');
         expect(teamRoleLabel('support', true)).toBe('Consulta');
+        expect(teamRoleLabel('finance', true)).toBe('Financeiro');
         expect(teamRoleLabel('???', true)).toBe('Sem perfil definido');
         // The old list said "clientes e contratos" in the clinic too.
         expect(teamRoles(true).map((role) => role.description).join(' ')).not.toMatch(/contratos|clientes/);
@@ -36,10 +41,14 @@ describe('Terapeuta role', () => {
         expect(teamRoleId('support')).toBe('support');
         expect(roleNeedsProfessional('therapist')).toBe(true);
         expect(roleNeedsProfessional('sales')).toBe(false);
+        expect(roleNeedsProfessional('finance')).toBe(false);
+        expect(ROLE_PERMISSIONS.finance).toEqual(['billing:view', 'billing:confirm']);
+        expect(roleAllowsPermission('finance', 'leads:edit')).toBe(false);
+        expect(roleAllowsPermission('finance', 'settings:manage_organization')).toBe(false);
     });
 
     it('gets only "Minha agenda" from the shell and the dashboard sends it back there', () => {
-        expect(read('src/lib/workspace-shell.ts')).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true };');
+        expect(read('src/lib/workspace-shell.ts')).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true, billingOnly: false };');
         const layout = read('src/app/(dashboard)/layout.tsx');
         expect(layout).toContain("headers()).get('X-Crm-Pathname')");
         expect(layout).toContain('redirect(OWN_AGENDA_PATH)');

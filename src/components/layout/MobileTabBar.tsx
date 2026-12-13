@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { WORKSPACE_NAVIGATION, activeNavHref, careNavigationFor, type WorkspaceLayout } from '@/config/workspace';
+import { BILLING_NAVIGATION, WORKSPACE_NAVIGATION, activeNavHref, careNavigationFor, type WorkspaceLayout } from '@/config/workspace';
 import { useAuth } from '@/hooks/useAuth';
-import { useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
+import { useBillingOnly, useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
 import { NAV_ICONS } from './nav-icons';
 
 /**
@@ -17,7 +17,8 @@ export function MobileTabBar({ layout, onMenuClick, isMenuOpen, receptionMenu = 
     const pathname = usePathname();
     const { profile } = useAuth();
     const professionalOnly = useProfessionalOnly();
-    const navigation = layout === 'care' ? careNavigationFor(profile?.role, receptionMenu, professionalOnly) : WORKSPACE_NAVIGATION[layout];
+    const billingOnly = useBillingOnly();
+    const navigation = billingOnly ? BILLING_NAVIGATION : layout === 'care' ? careNavigationFor(profile?.role, receptionMenu, professionalOnly) : WORKSPACE_NAVIGATION[layout];
     const activeHref = activeNavHref(navigation, pathname);
     const tabClass = 'focus-ring flex min-h-[3.25rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-control)] ds-type-label transition-colors';
 

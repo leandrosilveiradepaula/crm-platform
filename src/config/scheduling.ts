@@ -73,10 +73,13 @@ export interface SchedulingServiceItem {
      */
     planPrices?: ServicePlanPrice[];
 }
-/** One health plan that covers a service; price null: covered, value not set. */
-export interface ServicePlanPrice { planId: string; price: number | null }
+/** One health plan/service pair; this is the amount the insurer pays the clinic for one session. */
+export interface ServicePlanPrice {
+    planId: string;
+    clinicSessionPrice: number | null;
+}
 /** A health plan (convênio) the clinic accepts: Configurações → Agenda → Planos de saúde. */
-export interface HealthPlan { id: string; name: string; coveragePending?: boolean }
+export interface HealthPlan { id: string; name: string; coveragePending?: boolean; copayInPix?: boolean }
 export const HEALTH_PLAN_LIMITS = { plans: 40 } as const;
 export const SERVICE_DETAILS_MAX = 400;
 export const SERVICE_FORMATS = ['individual', 'group'] as const;
@@ -90,11 +93,11 @@ export const SERVICE_LIMITS = { capacity: 50, staff: 10, price: 100_000 } as con
 /** "R$ 1.800,00" */
 export const formatPrice = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 
-/** Value of a service for a plan (null: particular); undefined: the plan does not cover it. */
+/** Plan's payment to the clinic for a service/session (null: particular); undefined: the plan does not cover it. */
 export function servicePriceFor(service: Pick<SchedulingServiceItem, 'price' | 'planPrices'>, planId: string | null): number | null | undefined {
     if (!planId) return typeof service.price === 'number' ? service.price : null;
     const entry = (service.planPrices ?? []).find((item) => item.planId === planId);
-    return entry ? entry.price : undefined;
+    return entry ? entry.clinicSessionPrice : undefined;
 }
 
 /**
@@ -112,7 +115,13 @@ export function servicePriceLines(service: Pick<SchedulingServiceItem, 'price' |
             if (plan.coveragePending) lines.push({ label: plan.name, value: 'cobertura e valor a confirmar com a equipe', planId: plan.id });
             continue;
         }
-        lines.push({ label: plan.name, value: typeof entry.price === 'number' ? `${formatPrice(entry.price)} ${period}` : 'valor a confirmar com a equipe', planId: plan.id });
+        lines.push({
+            label: plan.name,
+            value: plan.copayInPix === true
+                ? typeof entry.clinicSessionPrice === 'number' ? `Pix do paciente: ${formatPrice(entry.clinicSessionPrice)} por sessão (mesmo valor pago pelo plano)` : 'valor da coparticipação a confirmar com a equipe'
+                : 'Pix do paciente: não cobra o valor pago pelo plano',
+            planId: plan.id,
+        });
     }
     return lines;
 }
@@ -423,7 +432,7 @@ export function sanitizeHealthPlans(value: unknown): HealthPlan[] {
         if (!id || !label || ids.has(id) || names.has(folded) || plans.length >= HEALTH_PLAN_LIMITS.plans) continue;
         ids.add(id);
         names.add(folded);
-        plans.push({ id, name: label, ...(row.coveragePending === true ? { coveragePending: true } : {}) });
+        plans.push({ id, name: label, ...(row.coveragePending === true ? { coveragePending: true } : {}), copayInPix: row.copayInPix === true });
     }
     return plans;
 }
@@ -440,7 +449,12 @@ function sanitizePlanPrices(value: unknown, planIds: ReadonlySet<string>): Servi
         const row = record(item);
         const planId = typeof row.planId === 'string' ? row.planId : '';
         if (!planIds.has(planId) || out.some((entry) => entry.planId === planId)) continue;
-        out.push({ planId, price: priceValue(row.price) });
+        // `price` was the previous service/plan amount. Preserve it as the plan's
+        // per-session payment amount; a copay switch can charge this same value to the patient.
+        const planSessionValue = Object.prototype.hasOwnProperty.call(row, 'clinicSessionPrice')
+            ? row.clinicSessionPrice
+            : Object.prototype.hasOwnProperty.call(row, 'price') ? row.price : row.copayPerSession;
+        out.push({ planId, clinicSessionPrice: priceValue(planSessionValue) });
     }
     return out;
 }

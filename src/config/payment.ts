@@ -8,6 +8,12 @@
 
 export const PAYMENT_SETTINGS_KEY = 'payment_policy';
 
+/** Optional preference only; this does not calculate or create a charge. */
+export const DEFAULT_MONTHLY_DUE_DAY = 5;
+export function isMonthlyDueDay(value: unknown): value is number | null {
+    return value === null || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 31);
+}
+
 export const FIRST_VISIT_PAYMENT_MODES = ['advance', 'on_day', 'free'] as const;
 export type FirstVisitPaymentMode = typeof FIRST_VISIT_PAYMENT_MODES[number];
 export const FIRST_VISIT_PAYMENT_LABELS: Record<FirstVisitPaymentMode, { name: string; hint: string }> = {
@@ -36,19 +42,34 @@ export interface PaymentSettings {
         /** At least this many hours before the appointment, cancelling is free. */
         freeHours: number;
     };
+    /** First local calendar day considered for future monthly billing; setting it does not issue charges. */
+    monthlyBilling: {
+        startsOn: string | null;
+        /** Public Pix details used to prepare a manual, patient-paid Pix request. */
+        pixRecipient: { key: string; name: string; city: string };
+    };
 }
 
-export const PAYMENT_LIMITS = { methods: 10, method: 60, instructions: 600 } as const;
+export const PAYMENT_LIMITS = { methods: 10, method: 60, instructions: 600, pixKey: 77, pixName: 25, pixCity: 15 } as const;
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
     methods: ['Ao final de cada consulta', 'No agendamento', 'Mensal'],
     firstVisit: { mode: 'on_day', holdHours: 24, instructions: '' },
     cancellation: { enabled: true, freeHours: 48 },
+    monthlyBilling: { startsOn: null, pixRecipient: { key: '', name: '', city: '' } },
 }) as PaymentSettings;
 
 const record = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '';
+const pixText = (value: unknown, max: number) => typeof value === 'string'
+    ? Array.from(value.replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, max).join('') : '';
+export function isMonthlyBillingStartDate(value: unknown): value is string | null {
+    if (value === null) return true;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = Date.parse(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+}
 const oneOf = <T extends number | string>(value: unknown, options: readonly T[], fallback: T): T =>
     (options as readonly unknown[]).includes(value) ? value as T : fallback;
 
@@ -56,6 +77,8 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
     const raw = record(value);
     const first = record(raw.firstVisit);
     const cancellation = record(raw.cancellation);
+    const monthlyBilling = record(raw.monthlyBilling);
+    const pixRecipient = record(monthlyBilling.pixRecipient);
     const seen = new Set<string>();
     const methods = Array.isArray(raw.methods)
         ? raw.methods.map((item) => text(item, PAYMENT_LIMITS.method)).filter((item) => {
@@ -76,7 +99,19 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
             enabled: typeof cancellation.enabled === 'boolean' ? cancellation.enabled : DEFAULT_PAYMENT_SETTINGS.cancellation.enabled,
             freeHours: oneOf(cancellation.freeHours, CANCELLATION_FREE_HOURS, DEFAULT_PAYMENT_SETTINGS.cancellation.freeHours),
         },
+        monthlyBilling: {
+            startsOn: isMonthlyBillingStartDate(monthlyBilling.startsOn) ? monthlyBilling.startsOn : null,
+            pixRecipient: {
+                key: pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey),
+                name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),
+                city: pixText(pixRecipient.city, PAYMENT_LIMITS.pixCity),
+            },
+        },
     };
+}
+
+export function isPixRecipientReady(value: PaymentSettings['monthlyBilling']['pixRecipient']): boolean {
+    return Boolean(value.key.trim() && value.name.trim() && value.city.trim());
 }
 
 /** A cancellation made now is charged: the rule is on and the notice is shorter than the free period. */

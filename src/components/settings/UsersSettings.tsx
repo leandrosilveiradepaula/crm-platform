@@ -18,6 +18,7 @@ import { roleNeedsProfessional, teamRoleLabel } from '@/config/team-roles';
 const ROLE_BADGE: Record<string, string> = {
     admin: 'bg-info/15 text-info border-info/20',
     manager: 'bg-primary/15 text-primary border-primary/20',
+    finance: 'bg-warning/15 text-warning-readable border-warning/20',
     sales: 'bg-success/15 text-success-readable border-success/20',
     therapist: 'bg-person-3/15 text-foreground border-person-3/30',
     support: 'bg-warning/15 text-warning-readable border-warning/20',
