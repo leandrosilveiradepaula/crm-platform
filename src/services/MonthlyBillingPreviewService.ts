@@ -125,22 +125,19 @@ function nextDueDate(day: number, timeZone: string, now: number): string {
     return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
 }
 
-/** Latest monthly due date on or before today; also recovers safely after a missed cron run. */
-function latestDueDate(day: number, timeZone: string, now: number): string {
+/** Due date for the current month, available only on or after the patient's due day. */
+function currentDueDate(day: number, timeZone: string, now: number): string | null {
     const parts = new Intl.DateTimeFormat('en-US', {
         timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
     }).formatToParts(new Date(now));
     const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-    let year = value('year');
-    let month = value('month');
+    const year = value('year');
+    const month = value('month');
     const today = value('day');
     const monthEnd = (targetYear: number, targetMonth: number) => new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
     const currentDate = Math.min(day, monthEnd(year, month));
-    if (today >= currentDate) return `${year}-${String(month).padStart(2, '0')}-${String(currentDate).padStart(2, '0')}`;
-    month -= 1;
-    if (month < 1) { month = 12; year -= 1; }
-    const previousDate = Math.min(day, monthEnd(year, month));
-    return `${year}-${String(month).padStart(2, '0')}-${String(previousDate).padStart(2, '0')}`;
+    if (today < currentDate) return null;
+    return `${year}-${String(month).padStart(2, '0')}-${String(currentDate).padStart(2, '0')}`;
 }
 
 function asPositiveCents(value: unknown): number | null {
@@ -434,9 +431,11 @@ export class MonthlyBillingPreviewService {
         if (!preview.complete || !preview.startsOn || !preview.pixRecipientReady) {
             return { chargesCreated: 0, skipped: 1, failed: 0 };
         }
-        const duePatients = preview.patients.filter((patient) => patient.status === 'ready' && !patient.charge
-            && patient.totalCents !== null && patient.items.length > 0)
-            .map((patient) => ({ patient, dueOn: latestDueDate(patient.dueDay, preview.timeZone, now) }));
+        const duePatients = preview.patients.flatMap((patient) => {
+            if (patient.status !== 'ready' || patient.charge || patient.totalCents === null || !patient.items.length) return [];
+            const dueOn = currentDueDate(patient.dueDay, preview.timeZone, now);
+            return dueOn ? [{ patient, dueOn }] : [];
+        });
         if (!duePatients.length) return { chargesCreated: 0, skipped: 0, failed: 0 };
 
         const db = createAdminClient();

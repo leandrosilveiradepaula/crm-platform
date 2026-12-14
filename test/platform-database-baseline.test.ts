@@ -53,6 +53,7 @@ const platformProduct = [
     '20261226000000_platform_monthly_balance_preview.sql',
     '20261227000000_platform_monthly_pix_charges.sql',
     '20261228000000_platform_automatic_monthly_pix.sql',
+    '20261229000000_platform_monthly_pix_due_guard.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

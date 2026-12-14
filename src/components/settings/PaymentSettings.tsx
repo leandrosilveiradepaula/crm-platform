@@ -165,7 +165,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                     <div className="min-w-0">
                         <Label htmlFor="monthly-billing-automatic-pix" className="ds-type-body font-medium text-foreground">Preparar Pix automaticamente no vencimento</Label>
                         <p id="monthly-billing-automatic-pix-help" className="text-metadata-ui text-muted-foreground">
-                            No dia de vencimento de cada paciente, o sistema prepara um Pix com todas as consultas realizadas e ainda em aberto desde a data inicial. Não envia WhatsApp nem dá baixa; a equipe envia o código e confere o crédito no banco. Um Pix já aberto impede a emissão de outro.
+                            A partir do vencimento de cada paciente, o sistema prepara um Pix com todas as consultas realizadas e ainda em aberto desde a data inicial. Não envia WhatsApp nem dá baixa; a equipe envia o código e confere o crédito no banco. Um Pix já aberto impede a emissão de outro.
                         </p>
                     </div>
                     <Switch id="monthly-billing-automatic-pix" aria-describedby="monthly-billing-automatic-pix-help"
