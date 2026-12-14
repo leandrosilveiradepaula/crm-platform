@@ -21,6 +21,9 @@ export default defineConfig({
             { find: /^@\//, replacement: path.join(repository, 'src') + '/' },
         ],
     },
+    // web-push is server-only (Node https); harness pages that reach the
+    // services' import graph never run it, so it is not pre-bundled for the browser.
+    optimizeDeps: { exclude: ['web-push'] },
     server: {
         host: '127.0.0.1',
         port: 4178,
