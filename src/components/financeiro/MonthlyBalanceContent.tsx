@@ -70,6 +70,7 @@ export function MonthlyBalanceContent({ preview }: { preview: MonthlyBillingPrev
     return <div className="flex-1 space-y-4 pb-10">
         <PageHeader title="Saldos mensais" description="Consultas realizadas e ainda não marcadas como pagas, a partir do início definido pela clínica.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
             O sistema pode preparar o Pix no vencimento configurado para cada paciente. O envio pelo WhatsApp continua manual, sem integração com o Bradesco; a equipe financeira deve conferir o crédito integral no banco antes de confirmar o recebimento.
