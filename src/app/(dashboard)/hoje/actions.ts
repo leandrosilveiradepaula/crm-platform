@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import { requirePermission } from '@/lib/server-authorization';
 import { ActivityService } from '@/services/ActivityService';
 import { InboxService } from '@/services/InboxService';
@@ -53,6 +54,8 @@ export interface TodayOverview {
  */
 export async function getTodayOverview(): Promise<TodayOverview> {
     const { userId, organizationId } = await requirePermission('leads:edit');
+    // The reception keeps the screen open: the professionals' phone alerts follow changes (at most every few minutes).
+    queueAgendaAlertCheck(organizationId);
     const now = Date.now();
     const [scheduling, funnelSettings, userName] = await Promise.all([
         SchedulingService.settings(organizationId),

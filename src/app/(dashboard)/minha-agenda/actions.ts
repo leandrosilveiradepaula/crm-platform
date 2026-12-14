@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import { requireSessionContext } from '@/lib/auth-server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { roleAllowsPermission } from '@/lib/permission-matrix';
@@ -56,6 +57,7 @@ async function access() {
 /** The day of one professional. `date` is YYYY-MM-DD (default today); `professionalId` must be one the user may open. */
 export async function getMyAgendaDay(date?: string | null, professionalId?: string | null): Promise<MyAgendaDay> {
     const { organizationId, scheduling, canManageAgenda, allowed } = await access();
+    queueAgendaAlertCheck(organizationId);
     const now = Date.now();
     const today = localToday(now, scheduling.timeZone);
     const day = validDay(date) ?? today;

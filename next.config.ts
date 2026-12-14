@@ -26,6 +26,14 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The service worker of the installable app is always checked for a new version.
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+        ],
+      },
+      {
         // The site chat is embedded by webchat.js on the clinic's own site, in an iframe.
         source: '/chat/:key*',
         headers: [

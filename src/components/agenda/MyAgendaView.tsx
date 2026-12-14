@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Building2, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2, Repeat, Undo2, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
 import {
@@ -77,6 +78,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                         <h1 className="ds-type-page-title font-bold text-foreground">{day.isOwn ? 'Minha agenda' : 'Agenda do profissional'}</h1>
                         <p className="ds-type-body text-muted-foreground">{longDayLabel(day.date)}</p>
                     </div>
+                    {day.isOwn && <AgendaAlertsPanel />}
                     {day.professionals.length > 1 ? (
                         <div className="flex items-center gap-2">
                             <span aria-hidden="true" className={`size-3 shrink-0 rounded-full ${professional ? PERSON_DOT[professional.color - 1] : 'bg-border'}`} />

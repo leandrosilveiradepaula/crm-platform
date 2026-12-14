@@ -1,6 +1,7 @@
 'use server';
 
 import { requirePermission } from '@/lib/server-authorization';
+import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
@@ -34,6 +35,7 @@ export interface AgendaWeek {
  */
 export async function getAgendaWeek(requested?: string | null): Promise<AgendaWeek> {
     const { organizationId } = await requirePermission('leads:edit');
+    queueAgendaAlertCheck(organizationId);
     const now = Date.now();
     const settings = await SchedulingService.settings(organizationId);
     const weekStart = agendaWeekStart(now, settings.timeZone, requested);
