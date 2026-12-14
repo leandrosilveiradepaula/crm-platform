@@ -47,7 +47,7 @@ const platformProduct = [
     '20261220000000_platform_professional_profiles.sql',
     '20261221000000_platform_rls_initplan.sql',
     '20261222000000_platform_whatsapp_evolution.sql',
-    '20261223120000_platform_agenda_blocks.sql',
+    '20261230000000_platform_agenda_blocks.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

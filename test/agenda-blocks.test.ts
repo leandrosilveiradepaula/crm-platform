@@ -115,7 +115,7 @@ describe('closing time: patients already booked', () => {
 
 describe('closing time: wiring', () => {
     it('keeps the table server-only, with RLS on', () => {
-        const sql = read('supabase/migrations/20261223120000_platform_agenda_blocks.sql');
+        const sql = read('supabase/migrations/20261230000000_platform_agenda_blocks.sql');
         expect(sql).toContain('ALTER TABLE public.agenda_blocks ENABLE ROW LEVEL SECURITY');
         expect(sql).toContain('REVOKE ALL ON TABLE public.agenda_blocks FROM authenticated');
         expect(sql).toContain('REVOKE ALL ON TABLE public.agenda_blocks FROM anon');
