@@ -4,7 +4,7 @@ import { normalizePhone } from '@/lib/string-utils';
 import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, leadStageKeyFor, leadStageKind, leadStageLabel, resolveLeadFunnel } from '@/config/lead-funnel';
 import { buildServiceAgentInstructions } from '@/config/service-agent';
 import {
-    WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, isOngoingAgentConversation, cleanOutgoingText, isInsideCustomerWindow,
+    WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, WHATSAPP_LIMITS, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, isOngoingAgentConversation, cleanOutgoingText, isInsideCustomerWindow,
     phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
 } from '@/config/whatsapp';
 import { ChannelConnectionService } from './ChannelConnectionService';
@@ -23,7 +23,7 @@ import { whatsappDigits } from '@/utils/whatsapp';
 import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
 import { SESSION_NOTE_LIMITS, SESSION_NOTE_TEXTS } from '@/config/session-notes';
 import { EvolutionError, EvolutionService, describeEvolutionError, type EvolutionLine } from './EvolutionService';
-import { EVOLUTION_CHANNEL } from '@/config/evolution';
+import { EVOLUTION_CHANNEL, isTestNumberAllowed } from '@/config/evolution';
 
 /** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
 export interface WhatsAppProvider {
@@ -114,6 +114,14 @@ type ConversationRow = {
     unread_count: number | null; is_simulated: boolean; last_inbound_at: string | null; channel: string;
 };
 const CONVERSATION = 'id,lead_id,handled_by,status,external_id,unread_count,is_simulated,last_inbound_at,channel';
+function whatsappNumbersMatch(first: string, second: string): boolean {
+    const canonical = (value: string) => {
+        const digits = whatsappDigits(value) ?? value.replace(/\D/g, '');
+        const mobile = /^(55\d{2})9(\d{8})$/.exec(digits);
+        return mobile ? `${mobile[1]}${mobile[2]}` : digits;
+    };
+    return canonical(first) === canonical(second);
+}
 
 export type InboundResult = {
     conversationId: string; leadCreated: boolean; duplicate: boolean; handledBy: 'agent' | 'human';
@@ -518,6 +526,149 @@ export class WhatsAppService {
             automation: message.kind, ...(!conversation.is_simulated && !inside ? { template: message.template?.name } : {}),
         });
         return { ok: true };
+    }
+
+    /**
+     * Finance explicitly sends an open Pix charge. The official Cloud API is
+     * used only when the patient's reply window is open; otherwise we return
+     * a reviewed wa.me draft instead of sending a non-template message.
+     */
+    static async sendPixCharge(organizationId: string, userId: string, chargeId: string, contactAuthorized: boolean): Promise<
+        | { ok: true; mode: 'crm' }
+        | { ok: true; mode: 'manual'; url: string; notice: string }
+        | { ok: false; message: string }
+    > {
+        if (contactAuthorized !== true) return { ok: false, message: 'Confirme o número e a autorização do contato antes do envio.' };
+        const db = createAdminClient();
+        const { data: chargeData, error: chargeError } = await db.from('monthly_billing_charges')
+            .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids')
+            .eq('organization_id', organizationId).eq('id', chargeId).eq('status', 'open').maybeSingle();
+        if (chargeError || !chargeData) return { ok: false, message: 'Esta cobrança não está aberta. Atualize os saldos mensais.' };
+        const charge = chargeData as {
+            id: unknown; patient_id: unknown; amount_cents: unknown; due_on: unknown;
+            pix_payload: unknown; appointment_ids: unknown; status: unknown;
+        };
+        if (typeof charge.id !== 'string' || charge.id !== chargeId
+            || typeof charge.patient_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(charge.patient_id)
+            || !Number.isSafeInteger(charge.amount_cents) || (charge.amount_cents as number) < 1
+            || typeof charge.due_on !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(charge.due_on)
+            || !Number.isFinite(Date.parse(`${charge.due_on}T00:00:00.000Z`))
+            || typeof charge.pix_payload !== 'string' || charge.pix_payload.length < 40 || charge.pix_payload.length > 3000
+            || !/^[\x20-\x7e]+$/.test(charge.pix_payload)
+            || !Array.isArray(charge.appointment_ids) || charge.appointment_ids.length < 1 || charge.appointment_ids.length > 5000) {
+            return { ok: false, message: 'Os dados desta cobrança estão inconsistentes. Peça a revisão financeira antes de enviar.' };
+        }
+
+        const { data: leadData, error: leadError } = await db.from('leads')
+            .select('id,contact_name,company,phone,mobile_phone')
+            .eq('organization_id', organizationId).eq('id', charge.patient_id).maybeSingle();
+        if (leadError || !leadData) return { ok: false, message: 'Não foi possível localizar o contato desta cobrança.' };
+        const lead = leadData as {
+            id: string; contact_name: string | null; company: string | null; phone: string | null; mobile_phone: string | null;
+        };
+        const name = lead.contact_name?.trim() || lead.company?.trim() || '';
+        const recipient = [lead.mobile_phone, lead.phone]
+            .map(whatsappDigits).find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
+        if (!recipient) {
+            return { ok: false, message: 'O cadastro não tem um telefone válido para o WhatsApp.' };
+        }
+        const amount = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((charge.amount_cents as number) / 100);
+        const due = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
+            .format(new Date(`${charge.due_on}T12:00:00.000Z`));
+        const body = [
+            `Olá, ${firstNameOf(name) || 'tudo bem'}!`,
+            `Segue o Pix referente a ${charge.appointment_ids.length} consulta(s), no valor de ${amount}, com vencimento em ${due}.`,
+            'Pix copia e cola:',
+            charge.pix_payload,
+            'Depois do pagamento, envie o comprovante por esta conversa para a equipe financeira conferir. O CRM não confirma o recebimento automaticamente.',
+        ].join('\n\n');
+        if (body.length > WHATSAPP_LIMITS.text) return { ok: false, message: 'A mensagem desta cobrança excede o limite do WhatsApp.' };
+
+        const manualLink = (phone: string | null, notice: string) => phone && /^\d{10,20}$/.test(phone)
+            ? { ok: true as const, mode: 'manual' as const, url: `https://wa.me/${phone}?text=${encodeURIComponent(body)}`, notice }
+            : null;
+
+        let line: WhatsAppLine | null;
+        try { line = await WhatsAppService.line(organizationId); } catch {
+            return { ok: false, message: 'Não foi possível verificar a conexão do WhatsApp.' };
+        }
+        if (!line) {
+            return manualLink(recipient, 'O WhatsApp do CRM não está conectado. Abra a mensagem preparada, confira o contato e toque em Enviar.')
+                ?? { ok: false, message: 'O contato não tem um telefone válido para o WhatsApp.' };
+        }
+
+        const channel = line.kind === 'evolution' ? EVOLUTION_CHANNEL : 'whatsapp';
+        const { data: conversationRows, error: conversationError } = await db.from('omnichannel_conversations')
+            .select(CONVERSATION).eq('organization_id', organizationId).eq('lead_id', lead.id).eq('channel', channel)
+            .order('last_inbound_at', { ascending: false, nullsFirst: false }).limit(20);
+        if (conversationError || !Array.isArray(conversationRows)) {
+            return { ok: false, message: 'Não foi possível localizar a conversa do contato no WhatsApp.' };
+        }
+
+        const rows = conversationRows as ConversationRow[];
+        let conversation = rows.find((row) => !row.is_simulated && typeof row.external_id === 'string'
+            && /^\d{6,20}$/.test(row.external_id)
+            && whatsappNumbersMatch(row.external_id, recipient)
+            && (line?.kind === 'evolution' || isInsideCustomerWindow(row.last_inbound_at))) ?? null;
+
+        if (!conversation && line.kind === 'evolution' && recipient) {
+            if (!isTestNumberAllowed(recipient, line.evolution.allowed ?? [])) {
+                return { ok: false, message: 'Modo de teste ligado: este número não está na lista autorizada em Configurações → Canais.' };
+            }
+            const existing = await db.from('omnichannel_conversations').select(CONVERSATION)
+                .eq('organization_id', organizationId).eq('channel', channel).eq('external_id', recipient).maybeSingle();
+            if (existing.error) return { ok: false, message: 'Não foi possível conferir se o número já está ligado a uma conversa.' };
+            if (existing.data) {
+                const row = existing.data as ConversationRow;
+                if (row.lead_id !== lead.id || row.is_simulated) {
+                    return { ok: false, message: 'Este número já está ligado a outra conversa. Confira o cadastro antes de enviar.' };
+                }
+                conversation = row;
+            } else {
+                const created = await db.from('omnichannel_conversations').insert([{
+                    organization_id: organizationId, channel, external_id: recipient, lead_id: lead.id,
+                    contact_name: name, contact_phone: normalizePhone(lead.mobile_phone || lead.phone) || recipient,
+                    handled_by: 'human', assigned_to: userId, status: 'active', unread_count: 0, is_simulated: false,
+                    last_message_at: new Date().toISOString(), last_inbound_at: null,
+                }]).select(CONVERSATION).single();
+                if (created.error || !created.data) {
+                    return { ok: false, message: 'Não foi possível abrir a conversa para registrar o envio.' };
+                }
+                conversation = created.data as ConversationRow;
+            }
+        }
+
+        if (!conversation || !conversation.external_id) {
+            return manualLink(recipient, 'A API do WhatsApp não pode iniciar esta mensagem agora. Confira o contato e envie pelo WhatsApp aberto.')
+                ?? { ok: false, message: 'O contato não tem um telefone válido para o WhatsApp.' };
+        }
+        if (line.kind === 'cloud' && !isInsideCustomerWindow(conversation.last_inbound_at)) {
+            return manualLink(recipient || whatsappDigits(conversation.external_id),
+                'A janela de 24 horas da API oficial terminou. A mensagem foi preparada para conferência e envio manual.')
+                ?? { ok: false, message: 'O contato não tem um telefone válido para o WhatsApp.' };
+        }
+
+        const { data: previous, error: previousError } = await db.from('omnichannel_messages').select('id')
+            .eq('organization_id', organizationId).eq('direction', 'outbound')
+            .contains('metadata', { monthly_pix_charge_id: chargeId }).limit(1).maybeSingle();
+        if (previousError) return { ok: false, message: 'Não foi possível conferir se esta cobrança já foi enviada.' };
+        if (previous) return { ok: false, message: 'Esta cobrança já foi enviada pela API. Confira a conversa antes de qualquer novo envio.' };
+
+        let sent: { id: string };
+        try { sent = await WhatsAppService.sendTextOn(line, conversation.external_id, body); } catch (error) {
+            return { ok: false, message: `${describeWhatsAppError(error)} Confira a conversa antes de tentar novamente.` };
+        }
+        try {
+            await WhatsAppService.storeOutbound(organizationId, conversation.id, 'human', userId, body, sent.id, {
+                monthly_pix_charge_id: chargeId, automation: 'monthly_pix_charge',
+                contact_authorization_confirmed_by: userId, contact_authorization_confirmed_at: new Date().toISOString(),
+            });
+            await db.from('omnichannel_conversations').update({ handled_by: 'human', status: 'active', closed_at: null })
+                .eq('id', conversation.id).eq('organization_id', organizationId);
+        } catch {
+            return { ok: false, message: 'O WhatsApp pode ter enviado a mensagem, mas o CRM não conseguiu registrá-la. Confira a conversa antes de tentar novamente.' };
+        }
+        return { ok: true, mode: 'crm' };
     }
 
     static async handToTeam(organizationId: string, conversationId: string, reason: string) {
