@@ -13,7 +13,7 @@ export async function updateUserTheme(theme: 'light' | 'dark') {
     // service-role writes must still target the authenticated profile only.
     let userId: string;
     try {
-        ({ userId } = await requireSessionContext({ allowOwnAgendaOnly: true }));
+        ({ userId } = await requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true }));
     } catch {
         console.error('CRM_THEME_WRITE_DIAGNOSTIC=AUTH');
         throw new Error('Failed to authorize theme preference');
@@ -77,7 +77,7 @@ export async function updateOrgTheme(theme: 'light' | 'dark') {
 }
 
 export async function getUserTheme() {
-    const { userId, organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true }).catch(() => ({ userId: null, organizationId: null }));
+    const { userId, organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true }).catch(() => ({ userId: null, organizationId: null }));
     if (!userId) {
         return 'light';
     }
@@ -89,7 +89,7 @@ export async function getUserTheme() {
         .eq('id', userId)
         .single();
 
-    let orgTheme = 'light';
+    const orgTheme = 'light';
     if (organizationId) {
         try {
             const settings = await SettingsService.getOrgSettings(organizationId);
@@ -109,7 +109,7 @@ export async function getUserTheme() {
 }
 
 export async function getOrganizationTheme() {
-    const { organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true }).catch(() => ({ organizationId: null }));
+    const { organizationId } = await requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true }).catch(() => ({ organizationId: null }));
     
     if (!organizationId) {
         return { theme_primary: null, theme_accent: null, brand: resolveOrganizationBrand(null), vocabulary: DEFAULT_VOCABULARY };

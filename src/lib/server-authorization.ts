@@ -9,7 +9,7 @@ import type { Permission } from '@/types/auth';
  * Every call verifies the signed session and a CURRENT trusted profile row.
  */
 export async function requirePermission(permission: Permission): Promise<AuthorizedSessionContext> {
-  const context = await requireSessionContext();
+  const context = await requireSessionContext({ allowBillingOnly: permission === 'billing:view' || permission === 'billing:confirm' });
   const admin = createAdminClient();
   const { data: profile, error } = await admin
     .from('profiles')

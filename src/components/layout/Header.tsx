@@ -12,7 +12,7 @@ import { brandInitials, type WorkspaceLayout } from '@/config/workspace';
 import { OPEN_SEARCH_EVENT } from './CareNav';
 import type { ShellBrand } from './Sidebar';
 import { cn } from '@/lib/utils';
-import { useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
+import { useBillingOnly, useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
 
 interface HeaderProps {
     /** The care layout searches people and hides the sales assistant. */
@@ -30,9 +30,10 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
     const [isCommandOpen, setIsCommandOpen] = useState(false);
     // Someone who only sees their own agenda has no people search.
     const professionalOnly = useProfessionalOnly();
+    const billingOnly = useBillingOnly();
 
     useEffect(() => {
-        if (professionalOnly) return;
+        if (professionalOnly || billingOnly) return;
         const onGlobalKeyDown = (event: KeyboardEvent) => {
             if (!isMobileMenuOpen && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
                 event.preventDefault();
@@ -46,7 +47,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
             window.removeEventListener('keydown', onGlobalKeyDown);
             window.removeEventListener(OPEN_SEARCH_EVENT, onOpenSearch);
         };
-    }, [isMobileMenuOpen, professionalOnly]);
+    }, [isMobileMenuOpen, professionalOnly, billingOnly]);
     
     const care = layout === 'care';
     const firstName = profile?.full_name?.split(' ')[0] || 'Usuário';
@@ -67,7 +68,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
                     <span className={cn('truncate ds-type-body font-semibold text-foreground', brand?.logoUrl && 'sr-only')}>{brand?.name}</span>
                 </span>
                 <span className="flex items-center gap-1">
-                    {!professionalOnly && (
+                    {!professionalOnly && !billingOnly && (
                         <Button variant="ghost" size="icon" aria-label="Buscar pessoa" onClick={() => setIsCommandOpen(true)}>
                             <Search className="h-5 w-5" />
                         </Button>
@@ -77,7 +78,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
                         <Moon className="hidden h-5 w-5 dark:block" aria-hidden="true" />
                     </Button>
                 </span>
-                {!professionalOnly && <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />}
+                {!professionalOnly && !billingOnly && <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />}
             </header>
         );
     }
@@ -102,7 +103,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
             </div>
 
             <div className="flex shrink-0 items-center gap-1 sm:gap-2 lg:gap-3">
-                <button
+                {!billingOnly && <button
                     type="button"
                     onClick={() => setIsCommandOpen(true)}
                     aria-label={care ? "Buscar pessoa" : "Buscar no CRM"}
@@ -112,11 +113,11 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
                     <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="flex-1 text-left">{care ? 'Buscar pessoa...' : 'Buscar...'}</span>
                     <kbd className="text-metadata-ui text-muted-foreground">Ctrl K</kbd>
-                </button>
+                </button>}
 
-                <Button variant="ghost" size="icon" className="md:hidden" aria-label={care ? "Buscar pessoa" : "Buscar no CRM"} onClick={() => setIsCommandOpen(true)}>
+                {!billingOnly && <Button variant="ghost" size="icon" className="md:hidden" aria-label={care ? "Buscar pessoa" : "Buscar no CRM"} onClick={() => setIsCommandOpen(true)}>
                     <Search className="h-5 w-5" />
-                </Button>
+                </Button>}
                 {/* The sales assistant reads deals; the care layout has its own assistant in Settings. */}
                 {!care && (
                     <Button
@@ -150,6 +151,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
             </div>
 
             {care ? (
+                !billingOnly &&
                 <CareCommandBar open={isCommandOpen} onOpenChange={setIsCommandOpen} />
             ) : (
                 <>

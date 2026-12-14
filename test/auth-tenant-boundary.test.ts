@@ -44,6 +44,12 @@ describe('server-side CRM tenant boundary', () => {
     await expect(requireSessionContext()).resolves.toEqual({ userId: USER, organizationId: ORG });
   });
 
+  it('confines the financial profile to explicitly authorized billing requests', async () => {
+    profileResult({ status: 'active', organization_id: ORG, role: 'finance' });
+    await expect(requireSessionContext()).rejects.toThrow('financial pages');
+    await expect(requireSessionContext({ allowBillingOnly: true })).resolves.toEqual({ userId: USER, organizationId: ORG });
+  });
+
   it('always resolves from the server profile, not cached session organization', async () => {
     const actual = await requireSessionContext();
     expect(actual).toEqual({ userId: USER, organizationId: ORG });

@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { getProfessionalProfiles, syncProfessionalProfiles } from '@/app/(dashboard)/settings/professional-profile-actions';
 import type { ProfessionalProfile, ProfessionalRecord } from '@/config/professional-profile';
-import type { SchedulingProfessional } from '@/config/scheduling';
+import { attendsPlan, toggleProfessionalPlan, type HealthPlan, type SchedulingProfessional } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
 const DAY = 86_400_000;
@@ -161,10 +162,20 @@ function TagList({ id, label, placeholder, items, suggestions, onChange }: {
     );
 }
 
-export function ProfessionalRecordFields({ professional, profile, record, suggestions = { insurances: [], services: [] }, onChange }: {
+export function ProfessionalRecordFields({ professional, profile, record, suggestions = { insurances: [], services: [] }, plans = [], onPlansChange, onOpenPlans, onChange }: {
     professional: SchedulingProfessional; profile: ProfessionalProfile | null; record: ProfessionalRecord;
-    suggestions?: RecordSuggestions; onChange: (record: ProfessionalRecord) => void;
+    suggestions?: RecordSuggestions;
+    /** Plans of Configurações → Agenda → Planos de saúde. */
+    plans?: readonly HealthPlan[];
+    /** Null: all plans (also the ones added later). */
+    onPlansChange?: (healthPlanIds: string[] | null) => void;
+    onOpenPlans?: () => void;
+    onChange: (record: ProfessionalRecord) => void;
 }) {
+    const allPlans = plans.map((plan) => plan.id);
+    const togglePlan = (planId: string, on: boolean) => {
+        onPlansChange?.(toggleProfessionalPlan(professional, allPlans, planId, on));
+    };
     const set = (patch: Partial<ProfessionalRecord>) => onChange({ ...record, ...patch });
     const setAddress = (patch: Partial<ProfessionalRecord['address']>) => onChange({ ...record, address: { ...record.address, ...patch } });
     const id = (field: string) => `record-${professional.id}-${field}`;
@@ -206,10 +217,28 @@ export function ProfessionalRecordFields({ professional, profile, record, sugges
                 {text('specialty', 'Especialidade', { maxLength: 120 })}
                 {text('license', 'Registro profissional (CRP, CRM…)', { maxLength: 40 })}
                 {text('since', 'Na clínica desde', { type: 'date' })}
-                <div className="sm:col-span-2">
-                    <TagList id={id('insurances')} label="Convênios" placeholder="Escreva um convênio e aperte Enter" items={record.insurances}
-                        suggestions={suggestions.insurances} onChange={(insurances) => set({ insurances })} />
-                </div>
+                <fieldset className="space-y-1.5 sm:col-span-2" data-qa-region="professional-plans">
+                    <legend className={labelClass}>Planos de saúde que atende</legend>
+                    {plans.length === 0 ? (
+                        <p className="text-metadata-ui text-muted-foreground">
+                            Nenhum plano cadastrado.{onOpenPlans && <>{' '}<button type="button" className="focus-ring rounded-[var(--radius-control)] font-semibold text-primary underline-offset-2 hover:underline" onClick={onOpenPlans}>Cadastrar planos</button></>}
+                        </p>
+                    ) : (
+                        <>
+                            <div className="flex flex-wrap gap-x-4 gap-y-2">
+                                {plans.map((plan) => (
+                                    <label key={plan.id} className="flex items-center gap-2 ds-type-body text-foreground">
+                                        <Checkbox checked={attendsPlan(professional, plan.id)} onCheckedChange={(value) => togglePlan(plan.id, value === true)} />
+                                        {plan.name || 'Plano sem nome'}
+                                    </label>
+                                ))}
+                            </div>
+                            <p className="text-metadata-ui text-muted-foreground">
+                                {Array.isArray(professional.healthPlanIds) ? 'Só os planos marcados.' : 'Todos os planos, inclusive os que forem cadastrados depois.'}
+                            </p>
+                        </>
+                    )}
+                </fieldset>
                 <div className="sm:col-span-2">
                     <TagList id={id('services')} label="Serviços no Clínica Total" placeholder="Escreva um serviço e aperte Enter" items={record.services}
                         suggestions={suggestions.services} onChange={(services) => set({ services })} />

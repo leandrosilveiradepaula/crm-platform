@@ -6,6 +6,7 @@ import { CalendarCheck, CalendarClock, CalendarPlus, Check, ChevronRight, Extern
 import { Button } from '@/components/ui/button';
 import { getConversationFlow, getInboxLeadProfile, updateInboxLeadDetails, type InboxLeadProfile } from '@/app/(dashboard)/atendimento/actions';
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
+import { MonthlyDueDay } from '@/components/leads/MonthlyDueDay';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { toast } from 'sonner';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
@@ -150,6 +151,8 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                             />
                         ))}
                     </dl>
+
+                    <MonthlyDueDay key={lead.id} leadId={lead.id} />
 
                     <Button asChild variant="outline" size="sm" className="w-full">
                         <Link href={`/leads?lead=${lead.id}`}><ExternalLink className="h-4 w-4" /> Abrir ficha completa</Link>

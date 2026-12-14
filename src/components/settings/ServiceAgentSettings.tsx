@@ -277,8 +277,12 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 </div>
             </Section>}
 
-            {show('knowledge') && <Section icon={Building2} region="insurance" title="Convênios aceitos" description="Planos de saúde que a clínica aceita. O assistente e o fluxo de atendimento usam esta lista.">
-                <TagList id="agent-insurance" label="Convênios aceitos" items={settings.insurance} max={L.insurance} length={L.item} placeholder="Nome do convênio" disabled={disabled} onChange={(items) => set('insurance', items)} />
+            {show('knowledge') && <Section icon={ShieldCheck} region="insurance" title="Planos de saúde" description="O assistente usa os planos da Agenda, com o valor de cada serviço. Para mudar, edite lá.">
+                <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3">
+                    <p className="ds-type-body font-semibold text-foreground">{settings.insurance.length === 0 ? 'Nenhum plano: só particular' : settings.insurance.length === 1 ? '1 plano' : `${settings.insurance.length} planos`}</p>
+                    {settings.insurance.length > 0 && <p className="text-metadata-ui text-muted-foreground">{settings.insurance.join(', ')}</p>}
+                    <Button asChild variant="outline" size="sm"><Link href="/settings?tab=scheduling&area=plans"><ShieldCheck className="h-4 w-4" /> Editar planos e valores</Link></Button>
+                </div>
             </Section>}
 
             {show('guidelines') && <Section icon={Clock} region="hours" title="Equipe e valores" description="Quando a equipe humana responde e o que o assistente faz quando perguntam preço.">

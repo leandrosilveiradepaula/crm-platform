@@ -10,6 +10,9 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
+import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
+import { usePermissions } from '@/hooks/usePermissions';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -92,7 +95,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     if (settings.provider === 'none') {
         return (
             <>
-                <PageHeader title="Agenda" description="Horários da clínica por semana e por profissional." />
+                <PageHeader title="Agenda" description="Horários da clínica por semana e por profissional."><BillingReviewLink /></PageHeader>
                 <section className="flex flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center shadow-[var(--shadow-card)]">
                     <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground"><CalendarDays aria-hidden="true" className="h-6 w-6" /></span>
                     <h2 className="ds-type-section-title font-semibold text-foreground">A agenda ainda não está ligada</h2>
@@ -107,6 +110,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
         <>
             <PageHeader title="Agenda" description={`${label} · ${booked === 1 ? '1 horário marcado' : `${booked} horários marcados`}`}>
                 <div className="flex flex-wrap items-center gap-2">
+                    <BillingReviewLink />
                     <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>
                     {navigation}
                 </div>
@@ -321,6 +325,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
+    const { can } = usePermissions();
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
         // A free slot of the Clínica Total, classified by the weeks around it (see clinicaTotalSlotKinds).
@@ -435,9 +440,9 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     <span className="font-medium text-warning-readable">
                         {`Aguardando pagamento${appointment.paymentDueAt ? ` até ${formatSlotTime(appointment.paymentDueAt, timeZone)}` : ''}`}
                     </span>
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
+                    {can('billing:confirm') && <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
                         <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
-                    </Button>
+                    </Button>}
                 </div>
             )}
             {appointment.status === 'confirmed' && appointment.payment === 'paid' && (
@@ -460,6 +465,9 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void mark(null)}>
                     Desfazer marcação
                 </button>
+            )}
+            {appointment.attendance === 'attended' && appointment.status === 'confirmed' && !external && !appointment.isSimulated && appointment.leadId && (
+                <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
                 <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2 h-7 px-2" onClick={() => onReschedule(appointment)}>
