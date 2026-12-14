@@ -45,6 +45,8 @@ export interface PaymentSettings {
     /** First local calendar day considered for future monthly billing; setting it does not issue charges. */
     monthlyBilling: {
         startsOn: string | null;
+        /** Creates the Pix request on/after each patient's monthly due date. Never sends it. */
+        automaticPixIssuanceEnabled: boolean;
         /** Public Pix details used to prepare a manual, patient-paid Pix request. */
         pixRecipient: { key: string; name: string; city: string };
     };
@@ -56,7 +58,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
     methods: ['Ao final de cada consulta', 'No agendamento', 'Mensal'],
     firstVisit: { mode: 'on_day', holdHours: 24, instructions: '' },
     cancellation: { enabled: true, freeHours: 48 },
-    monthlyBilling: { startsOn: null, pixRecipient: { key: '', name: '', city: '' } },
+    monthlyBilling: { startsOn: null, automaticPixIssuanceEnabled: false, pixRecipient: { key: '', name: '', city: '' } },
 }) as PaymentSettings;
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -101,6 +103,7 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
         },
         monthlyBilling: {
             startsOn: isMonthlyBillingStartDate(monthlyBilling.startsOn) ? monthlyBilling.startsOn : null,
+            automaticPixIssuanceEnabled: monthlyBilling.automaticPixIssuanceEnabled === true,
             pixRecipient: {
                 key: pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey),
                 name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),

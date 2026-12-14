@@ -72,7 +72,7 @@ export function MonthlyBalanceContent({ preview }: { preview: MonthlyBillingPrev
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
-            O Pix é preparado para envio manual ao paciente. Não há integração com o Bradesco ou envio automático pelo WhatsApp. A equipe financeira deve conferir o crédito integral no banco antes de confirmar o recebimento.
+            O sistema pode preparar o Pix no vencimento configurado para cada paciente. O envio pelo WhatsApp continua manual, sem integração com o Bradesco; a equipe financeira deve conferir o crédito integral no banco antes de confirmar o recebimento.
         </p>
         {!preview ? <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">Não foi possível carregar o relatório de saldos.</p>
             : <>

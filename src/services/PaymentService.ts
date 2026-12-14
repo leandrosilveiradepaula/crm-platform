@@ -53,6 +53,11 @@ export class PaymentService {
         }
         const supabase = createAdminClient();
         const value = sanitizePaymentSettings(input);
+        if (value.monthlyBilling.automaticPixIssuanceEnabled
+            && (!value.monthlyBilling.startsOn || !value.monthlyBilling.pixRecipient.key
+                || !value.monthlyBilling.pixRecipient.name || !value.monthlyBilling.pixRecipient.city)) {
+            return { success: false, error: 'Para ativar a emissão automática, informe a data inicial, a chave Pix, o favorecido e a cidade.' };
+        }
         const { error } = await supabase.from('app_settings').upsert({
             key: PAYMENT_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
         }, { onConflict: 'organization_id,key' });
