@@ -118,7 +118,7 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
                 const canReadImage = item.mimeType !== 'application/pdf' && item.ingestStatus === 'stored' && item.extractionStatus !== 'read'
                     && item.fileSize !== null && item.fileSize <= 4 * 1024 * 1024;
                 const amountMatches = item.extractedAmountCents !== null && item.extractedAmountCents === item.chargeAmountCents;
-                return <article key={item.id} className="rounded-[var(--radius-panel)] border border-border bg-card p-4 shadow-sm">
+                return <article key={item.id} className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
                             <h2 className="ds-type-body font-semibold text-foreground">{item.patientName}</h2>
@@ -136,8 +136,8 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
                         {item.extractionStatus === 'read' && <>
                             <div><dt className="ds-type-label text-muted-foreground">Valor lido pela IA</dt><dd className="ds-type-body font-semibold text-foreground">{item.extractedAmountCents === null ? 'Não identificado' : formatPrice(item.extractedAmountCents / 100)}</dd></div>
                             <div><dt className="ds-type-label text-muted-foreground">Data no comprovante</dt><dd className="ds-type-body text-foreground">{item.extractedDate ? date(item.extractedDate) : 'Não identificada'}</dd></div>
-                            {item.extractedTxid && <div><dt className="ds-type-label text-muted-foreground">TxID lido</dt><dd className="break-all font-mono text-xs text-foreground">{item.extractedTxid}</dd></div>}
-                            {item.extractedEndToEndId && <div><dt className="ds-type-label text-muted-foreground">Identificador da transação</dt><dd className="break-all font-mono text-xs text-foreground">{item.extractedEndToEndId}</dd></div>}
+                            {item.extractedTxid && <div><dt className="ds-type-label text-muted-foreground">TxID lido</dt><dd className="ds-type-label break-all font-mono text-foreground">{item.extractedTxid}</dd></div>}
+                            {item.extractedEndToEndId && <div><dt className="ds-type-label text-muted-foreground">Identificador da transação</dt><dd className="ds-type-label break-all font-mono text-foreground">{item.extractedEndToEndId}</dd></div>}
                         </>}
                     </dl>
 
