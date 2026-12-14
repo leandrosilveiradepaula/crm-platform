@@ -10,6 +10,7 @@ import { formatPrice } from '@/config/scheduling';
 import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
+import { PixOfxStatementAssistant } from './PixOfxStatementAssistant';
 
 const PAGE_SIZE = 50;
 
@@ -154,6 +155,7 @@ export function PixReconciliationContent({ report, error }: { report: PixReconci
                     </div>
                 </dl>
             </section>
+            {can('billing:confirm') && <PixOfxStatementAssistant report={report} />}
             {report.rows.length
                 ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} />
                 : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix mensal encontrada para esta seleção.</p>}
