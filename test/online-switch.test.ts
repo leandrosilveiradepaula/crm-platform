@@ -73,7 +73,7 @@ describe('Mudou para online', () => {
         expect(actions).toMatch(/setOnlineSwitchReason[\s\S]*requirePermission\('leads:edit'\)/);
         const service = readFileSync('src/services/SchedulingService.ts', 'utf8');
         expect(service).toMatch(/modality_change_reason: reason[\s\S]*\.eq\('organization_id', organizationId\)\.eq\('modality', 'online'\)/);
-        const migration = readFileSync('supabase/migrations/20261230000000_platform_online_switch_reason.sql', 'utf8');
+        const migration = readFileSync('supabase/migrations/20261231000000_platform_online_switch_reason.sql', 'utf8');
         expect(migration).toContain('ADD COLUMN IF NOT EXISTS modality_change_reason text');
         expect(migration).not.toMatch(/^\s*GRANT/im);
     });
