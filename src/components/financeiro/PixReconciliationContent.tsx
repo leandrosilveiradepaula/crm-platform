@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatPrice } from '@/config/scheduling';
 import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
+import { usePermissions } from '@/hooks/usePermissions';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
 
 const PAGE_SIZE = 50;
@@ -90,6 +91,7 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
 }
 
 export function PixReconciliationContent({ report, error }: { report: PixReconciliationReport | null; error: string | null }) {
+    const { can } = usePermissions();
     const filters = report?.filters;
     const download = report ? csvHref(report) : null;
     const number = (value: number) => value.toLocaleString('pt-BR');
@@ -97,6 +99,7 @@ export function PixReconciliationContent({ report, error }: { report: PixReconci
         <PageHeader title="Conciliação Pix" description="Cobranças Pix mensais para conferir com o extrato bancário.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Saldos mensais</Link></Button>
+            {can('billing:confirm') && <Button asChild variant="outline" size="sm"><Link href="/financeiro/comprovantes">Comprovantes Pix</Link></Button>}
             {download && <Button asChild size="sm"><a href={download}>Baixar CSV</a></Button>}
         </PageHeader>
 

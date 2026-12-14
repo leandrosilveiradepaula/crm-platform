@@ -35,9 +35,12 @@ export interface WhatsAppInbound {
     referral: WhatsAppReferral | null;
     /** Audio (voice note or file): its media id, downloaded only when the CRM uses it. */
     media?: WhatsAppInboundMedia | null;
+    /** Patient-submitted image/PDF, retained only after a Pix receipt is identified. */
+    receiptAttachment?: WhatsAppReceiptAttachment;
 }
 
 export interface WhatsAppInboundMedia { kind: 'audio'; id: string; mimeType: string | null }
+export interface WhatsAppReceiptAttachment { id: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' }
 
 export interface WhatsAppStatus { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error?: string | null }
 
@@ -82,6 +85,20 @@ function mediaOf(message: Record<string, unknown>): WhatsAppInboundMedia | null 
     if (!id) return null;
     const mime = clean(audio.mime_type, 100);
     return { kind: 'audio', id, mimeType: mime && /^audio\/[\w.+-]+(;\s*codecs=[\w.+-]+)?$/i.test(mime) ? mime : null };
+}
+
+const RECEIPT_MIME_TYPES = new Set<WhatsAppReceiptAttachment['mimeType']>([
+    'image/jpeg', 'image/png', 'image/webp', 'application/pdf',
+]);
+
+/** Only retain a provider media handle for supported, bounded receipt types. */
+function receiptAttachmentOf(message: Record<string, unknown>): WhatsAppReceiptAttachment | null {
+    if (message.type !== 'image' && message.type !== 'document') return null;
+    const attachment = record(message[message.type]);
+    const id = typeof attachment.id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(attachment.id) ? attachment.id : null;
+    const mime = typeof attachment.mime_type === 'string' ? attachment.mime_type.split(';', 1)[0].trim().toLowerCase() : '';
+    if (!id || !RECEIPT_MIME_TYPES.has(mime as WhatsAppReceiptAttachment['mimeType'])) return null;
+    return { id, mimeType: mime as WhatsAppReceiptAttachment['mimeType'] };
 }
 
 function referralOf(value: unknown): WhatsAppReferral | null {
@@ -136,12 +153,14 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
                 if (!waId || !messageId || count >= WHATSAPP_LIMITS.messages) continue;
                 count++;
                 const seconds = Number(message.timestamp);
+                const receiptAttachment = receiptAttachmentOf(message);
                 delivery.inbound.push({
                     waId, name: names.get(waId) || null, messageId,
                     timestamp: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : new Date().toISOString(),
                     text: messageText(message),
                     referral: referralOf(message.referral),
                     media: mediaOf(message),
+                    ...(receiptAttachment ? { receiptAttachment } : {}),
                 });
             }
             for (const item of Array.isArray(value.statuses) ? value.statuses : []) {

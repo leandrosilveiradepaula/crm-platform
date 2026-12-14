@@ -5,7 +5,7 @@
  * so the rest of the CRM (leads, assistant, audio notes) does not change.
  * Nothing here touches the network.
  */
-import { WHATSAPP_LIMITS, type WhatsAppInbound, type WhatsAppReferral } from './whatsapp';
+import { WHATSAPP_LIMITS, type WhatsAppInbound, type WhatsAppReceiptAttachment, type WhatsAppReferral } from './whatsapp';
 
 export const EVOLUTION_CHANNEL = 'whatsapp_evolution' as const;
 export const EVOLUTION_WEBHOOK_PATH = '/api/webhooks/evolution';
@@ -103,6 +103,21 @@ function evolutionText(message: Record<string, unknown>): string {
     return '[Mensagem não suportada]';
 }
 
+function evolutionReceiptAttachment(message: Record<string, unknown>, messageId: string): WhatsAppReceiptAttachment | null {
+    let kind: 'imageMessage' | 'documentMessage' | null = null;
+    let inner: Record<string, unknown> = {};
+    if (message.imageMessage) { kind = 'imageMessage'; inner = record(message.imageMessage); }
+    else if (message.documentMessage) { kind = 'documentMessage'; inner = record(message.documentMessage); }
+    else if (message.documentWithCaptionMessage) {
+        kind = 'documentMessage';
+        inner = record(record(record(message.documentWithCaptionMessage).message).documentMessage);
+    }
+    if (!kind) return null;
+    const rawMime = clean(inner.mimetype, 100)?.split(';', 1)[0].trim().toLowerCase();
+    if (rawMime !== 'image/jpeg' && rawMime !== 'image/png' && rawMime !== 'image/webp' && rawMime !== 'application/pdf') return null;
+    return { id: messageId, mimeType: rawMime };
+}
+
 /** Click-to-WhatsApp ad: WhatsApp Web shows it as the message's externalAdReply. */
 function evolutionReferral(message: Record<string, unknown>, data: Record<string, unknown>): WhatsAppReferral | null {
     const context = record(data.contextInfo);
@@ -144,6 +159,7 @@ export function parseEvolutionWebhook(payload: unknown): EvolutionDelivery | nul
         const seconds = Number(data.messageTimestamp);
         const audio = record(message.audioMessage);
         const mime = clean(audio.mimetype, 100);
+        const receiptAttachment = evolutionReceiptAttachment(message, messageId);
         inbound.push({
             waId,
             name: clean(data.pushName, 120),
@@ -154,6 +170,7 @@ export function parseEvolutionWebhook(payload: unknown): EvolutionDelivery | nul
             media: message.audioMessage
                 ? { kind: 'audio', id: messageId, mimeType: mime && /^audio\/[\w.+-]+(;\s*codecs=[\w.+-]+)?$/i.test(mime) ? mime : null }
                 : null,
+            ...(receiptAttachment ? { receiptAttachment } : {}),
         });
     }
     return { instance, inbound };

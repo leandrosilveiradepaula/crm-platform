@@ -21,6 +21,7 @@ import { AppointmentChangeService, mergeAgentTools } from './AppointmentChangeSe
 import { startServiceFlowState } from '@/config/service-flow-runtime';
 import { whatsappDigits } from '@/utils/whatsapp';
 import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
+import { PixReceiptService } from './PixReceiptService';
 import { SESSION_NOTE_LIMITS, SESSION_NOTE_TEXTS } from '@/config/session-notes';
 import { EvolutionError, EvolutionService, describeEvolutionError, type EvolutionLine } from './EvolutionService';
 import { EVOLUTION_CHANNEL, isTestNumberAllowed } from '@/config/evolution';
@@ -127,6 +128,8 @@ export type InboundResult = {
     conversationId: string; leadCreated: boolean; duplicate: boolean; handledBy: 'agent' | 'human';
     /** An audio of a professional became an anotação de atendimento: process it (download, transcription, patient). */
     sessionNoteId?: string | null;
+    /** A possible Pix receipt attached to an open monthly charge. */
+    pixReceiptId?: string | null;
 };
 
 /**
@@ -268,6 +271,13 @@ export class WhatsAppService {
             }
         }
 
+        const pixReceiptId = !simulated && inbound.receiptAttachment
+            ? await PixReceiptService.captureIncoming({
+                organizationId, patientId: conversation.lead_id, conversationId: conversation.id,
+                messageExternalId: inbound.messageId, text: inbound.text, attachment: inbound.receiptAttachment,
+                channel: channel === EVOLUTION_CHANNEL ? EVOLUTION_CHANNEL : 'whatsapp',
+            })
+            : null;
         const message = await supabase.from('omnichannel_messages').insert([{
             organization_id: organizationId, conversation_id: conversation.id, direction: 'inbound',
             sender_type: 'contact', content: inbound.text, external_id: inbound.messageId,
@@ -275,7 +285,11 @@ export class WhatsAppService {
         }]);
         const handledBy = conversation.handled_by === 'human' ? 'human' : 'agent';
         if (message.error) {
-            if (message.error.code === '23505') return { conversationId: conversation.id, leadCreated, duplicate: true, handledBy };
+            if (message.error.code === '23505') {
+                if (pixReceiptId) await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'pending', closed_at: null })
+                    .eq('id', conversation.id).eq('organization_id', organizationId);
+                return { conversationId: conversation.id, leadCreated, duplicate: true, handledBy: pixReceiptId ? 'human' : handledBy, ...(pixReceiptId ? { pixReceiptId } : {}) };
+            }
             throw new Error('Não foi possível registrar a mensagem.');
         }
         // The professional answers which patient an audio is about: the CRM takes it, the team is not called.
@@ -290,7 +304,13 @@ export class WhatsAppService {
         await WhatsAppService.reopenOnReturn(organizationId, conversation.lead_id, conversation.id).catch(() => undefined);
         if (!simulated) await ChannelConnectionService.touch(organizationId, channel);
         await SchedulingService.noteContactReply(organizationId, conversation.id, inbound.text).catch(() => false);
-        return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy };
+        if (pixReceiptId) {
+            await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'pending', closed_at: null })
+                .eq('id', conversation.id).eq('organization_id', organizationId);
+            await WhatsAppService.systemLine(organizationId, conversation.id,
+                'Possível comprovante Pix recebido e encaminhado para conferência financeira. O pagamento continua pendente no CRM.');
+        }
+        return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy: pixReceiptId ? 'human' : handledBy, ...(pixReceiptId ? { pixReceiptId } : {}) };
     }
 
     /**
@@ -370,7 +390,7 @@ export class WhatsAppService {
     }
 
     /** The audio of a WhatsApp message, with the organization's token; null when it cannot be fetched or is too large. */
-    static async downloadMedia(organizationId: string, mediaId: string): Promise<{ bytes: Uint8Array; mimeType: string | null } | null> {
+    static async downloadMedia(organizationId: string, mediaId: string, maxBytes = SESSION_NOTE_LIMITS.audioBytes): Promise<{ bytes: Uint8Array; mimeType: string | null } | null> {
         const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
         const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
         if (!row?.enabled || !accessToken) return null;
@@ -378,11 +398,11 @@ export class WhatsAppService {
         const url = typeof info?.url === 'string' ? info.url : null;
         const size = Number(info?.file_size);
         if (!url || !/^https:\/\/[a-z0-9.-]+\.(fbsbx|facebook|whatsapp)\.(com|net)\//i.test(url)) return null;
-        if (Number.isFinite(size) && size > SESSION_NOTE_LIMITS.audioBytes) return null;
+        if (Number.isFinite(size) && size > maxBytes) return null;
         const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(30_000), cache: 'no-store' }).catch(() => null);
         if (!response?.ok) return null;
         const buffer = new Uint8Array(await response.arrayBuffer());
-        if (!buffer.byteLength || buffer.byteLength > SESSION_NOTE_LIMITS.audioBytes) return null;
+        if (!buffer.byteLength || buffer.byteLength > maxBytes) return null;
         const mime = typeof info?.mime_type === 'string' ? info.mime_type.slice(0, 100) : response.headers.get('content-type');
         return { bytes: buffer, mimeType: mime };
     }
@@ -580,7 +600,7 @@ export class WhatsAppService {
             `Segue o Pix referente a ${charge.appointment_ids.length} consulta(s), no valor de ${amount}, com vencimento em ${due}.`,
             'Pix copia e cola:',
             charge.pix_payload,
-            'Depois do pagamento, envie o comprovante por esta conversa para a equipe financeira conferir. O CRM não confirma o recebimento automaticamente.',
+            'Depois do pagamento, envie a imagem ou o PDF do comprovante nesta conversa com a palavra COMPROVANTE na legenda. A equipe financeira vai conferir; a leitura por IA só acontece quando alguém do Financeiro a solicitar, e o pagamento permanece pendente até a conferência no banco.',
         ].join('\n\n');
         if (body.length > WHATSAPP_LIMITS.text) return { ok: false, message: 'A mensagem desta cobrança excede o limite do WhatsApp.' };
 
