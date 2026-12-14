@@ -30,7 +30,6 @@ CREATE TABLE IF NOT EXISTS public.agenda_blocks (
     AND (reason IS NULL OR char_length(reason) BETWEEN 1 AND 60)
     AND (note IS NULL OR char_length(note) BETWEEN 1 AND 300)),
   CONSTRAINT agenda_blocks_conflicts_check CHECK (jsonb_typeof(conflicts) = 'array'),
-  CONSTRAINT agenda_blocks_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE,
   CONSTRAINT agenda_blocks_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL,
   CONSTRAINT agenda_blocks_resolved_by_fkey FOREIGN KEY (conflicts_resolved_by) REFERENCES public.profiles(id) ON DELETE SET NULL
 );
