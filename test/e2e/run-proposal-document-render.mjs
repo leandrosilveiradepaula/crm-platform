@@ -21,6 +21,10 @@ const vite = await createServer({
   configFile: false,
   appType: 'custom',
   server: { middlewareMode: true, hmr: false },
+  // Server-side render only (ssrLoadModule): no browser bundle, so the
+  // optimizer must not crawl the browser harnesses (*.html) of other tests,
+  // whose imports can reach server-only packages.
+  optimizeDeps: { noDiscovery: true, entries: [] },
   resolve: { alias: [{ find: /^@\//, replacement: join(root, 'src') + '/' }] },
 });
 
