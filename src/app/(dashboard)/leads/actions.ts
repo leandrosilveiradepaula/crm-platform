@@ -19,6 +19,7 @@ import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
+import { ONLINE_SWITCH_RULES, currentOnlineStreak, onlineStreakLine } from '../../../config/online-switch';
 import {
     ATTENDANCE_HISTORY_DAYS, ATTENDANCE_RULES, attendancePeriodDays, computeAttendanceReport, frequencyLine, frequencyOf, isAtRisk, isAttendanceReportPeriod,
     type AttendanceReport, type AttendanceReportPeriod, type Frequency,
@@ -446,6 +447,8 @@ export interface LeadAttendanceSummary {
     line: string;
     frequency: Frequency;
     risk: boolean;
+    /** "Mudou para online": came in person, now online in a row (with the reason when recorded); null otherwise. */
+    online: { line: string; reason: string | null; note: string | null } | null;
 }
 
 /** Frequency of the person in the last 12 months, for the line on the record; null without an agenda or sessions. */
@@ -459,7 +462,14 @@ export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceS
     const frequency = frequencyOf(rows, now);
     if (frequency.sessions === 0 && frequency.clinicCancelled === 0) return null;
     const recent = frequencyOf(rows, now, now - ATTENDANCE_RULES.riskDays * 86_400_000);
-    return { line: frequencyLine(frequency), frequency, risk: isAtRisk(recent) };
+    // Loaded apart: without the modality columns the rest of the summary still shows.
+    const streak = settings.onlineSwitch.sessions === 0 ? null : await SchedulingService.modalityRows(
+        organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
+    ).then((list) => currentOnlineStreak(list, now)).catch(() => null);
+    const online = streak && streak.sessions >= settings.onlineSwitch.sessions
+        ? { line: onlineStreakLine(streak, settings.timeZone), reason: streak.reason, note: streak.note }
+        : null;
+    return { line: frequencyLine(frequency), frequency, risk: isAtRisk(recent), online };
 }
 
 /**

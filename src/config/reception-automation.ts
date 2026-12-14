@@ -120,7 +120,7 @@ export function waitlistOfferTaskTitle(time: { start: string; serviceName: strin
 }
 
 /** Ready messages the reception reads, edits and sends; no dates or values, so nothing can be wrong. */
-export const RECEPTION_DRAFTS = ['faltou', 'voltar', 'risco', 'sumiu'] as const;
+export const RECEPTION_DRAFTS = ['faltou', 'voltar', 'risco', 'sumiu', 'online'] as const;
 export type ReceptionDraft = typeof RECEPTION_DRAFTS[number];
 
 export function receptionDraft(kind: unknown, contactName: string | null): string | null {
@@ -129,6 +129,7 @@ export function receptionDraft(kind: unknown, contactName: string | null): strin
     const hello = first ? `Oi, ${first}! Tudo bem?` : 'Oi! Tudo bem?';
     if (kind === 'faltou') return `${hello} Sentimos sua falta na última consulta. Quer marcar um novo horário? Posso ver os horários livres para você.`;
     if (kind === 'risco') return `${hello} Percebemos que alguns horários não têm dado certo para você. Quer que a gente procure um dia ou horário que fique melhor? É só me dizer o que funciona.`;
+    if (kind === 'online') return `${hello} Vimos que suas últimas sessões ficaram online. Está tudo bem por aí? Se puder, conta pra gente o motivo, assim conseguimos te ajudar no que for preciso.`;
     if (kind === 'sumiu') return `${hello} Sentimos sua falta por aqui. Quer marcar um horário para continuar o acompanhamento? Posso ver os horários livres para você.`;
     return `${hello} Aqui é da recepção da clínica. Lembramos de você e temos horários disponíveis. Se quiser retomar o acompanhamento, é só responder esta mensagem.`;
 }

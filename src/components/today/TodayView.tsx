@@ -8,6 +8,7 @@ import { AlertTriangle, ArrowRight, BellRing, Bot, CalendarClock, CalendarDays, 
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { SurveyTodayPanel } from './SurveyTodayPanel';
+import { OnlineSwitchPanel } from './OnlineSwitchPanel';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
 import { TODAY_LIMITS, doNowList, type DoNowItem, type TomorrowReminderState } from '@/config/today';
@@ -485,6 +486,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
             </div>
             )}
             {overview.agendaConfigured && <PatientAlertsPanel alerts={overview.alerts} onBook={setRebooking} />}
+            {overview.agendaConfigured && <OnlineSwitchPanel data={overview.onlineSwitch} />}
             {rebooking && (
                 <SchedulingSheet
                     open

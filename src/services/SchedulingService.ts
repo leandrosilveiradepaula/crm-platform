@@ -9,6 +9,7 @@ import { ClinicaTotalService } from './ClinicaTotalService';
 import type { FreeWindow } from '@/config/agenda';
 import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
+import type { ModalityRow } from '@/config/online-switch';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -809,6 +810,42 @@ export class SchedulingService {
             if (!data || data.length < page) break;
         }
         return rows;
+    }
+
+    /** Appointments with their modality, for "Mudou para online"; loaded apart so the other alerts never depend on it. */
+    static async modalityRows(organizationId: string, from: string, until: string, options: { leadIds?: string[] } = {}): Promise<ModalityRow[]> {
+        const supabase = createAdminClient();
+        if (options.leadIds && !options.leadIds.length) return [];
+        const fields = 'id,lead_id,professional_id,professional_name,starts_at,status,attendance,cancel_reason,rescheduled_from,modality,modality_change_reason,modality_change_note,modality_change_at';
+        const rows: ModalityRow[] = [];
+        const page = 1000;
+        for (let offset = 0; offset < 20_000; offset += page) {
+            let query = supabase.from('appointments').select(fields).eq('organization_id', organizationId).gte('starts_at', from).lte('starts_at', until).not('lead_id', 'is', null);
+            if (options.leadIds) query = query.in('lead_id', options.leadIds.slice(0, 200));
+            const { data, error } = await query.order('starts_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + page - 1);
+            if (error) throw new Error('Não foi possível carregar os agendamentos.');
+            rows.push(...((data || []) as unknown as ModalityRow[]));
+            if (!data || data.length < page) break;
+        }
+        return rows;
+    }
+
+    /** Why a patient who comes in person switched to online, kept on the first online session of the streak (or cleared). */
+    static async setModalityChangeReason(organizationId: string, appointmentId: string, input: { reason: string | null; note?: string | null }, userId: string | null):
+        Promise<{ ok: true } | { ok: false; message: string }> {
+        const settings = await SchedulingService.settings(organizationId);
+        const reason = input.reason === null ? null : settings.onlineSwitch.reasons.find((item) => item === input.reason) ?? null;
+        if (input.reason !== null && !reason) return { ok: false, message: 'Motivo inválido.' };
+        const note = reason && typeof input.note === 'string' ? input.note.replace(/\r\n?/g, '\n').trim().slice(0, 300) || null : null;
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments').update({
+            modality_change_reason: reason, modality_change_note: note,
+            modality_change_at: reason ? new Date().toISOString() : null, modality_change_by: reason ? userId : null,
+            updated_at: new Date().toISOString(),
+        }).eq('id', appointmentId).eq('organization_id', organizationId).eq('modality', 'online').select('id');
+        if (error) return { ok: false, message: 'Não foi possível salvar o motivo.' };
+        if (!data?.length) return { ok: false, message: 'Sessão não encontrada.' };
+        return { ok: true };
     }
 
     /** Reason of a miss, chosen by the team after talking to the person (or cleared). */
