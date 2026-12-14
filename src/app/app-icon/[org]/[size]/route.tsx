@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ImageResponse } from 'next/og';
 import { SettingsService } from '@/services/SettingsService';
 import { resolveOrganizationBrand } from '@/config/brand';
+import { APP_INSTALL_COLORS } from '@/design-system/app-install-colors';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,11 +36,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
     const inner = Math.round(spec.size * (1 - spec.padding * 2));
     return new ImageResponse(
         (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ffffff' }}>
+            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: APP_INSTALL_COLORS.iconBackground }}>
                 {src
                     // eslint-disable-next-line @next/next/no-img-element
                     ? <img src={src} alt="" width={inner} height={inner} style={{ objectFit: 'contain', width: inner, height: inner }} />
-                    : <div style={{ fontSize: inner * 0.6, fontWeight: 700, color: '#0f172a' }}>A</div>}
+                    : <div style={{ fontSize: inner * 0.6, fontWeight: 700, color: APP_INSTALL_COLORS.iconLetter }}>A</div>}
             </div>
         ),
         { width: spec.size, height: spec.size, headers: { 'Cache-Control': 'public, max-age=86400' } },

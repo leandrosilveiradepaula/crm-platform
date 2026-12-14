@@ -8,6 +8,7 @@ import { getUserTheme } from "@/app/actions/theme-actions";
 import { Toaster } from "@/components/ui/sonner";
 import { loadWorkspaceShell } from "@/lib/workspace-shell";
 import { DEFAULT_BRAND_COLOR } from "@/config/workspace";
+import { APP_INSTALL_COLORS } from "@/design-system/app-install-colors";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { requireSessionContext } from "@/lib/auth-server";
 
@@ -23,8 +24,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1220" },
+    { media: "(prefers-color-scheme: light)", color: APP_INSTALL_COLORS.background },
+    { media: "(prefers-color-scheme: dark)", color: APP_INSTALL_COLORS.backgroundDark },
   ],
 };
 

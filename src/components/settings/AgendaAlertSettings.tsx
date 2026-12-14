@@ -20,7 +20,9 @@ const labelClass = 'text-muted-foreground text-metadata-ui font-semibold trackin
 const sectionClass = 'space-y-3 border-t border-border pt-4';
 
 function sample(settings: Settings, kind: AgendaAlertKind) {
-    const start = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    // An example at 16h in Brasília, two days from now (round hours read better than "11h07").
+    const day = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+    const start = new Date(day + 2 * 86_400_000 + 19 * 3_600_000).toISOString();
     const item = { key: 'x', professionalId: 'p', start, patient: 'Maria Souza', service: 'Psicoterapia', unit: 'Zona Sul' };
     if (kind === 'reminder' || kind === 'dailySummary') {
         const template = settings.templates[kind];
@@ -29,7 +31,7 @@ function sample(settings: Settings, kind: AgendaAlertKind) {
         return { title: fill(template.title), body: fill(template.body) };
     }
     const change = kind === 'moved'
-        ? { kind, item, before: { ...item, start: new Date(Date.now() + 86_400_000).toISOString() } } as const
+        ? { kind, item, before: { ...item, start: new Date(day + 86_400_000 + 19 * 3_600_000).toISOString() } } as const
         : { kind, item } as const;
     return changeAlert(settings, change, 'America/Sao_Paulo', Date.now());
 }

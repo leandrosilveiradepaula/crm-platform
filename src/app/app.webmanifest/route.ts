@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireSessionContext } from '@/lib/auth-server';
 import { loadWorkspaceShell } from '@/lib/workspace-shell';
 import { PLATFORM_PRODUCT } from '@/config/brand';
+import { APP_INSTALL_COLORS } from '@/design-system/app-install-colors';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,8 +28,8 @@ export async function GET() {
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#ffffff',
-        theme_color: '#ffffff',
+        background_color: APP_INSTALL_COLORS.background,
+        theme_color: APP_INSTALL_COLORS.background,
         icons: [
             { src: `/app-icon/${icon}/192`, sizes: '192x192', type: 'image/png', purpose: 'any' },
             { src: `/app-icon/${icon}/512`, sizes: '512x512', type: 'image/png', purpose: 'any' },
