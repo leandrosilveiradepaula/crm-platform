@@ -11,6 +11,7 @@ export function BillingReviewContent({ page }: { page: BillingReviewPage | null 
     return <div className="flex-1 space-y-4 pb-10">
         <PageHeader title="Revisão financeira" description="Consultas realizadas na agenda do CRM e seus valores registrados.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Saldos mensais</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
             Compare os pagamentos com o extrato bancário antes de confirmar. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.

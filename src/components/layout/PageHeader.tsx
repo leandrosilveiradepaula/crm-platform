@@ -3,8 +3,8 @@
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import { Typography } from '@/components/ui/typography';
-import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
-import { WORKSPACE_NAVIGATION, activeNavHref } from '@/config/workspace';
+import { useBillingOnly, useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+import { BILLING_NAVIGATION, WORKSPACE_NAVIGATION, activeNavHref } from '@/config/workspace';
 import { NAV_ICONS } from './nav-icons';
 import { cn } from '@/lib/utils';
 
@@ -16,10 +16,11 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, description, children }: PageHeaderProps) {
     const layout = useWorkspaceLayout();
+    const billingOnly = useBillingOnly();
     const pathname = usePathname();
     const care = layout === 'care';
     // Care pages carry the icon of their menu destination next to the title.
-    const navigation = WORKSPACE_NAVIGATION.care;
+    const navigation = billingOnly ? BILLING_NAVIGATION : WORKSPACE_NAVIGATION.care;
     const href = care ? activeNavHref(navigation, pathname || '') : null;
     const item = href ? navigation.sections.flatMap((section) => section.items).find((entry) => entry.href === href) : null;
     const Icon = item ? NAV_ICONS[item.icon] : null;

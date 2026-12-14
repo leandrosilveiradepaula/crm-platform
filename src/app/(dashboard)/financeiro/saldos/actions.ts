@@ -23,6 +23,7 @@ export async function confirmMonthlyBalanceReceived(patientId: unknown, appointm
     const result = await MonthlyBillingPreviewService.confirmReceived(organizationId, userId, patientId, appointmentIds as string[], totalCents as number);
     if (result.success) {
         revalidatePath('/financeiro/saldos');
+        revalidatePath('/financeiro/conciliacao');
         revalidatePath('/financeiro/revisao');
         revalidatePath('/agenda');
     }
@@ -53,6 +54,7 @@ export async function confirmMonthlyPixChargeReceived(chargeId: unknown) {
     const success = await MonthlyBillingPreviewService.confirmPixChargeReceived(organizationId, userId, chargeId);
     if (!success) return { success: false as const, error: 'Não foi possível confirmar este Pix. Confira se o crédito integral consta no banco e atualize o relatório.' };
     revalidatePath('/financeiro/saldos');
+    revalidatePath('/financeiro/conciliacao');
     revalidatePath('/financeiro/revisao');
     revalidatePath('/agenda');
     return { success: true as const };
