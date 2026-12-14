@@ -38,3 +38,41 @@ Status: implemented on `claude/project-thread-40sws4`, separate PR, human merge 
 - [ ] Human review of the PR and rendered screens in both presets.
 
 Not in scope: clinical/segment specializations, new integrations, fixing inherited simulated stock check (recorded as pending).
+
+# P2 — Cobrança mensal Pix da clínica (emissão automática publicada; ativação pendente)
+
+Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consultas realizadas ainda em aberto; consultas anteriores ao marco futuro de adoção da agenda CRM serão cobradas manualmente. O vencimento individual varia por paciente e é dia 5 por padrão. Pagamento por Pix é realizado pelo paciente; financeiro deve comparar com o banco antes de confirmar. Emissão mensal manual e automática opcional estão publicadas. A emissão automática continua desligada; a data inicial e os dados Pix reais da clínica não foram configurados. Bradesco e envio pelo WhatsApp ainda não foram integrados ou validados.
+
+Regra de valores dos convênios (12/12/2026): o Pix do paciente soma o valor particular dos atendimentos particulares e, para atendimentos por convênio, inclui o valor por sessão cadastrado para aquele serviço/plano somente quando a coparticipação do plano está ativada. Esse é o valor efetivamente recebido pela clínica do convênio e o mesmo valor cobrado do paciente via Pix quando a opção está ligada; não há um segundo valor separado de coparticipação. O total do plano é a soma dos valores das consultas realizadas e ainda não pagas. O botão começa desligado em todos os planos, inclusive os já cadastrados. A palavra “PICS” foi interpretada como “Pix” no contexto da mensagem; não foi encontrada uma categoria de serviço PICS no código.
+
+## Estado publicado
+
+- [x] Guardar o valor registrado para a consulta sem substituir histórico por uma tabela atualizada.
+- [x] Configurar preferência do dia de vencimento por paciente, com padrão 5.
+- [x] Disponibilizar uma data explícita para separar consultas cobradas manualmente das futuras consultas elegíveis, sem ativar a cobrança automática ao salvá-la.
+- [x] Implementar cálculo puro que encaminha dados ausentes ou ambíguos para revisão, sem gerar cobrança.
+- [x] Criar fila de revisão financeira de consultas realizadas da agenda CRM, valores conhecidos e estado de pagamento existente. O endpoint usa a organização autenticada, paginação estável e função SQL sem acesso direto do navegador. Administrador, gerente e Financeiro podem consultar; vendedor e terapeuta não.
+- [x] Autorizar somente Administrador e o novo perfil restrito Financeiro a confirmar pagamentos; gerente pode consultar, mas não confirmar. O perfil Financeiro vê apenas a revisão financeira, sem acesso à agenda completa, ficha de paciente, conversas ou configurações. Cada confirmação exige a conferência do extrato e grava o usuário e horário nos campos de pagamento existentes.
+- [x] Disponibilizar a confirmação de um agendamento pendente dentro da revisão financeira. A ausência de confirmação continua sem ser tratada como dívida; a ação só aparece quando o status existente é `pending`.
+- [x] A confirmação preexistente de pagamentos antecipados agora exige `billing:confirm`, em vez de `leads:edit`; os controles da interface também respeitam a permissão.
+- [x] Criar a prévia de saldos mensais por paciente, limitada à forma de pagamento `Mensal`, à agenda do CRM e às consultas realizadas depois da data de início. Dia individual de vencimento é exibido, com padrão 5. Sem data de início configurada, o relatório não calcula saldos.
+- [x] Permitir que Financeiro ou Administrador confirme um saldo mensal integral depois da conferência no banco. A operação compara novamente o paciente, a lista completa de consultas e o total; a atualização dos pagamentos é atômica e grava usuário e horário. Gerentes podem consultar, mas não confirmar.
+- [x] Levar dados ausentes, leitura acima do limite, presença indefinida e preço/serviço divergentes para revisão, sem mostrar total confirmável para esses casos.
+- [x] No PR #64, `validate`, build do preview Vercel e E2E local autenticado passaram. A auditoria E2E percorreu a matriz de 23 rotas; as capturas não foram comparadas manualmente com referências privadas.
+- [x] Validar as migrations em PostgreSQL descartável, com replay limpo de 114/114 arquivos, verificador de bootstrap aprovado (67 tabelas e 83 políticas) e permissões das RPCs conferidas: somente `service_role` executa; `anon` e `authenticated` não leem as tabelas financeiras.
+- [x] Aplicar as migrations `20261228000000` e `20261229000000` ao Supabase de produção e publicar a emissão automática desligada por padrão. Nenhuma cobrança Pix ou baixa de pagamento foi criada pela implantação.
+- [x] A implantação incluiu uma migration que mapeia os rótulos antigos de cancelamento `Valor`, `Horário não serve mais` e `Imprevisto ou saúde` para as categorias atuais. Nenhuma cobrança Pix ou baixa de pagamento foi criada durante a implantação.
+- [x] Preparar configuração da chave Pix, nome do favorecido e cidade; gerar payload Pix estático com valor/TxID e QR Code. Emissão registra valor, consultas incluídas, payload e vencimento.
+- [x] Impedir duplicação: uma cobrança Pix aberta por paciente; reenvio reutiliza o mesmo código. Confirmação financeira liquida somente as consultas daquela cobrança, preservando atendimentos feitos depois da emissão para uma cobrança posterior.
+- [x] Cadastrar um valor por serviço/plano: o que a clínica recebe do convênio por sessão. O botão por plano decide se esse mesmo valor também entra no Pix do paciente. Planos existentes recebem coparticipação desligada por padrão.
+- [x] Definir o comportamento manual em meses curtos: dia escolhido maior que o último dia do mês vence no último dia daquele mês.
+- [x] Implementar emissão automática diária opcional de Pix mensal, desligada por padrão, com vencimento individual (dia 5 como padrão), recuperação de execução atrasada durante o mês do vencimento, proteção de uma emissão por ciclo e validação transacional do saldo e dos dados Pix no banco. A emissão não envia WhatsApp nem confirma pagamento; uma cobrança aberta ou qualquer dado financeiro que exija revisão impede nova emissão.
+- [ ] Definir a data efetiva de início/corte e concluir a adoção da agenda CRM; o campo de configuração está vazio por padrão e os atendimentos antigos continuam manuais.
+- [x] Implantar as migrations e publicar a emissão automática como opção desligada; ativar continua sendo uma decisão do administrador depois de cadastrar o marco de início e os dados Pix reais. PR #64; produção no commit `87bf6dd`.
+- [ ] Publicar o relatório **Conciliação Pix**: filtros por vencimento e situação, resumo do período, CSV e confirmação manual somente depois de conferir o crédito integral no banco. A tela não recebe extrato nem confirma pagamentos pelo Bradesco.
+- [ ] Implementar envio de mensagens pelo WhatsApp; mesmo após a emissão automática, a equipe encaminha manualmente o QR/código ao paciente.
+- [ ] Investigar integração com Bradesco e recepção/leitura assistida de comprovantes pelo WhatsApp. Não há confirmação bancária, upload ou leitura de comprovante implementados.
+- [ ] Definir política e fluxo auditado para pagamentos parciais, estornos e invalidação de Pix estático; hoje só se confirma o valor integral e o Pix aberto não expira automaticamente.
+- [ ] Fazer QA autenticado na interface após a nova emissão Pix e revisar visualmente as telas com a equipe.
+
+Nenhuma cobrança, comprovante ou pagamento de paciente foi usado para validação. O banco real recebeu somente as migrations; a validação funcional usou CI isolado. A emissão automática está publicada e desligada por padrão. O marco para incluir consultas novas continua vazio. O relatório de conciliação está em implementação; integração Bradesco, envio pelo WhatsApp, leitura de comprovantes, pagamentos parciais e estornos seguem pendentes.

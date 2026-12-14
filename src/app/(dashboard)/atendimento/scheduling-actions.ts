@@ -14,7 +14,7 @@ import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
     SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, rescheduleMessage, weeklyLabel, weeklyOf,
-    type AppointmentModality, type AppointmentView, type SchedulingProfessional, type SchedulingServiceItem, type Slot,
+    type AppointmentModality, type AppointmentView, type SchedulingProfessional, type HealthPlan, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
 /**
@@ -37,6 +37,10 @@ export interface ConversationScheduling {
     simulated: boolean;
     timeZone: string;
     services: SchedulingServiceItem[];
+    /** Health plans, for the value of each service by plan. */
+    healthPlans: HealthPlan[];
+    /** Plan the contact told in the conversation (Fluxos), when it is one of the list. */
+    contactPlanId: string | null;
     professionals: SchedulingProfessional[];
     appointments: AppointmentView[];
     blocked: string | null;
@@ -83,6 +87,18 @@ async function triageSuggestion(organizationId: string, conversation: TargetConv
     return serviceId || professionalIds.length ? { serviceId, professionalIds } : null;
 }
 
+/** The accepted plan the contact told in the flow (Fluxos → Plano de saúde), when it is still on the list. */
+async function contactPlan(organizationId: string, conversation: TargetConversation, settings: Awaited<ReturnType<typeof SchedulingService.settings>>) {
+    if (!settings.healthPlans.length) return null;
+    const state = conversation.id
+        ? await ServiceFlowService.readState(organizationId, conversation.id)
+        : conversation.leadId ? await ServiceFlowService.answersForLead(organizationId, conversation.leadId) : null;
+    const told = Object.values(state?.answers ?? {}).filter((answer) => answer.outcome === 'accepted').pop()?.value;
+    if (!told) return null;
+    const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    return settings.healthPlans.find((plan) => fold(plan.name) === fold(told))?.id ?? null;
+}
+
 export async function getScheduling(target: SchedulingTarget): Promise<Result<ConversationScheduling>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
@@ -95,6 +111,8 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
                 simulated: settings.provider === 'simulated',
                 timeZone: settings.timeZone,
                 services: settings.services,
+                healthPlans: settings.healthPlans,
+                contactPlanId: await contactPlan(organizationId, conversation, settings).catch(() => null),
                 professionals: settings.professionals.filter((professional) => professional.serviceIds.length),
                 appointments: conversation.leadId ? await SchedulingService.forLead(organizationId, conversation.leadId) : [],
                 blocked: SchedulingService.blockedReason(settings, conversation),

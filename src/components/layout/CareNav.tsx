@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/components/providers/ThemeProvider';
-import { activeNavHref, brandInitials, careNavigationFor, usesReceptionMenu } from '@/config/workspace';
-import { useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
+import { activeNavHref, BILLING_NAVIGATION, brandInitials, careNavigationFor, usesReceptionMenu } from '@/config/workspace';
+import { useBillingOnly, useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
 import { NAV_ICONS } from './nav-icons';
 import type { ShellBrand } from './Sidebar';
 
@@ -23,6 +23,7 @@ export const openShellSearch = () => window.dispatchEvent(new Event(OPEN_SEARCH_
 const ROLE_LABELS: Record<string, string> = {
     admin: 'Administrador',
     manager: 'Gestor',
+    finance: 'Financeiro',
     vendedor: 'Recepção',
     support: 'Suporte',
 };
@@ -80,7 +81,7 @@ function UserMenu({ placement }: { placement: 'rail' | 'drawer' }) {
                     {role && <span className="block truncate ds-type-label font-normal text-muted-foreground">{role}</span>}
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {profile?.role !== 'therapist' && (
+                {profile?.role !== 'therapist' && profile?.role !== 'finance' && (
                     <DropdownMenuItem asChild>
                         <Link href="/settings?tab=profile"><UserRound className="size-4" aria-hidden="true" /> Meu perfil</Link>
                     </DropdownMenuItem>
@@ -126,7 +127,8 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
     // Full menu (WORKSPACE_NAVIGATION.care) for administrators and managers;
     // the reception team gets the short one unless the organization turned it off.
     const professionalOnly = useProfessionalOnly();
-    const navigation = careNavigationFor(profile?.role, receptionMenu, professionalOnly);
+    const billingOnly = useBillingOnly();
+    const navigation = billingOnly ? BILLING_NAVIGATION : careNavigationFor(profile?.role, receptionMenu, professionalOnly);
     const reception = usesReceptionMenu(profile?.role, receptionMenu, professionalOnly);
     const activeHref = activeNavHref(navigation, pathname);
     const close = () => setIsMobileMenuOpen(false);
@@ -158,7 +160,7 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
             aria-modal={isMobileMenuOpen ? true : undefined}
             aria-label={isMobileMenuOpen ? 'Menu de navegação' : undefined}
             data-layout="care"
-            data-menu={reception ? 'reception' : 'full'}
+            data-menu={billingOnly ? 'billing' : reception ? 'reception' : 'full'}
             className={cn(
                 'fixed inset-y-0 left-0 z-50 flex h-full flex-col border-r border-border bg-card text-foreground transition-transform duration-200 lg:static lg:w-[var(--ds-care-rail-width)] lg:translate-x-0 lg:border-r-0 lg:bg-transparent',
                 isMobileMenuOpen ? 'visible w-[var(--ds-nav-expanded-width)] max-w-full translate-x-0' : 'invisible -translate-x-full lg:visible lg:translate-x-0',
@@ -210,7 +212,7 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
             <div data-slot="crm-care-nav-footer" className="shrink-0 space-y-1 border-t border-border p-3 lg:mx-2 lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0 lg:px-0 lg:pb-3 lg:pt-2">
                 <div className="space-y-1 lg:flex lg:items-center lg:justify-center lg:gap-1 lg:space-y-0">
                     {/* Someone who only sees their own agenda does not search the clinic's patients. */}
-                    {!professionalOnly && (
+                    {!professionalOnly && !billingOnly && (
                     <button type="button" onClick={() => { close(); openShellSearch(); }} aria-label="Buscar pessoa (Ctrl+K)" title="Buscar pessoa (Ctrl+K)"
                         className="focus-ring flex min-h-[var(--ds-nav-target-size)] w-full items-center gap-3 rounded-[var(--radius-control)] px-3 ds-type-body text-muted-foreground hover:bg-muted hover:text-foreground lg:size-9 lg:min-h-0 lg:justify-center lg:px-0">
                         <Search className="size-5" aria-hidden="true" />

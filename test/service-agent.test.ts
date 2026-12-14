@@ -84,7 +84,7 @@ describe('service agent configuration', () => {
         expect(actions).toContain("requireAuditedAdminAction('service_agent.save')");
         expect(actions).toMatch(/getServiceAgentSettings\(\) \{\n\s+const \{ organizationId \} = await requirePermission\('settings:manage_organization'\)/);
         const service = read('src/services/SettingsService.ts');
-        expect(service).toContain('const value = { ...sanitizeServiceAgentSettings(settings), services: stored.services, units: stored.units };');
+        expect(service).toContain('const value = { ...sanitizeServiceAgentSettings(settings), services: stored.services, units: stored.units, insurance: stored.insurance };');
         expect(service).toContain('key: SERVICE_AGENT_SETTINGS_KEY');
     });
 

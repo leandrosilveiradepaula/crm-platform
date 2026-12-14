@@ -47,6 +47,13 @@ const platformProduct = [
     '20261220000000_platform_professional_profiles.sql',
     '20261221000000_platform_rls_initplan.sql',
     '20261222000000_platform_whatsapp_evolution.sql',
+    '20261223000000_platform_patient_monthly_due_day.sql',
+    '20261224000000_platform_appointment_price_snapshots.sql',
+    '20261225000000_platform_billing_review.sql',
+    '20261226000000_platform_monthly_balance_preview.sql',
+    '20261227000000_platform_monthly_pix_charges.sql',
+    '20261228000000_platform_automatic_monthly_pix.sql',
+    '20261229000000_platform_monthly_pix_due_guard.sql',
     '20261230000000_platform_agenda_blocks.sql',
 ];
 const reconstruction = [

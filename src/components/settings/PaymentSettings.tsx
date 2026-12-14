@@ -12,7 +12,7 @@ import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { getPaymentSettings, savePaymentSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
     CANCELLATION_FREE_HOURS, FIRST_VISIT_PAYMENT_LABELS, FIRST_VISIT_PAYMENT_MODES, PAYMENT_HOLD_HOURS, PAYMENT_LIMITS,
-    cancellationRuleText, type PaymentSettings as Settings,
+    cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings,
 } from '@/config/payment';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -49,6 +49,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
 
     const setFirst = (patch: Partial<Settings['firstVisit']>) => setSettings({ ...settings, firstVisit: { ...settings.firstVisit, ...patch } });
     const setCancellation = (patch: Partial<Settings['cancellation']>) => setSettings({ ...settings, cancellation: { ...settings.cancellation, ...patch } });
+    const setMonthlyBilling = (patch: Partial<Settings['monthlyBilling']>) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, ...patch } });
     const addMethod = () => {
         const value = newMethod.replace(/\s+/g, ' ').trim();
         if (!value) return;
@@ -76,7 +77,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                 <div className="min-w-0">
                     <h4 id="payment-title" className="ds-type-body font-semibold text-foreground">Pagamento</h4>
                     <p className="text-metadata-ui text-muted-foreground">
-                        Sem cobrança automática: o assistente envia as instruções da clínica e a equipe marca o que foi pago.
+                        O sistema pode preparar o Pix no vencimento. O envio ao paciente e a conferência do crédito continuam com a equipe.
                     </p>
                 </div>
             </div>
@@ -108,6 +109,72 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                         </Button>
                     </div>
                 )}
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Início da cobrança mensal</legend>
+                <p className="text-metadata-ui text-muted-foreground">
+                    Defina o primeiro dia elegível depois da troca para a agenda do CRM. Antes dele, as consultas continuam sendo cobradas manualmente. Salvar essa data não gera cobranças, Pix nem mensagens; a automação ainda não está ativa.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-billing-starts-on" className={labelClass}>Primeiro dia elegível</Label>
+                        <Input id="monthly-billing-starts-on" type="date" value={settings.monthlyBilling.startsOn ?? ''}
+                            onChange={(event) => setMonthlyBilling({ startsOn: event.target.value || null })} />
+                    </div>
+                    <Button type="button" variant="outline" size="sm" disabled={!settings.monthlyBilling.startsOn}
+                        onClick={() => setMonthlyBilling({ startsOn: null })}>
+                        Limpar data
+                    </Button>
+                </div>
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="ds-type-body font-medium text-foreground">Dados para Pix mensal</legend>
+                <p className="text-metadata-ui text-muted-foreground">
+                    Informe a chave que recebe os valores da clínica, o nome do favorecido e a cidade. Esses dados serão usados para preparar um Pix copia e cola e QR Code; a equipe continua conferindo o crédito no banco antes de dar baixa.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1 sm:col-span-2">
+                        <Label htmlFor="monthly-pix-key" className={labelClass}>Chave Pix da clínica</Label>
+                        <Input id="monthly-pix-key" autoComplete="off" maxLength={PAYMENT_LIMITS.pixKey}
+                            value={settings.monthlyBilling.pixRecipient.key}
+                            onChange={(event) => setMonthlyBilling({ pixRecipient: { ...settings.monthlyBilling.pixRecipient, key: event.target.value } })}
+                            placeholder="Chave cadastrada no banco" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-name" className={labelClass}>Nome do favorecido</Label>
+                        <Input id="monthly-pix-name" autoComplete="organization" maxLength={PAYMENT_LIMITS.pixName}
+                            value={settings.monthlyBilling.pixRecipient.name}
+                            onChange={(event) => setMonthlyBilling({ pixRecipient: { ...settings.monthlyBilling.pixRecipient, name: event.target.value } })}
+                            placeholder="Nome que aparece no banco" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-city" className={labelClass}>Cidade</Label>
+                        <Input id="monthly-pix-city" autoComplete="address-level2" maxLength={PAYMENT_LIMITS.pixCity}
+                            value={settings.monthlyBilling.pixRecipient.city}
+                            onChange={(event) => setMonthlyBilling({ pixRecipient: { ...settings.monthlyBilling.pixRecipient, city: event.target.value } })}
+                            placeholder="Cidade da conta" />
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset className="space-y-2 border-t border-border pt-4">
+                <legend className="sr-only">Emissão automática de Pix mensal</legend>
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="monthly-billing-automatic-pix" className="ds-type-body font-medium text-foreground">Preparar Pix automaticamente no vencimento</Label>
+                        <p id="monthly-billing-automatic-pix-help" className="text-metadata-ui text-muted-foreground">
+                            A partir do vencimento de cada paciente, o sistema prepara um Pix com todas as consultas realizadas e ainda em aberto desde a data inicial. Não envia WhatsApp nem dá baixa; a equipe envia o código e confere o crédito no banco. Um Pix já aberto impede a emissão de outro.
+                        </p>
+                    </div>
+                    <Switch id="monthly-billing-automatic-pix" aria-describedby="monthly-billing-automatic-pix-help"
+                        checked={settings.monthlyBilling.automaticPixIssuanceEnabled}
+                        disabled={!settings.monthlyBilling.automaticPixIssuanceEnabled && (!settings.monthlyBilling.startsOn || !isPixRecipientReady(settings.monthlyBilling.pixRecipient))}
+                        onCheckedChange={(checked) => setMonthlyBilling({ automaticPixIssuanceEnabled: checked })} />
+                </div>
+                {!settings.monthlyBilling.startsOn && <p className="text-metadata-ui text-muted-foreground">Informe primeiro a data inicial para habilitar esta opção.</p>}
+                {!isPixRecipientReady(settings.monthlyBilling.pixRecipient) && <p className="text-metadata-ui text-muted-foreground">Informe a chave Pix, o favorecido e a cidade para habilitar esta opção.</p>}
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">

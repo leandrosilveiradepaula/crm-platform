@@ -239,7 +239,7 @@ function StepPanel({ flow, step, context, disabled, onChange, onKindChange, onRe
 
             {step.kind === 'insurance' && (
                 <p className="ds-type-label text-muted-foreground">
-                    Convênios aceitos: {context.insurance.length ? context.insurance.join(', ') : 'nenhum cadastrado'}. A lista fica em Agente de IA → Base de conhecimento.
+                    Convênios aceitos: {context.insurance.length ? context.insurance.join(', ') : 'nenhum cadastrado'}. A lista e os valores ficam em Configurações → Agenda → Planos de saúde.
                 </p>
             )}
             {step.kind === 'service' && (
