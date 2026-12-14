@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server';
 import { WHATSAPP_LIMITS, WHATSAPP_SIGNATURE_MISMATCH, parseWhatsAppWebhook } from '@/config/whatsapp';
 import { verifyHubSignature } from '@/lib/hub-signature';
 import { ChannelConnectionService } from '@/services/ChannelConnectionService';
+import { PixReceiptService } from '@/services/PixReceiptService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
 export const runtime = 'nodejs';
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     let failed = 0;
     const replies: Array<{ organizationId: string; conversationId: string }> = [];
     const notes: Array<{ organizationId: string; noteId: string; mediaId: string }> = [];
+    const receipts: Array<{ organizationId: string; proofId: string; mediaId: string }> = [];
     for (const delivery of deliveries) {
         const connection = await ChannelConnectionService.byExternalId('whatsapp', delivery.phoneNumberId);
         const secrets = connection ? ChannelConnectionService.secrets(connection) : null;
@@ -64,6 +66,7 @@ export async function POST(request: Request) {
             try {
                 const result = await WhatsAppService.receive(connection.organization_id, inbound);
                 if (result.sessionNoteId && inbound.media) notes.push({ organizationId: connection.organization_id, noteId: result.sessionNoteId, mediaId: inbound.media.id });
+                else if (result.pixReceiptId && inbound.receiptAttachment) receipts.push({ organizationId: connection.organization_id, proofId: result.pixReceiptId, mediaId: inbound.receiptAttachment.id });
                 else if (!result.duplicate && result.handledBy === 'agent') replies.push({ organizationId: connection.organization_id, conversationId: result.conversationId });
             } catch {
                 failed++;
@@ -85,6 +88,16 @@ export async function POST(request: Request) {
                         kind: 'cloud', download: () => WhatsAppService.downloadMedia(note.organizationId, note.mediaId),
                     });
                 } catch { console.error('[whatsapp] audio note not processed'); }
+            }
+        });
+    }
+    if (receipts.length) {
+        after(async () => {
+            for (const receipt of receipts) {
+                try {
+                    await PixReceiptService.storeIncoming(receipt.organizationId, receipt.proofId,
+                        () => WhatsAppService.downloadMedia(receipt.organizationId, receipt.mediaId, 8 * 1024 * 1024));
+                } catch { console.error('[whatsapp] Pix receipt attachment not stored'); }
             }
         });
     }

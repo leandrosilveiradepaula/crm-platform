@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server';
 import { WHATSAPP_LIMITS } from '@/config/whatsapp';
 import { EVOLUTION_TOKEN_HEADER, isTestNumberAllowed, parseEvolutionWebhook } from '@/config/evolution';
 import { EvolutionService } from '@/services/EvolutionService';
+import { PixReceiptService } from '@/services/PixReceiptService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
 export const runtime = 'nodejs';
@@ -34,11 +35,13 @@ export async function POST(request: Request) {
     const inbound = delivery.inbound.filter((message) => isTestNumberAllowed(message.waId, allowed));
     const replies = new Set<string>();
     const notes: Array<{ noteId: string; messageId: string }> = [];
+    const receipts: Array<{ proofId: string; messageId: string }> = [];
     let failed = 0;
     for (const message of inbound) {
         try {
             const result = await WhatsAppService.receive(organizationId, message, { via: 'evolution' });
             if (result.sessionNoteId && message.media) notes.push({ noteId: result.sessionNoteId, messageId: message.media.id });
+            else if (result.pixReceiptId && message.receiptAttachment) receipts.push({ proofId: result.pixReceiptId, messageId: message.receiptAttachment.id });
             else if (!result.duplicate && result.handledBy === 'agent') replies.add(result.conversationId);
         } catch {
             failed++;
@@ -55,6 +58,16 @@ export async function POST(request: Request) {
                         kind: 'cloud', download: () => EvolutionService.downloadMedia(organizationId, note.messageId),
                     });
                 } catch { console.error('[evolution] audio note not processed'); }
+            }
+        });
+    }
+    if (receipts.length) {
+        after(async () => {
+            for (const receipt of receipts) {
+                try {
+                    await PixReceiptService.storeIncoming(organizationId, receipt.proofId,
+                        () => EvolutionService.downloadMedia(organizationId, receipt.messageId, 8 * 1024 * 1024));
+                } catch { console.error('[evolution] Pix receipt attachment not stored'); }
             }
         });
     }

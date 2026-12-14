@@ -140,16 +140,16 @@ export class EvolutionService {
     }
 
     /** The audio of a received message, through the instance; null when it cannot be fetched or is too large. */
-    static async downloadMedia(organizationId: string, messageId: string): Promise<{ bytes: Uint8Array; mimeType: string | null } | null> {
+    static async downloadMedia(organizationId: string, messageId: string, maxBytes = SESSION_NOTE_LIMITS.audioBytes): Promise<{ bytes: Uint8Array; mimeType: string | null } | null> {
         const line = await EvolutionService.line(organizationId);
         if (!line) return null;
         const data = await call(line, `/chat/getBase64FromMediaMessage/${encodeURIComponent(line.instance)}`, {
             body: { message: { key: { id: messageId } }, convertToMp4: false },
         }).catch(() => null);
         const base64 = typeof data?.base64 === 'string' ? data.base64 : null;
-        if (!base64 || base64.length > Math.ceil(SESSION_NOTE_LIMITS.audioBytes * 4 / 3) + 4) return null;
+        if (!base64 || base64.length > Math.ceil(maxBytes * 4 / 3) + 4) return null;
         const bytes = new Uint8Array(Buffer.from(base64, 'base64'));
-        if (!bytes.byteLength || bytes.byteLength > SESSION_NOTE_LIMITS.audioBytes) return null;
+        if (!bytes.byteLength || bytes.byteLength > maxBytes) return null;
         const mime = typeof data?.mimetype === 'string' ? data.mimetype.slice(0, 100) : null;
         return { bytes, mimeType: mime };
     }
