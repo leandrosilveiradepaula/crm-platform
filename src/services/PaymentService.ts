@@ -3,6 +3,7 @@ import {
     PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
 } from '@/config/payment';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
+import { whatsappDigits } from '@/utils/whatsapp';
 
 type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null };
 
@@ -37,6 +38,49 @@ export class PaymentService {
         if (error || !data) throw new Error('Não foi possível salvar o dia de vencimento.');
     }
 
+    static async monthlyWhatsAppConsent(organizationId: string, leadId: string): Promise<{
+        optedIn: boolean; phoneMatches: boolean; phoneLastFour: string | null; updatedAt: string | null;
+    }> {
+        const supabase = createAdminClient();
+        const [{ data: lead, error: leadError }, { data: preference, error: preferenceError }] = await Promise.all([
+            supabase.from('leads').select('id,phone,mobile_phone').eq('id', leadId).eq('organization_id', organizationId).maybeSingle(),
+            supabase.from('patient_monthly_due_preferences')
+                .select('whatsapp_billing_opt_in,whatsapp_billing_opt_in_phone,whatsapp_billing_consent_updated_at')
+                .eq('lead_id', leadId).eq('organization_id', organizationId).maybeSingle(),
+        ]);
+        if (leadError || !lead || preferenceError) throw new Error('Não foi possível carregar a autorização de WhatsApp.');
+        const phone = [lead.mobile_phone, lead.phone].map((value) => whatsappDigits(value))
+            .find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
+        const optedIn = preference?.whatsapp_billing_opt_in === true;
+        return {
+            optedIn,
+            phoneMatches: optedIn && Boolean(phone && preference?.whatsapp_billing_opt_in_phone === phone),
+            phoneLastFour: phone ? phone.slice(-4) : null,
+            updatedAt: typeof preference?.whatsapp_billing_consent_updated_at === 'string'
+                ? preference.whatsapp_billing_consent_updated_at : null,
+        };
+    }
+
+    static async setMonthlyWhatsAppConsent(organizationId: string, userId: string, leadId: string, optedIn: boolean): Promise<void> {
+        if (typeof optedIn !== 'boolean') throw new Error('Estado de autorização inválido.');
+        const supabase = createAdminClient();
+        const { data: lead, error: leadError } = await supabase.from('leads').select('id,phone,mobile_phone')
+            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        if (leadError || !lead) throw new Error('Não foi possível localizar esta pessoa na organização.');
+        const phone = [lead.mobile_phone, lead.phone].map((value) => whatsappDigits(value))
+            .find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
+        if (optedIn && !phone) throw new Error('Cadastre um telefone de WhatsApp válido antes de registrar a autorização.');
+        const { error } = await supabase.from('patient_monthly_due_preferences').upsert({
+            organization_id: organizationId,
+            lead_id: leadId,
+            whatsapp_billing_opt_in: optedIn,
+            whatsapp_billing_opt_in_phone: optedIn ? phone : null,
+            whatsapp_billing_consent_updated_at: new Date().toISOString(),
+            whatsapp_billing_consent_updated_by: userId,
+        }, { onConflict: 'organization_id,lead_id' });
+        if (error) throw new Error('Não foi possível salvar a autorização de WhatsApp.');
+    }
+
     static async settings(organizationId: string): Promise<PaymentSettings> {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('app_settings').select('value')
@@ -57,6 +101,11 @@ export class PaymentService {
             && (!value.monthlyBilling.startsOn || !value.monthlyBilling.pixRecipient.key
                 || !value.monthlyBilling.pixRecipient.name || !value.monthlyBilling.pixRecipient.city)) {
             return { success: false, error: 'Para ativar a emissão automática, informe a data inicial, a chave Pix, o favorecido e a cidade.' };
+        }
+        if (value.monthlyBilling.automaticPixWhatsAppEnabled
+            && (!value.monthlyBilling.automaticPixIssuanceEnabled || !value.monthlyBilling.startsOn
+                || !value.monthlyBilling.pixRecipient.key || !value.monthlyBilling.pixRecipient.name || !value.monthlyBilling.pixRecipient.city)) {
+            return { success: false, error: 'Para ativar o envio automático, primeiro ative a emissão de Pix e configure a data inicial e os dados Pix.' };
         }
         const { error } = await supabase.from('app_settings').upsert({
             key: PAYMENT_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),

@@ -171,10 +171,52 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                     <Switch id="monthly-billing-automatic-pix" aria-describedby="monthly-billing-automatic-pix-help"
                         checked={settings.monthlyBilling.automaticPixIssuanceEnabled}
                         disabled={!settings.monthlyBilling.automaticPixIssuanceEnabled && (!settings.monthlyBilling.startsOn || !isPixRecipientReady(settings.monthlyBilling.pixRecipient))}
-                        onCheckedChange={(checked) => setMonthlyBilling({ automaticPixIssuanceEnabled: checked })} />
+                        onCheckedChange={(checked) => setMonthlyBilling({
+                            automaticPixIssuanceEnabled: checked,
+                            ...(!checked ? { automaticPixWhatsAppEnabled: false } : {}),
+                        })} />
                 </div>
                 {!settings.monthlyBilling.startsOn && <p className="text-metadata-ui text-muted-foreground">Informe primeiro a data inicial para habilitar esta opção.</p>}
                 {!isPixRecipientReady(settings.monthlyBilling.pixRecipient) && <p className="text-metadata-ui text-muted-foreground">Informe a chave Pix, o favorecido e a cidade para habilitar esta opção.</p>}
+            </fieldset>
+
+            <fieldset className="space-y-3 border-t border-border pt-4">
+                <legend className="sr-only">Envio automático de cobrança mensal por WhatsApp</legend>
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="monthly-billing-automatic-whatsapp" className="ds-type-body font-medium text-foreground">Enviar novas cobranças automaticamente pelo WhatsApp</Label>
+                        <p id="monthly-billing-automatic-whatsapp-help" className="text-metadata-ui text-muted-foreground">
+                            Envia somente cobranças Pix recém-geradas para pacientes com autorização registrada na ficha e para o mesmo telefone autorizado. O envio não confirma pagamento.
+                        </p>
+                    </div>
+                    <Switch id="monthly-billing-automatic-whatsapp" aria-describedby="monthly-billing-automatic-whatsapp-help"
+                        checked={settings.monthlyBilling.automaticPixWhatsAppEnabled}
+                        disabled={!settings.monthlyBilling.automaticPixWhatsAppEnabled && !settings.monthlyBilling.automaticPixIssuanceEnabled}
+                        onCheckedChange={(checked) => setMonthlyBilling({ automaticPixWhatsAppEnabled: checked })} />
+                </div>
+                {!settings.monthlyBilling.automaticPixIssuanceEnabled && <p className="text-metadata-ui text-muted-foreground">Ative primeiro a emissão automática de Pix; os dois controles permanecem desligados por padrão.</p>}
+                <p className="text-metadata-ui text-muted-foreground">
+                    Na API oficial da Meta, mensagens fora da janela de 24 horas exigem um modelo previamente aprovado. Sem modelo, cobranças fora da janela ficam para envio manual. O Evolution usa a conexão já configurada.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-whatsapp-template" className={labelClass}>Nome do modelo aprovado pela Meta (opcional)</Label>
+                        <Input id="monthly-pix-whatsapp-template" autoComplete="off" maxLength={512}
+                            value={settings.monthlyBilling.pixWhatsAppTemplateName ?? ''}
+                            onChange={(event) => setMonthlyBilling({ pixWhatsAppTemplateName: event.target.value || null })}
+                            placeholder="Ex.: cobranca_pix_mensal" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-whatsapp-template-language" className={labelClass}>Idioma do modelo</Label>
+                        <Input id="monthly-pix-whatsapp-template-language" autoComplete="off" maxLength={10}
+                            value={settings.monthlyBilling.pixWhatsAppTemplateLanguage}
+                            onChange={(event) => setMonthlyBilling({ pixWhatsAppTemplateLanguage: event.target.value })}
+                            placeholder="pt_BR" />
+                    </div>
+                </div>
+                <p className="text-metadata-ui text-muted-foreground">
+                    O modelo deve ter cinco campos no corpo, nesta ordem: nome do paciente, quantidade de consultas, valor, vencimento e código Pix copia e cola.
+                </p>
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">

@@ -674,8 +674,18 @@ export class WhatsAppService {
         if (previousError) return { ok: false, message: 'Não foi possível conferir se esta cobrança já foi enviada.' };
         if (previous) return { ok: false, message: 'Esta cobrança já foi enviada pela API. Confira a conversa antes de qualquer novo envio.' };
 
+        const attemptAt = new Date().toISOString();
+        const { data: claim, error: claimError } = await db.from('monthly_billing_charges').update({
+            whatsapp_notification_status: 'sending', whatsapp_notification_attempted_at: attemptAt, whatsapp_notification_detail: null,
+        }).eq('id', chargeId).eq('organization_id', organizationId).eq('status', 'open')
+            .in('whatsapp_notification_status', ['not_queued', 'pending', 'needs_review', 'suppressed'])
+            .select('id').maybeSingle();
+        if (claimError || !claim) return { ok: false, message: 'Já existe um envio em andamento ou esta cobrança precisa ser atualizada. Confira o relatório antes de tentar novamente.' };
+
         let sent: { id: string };
         try { sent = await WhatsAppService.sendTextOn(line, conversation.external_id, body); } catch (error) {
+            await db.from('monthly_billing_charges').update({ whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_send_failed_check_conversation' })
+                .eq('id', chargeId).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
             return { ok: false, message: `${describeWhatsAppError(error)} Confira a conversa antes de tentar novamente.` };
         }
         try {
@@ -683,12 +693,137 @@ export class WhatsAppService {
                 monthly_pix_charge_id: chargeId, automation: 'monthly_pix_charge',
                 contact_authorization_confirmed_by: userId, contact_authorization_confirmed_at: new Date().toISOString(),
             });
+            const { error: sentStateError } = await db.from('monthly_billing_charges').update({
+                whatsapp_notification_status: 'sent_manual',
+                whatsapp_notification_attempted_at: new Date().toISOString(),
+                whatsapp_notification_sent_at: new Date().toISOString(),
+                whatsapp_notification_message_id: sent.id,
+                whatsapp_notification_detail: null,
+            }).eq('id', chargeId).eq('organization_id', organizationId).eq('status', 'open');
+            if (sentStateError) throw new Error('WHATSAPP_CHARGE_STATE_SAVE_FAILED');
             await db.from('omnichannel_conversations').update({ handled_by: 'human', status: 'active', closed_at: null })
                 .eq('id', conversation.id).eq('organization_id', organizationId);
         } catch {
+            await db.from('monthly_billing_charges').update({ whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_send_state_uncertain' })
+                .eq('id', chargeId).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
             return { ok: false, message: 'O WhatsApp pode ter enviado a mensagem, mas o CRM não conseguiu registrá-la. Confira a conversa antes de tentar novamente.' };
         }
         return { ok: true, mode: 'crm' };
+    }
+
+    /** Automated delivery is limited to newly issued charges with recorded patient consent. */
+    static async sendAutomaticMonthlyPixCharge(organizationId: string, chargeId: string, templateName: string | null, templateLanguage: string): Promise<
+        | { ok: true; externalId: string; mode: 'text' | 'template' }
+        | { ok: false; code: string }
+    > {
+        const db = createAdminClient();
+        const { data: chargeData, error: chargeError } = await db.from('monthly_billing_charges')
+            .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids,created_via,whatsapp_notification_status')
+            .eq('organization_id', organizationId).eq('id', chargeId).maybeSingle();
+        if (chargeError || !chargeData) return { ok: false, code: 'charge_unavailable' };
+        const charge = chargeData as {
+            id: string; patient_id: string; amount_cents: number; due_on: string; pix_payload: string;
+            status: string; appointment_ids: string[]; created_via: string; whatsapp_notification_status: string;
+        };
+        if (charge.status !== 'open' || charge.created_via !== 'automatic' || charge.whatsapp_notification_status !== 'sending'
+            || !Number.isSafeInteger(charge.amount_cents) || charge.amount_cents < 1
+            || !/^\d{4}-\d{2}-\d{2}$/.test(charge.due_on) || !Number.isFinite(Date.parse(`${charge.due_on}T00:00:00.000Z`))
+            || typeof charge.pix_payload !== 'string' || charge.pix_payload.length < 40 || charge.pix_payload.length > 512
+            || !/^[\x20-\x7e]+$/.test(charge.pix_payload)
+            || !Array.isArray(charge.appointment_ids) || charge.appointment_ids.length < 1 || charge.appointment_ids.length > 5000) {
+            return { ok: false, code: 'charge_invalid_or_not_open' };
+        }
+
+        const [{ data: leadData, error: leadError }, { data: consent, error: consentError }] = await Promise.all([
+            db.from('leads').select('id,contact_name,company,phone,mobile_phone')
+                .eq('organization_id', organizationId).eq('id', charge.patient_id).maybeSingle(),
+            db.from('patient_monthly_due_preferences')
+                .select('whatsapp_billing_opt_in,whatsapp_billing_opt_in_phone')
+                .eq('organization_id', organizationId).eq('lead_id', charge.patient_id).maybeSingle(),
+        ]);
+        if (leadError || !leadData || consentError) return { ok: false, code: 'patient_or_consent_unavailable' };
+        if (consent?.whatsapp_billing_opt_in !== true) return { ok: false, code: 'consent_missing_or_revoked' };
+        const lead = leadData as { id: string; contact_name: string | null; company: string | null; phone: string | null; mobile_phone: string | null };
+        const recipient = [lead.mobile_phone, lead.phone].map(whatsappDigits)
+            .find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
+        if (!recipient) return { ok: false, code: 'phone_missing' };
+        if (consent.whatsapp_billing_opt_in_phone !== recipient) return { ok: false, code: 'phone_changed_since_consent' };
+
+        let line: WhatsAppLine | null;
+        try { line = await WhatsAppService.line(organizationId); } catch { return { ok: false, code: 'whatsapp_line_unavailable' }; }
+        if (!line) return { ok: false, code: 'whatsapp_not_connected' };
+        if (line.kind === 'evolution' && !isTestNumberAllowed(recipient, line.evolution.allowed ?? [])) {
+            return { ok: false, code: 'number_not_allowed_by_evolution_test_mode' };
+        }
+
+        const channel = line.kind === 'evolution' ? EVOLUTION_CHANNEL : 'whatsapp';
+        const { data: conversationRows, error: conversationError } = await db.from('omnichannel_conversations')
+            .select(CONVERSATION).eq('organization_id', organizationId).eq('lead_id', lead.id).eq('channel', channel)
+            .order('last_inbound_at', { ascending: false, nullsFirst: false }).limit(20);
+        if (conversationError || !Array.isArray(conversationRows)) return { ok: false, code: 'conversation_lookup_failed' };
+        const rows = conversationRows as ConversationRow[];
+        const matching = rows.filter((row) => !row.is_simulated && typeof row.external_id === 'string'
+            && /^\d{6,20}$/.test(row.external_id) && whatsappNumbersMatch(row.external_id, recipient));
+        const inside = line.kind === 'cloud'
+            ? matching.find((row) => isInsideCustomerWindow(row.last_inbound_at)) ?? null
+            : null;
+        const existing = inside ?? matching[0] ?? null;
+        if (line.kind === 'cloud' && !inside && !templateName) return { ok: false, code: 'approved_template_required_outside_24h' };
+
+        const name = lead.contact_name?.trim() || lead.company?.trim() || '';
+        const amount = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(charge.amount_cents / 100);
+        const due = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
+            .format(new Date(`${charge.due_on}T12:00:00.000Z`));
+        const body = [
+            `Olá, ${firstNameOf(name) || 'tudo bem'}!`,
+            `Segue o Pix referente a ${charge.appointment_ids.length} consulta(s), no valor de ${amount}, com vencimento em ${due}.`,
+            'Pix copia e cola:', charge.pix_payload,
+            'Após o pagamento, envie a imagem ou o PDF do comprovante com a palavra COMPROVANTE na legenda. A equipe financeira vai conferir o crédito no banco.',
+        ].join('\n\n');
+        if (body.length > WHATSAPP_LIMITS.text) return { ok: false, code: 'message_too_long' };
+
+        const { data: previous, error: previousError } = await db.from('omnichannel_messages').select('id')
+            .eq('organization_id', organizationId).eq('direction', 'outbound')
+            .contains('metadata', { monthly_pix_charge_id: chargeId }).limit(1).maybeSingle();
+        if (previousError) return { ok: false, code: 'duplicate_check_failed' };
+        if (previous) return { ok: false, code: 'charge_message_already_exists' };
+
+        let conversation = existing;
+        if (!conversation) {
+            const created = await db.from('omnichannel_conversations').insert([{
+                organization_id: organizationId, channel, external_id: recipient, lead_id: lead.id,
+                contact_name: name, contact_phone: normalizePhone(lead.mobile_phone || lead.phone) || recipient,
+                handled_by: 'agent', assigned_to: null, status: 'active', unread_count: 0, is_simulated: false,
+                last_message_at: new Date().toISOString(), last_inbound_at: null,
+            }]).select(CONVERSATION).single();
+            if (created.error || !created.data) return { ok: false, code: 'conversation_create_failed' };
+            conversation = created.data as ConversationRow;
+        }
+        if (!conversation.external_id) return { ok: false, code: 'conversation_recipient_missing' };
+
+        let sent: { id: string; waId?: string | null };
+        let mode: 'text' | 'template' = 'text';
+        try {
+            if (line.kind === 'evolution' || inside) sent = await WhatsAppService.sendTextOn(line, conversation.external_id, body);
+            else {
+                mode = 'template';
+                sent = await WhatsAppService.sendTemplateOn(line, conversation.external_id, {
+                    name: templateName!, language: templateLanguage,
+                    values: [firstNameOf(name) || 'Paciente', String(charge.appointment_ids.length), amount, due, charge.pix_payload],
+                }, body);
+            }
+        } catch { return { ok: false, code: 'provider_send_failed_check_conversation' }; }
+
+        try {
+            await WhatsAppService.storeOutbound(organizationId, conversation.id, 'agent', null, body, sent.id, {
+                monthly_pix_charge_id: chargeId,
+                automation: 'monthly_pix_charge',
+                delivery_mode: mode,
+                ...(mode === 'template' ? { template: templateName } : {}),
+                contact_authorization_confirmed_at: new Date().toISOString(),
+            });
+        } catch { return { ok: false, code: 'provider_may_have_sent_check_conversation' }; }
+        return { ok: true, externalId: sent.id, mode };
     }
 
     static async handToTeam(organizationId: string, conversationId: string, reason: string) {

@@ -7,8 +7,11 @@ import type { MonthlyBillingPreview, MonthlyBillingPreviewPatient } from '@/serv
 import { ConfirmMonthlyBalanceButton } from './ConfirmMonthlyBalanceButton';
 import { IssueMonthlyPixButton } from './IssueMonthlyPixButton';
 import { MonthlyPixChargeCard } from './MonthlyPixChargeCard';
+import { MonthlyWhatsAppConsent } from '@/components/leads/MonthlyWhatsAppConsent';
 
-function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPreviewPatient; preview: MonthlyBillingPreview }) {
+function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
+    patient: MonthlyBillingPreviewPatient; preview: MonthlyBillingPreview; canManageWhatsApp: boolean;
+}) {
     const date = new Intl.DateTimeFormat('pt-BR', {
         timeZone: preview.timeZone, dateStyle: 'short', timeStyle: 'short',
     });
@@ -22,6 +25,7 @@ function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPrevi
                 {patient.charge ? `Vencimento: ${patient.charge.dueOn}` : `Vencimento padrão: dia ${patient.dueDay}`}
             </span>
         </div>
+        {canManageWhatsApp && <MonthlyWhatsAppConsent key={`billing-whatsapp-${patient.patientId}`} leadId={patient.patientId} />}
         {patient.charge && <MonthlyPixChargeCard charge={patient.charge} patientName={patient.patientName} timeZone={preview.timeZone} />}
         {patient.status === 'ready' && preview.complete ? <>
             <p className="mt-3 ds-type-section-title font-semibold text-foreground">
@@ -61,7 +65,7 @@ function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPrevi
     </li>;
 }
 
-export function MonthlyBalanceContent({ preview }: { preview: MonthlyBillingPreview | null }) {
+export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { preview: MonthlyBillingPreview | null; canManageWhatsApp?: boolean }) {
     const preparedAt = preview ? new Intl.DateTimeFormat('pt-BR', {
         timeZone: preview.timeZone, dateStyle: 'short', timeStyle: 'short',
     }) : null;
@@ -91,7 +95,7 @@ export function MonthlyBalanceContent({ preview }: { preview: MonthlyBillingPrev
                     </>}
                 {preview.patients.length > 0
                     ? <ul aria-label="Saldos mensais por paciente" className="space-y-3">
-                        {preview.patients.map((patient) => <PatientBalanceCard key={patient.patientId} patient={patient} preview={preview} />)}
+                        {preview.patients.map((patient) => <PatientBalanceCard key={patient.patientId} patient={patient} preview={preview} canManageWhatsApp={canManageWhatsApp} />)}
                     </ul>
                     : preview.startsOn && preview.complete
                         ? <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhum saldo mensal aberto foi encontrado para o período.</p>

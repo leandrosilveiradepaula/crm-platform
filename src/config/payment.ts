@@ -47,6 +47,11 @@ export interface PaymentSettings {
         startsOn: string | null;
         /** Creates the Pix request on/after each patient's monthly due date. Never sends it. */
         automaticPixIssuanceEnabled: boolean;
+        /** Sends newly issued monthly Pix charges only to patients with recorded WhatsApp authorization. */
+        automaticPixWhatsAppEnabled: boolean;
+        /** Approved Meta template for messages sent after the 24-hour customer service window. */
+        pixWhatsAppTemplateName: string | null;
+        pixWhatsAppTemplateLanguage: string;
         /** Public Pix details used to prepare a manual, patient-paid Pix request. */
         pixRecipient: { key: string; name: string; city: string };
     };
@@ -58,7 +63,11 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
     methods: ['Ao final de cada consulta', 'No agendamento', 'Mensal'],
     firstVisit: { mode: 'on_day', holdHours: 24, instructions: '' },
     cancellation: { enabled: true, freeHours: 48 },
-    monthlyBilling: { startsOn: null, automaticPixIssuanceEnabled: false, pixRecipient: { key: '', name: '', city: '' } },
+    monthlyBilling: {
+        startsOn: null, automaticPixIssuanceEnabled: false, automaticPixWhatsAppEnabled: false,
+        pixWhatsAppTemplateName: null, pixWhatsAppTemplateLanguage: 'pt_BR',
+        pixRecipient: { key: '', name: '', city: '' },
+    },
 }) as PaymentSettings;
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -81,6 +90,10 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
     const cancellation = record(raw.cancellation);
     const monthlyBilling = record(raw.monthlyBilling);
     const pixRecipient = record(monthlyBilling.pixRecipient);
+    const templateName = typeof monthlyBilling.pixWhatsAppTemplateName === 'string'
+        ? monthlyBilling.pixWhatsAppTemplateName.trim().toLowerCase() : '';
+    const templateLanguage = typeof monthlyBilling.pixWhatsAppTemplateLanguage === 'string'
+        ? monthlyBilling.pixWhatsAppTemplateLanguage.trim() : '';
     const seen = new Set<string>();
     const methods = Array.isArray(raw.methods)
         ? raw.methods.map((item) => text(item, PAYMENT_LIMITS.method)).filter((item) => {
@@ -104,6 +117,10 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
         monthlyBilling: {
             startsOn: isMonthlyBillingStartDate(monthlyBilling.startsOn) ? monthlyBilling.startsOn : null,
             automaticPixIssuanceEnabled: monthlyBilling.automaticPixIssuanceEnabled === true,
+            automaticPixWhatsAppEnabled: monthlyBilling.automaticPixWhatsAppEnabled === true,
+            pixWhatsAppTemplateName: /^[a-z0-9_]{1,512}$/.test(templateName) ? templateName : null,
+            pixWhatsAppTemplateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(templateLanguage)
+                ? templateLanguage : DEFAULT_PAYMENT_SETTINGS.monthlyBilling.pixWhatsAppTemplateLanguage,
             pixRecipient: {
                 key: pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey),
                 name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),
