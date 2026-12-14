@@ -5,11 +5,12 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Check, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { formatPrice } from '@/config/scheduling';
-import { confirmMonthlyPixChargeReceived } from '@/app/(dashboard)/financeiro/saldos/actions';
+import { confirmMonthlyPixChargeReceived, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPixCharge } from '@/services/MonthlyBillingPreviewService';
 
@@ -20,6 +21,13 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     const { can } = usePermissions();
     const [copied, setCopied] = useState(false);
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [sendOpen, setSendOpen] = useState(false);
+    const [sendConfirmed, setSendConfirmed] = useState(false);
+    const [sending, setSending] = useState(false);
+    const [sent, setSent] = useState(false);
+    const [sendError, setSendError] = useState<string | null>(null);
+    const [sendNotice, setSendNotice] = useState<string | null>(null);
+    const [manualUrl, setManualUrl] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const dueOn = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
@@ -53,6 +61,35 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         }
     };
 
+    const sendWhatsApp = async () => {
+        setSending(true);
+        setSendError(null);
+        setSendNotice(null);
+        setManualUrl(null);
+        try {
+            const result = await sendMonthlyPixChargeWhatsApp(charge.id, sendConfirmed);
+            if (!result.ok) {
+                setSendError(result.message);
+                setSendConfirmed(false);
+                return;
+            }
+            setSendOpen(false);
+            setSendConfirmed(false);
+            if (result.mode === 'crm') {
+                setSent(true);
+                setSendNotice('Mensagem enviada pela conexão do CRM e registrada na conversa.');
+            } else {
+                setManualUrl(result.url);
+                setSendNotice(result.notice);
+            }
+        } catch {
+            setSendError('Não foi possível enviar. Confira a conversa antes de tentar novamente.');
+            setSendConfirmed(false);
+        } finally {
+            setSending(false);
+        }
+    };
+
     return <section aria-label={`Pix mensal de ${patientName}`} className="mt-4 rounded-[var(--radius-control)] border border-primary/30 bg-primary/5 p-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="ds-type-body font-semibold text-foreground">Pix preparado para esta cobrança</h3>
@@ -76,14 +113,57 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 {copied ? <Check className="mr-1 h-4 w-4" /> : <Copy className="mr-1 h-4 w-4" />}
                 {copied ? 'Copiado' : 'Copiar código Pix'}
             </Button>
-            {can('billing:confirm') && <Button type="button" size="sm" onClick={() => { setError(null); setConfirmOpen(true); }}>
-                Confirmar Pix recebido
-            </Button>}
+            {can('billing:confirm') && <>
+                <Button type="button" variant="outline" size="sm" disabled={sending || sent}
+                    onClick={() => { setSendError(null); setSendNotice(null); setManualUrl(null); setSendConfirmed(false); setSendOpen(true); }}>
+                    {sent ? 'Enviada pelo WhatsApp' : 'Enviar cobrança pelo WhatsApp'}
+                </Button>
+                <Button type="button" size="sm" onClick={() => { setError(null); setConfirmOpen(true); }}>
+                    Confirmar Pix recebido
+                </Button>
+            </>}
         </div>
         <p className="mt-2 text-metadata-ui text-muted-foreground">
-            Envie o QR ou código ao paciente pelo WhatsApp. O sistema não consulta o Bradesco nem confirma o pagamento automaticamente. Só dê baixa depois de conferir o valor integral no extrato.
+            O envio pelo CRM leva o código copia e cola. Se a janela da API oficial estiver fechada, o CRM abre uma mensagem para revisão e envio manual. O sistema não consulta o Bradesco nem confirma pagamentos.
         </p>
         {error && <p role="alert" className="mt-2 ds-type-label text-destructive-readable">{error}</p>}
+        {sendError && <p role="alert" className="mt-2 ds-type-label text-destructive-readable">{sendError}</p>}
+        {sendNotice && <div role="status" className="mt-2 space-y-2 ds-type-label text-muted-foreground">
+            <p>{sendNotice}</p>
+            {manualUrl && <Button asChild size="sm" variant="outline">
+                <a href={manualUrl} target="_blank" rel="noopener noreferrer">Revisar e enviar no WhatsApp</a>
+            </Button>}
+        </div>}
+        {can('billing:confirm') && <Dialog open={sendOpen} onOpenChange={(next) => {
+            if (!sending) { setSendOpen(next); if (!next) setSendConfirmed(false); }
+        }}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Enviar cobrança pelo WhatsApp</DialogTitle>
+                    <DialogDescription>
+                        O CRM usa a conexão ativa da organização: a API oficial só envia durante a janela de 24 horas; a Evolution envia pela conexão cadastrada. Sem conexão ou sem janela oficial aberta, prepara uma mensagem para você conferir e enviar manualmente. O pagamento continua pendente até a conferência financeira.
+                    </DialogDescription>
+                </DialogHeader>
+                <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label sm:grid-cols-2">
+                    <div><dt className="text-muted-foreground">Paciente</dt><dd className="font-medium text-foreground">{patientName}</dd></div>
+                    <div><dt className="text-muted-foreground">Valor</dt><dd className="font-semibold text-foreground">{formatPrice(charge.amountCents / 100)}</dd></div>
+                    <div><dt className="text-muted-foreground">Vencimento</dt><dd className="font-medium text-foreground">{dueOn}</dd></div>
+                    <div><dt className="text-muted-foreground">Consultas incluídas</dt><dd className="font-medium text-foreground">{charge.items.length}</dd></div>
+                </dl>
+                <label htmlFor={`pix-whatsapp-confirm-${charge.id}`} className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border p-3 ds-type-label text-foreground">
+                    <Checkbox id={`pix-whatsapp-confirm-${charge.id}`} checked={sendConfirmed}
+                        onCheckedChange={(checked) => setSendConfirmed(checked === true)} />
+                    <span>Confirmei que este número pertence ao paciente e que ele autorizou receber a cobrança por WhatsApp.</span>
+                </label>
+                {sendError && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{sendError}</p>}
+                <DialogFooter>
+                    <Button type="button" variant="outline" disabled={sending} onClick={() => { setSendOpen(false); setSendConfirmed(false); }}>Voltar</Button>
+                    <Button type="button" disabled={sending || !sendConfirmed} onClick={() => void sendWhatsApp()}>
+                        {sending ? 'Enviando…' : 'Confirmar e enviar'}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>}
         {can('billing:confirm') && <Dialog open={confirmOpen} onOpenChange={(next) => { if (!saving) setConfirmOpen(next); }}>
             <DialogContent>
                 <DialogHeader>
