@@ -59,7 +59,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
             <span className="ds-type-label text-muted-foreground">Vence em {dueOn}</span>
         </div>
         <p className="mt-1 ds-type-label text-muted-foreground">
-            {formatPrice(charge.amountCents / 100)} · identificador {charge.txid} · preparado em {createdAt}
+            {formatPrice(charge.amountCents / 100)} · {charge.createdVia === 'automatic' ? 'gerado automaticamente' : 'gerado manualmente'} · identificador {charge.txid} · preparado em {createdAt}
         </p>
         <ul aria-label="Consultas incluídas no Pix" className="mt-2 divide-y divide-border rounded-[var(--radius-control)] border border-border bg-background/70 px-3">
             {charge.items.map((item) => <li key={item.appointmentId} className="flex flex-wrap justify-between gap-2 py-2 ds-type-label">

@@ -1,4 +1,4 @@
-import { DEFAULT_MONTHLY_DUE_DAY, isMonthlyDueDay, isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings } from '@/config/payment';
+import { DEFAULT_MONTHLY_DUE_DAY, isMonthlyDueDay, isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type PaymentSettings } from '@/config/payment';
 import { BILLING_ISSUE_LABELS, prepareMonthlyBalance, type BillingIssue, type MonthlyBillingItem, type MonthlyBalance, type PriceSnapshot } from '@/config/monthly-billing';
 import { buildPixPayload } from '@/config/pix';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings, zonedTimeToUtc } from '@/config/scheduling';
@@ -7,6 +7,8 @@ import QRCode from 'qrcode';
 import { randomUUID } from 'node:crypto';
 
 const PAGE_LIMIT = 5000;
+const AUTOMATIC_ISSUANCE_BATCH = 50;
+const AUTOMATIC_ISSUANCE_CONCURRENCY = 5;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type RawRow = {
@@ -18,7 +20,7 @@ type RawRow = {
 };
 type RawCharge = {
     id: unknown; patient_id: unknown; amount_cents: unknown; due_on: unknown; pix_txid: unknown;
-    pix_payload: unknown; created_at: unknown; appointment_ids: unknown;
+    pix_payload: unknown; created_at: unknown; appointment_ids: unknown; created_via: unknown;
 };
 type RawChargeItem = {
     charge_id: unknown; appointment_id: unknown; starts_at: unknown; service_name: unknown;
@@ -40,7 +42,8 @@ export type MonthlyBillingPixChargeItem = {
 };
 export type MonthlyBillingPixCharge = {
     id: string; amountCents: number; dueOn: string; txid: string; payload: string;
-    qrCodeDataUrl: string | null; createdAt: string; appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
+    qrCodeDataUrl: string | null; createdAt: string; createdVia: 'manual' | 'automatic';
+    appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
 };
 export type MonthlyBillingPreviewPatient = {
     patientId: string;
@@ -122,6 +125,24 @@ function nextDueDate(day: number, timeZone: string, now: number): string {
     return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
 }
 
+/** Latest monthly due date on or before today; also recovers safely after a missed cron run. */
+function latestDueDate(day: number, timeZone: string, now: number): string {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date(now));
+    const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+    let year = value('year');
+    let month = value('month');
+    const today = value('day');
+    const monthEnd = (targetYear: number, targetMonth: number) => new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+    const currentDate = Math.min(day, monthEnd(year, month));
+    if (today >= currentDate) return `${year}-${String(month).padStart(2, '0')}-${String(currentDate).padStart(2, '0')}`;
+    month -= 1;
+    if (month < 1) { month = 12; year -= 1; }
+    const previousDate = Math.min(day, monthEnd(year, month));
+    return `${year}-${String(month).padStart(2, '0')}-${String(previousDate).padStart(2, '0')}`;
+}
+
 function asPositiveCents(value: unknown): number | null {
     const number = Number(value);
     return Number.isSafeInteger(number) && number > 0 ? number : null;
@@ -130,7 +151,7 @@ function asPositiveCents(value: unknown): number | null {
 async function loadOpenPixCharges(organizationId: string): Promise<Map<string, { charge: MonthlyBillingPixCharge; patientName: string }>> {
     const db = createAdminClient();
     const { data, error } = await db.from('monthly_billing_charges')
-        .select('id,patient_id,amount_cents,due_on,pix_txid,pix_payload,created_at,appointment_ids')
+        .select('id,patient_id,amount_cents,due_on,pix_txid,pix_payload,created_at,appointment_ids,created_via')
         .eq('organization_id', organizationId).eq('status', 'open').order('created_at', { ascending: false }).limit(PAGE_LIMIT + 1);
     if (error || !Array.isArray(data) || data.length > PAGE_LIMIT) throw new Error('MONTHLY_BILLING_CHARGES_UNAVAILABLE');
     if (!data.length) return new Map();
@@ -144,6 +165,7 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
             || typeof row.pix_txid !== 'string' || !/^[A-Za-z0-9]{1,25}$/.test(row.pix_txid)
             || typeof row.pix_payload !== 'string' || row.pix_payload.length < 40
             || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at))
+            || !['manual', 'automatic'].includes(row.created_via as string)
             || !Array.isArray(row.appointment_ids) || row.appointment_ids.some((id) => typeof id !== 'string' || !ID.test(id))) {
             throw new Error('MONTHLY_BILLING_CHARGE_INVALID');
         }
@@ -198,7 +220,8 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
         const charge: MonthlyBillingPixCharge = {
             id: row.id as string, amountCents: asPositiveCents(row.amount_cents)!, dueOn: row.due_on as string,
             txid: row.pix_txid as string, payload: row.pix_payload as string, qrCodeDataUrl: null,
-            createdAt: row.created_at as string, appointmentIds: [...appointmentIds], items,
+            createdAt: row.created_at as string, createdVia: row.created_via as 'manual' | 'automatic',
+            appointmentIds: [...appointmentIds], items,
         };
         charge.qrCodeDataUrl = await QRCode.toDataURL(charge.payload, { errorCorrectionLevel: 'M', margin: 1, width: 256 }).catch(() => null);
         chargesByPatient.set(patientId, {
@@ -340,7 +363,7 @@ export class MonthlyBillingPreviewService {
         return preview;
     }
 
-    /** Creates or reuses one immutable manual Pix request after rechecking the full balance in SQL. */
+    /** Creates one immutable manual Pix request after rechecking the full balance in SQL. */
     static async issuePixCharge(organizationId: string, userId: string, patientId: string, appointmentIds: string[], totalCents: number):
         Promise<{ success: true } | { success: false; error: string }> {
         const preview = await MonthlyBillingPreviewService.preview(organizationId);
@@ -365,21 +388,132 @@ export class MonthlyBillingPreviewService {
             return { success: false, error: 'Configure a chave Pix, o favorecido e a cidade em Configurações → Agenda → Pagamento.' };
         }
 
+        const issued = await MonthlyBillingPreviewService.createPixChargeFromSnapshot({
+            organizationId, patientId, appointmentIds: expected, totalCents, preview, payment,
+            dueOn: nextDueDate(patient.dueDay, preview.timeZone, Date.parse(preview.preparedAt)),
+            createdBy: userId, automatic: false,
+        });
+        if (!issued.success) return issued;
+        return { success: true };
+    }
+
+    /** Daily scheduler: prepares due Pix requests only; it never sends messages or confirms receipt. */
+    static async runAutomaticIssuance(now = Date.now()): Promise<{
+        organizations: number; chargesCreated: number; skipped: number; failed: number;
+    }> {
+        const db = createAdminClient();
+        const { data, error } = await db.from('app_settings').select('organization_id,value')
+            .eq('key', PAYMENT_SETTINGS_KEY).limit(PAGE_LIMIT + 1);
+        if (error || !Array.isArray(data) || data.length > PAGE_LIMIT) throw new Error('MONTHLY_AUTOMATION_SETTINGS_UNAVAILABLE');
+
+        const total = { organizations: 0, chargesCreated: 0, skipped: 0, failed: 0 };
+        for (const row of data as Array<{ organization_id: string; value: unknown }>) {
+            const payment = sanitizePaymentSettings(row.value);
+            if (!payment.monthlyBilling.automaticPixIssuanceEnabled) continue;
+            total.organizations++;
+            try {
+                const result = await MonthlyBillingPreviewService.runAutomaticIssuanceForOrganization(row.organization_id, payment, now);
+                total.chargesCreated += result.chargesCreated;
+                total.skipped += result.skipped;
+                total.failed += result.failed;
+            } catch {
+                total.failed++;
+                console.error('[MonthlyBillingPreviewService] automatic Pix issuance failed for one organization');
+            }
+        }
+        return total;
+    }
+
+    private static async runAutomaticIssuanceForOrganization(organizationId: string, payment: PaymentSettings, now: number):
+        Promise<{ chargesCreated: number; skipped: number; failed: number }> {
+        if (!payment.monthlyBilling.startsOn || !isPixRecipientReady(payment.monthlyBilling.pixRecipient)) {
+            return { chargesCreated: 0, skipped: 1, failed: 0 };
+        }
+        const preview = await MonthlyBillingPreviewService.preview(organizationId, now);
+        // One unknown appointment or truncated source makes the organization's totals unsafe to issue.
+        if (!preview.complete || !preview.startsOn || !preview.pixRecipientReady) {
+            return { chargesCreated: 0, skipped: 1, failed: 0 };
+        }
+        const duePatients = preview.patients.filter((patient) => patient.status === 'ready' && !patient.charge
+            && patient.totalCents !== null && patient.items.length > 0)
+            .map((patient) => ({ patient, dueOn: latestDueDate(patient.dueDay, preview.timeZone, now) }));
+        if (!duePatients.length) return { chargesCreated: 0, skipped: 0, failed: 0 };
+
+        const db = createAdminClient();
+        const dueDates = [...new Set(duePatients.map((item) => item.dueOn))];
+        const { data: issuedRows, error: issuedError } = await db.from('monthly_billing_charges')
+            .select('patient_id,due_on').eq('organization_id', organizationId).eq('created_via', 'automatic')
+            .in('due_on', dueDates).limit(PAGE_LIMIT + 1);
+        if (issuedError || !Array.isArray(issuedRows) || issuedRows.length > PAGE_LIMIT) {
+            throw new Error('MONTHLY_AUTOMATION_HISTORY_UNAVAILABLE');
+        }
+        const alreadyIssued = new Set((issuedRows as Array<{ patient_id: string; due_on: string }>)
+            .map((item) => `${item.patient_id}:${item.due_on}`));
+        let skipped = 0;
+        const candidates = duePatients.filter(({ patient, dueOn }) => {
+            if (alreadyIssued.has(`${patient.patientId}:${dueOn}`)) { skipped++; return false; }
+            return true;
+        }).slice(0, AUTOMATIC_ISSUANCE_BATCH);
+        skipped += Math.max(0, duePatients.filter(({ patient, dueOn }) => !alreadyIssued.has(`${patient.patientId}:${dueOn}`)).length - candidates.length);
+
+        let next = 0;
+        let chargesCreated = 0;
+        let failed = 0;
+        const worker = async () => {
+            while (next < candidates.length) {
+                const index = next++;
+                const { patient, dueOn } = candidates[index];
+                const result = await MonthlyBillingPreviewService.createPixChargeFromSnapshot({
+                    organizationId, patientId: patient.patientId,
+                    appointmentIds: patient.items.map((item) => item.appointmentId),
+                    totalCents: patient.totalCents!, preview, payment, dueOn, createdBy: null, automatic: true,
+                }).catch(() => ({ success: false as const, error: 'ISSUANCE_FAILED' }));
+                if (!result.success) { failed++; continue; }
+                if (result.created) chargesCreated++;
+                else skipped++;
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(AUTOMATIC_ISSUANCE_CONCURRENCY, candidates.length) }, () => worker()));
+        return { chargesCreated, skipped, failed };
+    }
+
+    private static async createPixChargeFromSnapshot(input: {
+        organizationId: string; patientId: string; appointmentIds: string[]; totalCents: number;
+        preview: MonthlyBillingPreview; payment: PaymentSettings; dueOn: string;
+        createdBy: string | null; automatic: boolean;
+    }): Promise<{ success: true; created: boolean } | { success: false; error: string }> {
+        const { organizationId, patientId, appointmentIds, totalCents, preview, payment, dueOn, createdBy, automatic } = input;
+        if (!preview.startsOn || !isPixRecipientReady(payment.monthlyBilling.pixRecipient)) {
+            return { success: false, error: 'PIX_CONFIGURATION_MISSING' };
+        }
         const txid = randomUUID().replaceAll('-', '').slice(0, 25);
         let pixPayload: string;
         try {
             pixPayload = buildPixPayload({ recipient: payment.monthlyBilling.pixRecipient, amountCents: totalCents, txid });
         } catch {
-            return { success: false, error: 'Os dados do Pix da clínica são inválidos. Confira as configurações de pagamento.' };
+            return { success: false, error: 'PIX_CONFIGURATION_INVALID' };
         }
         const [year, month, day] = preview.startsOn.split('-').map(Number);
         const fromAt = zonedTimeToUtc(year, month, day, 0, 0, preview.timeZone);
-        const dueOn = nextDueDate(patient.dueDay, preview.timeZone, Date.now());
+        const db = createAdminClient();
+        if (automatic) {
+            const { data, error } = await db.rpc('create_automatic_monthly_billing_pix_charge', {
+                p_organization_id: organizationId, p_patient_id: patientId, p_starts_on: preview.startsOn,
+                p_from_at: new Date(fromAt).toISOString(), p_before_at: preview.preparedAt, p_due_on: dueOn,
+                p_expected_appointment_ids: appointmentIds, p_expected_total_cents: totalCents,
+                p_pix_txid: txid, p_pix_payload: pixPayload,
+                p_expected_pix_key: payment.monthlyBilling.pixRecipient.key,
+                p_expected_pix_name: payment.monthlyBilling.pixRecipient.name,
+                p_expected_pix_city: payment.monthlyBilling.pixRecipient.city,
+            });
+            if (error) return { success: false, error: 'AUTOMATIC_PIX_ISSUANCE_FAILED' };
+            return { success: true, created: data === true };
+        }
         const { error } = await db.rpc('create_monthly_billing_pix_charge', {
             p_organization_id: organizationId, p_patient_id: patientId, p_starts_on: preview.startsOn,
             p_from_at: new Date(fromAt).toISOString(), p_before_at: preview.preparedAt, p_due_on: dueOn,
-            p_expected_appointment_ids: expected, p_expected_total_cents: totalCents,
-            p_pix_txid: txid, p_pix_payload: pixPayload, p_created_by: userId,
+            p_expected_appointment_ids: appointmentIds, p_expected_total_cents: totalCents,
+            p_pix_txid: txid, p_pix_payload: pixPayload, p_created_by: createdBy,
         });
         if (error) {
             if (error.message.includes('MONTHLY_BILLING_EXISTING_PIX_OPEN')) {
@@ -387,7 +521,7 @@ export class MonthlyBillingPreviewService {
             }
             return { success: false, error: 'O saldo mudou ou precisa de revisão. Atualize o relatório antes de gerar o Pix.' };
         }
-        return { success: true };
+        return { success: true, created: true };
     }
 
     /** Confirms only the immutable invoice items after finance matches the full credit in the bank. */

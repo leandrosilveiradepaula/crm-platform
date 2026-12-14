@@ -39,7 +39,7 @@ Status: implemented on `claude/project-thread-40sws4`, separate PR, human merge 
 
 Not in scope: clinical/segment specializations, new integrations, fixing inherited simulated stock check (recorded as pending).
 
-# P2 — Cobrança mensal Pix da clínica (publicada; automação pendente)
+# P2 — Cobrança mensal Pix da clínica (emissão automática em implantação)
 
 Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consultas realizadas ainda em aberto; consultas anteriores ao marco futuro de adoção da agenda CRM serão cobradas manualmente. O vencimento individual varia por paciente e é dia 5 por padrão. Pagamento por Pix é realizado pelo paciente; financeiro deve comparar com o banco antes de confirmar. A emissão manual de Pix estático foi publicada em 13/12/2026. Bradesco, envio pelo WhatsApp e chave Pix real ainda não foram integrados ou validados.
 
@@ -66,8 +66,10 @@ Regra de valores dos convênios (12/12/2026): o Pix do paciente soma o valor par
 - [x] Impedir duplicação: uma cobrança Pix aberta por paciente; reenvio reutiliza o mesmo código. Confirmação financeira liquida somente as consultas daquela cobrança, preservando atendimentos feitos depois da emissão para uma cobrança posterior.
 - [x] Cadastrar um valor por serviço/plano: o que a clínica recebe do convênio por sessão. O botão por plano decide se esse mesmo valor também entra no Pix do paciente. Planos existentes recebem coparticipação desligada por padrão.
 - [x] Definir o comportamento manual em meses curtos: dia escolhido maior que o último dia do mês vence no último dia daquele mês.
+- [x] Implementar emissão automática diária opcional de Pix mensal, desligada por padrão, com vencimento individual (dia 5 como padrão), recuperação de execuções atrasadas, proteção de uma emissão por ciclo e validação transacional do saldo e dos dados Pix no banco. A emissão não envia WhatsApp nem confirma pagamento; uma cobrança aberta ou qualquer dado financeiro que exija revisão impede nova emissão.
 - [ ] Definir a data efetiva de início/corte e concluir a adoção da agenda CRM; o campo de configuração está vazio por padrão e os atendimentos antigos continuam manuais.
-- [ ] Implementar geração automática mensal e envio de mensagens pelo WhatsApp; hoje o financeiro gera o Pix manualmente e encaminha o código ao paciente.
+- [ ] Implantar a migration e publicar a emissão automática; habilitar continua sendo uma decisão do administrador depois de cadastrar o marco de início e os dados Pix reais.
+- [ ] Implementar envio de mensagens pelo WhatsApp; mesmo após a emissão automática, a equipe encaminha manualmente o QR/código ao paciente.
 - [ ] Investigar integração com Bradesco e recepção/leitura assistida de comprovantes pelo WhatsApp. Não há confirmação bancária, upload ou leitura de comprovante implementados.
 - [ ] Definir política e fluxo auditado para pagamentos parciais, estornos e invalidação de Pix estático; hoje só se confirma o valor integral e o Pix aberto não expira automaticamente.
 - [ ] Fazer QA autenticado na interface após a nova emissão Pix e revisar visualmente as telas com a equipe.
