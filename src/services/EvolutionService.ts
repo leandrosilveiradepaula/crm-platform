@@ -96,6 +96,20 @@ export class EvolutionService {
         return { id: `evo:${id}` };
     }
 
+    static async sendImage(line: EvolutionLine, to: string, imageDataUrl: string, caption: string): Promise<{ id: string }> {
+        if (!isTestNumberAllowed(to, line.allowed ?? [])) throw new EvolutionError(EVOLUTION_TEST_MODE_BLOCKED);
+        const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(imageDataUrl);
+        if (!match || match[1].length > 160_000 || caption.length > 1024) throw new EvolutionError(400);
+        const bytes = Buffer.from(match[1], 'base64');
+        if (!bytes.length || bytes.length > 120_000) throw new EvolutionError(400);
+        const data = await call(line, `/message/sendMedia/${encodeURIComponent(line.instance)}`, {
+            body: { number: to, mediatype: 'image', mimetype: 'image/png', caption, media: match[1], fileName: 'pix-qr.png' },
+        });
+        const id = record(data.key).id;
+        if (typeof id !== 'string' || !id) throw new EvolutionError(502);
+        return { id: `evo:${id}` };
+    }
+
     static async state(line: EvolutionLine): Promise<EvolutionState> {
         const data = await call(line, `/instance/connectionState/${encodeURIComponent(line.instance)}`);
         const state = record(data.instance).state ?? data.state;

@@ -67,7 +67,7 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                                 ? <span className="block">{times.format(new Date(row.confirmedAt))}<span className="block text-muted-foreground">{row.confirmedBy}</span></span>
                                 : <span className="text-muted-foreground">—</span>}
                         </TableCell>
-                        <TableCell>{row.createdVia === 'automatic' ? 'Automática' : 'Manual'}</TableCell>
+                        <TableCell>{row.createdVia === 'automatic' ? 'Automática' : row.createdVia === 'bank' ? 'Pix bancário' : 'Manual'}</TableCell>
                         <TableCell>
                             {row.status === 'open'
                                 ? <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
