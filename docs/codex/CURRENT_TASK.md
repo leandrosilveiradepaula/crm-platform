@@ -81,13 +81,13 @@ Nenhuma cobrança, comprovante ou pagamento de paciente foi usado para validaç�
 
 # P3 — Solicitação financeira e QR Pix bancário
 
-Status nesta branch: implementação de fonte concluída; migration e operação continuam bloqueadas até revisão e aplicação autorizada em ambiente descartável. O fluxo acrescenta perfis recebedores por organização sem credenciais, snapshots imutáveis da solicitação, validação offline de código Pix estático, vínculo transacional com a cobrança mensal existente e registro separado das tentativas/acknowledgments de entrega. Financeiro/Administrador iniciam, colam, enviam e confirmam; apenas a confirmação após conferência bancária liquida a cobrança.
+Status nesta branch: implementação local na `codex/pix-finance-qr-workflow`; a migration passou por replay focado em PostgreSQL 17 descartável, sem acesso externo nem registros de paciente. O fluxo acrescenta perfis recebedores por organização sem credenciais, snapshots imutáveis da solicitação, validação offline de código Pix estático, vínculo transacional com a cobrança mensal existente e registro separado das tentativas/acknowledgments de entrega. Financeiro/Administrador iniciam, colam, enviam e confirmam; apenas a confirmação após conferência bancária liquida a cobrança.
 
 - [x] Perfis ativos/inativos sanitizados no serviço de pagamentos; `pixRecipient` legado continua alimentando emissão interna e automática.
 - [x] QR bancário estático validado no servidor por tamanho, CRC, forma estática, BRL, valor e recebedor; saldo é revalidado na RPC antes da cobrança.
 - [x] Envio manual por Cloud/Evolution inclui QR com código em legenda; alternativa manual entrega QR baixável e link para revisão. Falha ambígua exige conferência explícita.
 - [x] Atualizados os estados da fila e o relatório de conciliação para identificar Pix originado no banco.
-- [ ] Aplicar/replay da migration `20270101000000_platform_monthly_pix_requests.sql` em PostgreSQL descartável; verificar catálogo, isolamento e grants.
-- [ ] Percorrer a matriz I/O manualmente em serviço descartável e obter revisão humana das capturas, fora desta execução.
+- [x] Replay focado da migration `20270101000000_platform_monthly_pix_requests.sql` em PostgreSQL 17 descartável, após as migrations relevantes de cobrança/WhatsApp; catálogo confirmou RLS, grants e RPCs restritas a `service_role`. Não foi um replay completo das 114 migrations nem incluiu registros de paciente.
+- [ ] Fazer QA autenticado da interface e revisão visual humana. A leitura manual do código cobriu solicitações, saldo desatualizado, Pix inválido, envio, fallback, falha ambígua e baixa confirmada; o app e provedores não foram exercitados.
 
-Limites: sem API bancária, leitura de QR por imagem, chamada a provider, envio real, migration hospedada, deploy, pagamento parcial ou estorno. Nenhum teste automatizado foi adicionado ou executado por orientação explícita do plano.
+Limites: sem API bancária, leitura de QR por imagem, chamada a provider, envio real, migration hospedada, deploy, pagamento parcial ou estorno. Nenhum teste novo foi criado; `test/whatsapp.test.ts` existente passou (11 casos) para o patch de recuperação de falha. A suíte ampla e o QA autenticado permanecem pendentes.

@@ -755,7 +755,15 @@ export class WhatsAppService {
                 organization_id: organizationId, request_id: requestId, charge_id: chargeId, actor_id: userId,
                 status: 'attempting', channel: deliveryChannel,
             }).select('id').single();
-            if (deliveryError || !delivery) return { ok: false, message: 'Não foi possível registrar a tentativa. Nenhuma mensagem foi enviada.' };
+            if (deliveryError || !delivery) {
+                await db.from('monthly_billing_charges').update({
+                    whatsapp_notification_status: 'not_queued',
+                    whatsapp_notification_attempted_at: null,
+                    whatsapp_notification_detail: null,
+                }).eq('id', chargeId).eq('organization_id', organizationId).eq('status', 'open')
+                    .eq('whatsapp_notification_status', 'sending');
+                return { ok: false, message: 'Não foi possível registrar a tentativa e nenhum envio foi iniciado. Atualize a fila antes de tentar novamente.' };
+            }
             deliveryId = (delivery as { id: string }).id;
         }
         let sent: { id: string };
