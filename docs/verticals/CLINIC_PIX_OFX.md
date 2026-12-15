@@ -49,3 +49,5 @@ A leitura de comprovante Pix continua sendo uma operação financeira separada: 
 ## Requisito para a próxima rodada de implantação
 
 Depois que o paciente enviar o comprovante, o Financeiro deve conferir o crédito no banco e dar baixa no CRM. Somente após essa baixa confirmada o sistema deve gerar e enviar ao paciente um recibo de pagamento, preferencialmente pelo WhatsApp, registrar a tentativa e o resultado da entrega e impedir envios duplicados. Receber ou ler o comprovante não dispara o recibo nem confirma o pagamento. Antes de implementar, definir se o documento é um recibo simples de quitação ou um documento fiscal.
+
+Se a cobrança Pix permanecer em aberto após o vencimento, o CRM deve enviar lembrete ao paciente por WhatsApp. Cada envio deve verificar novamente que a cobrança segue sem baixa, respeitar o consentimento do paciente, registrar tentativa e entrega e evitar duplicação; parar os lembretes assim que o pagamento for baixado. Cadência, período de carência, quantidade máxima e modelo da mensagem ficam para definição antes de ativar o fluxo.
