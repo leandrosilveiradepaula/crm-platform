@@ -18,7 +18,7 @@ export type PixReconciliationRow = {
     dueOn: string;
     txid: string;
     status: 'open' | 'paid';
-    createdVia: 'manual' | 'automatic';
+    createdVia: 'manual' | 'automatic' | 'bank';
     createdAt: string;
     createdBy: string;
     confirmedAt: string | null;
@@ -133,7 +133,7 @@ export class PixReconciliationService {
                 || !validDate(row.due_on)
                 || typeof row.pix_txid !== 'string' || !/^[A-Za-z0-9]{1,25}$/.test(row.pix_txid)
                 || !['open', 'paid'].includes(row.status as string)
-                || !['manual', 'automatic'].includes(row.created_via as string)
+                || !['manual', 'automatic', 'bank'].includes(row.created_via as string)
                 || !validTime(row.created_at)
                 || (row.created_by !== null && (typeof row.created_by !== 'string' || !UUID.test(row.created_by)))
                 || (row.paid_by !== null && (typeof row.paid_by !== 'string' || !UUID.test(row.paid_by)))
@@ -189,7 +189,7 @@ export class PixReconciliationService {
                 dueOn: row.due_on as string,
                 txid: row.pix_txid as string,
                 status: row.status as 'open' | 'paid',
-                createdVia: row.created_via as 'manual' | 'automatic',
+                createdVia: row.created_via as 'manual' | 'automatic' | 'bank',
                 createdAt: row.created_at as string,
                 createdBy: row.created_via === 'automatic' ? 'Rotina automática'
                     : createdBy ? profileNames.get(createdBy) ?? 'Usuário não identificado' : 'Usuário não identificado',
@@ -240,7 +240,7 @@ export function pixReconciliationCsv(report: PixReconciliationReport): string {
         lines.push([
             row.patientName, row.dueOn, brl(row.amountCents), row.txid, String(row.appointmentCount), row.createdAt,
             row.status === 'paid' ? 'Confirmada pela equipe no CRM' : 'Aguardando conferência no banco',
-            row.confirmedAt ?? '', row.confirmedBy ?? '', row.createdVia === 'automatic' ? 'Automática' : 'Manual', row.createdBy,
+            row.confirmedAt ?? '', row.confirmedBy ?? '', row.createdVia === 'automatic' ? 'Automática' : row.createdVia === 'bank' ? 'Pix bancário' : 'Manual', row.createdBy,
         ].map(csvCell).join(';'));
     }
     return `\uFEFF${lines.join('\r\n')}\r\n`;

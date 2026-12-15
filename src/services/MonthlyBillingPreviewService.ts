@@ -1,6 +1,6 @@
-import { DEFAULT_MONTHLY_DUE_DAY, isMonthlyDueDay, isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type PaymentSettings } from '@/config/payment';
+import { DEFAULT_MONTHLY_DUE_DAY, isMonthlyDueDay, isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type PaymentSettings, type PixRecipientProfile } from '@/config/payment';
 import { BILLING_ISSUE_LABELS, prepareMonthlyBalance, type BillingIssue, type MonthlyBillingItem, type MonthlyBalance, type PriceSnapshot } from '@/config/monthly-billing';
-import { buildPixPayload } from '@/config/pix';
+import { buildPixPayload, validateStaticBankPixPayload } from '@/config/pix';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings, zonedTimeToUtc } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
 import QRCode from 'qrcode';
@@ -27,6 +27,11 @@ type RawChargeItem = {
     charge_id: unknown; appointment_id: unknown; starts_at: unknown; service_name: unknown;
     professional_name: unknown; amount_cents: unknown; coverage_kind: unknown; plan_name: unknown;
 };
+type RawPixRequest = {
+    id: unknown; patient_id: unknown; patient_name: unknown; status: unknown; amount_cents: unknown; due_on: unknown;
+    created_at: unknown; appointment_ids: unknown; appointment_snapshot: unknown;
+    recipient_profile_id: unknown; recipient_snapshot: unknown;
+};
 
 export type MonthlyBillingPreviewItem = {
     appointmentId: string;
@@ -43,10 +48,18 @@ export type MonthlyBillingPixChargeItem = {
 };
 export type MonthlyBillingPixCharge = {
     id: string; amountCents: number; dueOn: string; txid: string; payload: string;
-    qrCodeDataUrl: string | null; createdAt: string; createdVia: 'manual' | 'automatic';
+    qrCodeDataUrl: string | null; createdAt: string; createdVia: 'manual' | 'automatic' | 'bank';
     whatsappNotificationStatus: 'not_queued' | 'pending' | 'sending' | 'sent_automatic' | 'sent_manual' | 'needs_review' | 'suppressed';
     whatsappNotificationDetail: string | null; whatsappNotificationSentAt: string | null;
     appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
+};
+export type MonthlyBillingPixRequest = {
+    id: string; status: 'awaiting_code' | 'ready' | 'sent' | 'manual_pending' | 'needs_review' | 'paid' | 'cancelled';
+    patientName: string; amountCents: number; dueOn: string; createdAt: string; recipientProfileId: string;
+    appointmentIds: string[];
+    appointmentSnapshot: MonthlyBillingPreviewItem[];
+    recipientSnapshot: Pick<PixRecipientProfile, 'institution' | 'nickname' | 'key' | 'name' | 'city'>;
+    staleSnapshot: boolean;
 };
 export type MonthlyBillingPreviewPatient = {
     patientId: string;
@@ -57,6 +70,7 @@ export type MonthlyBillingPreviewPatient = {
     items: MonthlyBillingPreviewItem[];
     issues: MonthlyBillingPreviewIssue[];
     charge: MonthlyBillingPixCharge | null;
+    pixRequest: MonthlyBillingPixRequest | null;
 };
 export type MonthlyBillingPreview = {
     startsOn: string | null;
@@ -64,6 +78,7 @@ export type MonthlyBillingPreview = {
     preparedAt: string;
     complete: boolean;
     pixRecipientReady: boolean;
+    bankPixProfiles: PixRecipientProfile[];
     globalIssues: BillingIssue[];
     patients: MonthlyBillingPreviewPatient[];
 };
@@ -165,7 +180,7 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
             || typeof row.pix_txid !== 'string' || !/^[A-Za-z0-9]{1,25}$/.test(row.pix_txid)
             || typeof row.pix_payload !== 'string' || row.pix_payload.length < 40
             || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at))
-            || !['manual', 'automatic'].includes(row.created_via as string)
+            || !['manual', 'automatic', 'bank'].includes(row.created_via as string)
             || !['not_queued', 'pending', 'sending', 'sent_automatic', 'sent_manual', 'needs_review', 'suppressed'].includes(row.whatsapp_notification_status as string)
             || (row.whatsapp_notification_detail !== null && typeof row.whatsapp_notification_detail !== 'string')
             || (row.whatsapp_notification_sent_at !== null && (typeof row.whatsapp_notification_sent_at !== 'string' || !Number.isFinite(Date.parse(row.whatsapp_notification_sent_at))))
@@ -223,7 +238,7 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
         const charge: MonthlyBillingPixCharge = {
             id: row.id as string, amountCents: asPositiveCents(row.amount_cents)!, dueOn: row.due_on as string,
             txid: row.pix_txid as string, payload: row.pix_payload as string, qrCodeDataUrl: null,
-            createdAt: row.created_at as string, createdVia: row.created_via as 'manual' | 'automatic',
+            createdAt: row.created_at as string, createdVia: row.created_via as 'manual' | 'automatic' | 'bank',
             whatsappNotificationStatus: row.whatsapp_notification_status as MonthlyBillingPixCharge['whatsappNotificationStatus'],
             whatsappNotificationDetail: row.whatsapp_notification_detail as string | null,
             whatsappNotificationSentAt: row.whatsapp_notification_sent_at as string | null,
@@ -235,6 +250,62 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
         });
     }
     return chargesByPatient;
+}
+
+const ACTIVE_REQUEST_STATUSES = ['awaiting_code', 'ready', 'sent', 'manual_pending', 'needs_review'] as const;
+async function loadOpenPixRequests(organizationId: string): Promise<Map<string, MonthlyBillingPixRequest>> {
+    const db = createAdminClient();
+    const { data, error } = await db.from('monthly_billing_pix_requests')
+        .select('id,patient_id,patient_name,status,amount_cents,due_on,created_at,appointment_ids,appointment_snapshot,recipient_profile_id,recipient_snapshot')
+        .eq('organization_id', organizationId).in('status', [...ACTIVE_REQUEST_STATUSES])
+        .order('created_at', { ascending: false }).limit(PAGE_LIMIT + 1);
+    if (error || !Array.isArray(data) || data.length > PAGE_LIMIT) throw new Error('MONTHLY_BILLING_REQUESTS_UNAVAILABLE');
+    const result = new Map<string, MonthlyBillingPixRequest>();
+    for (const raw of data as RawPixRequest[]) {
+        const appointmentIds = Array.isArray(raw.appointment_ids) ? raw.appointment_ids as unknown[] : [];
+        const snapshotValues: unknown[] = Array.isArray(raw.appointment_snapshot) ? raw.appointment_snapshot as unknown[] : [];
+        const snapshot = raw.recipient_snapshot && typeof raw.recipient_snapshot === 'object' && !Array.isArray(raw.recipient_snapshot)
+            ? raw.recipient_snapshot as Record<string, unknown> : null;
+        if (typeof raw.id !== 'string' || !ID.test(raw.id) || typeof raw.patient_id !== 'string' || !ID.test(raw.patient_id)
+            || typeof raw.patient_name !== 'string' || !raw.patient_name.trim()
+            || !ACTIVE_REQUEST_STATUSES.includes(raw.status as typeof ACTIVE_REQUEST_STATUSES[number])
+            || !asPositiveCents(raw.amount_cents) || typeof raw.due_on !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.due_on)
+            || typeof raw.created_at !== 'string' || !Number.isFinite(Date.parse(raw.created_at))
+            || appointmentIds.length < 1 || appointmentIds.length > PAGE_LIMIT
+            || appointmentIds.some((id) => typeof id !== 'string' || !ID.test(id))
+            || snapshotValues.length !== appointmentIds.length
+            || typeof raw.recipient_profile_id !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(raw.recipient_profile_id)
+            || !snapshot || typeof snapshot.key !== 'string' || typeof snapshot.name !== 'string' || typeof snapshot.city !== 'string'
+            || typeof snapshot.institution !== 'string' || typeof snapshot.nickname !== 'string') {
+            throw new Error('MONTHLY_BILLING_REQUEST_INVALID');
+        }
+        const appointmentSnapshot: MonthlyBillingPreviewItem[] = snapshotValues.flatMap((candidate) => {
+            if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
+            const item = candidate as Record<string, unknown>;
+            if (typeof item.appointmentId !== 'string' || !ID.test(item.appointmentId)
+                || typeof item.startsAt !== 'string' || !Number.isFinite(Date.parse(item.startsAt))
+                || typeof item.serviceName !== 'string' || typeof item.professionalName !== 'string'
+                || typeof item.coverageLabel !== 'string' || !asPositiveCents(item.amountCents)) return [];
+            return [{ appointmentId: item.appointmentId, startsAt: item.startsAt, serviceName: item.serviceName,
+                professionalName: item.professionalName, coverageLabel: item.coverageLabel, amountCents: asPositiveCents(item.amountCents)! }];
+        });
+        if (appointmentSnapshot.length !== appointmentIds.length
+            || appointmentSnapshot.some((item, index) => item.appointmentId !== appointmentIds[index])) {
+            throw new Error('MONTHLY_BILLING_REQUEST_INVALID');
+        }
+        result.set(raw.patient_id, {
+            id: raw.id, status: raw.status as MonthlyBillingPixRequest['status'], patientName: raw.patient_name,
+            amountCents: asPositiveCents(raw.amount_cents)!,
+            dueOn: raw.due_on, createdAt: raw.created_at, recipientProfileId: raw.recipient_profile_id,
+            appointmentIds: appointmentIds as string[],
+            appointmentSnapshot,
+            recipientSnapshot: {
+                institution: snapshot.institution, nickname: snapshot.nickname, key: snapshot.key,
+                name: snapshot.name, city: snapshot.city,
+            }, staleSnapshot: false,
+        });
+    }
+    return result;
 }
 
 /** Read-only monthly total preview. It never issues a statement or marks a payment. */
@@ -249,26 +320,56 @@ export class MonthlyBillingPreviewService {
         const payment = sanitizePaymentSettings(paymentResult.data?.value);
         const scheduling = sanitizeSchedulingSettings(schedulingResult.data?.value);
         const startsOn = payment.monthlyBilling.startsOn;
-        const openCharges = await loadOpenPixCharges(organizationId);
+        const [openCharges, openRequests] = await Promise.all([
+            loadOpenPixCharges(organizationId), loadOpenPixRequests(organizationId),
+        ]);
         const preview: MonthlyBillingPreview = {
             startsOn, timeZone: scheduling.timeZone, preparedAt: new Date(now).toISOString(),
-            complete: true, pixRecipientReady: isPixRecipientReady(payment.monthlyBilling.pixRecipient), globalIssues: [], patients: [],
+            complete: true, pixRecipientReady: isPixRecipientReady(payment.monthlyBilling.pixRecipient),
+            bankPixProfiles: payment.monthlyBilling.pixRecipientProfiles.filter((profile) => profile.active && isPixRecipientReady(profile)),
+            globalIssues: [], patients: [],
         };
-        const chargePatientIds = new Set<string>();
+        const renderedPatientIds = new Set<string>();
+        const requestForPatient = (patientId: string, items: MonthlyBillingPreviewItem[], totalCents: number | null): MonthlyBillingPixRequest | null => {
+            const request = openRequests.get(patientId);
+            if (!request) return null;
+            const currentIds = items.map((item) => item.appointmentId).sort();
+            const requestIds = [...request.appointmentIds].sort();
+            const currentItems = [...items].sort((a, b) => a.appointmentId.localeCompare(b.appointmentId));
+            const itemSnapshotChanged = currentItems.length !== request.appointmentSnapshot.length
+                || currentItems.some((item, index) => {
+                    const saved = request.appointmentSnapshot[index];
+                    return item.appointmentId !== saved?.appointmentId || item.startsAt !== saved.startsAt
+                        || item.serviceName !== saved.serviceName || item.professionalName !== saved.professionalName
+                        || item.amountCents !== saved.amountCents || item.coverageLabel !== saved.coverageLabel;
+                });
+            const staleSnapshot = request.status === 'awaiting_code'
+                && (request.amountCents !== totalCents || currentIds.length !== requestIds.length
+                    || currentIds.some((id, index) => id !== requestIds[index]) || itemSnapshotChanged);
+            return { ...request, staleSnapshot };
+        };
+        const requestWithoutFreshBalance = (request: MonthlyBillingPixRequest): MonthlyBillingPixRequest => ({
+            ...request, staleSnapshot: request.status === 'awaiting_code',
+        });
         const patientFromCharge = (patientId: string, value: { charge: MonthlyBillingPixCharge; patientName: string }, dueDay: number) => {
-            chargePatientIds.add(patientId);
+            renderedPatientIds.add(patientId);
+            const items = value.charge.items.map((item) => ({
+                appointmentId: item.appointmentId, startsAt: item.startsAt, serviceName: item.serviceName,
+                professionalName: item.professionalName, amountCents: item.amountCents, coverageLabel: item.coverageLabel,
+            }));
             preview.patients.push({
                 patientId, patientName: value.patientName, dueDay, status: 'ready',
                 totalCents: value.charge.amountCents,
-                items: value.charge.items.map((item) => ({
-                    appointmentId: item.appointmentId, startsAt: item.startsAt, serviceName: item.serviceName,
-                    professionalName: item.professionalName, amountCents: item.amountCents, coverageLabel: item.coverageLabel,
-                })),
-                issues: [], charge: value.charge,
+                items, issues: [], charge: value.charge,
+                pixRequest: requestForPatient(patientId, items, value.charge.amountCents),
             });
         };
         if (!startsOn) {
             for (const [patientId, value] of openCharges) patientFromCharge(patientId, value, Number(value.charge.dueOn.slice(8, 10)));
+            for (const [patientId, request] of openRequests) if (!renderedPatientIds.has(patientId)) preview.patients.push({
+                patientId, patientName: request.patientName, dueDay: Number(request.dueOn.slice(8, 10)), status: 'ready',
+                totalCents: request.amountCents, items: [], issues: [], charge: null, pixRequest: requestWithoutFreshBalance(request),
+            });
             return preview;
         }
 
@@ -276,6 +377,10 @@ export class MonthlyBillingPreviewService {
         const activationAt = zonedTimeToUtc(year, month, day, 0, 0, scheduling.timeZone);
         if (!Number.isFinite(activationAt) || activationAt >= now) {
             for (const [patientId, value] of openCharges) patientFromCharge(patientId, value, Number(value.charge.dueOn.slice(8, 10)));
+            for (const [patientId, request] of openRequests) if (!renderedPatientIds.has(patientId)) preview.patients.push({
+                patientId, patientName: request.patientName, dueDay: Number(request.dueOn.slice(8, 10)), status: 'ready',
+                totalCents: request.amountCents, items: [], issues: [], charge: null, pixRequest: requestWithoutFreshBalance(request),
+            });
             return preview;
         }
 
@@ -290,6 +395,10 @@ export class MonthlyBillingPreviewService {
             preview.complete = false;
             preview.globalIssues.push({ appointmentId: null, reason: 'incomplete_source' });
             for (const [patientId, value] of openCharges) patientFromCharge(patientId, value, Number(value.charge.dueOn.slice(8, 10)));
+            for (const [patientId, request] of openRequests) if (!renderedPatientIds.has(patientId)) preview.patients.push({
+                patientId, patientName: request.patientName, dueDay: Number(request.dueOn.slice(8, 10)), status: 'ready',
+                totalCents: request.amountCents, items: [], issues: [], charge: null, pixRequest: requestWithoutFreshBalance(request),
+            });
             return preview;
         }
 
@@ -344,14 +453,24 @@ export class MonthlyBillingPreviewService {
                             coverageLabel: row.coverage_kind === 'particular' ? 'Particular' : typeof row.plan_name === 'string' ? row.plan_name : 'Plano não identificado',
                         };
                     }), issues: [], charge: openCharges.get(patientId)?.charge ?? null,
+                    pixRequest: requestForPatient(patientId, balance.items.map((item) => ({
+                        appointmentId: item.appointmentId, startsAt: String(rowById.get(item.appointmentId)?.starts_at ?? ''),
+                        serviceName: String(rowById.get(item.appointmentId)?.service_name ?? ''),
+                        professionalName: String(rowById.get(item.appointmentId)?.professional_name ?? ''),
+                        amountCents: item.amountCents, coverageLabel: String(rowById.get(item.appointmentId)?.coverage_kind === 'particular'
+                            ? 'Particular' : rowById.get(item.appointmentId)?.plan_name ?? 'Plano não identificado'),
+                    })), balance.totalCents),
                 });
-                if (openCharges.has(patientId)) chargePatientIds.add(patientId);
+                if (openCharges.has(patientId) || openRequests.has(patientId)) renderedPatientIds.add(patientId);
                 continue;
             }
             const rowById = new Map(group.rows.map((row) => [row.appointment_id as string, row]));
             preview.patients.push({
                 patientId, patientName: group.name, dueDay: group.dueDay, status: 'review', totalCents: null, items: [],
                 charge: openCharges.get(patientId)?.charge ?? null,
+                pixRequest: openRequests.has(patientId)
+                    ? { ...openRequests.get(patientId)!, staleSnapshot: openRequests.get(patientId)!.status === 'awaiting_code' }
+                    : null,
                 issues: balance.issues.map((issue) => {
                     const row = issue.appointmentId ? rowById.get(issue.appointmentId) : null;
                     const appointment = row
@@ -360,10 +479,17 @@ export class MonthlyBillingPreviewService {
                     return { reason: issue.reason, appointment: `${appointment}: ${BILLING_ISSUE_LABELS[issue.reason]}` };
                 }),
             });
-            if (openCharges.has(patientId)) chargePatientIds.add(patientId);
+            if (openCharges.has(patientId) || openRequests.has(patientId)) renderedPatientIds.add(patientId);
         }
         for (const [patientId, value] of openCharges) {
-            if (!chargePatientIds.has(patientId)) patientFromCharge(patientId, value, Number(value.charge.dueOn.slice(8, 10)));
+            if (!renderedPatientIds.has(patientId)) patientFromCharge(patientId, value, Number(value.charge.dueOn.slice(8, 10)));
+        }
+        for (const [patientId, request] of openRequests) if (!renderedPatientIds.has(patientId)) {
+            renderedPatientIds.add(patientId);
+            preview.patients.push({
+                patientId, patientName: request.patientName, dueDay: Number(request.dueOn.slice(8, 10)), status: 'ready',
+                totalCents: request.amountCents, items: [], issues: [], charge: null, pixRequest: requestWithoutFreshBalance(request),
+            });
         }
         preview.patients.sort((a, b) => a.patientName.localeCompare(b.patientName, 'pt-BR'));
         return preview;
@@ -376,7 +502,7 @@ export class MonthlyBillingPreviewService {
         if (!preview.startsOn || !preview.complete) return { success: false, error: 'O relatório está incompleto. Atualize os dados antes de gerar o Pix.' };
         if (!preview.pixRecipientReady) return { success: false, error: 'Configure a chave Pix, o favorecido e a cidade em Configurações → Agenda → Pagamento.' };
         const patient = preview.patients.find((item) => item.patientId === patientId);
-        if (!patient || patient.status !== 'ready' || patient.charge || patient.totalCents !== totalCents) {
+        if (!patient || patient.status !== 'ready' || patient.charge || patient.pixRequest || patient.totalCents !== totalCents) {
             return { success: false, error: 'O saldo mudou ou já existe um Pix em aberto. Atualize o relatório.' };
         }
         const expected = patient.items.map((item) => item.appointmentId).sort();
@@ -401,6 +527,98 @@ export class MonthlyBillingPreviewService {
         });
         if (!issued.success) return issued;
         return { success: true };
+    }
+
+    /** Creates a durable bank request from a fresh server balance and an active organization profile. */
+    static async createBankPixRequest(organizationId: string, userId: string, patientId: string, appointmentIds: string[], totalCents: number, profileId: string):
+        Promise<{ success: true } | { success: false; error: string }> {
+        const preview = await MonthlyBillingPreviewService.preview(organizationId);
+        if (!preview.startsOn || !preview.complete) return { success: false, error: 'Atualize o relatório: a leitura das consultas não está completa.' };
+        const patient = preview.patients.find((item) => item.patientId === patientId);
+        if (!patient || patient.status !== 'ready' || patient.charge || patient.pixRequest || patient.totalCents !== totalCents) {
+            return { success: false, error: 'O saldo mudou ou já existe uma cobrança ou solicitação aberta. Atualize o relatório.' };
+        }
+        const expected = patient.items.map((item) => item.appointmentId).sort();
+        const supplied = [...appointmentIds].sort();
+        if (expected.length !== supplied.length || expected.some((id, index) => id !== supplied[index])) {
+            return { success: false, error: 'As consultas do saldo mudaram. Atualize o relatório antes de abrir a solicitação.' };
+        }
+        const db = createAdminClient();
+        const { data: settingsRow, error: settingsError } = await db.from('app_settings').select('value')
+            .eq('organization_id', organizationId).eq('key', PAYMENT_SETTINGS_KEY).maybeSingle();
+        if (settingsError || !settingsRow) return { success: false, error: 'Não foi possível carregar os perfis Pix.' };
+        const settings = sanitizePaymentSettings(settingsRow.value);
+        const profile = settings.monthlyBilling.pixRecipientProfiles.find((item) => item.id === profileId && item.active && isPixRecipientReady(item));
+        if (!profile) return { success: false, error: 'Selecione um perfil recebedor ativo e completo.' };
+        const [year, month, day] = preview.startsOn.split('-').map(Number);
+        const fromAt = zonedTimeToUtc(year, month, day, 0, 0, preview.timeZone);
+        const recipientSnapshot = {
+            id: profile.id, institution: profile.institution, nickname: profile.nickname,
+            key: profile.key, name: profile.name, city: profile.city,
+        };
+        const appointmentSnapshot = [...patient.items].sort((a, b) => a.appointmentId.localeCompare(b.appointmentId)).map((item) => ({
+            appointmentId: item.appointmentId, startsAt: item.startsAt, serviceName: item.serviceName,
+            professionalName: item.professionalName, amountCents: item.amountCents, coverageLabel: item.coverageLabel,
+        }));
+        const { error } = await db.from('monthly_billing_pix_requests').insert({
+            organization_id: organizationId, patient_id: patient.patientId, patient_name: patient.patientName,
+            starts_on: preview.startsOn, from_at: new Date(fromAt).toISOString(), before_at: preview.preparedAt,
+            due_on: nextDueDate(patient.dueDay, preview.timeZone, Date.parse(preview.preparedAt)),
+            amount_cents: totalCents, appointment_ids: expected, appointment_snapshot: appointmentSnapshot,
+            recipient_profile_id: profile.id, recipient_snapshot: recipientSnapshot, status: 'awaiting_code', created_by: userId,
+        });
+        if (error) return { success: false, error: 'Não foi possível abrir a solicitação. Atualize o relatório para conferir se já existe uma solicitação ativa.' };
+        return { success: true };
+    }
+
+    /** Validates a bounded static bank Pix offline, then transactionally rechecks and links the charge. */
+    static async registerBankPixCode(organizationId: string, userId: string, requestId: string, payload: unknown):
+        Promise<{ success: true } | { success: false; error: string }> {
+        const db = createAdminClient();
+        const { data, error } = await db.from('monthly_billing_pix_requests')
+            .select('id,patient_id,status,amount_cents,recipient_snapshot')
+            .eq('organization_id', organizationId).eq('id', requestId).eq('status', 'awaiting_code').maybeSingle();
+        if (error || !data) return { success: false, error: 'Esta solicitação não está aguardando um código Pix. Atualize a fila.' };
+        const row = data as { id: string; patient_id: string; status: string; amount_cents: unknown; recipient_snapshot: unknown };
+        const recipient = row.recipient_snapshot && typeof row.recipient_snapshot === 'object' && !Array.isArray(row.recipient_snapshot)
+            ? row.recipient_snapshot as Record<string, unknown> : null;
+        const amountCents = asPositiveCents(row.amount_cents);
+        if (!recipient || !amountCents || typeof recipient.key !== 'string' || typeof recipient.name !== 'string' || typeof recipient.city !== 'string') {
+            return { success: false, error: 'O perfil recebedor salvo está incompleto. Encaminhe a solicitação para revisão.' };
+        }
+        try {
+            validateStaticBankPixPayload({ payload, expectedAmountCents: amountCents, expectedRecipient: {
+                key: recipient.key, name: recipient.name, city: recipient.city,
+            } });
+        } catch (validationError) {
+            const code = validationError instanceof Error ? validationError.message : '';
+            const message = code === 'PIX_AMOUNT_MISMATCH' ? 'O valor do código não corresponde ao saldo solicitado.'
+                : code === 'PIX_RECIPIENT_KEY_MISMATCH' || code === 'PIX_RECIPIENT_NAME_MISMATCH' ? 'O recebedor do código não corresponde ao perfil selecionado.'
+                    : code === 'DYNAMIC_PIX_NOT_SUPPORTED' ? 'Este QR é dinâmico. Cole um Pix estático com valor fixo.'
+                        : 'O código Pix é inválido, incompleto ou excede o limite permitido.';
+            return { success: false, error: message };
+        }
+        const txid = randomUUID().replaceAll('-', '').slice(0, 25);
+        const { error: registerError } = await db.rpc('register_monthly_billing_bank_pix', {
+            p_organization_id: organizationId, p_request_id: requestId, p_pix_txid: txid,
+            p_pix_payload: typeof payload === 'string' ? payload.trim() : '', p_registered_by: userId,
+        });
+        if (registerError) {
+            const stale = registerError.message.includes('BALANCE_CHANGED') || registerError.message.includes('EXISTING_CHARGE');
+            return { success: false, error: stale
+                ? 'O saldo mudou ou já existe uma cobrança aberta. Atualize o saldo e encerre esta solicitação antes de abrir outra.'
+                : 'Não foi possível registrar o código. Atualize a solicitação e confira o saldo.' };
+        }
+        return { success: true };
+    }
+
+    static async cancelBankPixRequest(organizationId: string, userId: string, requestId: string): Promise<boolean> {
+        const db = createAdminClient();
+        const { data, error } = await db.from('monthly_billing_pix_requests').update({
+            status: 'cancelled', cancelled_by: userId, cancelled_at: new Date().toISOString(),
+            cancel_reason: 'balance_changed', updated_at: new Date().toISOString(),
+        }).eq('organization_id', organizationId).eq('id', requestId).eq('status', 'awaiting_code').select('id').maybeSingle();
+        return !error && Boolean(data);
     }
 
     /** Daily scheduler: prepares due Pix requests only; it never sends messages or confirms receipt. */

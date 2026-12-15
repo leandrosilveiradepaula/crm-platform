@@ -78,3 +78,16 @@ Regra de valores dos convênios (12/12/2026): o Pix do paciente soma o valor par
 - [ ] Fazer QA autenticado na interface após a nova emissão Pix e revisar visualmente as telas com a equipe.
 
 Nenhuma cobrança, comprovante ou pagamento de paciente foi usado para validação, e nenhuma mensagem real de cobrança foi enviada. O banco real recebeu somente migrations; as jornadas de interface usaram CI isolado. A emissão automática está publicada e desligada por padrão. O marco para incluir consultas novas e os dados Pix reais da clínica continuam sem configuração. Conciliação Pix, envio manual de cobranças pelo WhatsApp e recepção/leitura assistida de comprovantes estão publicados. O envio automático por WhatsApp está em implementação e continuará desligado por padrão; integração Bradesco, pagamentos parciais e estornos seguem pendentes.
+
+# P3 — Solicitação financeira e QR Pix bancário
+
+Status nesta branch: implementação de fonte concluída; migration e operação continuam bloqueadas até revisão e aplicação autorizada em ambiente descartável. O fluxo acrescenta perfis recebedores por organização sem credenciais, snapshots imutáveis da solicitação, validação offline de código Pix estático, vínculo transacional com a cobrança mensal existente e registro separado das tentativas/acknowledgments de entrega. Financeiro/Administrador iniciam, colam, enviam e confirmam; apenas a confirmação após conferência bancária liquida a cobrança.
+
+- [x] Perfis ativos/inativos sanitizados no serviço de pagamentos; `pixRecipient` legado continua alimentando emissão interna e automática.
+- [x] QR bancário estático validado no servidor por tamanho, CRC, forma estática, BRL, valor e recebedor; saldo é revalidado na RPC antes da cobrança.
+- [x] Envio manual por Cloud/Evolution inclui QR com código em legenda; alternativa manual entrega QR baixável e link para revisão. Falha ambígua exige conferência explícita.
+- [x] Atualizados os estados da fila e o relatório de conciliação para identificar Pix originado no banco.
+- [ ] Aplicar/replay da migration `20270101000000_platform_monthly_pix_requests.sql` em PostgreSQL descartável; verificar catálogo, isolamento e grants.
+- [ ] Percorrer a matriz I/O manualmente em serviço descartável e obter revisão humana das capturas, fora desta execução.
+
+Limites: sem API bancária, leitura de QR por imagem, chamada a provider, envio real, migration hospedada, deploy, pagamento parcial ou estorno. Nenhum teste automatizado foi adicionado ou executado por orientação explícita do plano.
