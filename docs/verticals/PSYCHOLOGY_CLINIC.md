@@ -2,6 +2,15 @@
 
 Primeiro cliente real da plataforma: uma clínica de psicologia (a Winnicott). A plataforma continua genérica: a clínica é uma organização que escolhe modelos de configuração, sem nenhum nome de cliente no código (garantido em `test/lead-funnel.test.ts`).
 
+## Atualização de privacidade e cobrança — janeiro de 2027
+
+O material abaixo guarda o histórico do desenho clínico; estes pontos descrevem o comportamento atual desta branch:
+
+- A IA externa não recebe conversas, texto livre, áudio clínico, resumos nem respostas do agente de organizações clínicas. Ainda não existe desidentificação confiável para texto livre ou áudio. O servidor bloqueia essas chamadas até uma etapa verificável ser implementada. O teste da conexão usa uma frase fixa, sem dado de paciente.
+- Áudios de sessão continuam privados e podem ser ouvidos por profissionais autorizados; não são transcritos externamente. O prazo de retenção clínica continua pendente.
+- A leitura de comprovante Pix é um fluxo financeiro separado e pede confirmação explícita antes de enviar a imagem ao provedor configurado. Sugere campos e não dá baixa. Extratos OFX completos não vão para IA.
+- A cobrança mensal Pix e o envio WhatsApp opcional estão publicados e desligados por padrão. OFX privado com contas bancárias múltiplas está sendo integrado em `codex/clinic-ofx-private-reconciliation`; conexão direta ao Bradesco permanece para a segunda onda.
+
 Referência de escopo: proposta técnico-comercial enviada à clínica (novembro de 2026; arquivo do proprietário, fora do Git). Marco prioritário em 15/01/2027: agente de IA e central humana no WhatsApp + jornada do paciente no Kanban + integração com o Clínica Total. Depois disso, demais módulos do CRM, automações e indicadores.
 
 Jornada administrativa do paciente (como na proposta): Novo contato → Em atendimento → Triagem → Avaliação agendada → Em acompanhamento → Encerrado / alta → Reativação autorizada, com saída "Não agendou" e motivo. Nenhum prontuário, diagnóstico, prescrição ou orientação terapêutica. O **Clínica Total é a fonte oficial** de agenda, pacientes e prontuário; o CRM é a camada de relacionamento e atendimento e nunca confirma um agendamento sem retorno válido dele.

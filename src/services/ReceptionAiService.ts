@@ -3,6 +3,7 @@ import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
 import { quickRepliesFrom } from '../config/quick-replies';
 import { assistantFaq } from '../config/service-agent';
+import { blocksExternalAiForOrganization, CLINICAL_AI_PRIVACY_BLOCK } from './ClinicalAiPolicy';
 import {
     CRISIS_WARNING, POLISH_INSTRUCTIONS, RECEPTION_AI_LIMITS, SUMMARY_INSTRUCTIONS, changedFacts, cleanModelText, clinicFactsFrom,
     hasCrisisSigns, receptionTranscript, suggestionInstructions, type TranscriptMessage,
@@ -37,6 +38,8 @@ export class ReceptionAiService {
         const crisis = hasCrisisSigns(messages);
         const transcript = receptionTranscript(messages);
         if (!transcript) return { ok: false, message: 'Ainda não há mensagens para resumir.' };
+        if (crisis) return { ok: true, text: CRISIS_WARNING, crisis: true };
+        if (await blocksExternalAiForOrganization(organizationId)) return { ok: false, message: CLINICAL_AI_PRIVACY_BLOCK };
         const answer = await ServiceAgentLlmService.reply(organizationId, SUMMARY_INSTRUCTIONS, [{ role: 'user', content: `Conversa:\n${transcript}` }]);
         if (!answer.ok) return crisis ? { ok: true, text: CRISIS_WARNING, crisis } : { ok: false, message: answer.message };
         const text = cleanModelText(answer.text, RECEPTION_AI_LIMITS.summaryChars);
@@ -47,6 +50,7 @@ export class ReceptionAiService {
         const messages = await ReceptionAiService.transcript(organizationId, conversationId);
         if (!messages) return { ok: false, message: 'Conversa não encontrada.' };
         if (hasCrisisSigns(messages)) return { ok: false, message: CRISIS_WARNING };
+        if (await blocksExternalAiForOrganization(organizationId)) return { ok: false, message: CLINICAL_AI_PRIVACY_BLOCK };
         const transcript = receptionTranscript(messages);
         if (!transcript) return { ok: false, message: 'Ainda não há mensagens para responder.' };
         const settings = await SettingsService.getServiceAgentSettings(organizationId).catch(() => null);
@@ -60,6 +64,7 @@ export class ReceptionAiService {
     static async polish(organizationId: string, text: string): Promise<Answer<{ text: string; changed: string[] }>> {
         const original = text.replace(/\u0000/g, '').trim().slice(0, RECEPTION_AI_LIMITS.textChars);
         if (!original) return { ok: false, message: 'Escreva a mensagem primeiro.' };
+        if (await blocksExternalAiForOrganization(organizationId)) return { ok: false, message: CLINICAL_AI_PRIVACY_BLOCK };
         const answer = await ServiceAgentLlmService.reply(organizationId, POLISH_INSTRUCTIONS, [{ role: 'user', content: original }]);
         if (!answer.ok) return { ok: false, message: answer.message };
         const polished = cleanModelText(answer.text, RECEPTION_AI_LIMITS.textChars);

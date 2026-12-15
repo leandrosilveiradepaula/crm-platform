@@ -15,6 +15,7 @@ const dateLabel = (note: SessionNoteView) => {
 const TRANSCRIPTION_NOTES: Record<string, string> = {
     failed: 'Não foi possível transcrever este áudio. Ouça o original.',
     unavailable: 'Sem transcrição: a transcrição usa a chave da OpenAI em Agente IA → Conexão.',
+    privacy_blocked: 'A transcrição por IA externa está desativada para proteger os dados de saúde. Ouça o áudio original.',
 };
 
 /**

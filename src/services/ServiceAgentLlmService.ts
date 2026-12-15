@@ -7,6 +7,7 @@ import {
     type ServiceAgentLlmEffort, type ServiceAgentLlmProvider, type ServiceAgentLlmView, type ServiceAgentTestMessage,
 } from '@/config/service-agent-llm';
 import { OpenAiError, openAiChat, toOpenAiTools, type OpenAiMessage } from './OpenAiChat';
+import { blocksExternalAiForOrganization, CLINICAL_AI_PRIVACY_BLOCK } from './ClinicalAiPolicy';
 
 type Row = {
     provider: string; model: string; effort: string; api_key_ciphertext: string | null; api_key_hint: string | null;
@@ -271,6 +272,9 @@ export class ServiceAgentLlmService {
      */
     static async reply(organizationId: string, instructions: string, messages: ServiceAgentTestMessage[], tools?: AgentTools):
         Promise<{ ok: true; text: string; inputTokens: number; outputTokens: number } | { ok: false; message: string }> {
+        if (await blocksExternalAiForOrganization(organizationId)) {
+            return { ok: false, message: CLINICAL_AI_PRIVACY_BLOCK };
+        }
         const ready = await ServiceAgentLlmService.client(organizationId);
         if ('error' in ready) return { ok: false, message: ready.error };
         const effort = isServiceAgentLlmEffort(ready.row.effort) ? ready.row.effort as ServiceAgentLlmEffort : SERVICE_AGENT_LLM_DEFAULT.effort;

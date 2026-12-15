@@ -181,13 +181,14 @@ export class SessionNoteService {
         }
 
         let transcript: string | null = null;
-        let transcriptionStatus: 'done' | 'failed' | 'unavailable' | 'simulated' = 'unavailable';
+        let transcriptionStatus: 'done' | 'failed' | 'unavailable' | 'simulated' | 'privacy_blocked' = 'unavailable';
         const typed = options.transcript?.replace(/\u0000/g, '').trim().slice(0, SESSION_NOTE_LIMITS.transcript);
         if (typed) { transcript = typed; transcriptionStatus = 'simulated'; }
         else if (file) {
             const result = await TranscriptionService.transcribe(organizationId, file.bytes, file.mimeType, candidates.slice(0, 30).map((item) => item.name));
             if (result.ok) { transcript = result.text; transcriptionStatus = 'done'; }
-            else transcriptionStatus = result.reason === 'failed' ? 'failed' : 'unavailable';
+            else transcriptionStatus = result.reason === 'clinical_data_policy' ? 'privacy_blocked'
+                : result.reason === 'failed' ? 'failed' : 'unavailable';
         }
         await supabase.from('session_notes').update({
             audio_path: audioPath, audio_mime: file?.mimeType?.slice(0, 100) ?? null, transcript, transcription_status: transcriptionStatus,
@@ -204,7 +205,8 @@ export class SessionNoteService {
         if (match.kind === 'match') {
             await SessionNoteService.save(organizationId, noteId, match.candidate, scheduling.timeZone, at);
             await send(organizationId, note.conversation_id!, SESSION_NOTE_TEXTS.saved(match.candidate.name,
-                sessionTimeLabel(match.candidate.startsAt, scheduling.timeZone), transcriptionStatus === 'done' || transcriptionStatus === 'simulated'));
+                sessionTimeLabel(match.candidate.startsAt, scheduling.timeZone), transcriptionStatus === 'done' || transcriptionStatus === 'simulated',
+                transcriptionStatus === 'privacy_blocked'));
             return 'saved';
         }
         const asked = match.options;
@@ -268,7 +270,8 @@ export class SessionNoteService {
             const known = patients.find((item) => item.leadId === answer.candidate.leadId) ?? answer.candidate;
             await SessionNoteService.save(organizationId, current.id, known, scheduling.timeZone, at);
             const transcribed = current.transcription_status === 'done' || current.transcription_status === 'simulated';
-            reply = SESSION_NOTE_TEXTS.saved(known.name, sessionTimeLabel(known.startsAt, scheduling.timeZone), transcribed);
+            reply = SESSION_NOTE_TEXTS.saved(known.name, sessionTimeLabel(known.startsAt, scheduling.timeZone), transcribed,
+                current.transcription_status === 'privacy_blocked');
         }
         const next = pending[1];
         if (next) {

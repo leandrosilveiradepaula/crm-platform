@@ -1,4 +1,5 @@
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
+import { blocksExternalAiForOrganization } from './ClinicalAiPolicy';
 import { audioExtension } from '@/config/session-notes';
 
 export { audioExtension };
@@ -9,17 +10,20 @@ export const TRANSCRIPTION_MODELS = ['gpt-transcribe', 'gpt-4o-transcribe'] as c
 
 export type TranscriptionResult =
     | { ok: true; text: string }
-    | { ok: false; reason: 'no_key' | 'not_openai' | 'failed' };
+    | { ok: false; reason: 'no_key' | 'not_openai' | 'failed' | 'clinical_data_policy' };
 
 type Fetcher = typeof fetch;
 
 /**
  * Speech to text with the organization's own OpenAI key (Agente IA →
- * Conexão). The audio and the key go only to OpenAI; nothing is logged.
- * Patient names help the model spell them.
+ * Conexão). Clinical audio is always blocked from external providers because
+ * it cannot be reliably de-identified before transcription.
  */
 export class TranscriptionService {
     static async transcribe(organizationId: string, audio: Uint8Array, mimeType: string | null, hints: string[] = [], fetcher: Fetcher = fetch, purpose: 'note' | 'message' = 'note'): Promise<TranscriptionResult> {
+        if (purpose === 'note' || await blocksExternalAiForOrganization(organizationId)) {
+            return { ok: false, reason: 'clinical_data_policy' };
+        }
         const key = await ServiceAgentLlmService.openAiKey(organizationId);
         if ('error' in key) return { ok: false, reason: key.error === 'not_openai' ? 'not_openai' : 'no_key' };
         const prompt = [purpose === 'message' ? 'Mensagem de WhatsApp da recepção de uma clínica para uma pessoa, em português do Brasil.' : 'Anotação de um atendimento de psicologia, em português do Brasil.',

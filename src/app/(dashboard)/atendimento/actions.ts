@@ -294,7 +294,10 @@ export async function dictateInboxText(form: FormData): Promise<{ success: true;
     if (audio.type && !audio.type.startsWith('audio/')) return { success: false, error: 'Formato de áudio não aceito.' };
     const result = await TranscriptionService.transcribe(organizationId, new Uint8Array(await audio.arrayBuffer()), audio.type || null, [], fetch, 'message');
     if (!result.ok) {
-        return { success: false, error: result.reason === 'failed' ? 'Não consegui entender o áudio. Tente de novo.' : 'Falar em vez de digitar precisa da chave da OpenAI em Agente de IA, Conexão.' };
+        return { success: false, error: result.reason === 'clinical_data_policy'
+            ? 'A transcrição externa está desativada para proteger os dados de saúde desta organização.'
+            : result.reason === 'failed' ? 'Não consegui entender o áudio. Tente de novo.'
+                : 'Falar em vez de digitar precisa da chave da OpenAI em Agente de IA, Conexão.' };
     }
     return { success: true, data: { text: result.text.slice(0, 2000) } };
 }

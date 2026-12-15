@@ -7,9 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { formatPrice } from '@/config/scheduling';
 import { usePermissions } from '@/hooks/usePermissions';
 import { confirmMonthlyPixChargeReceived } from '@/app/(dashboard)/financeiro/saldos/actions';
+import { confirmMonthlyPixChargeFromOfx } from '@/app/(dashboard)/financeiro/conciliacao/actions';
 
-export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCents, txid, dueOn }: {
-    chargeId: string; patientName: string; amountCents: number; txid: string; dueOn: string;
+export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCents, txid, dueOn, statementTransactionId }: {
+    chargeId: string; patientName: string; amountCents: number; txid: string; dueOn: string; statementTransactionId?: string;
 }) {
     const { can } = usePermissions();
     const router = useRouter();
@@ -22,9 +23,11 @@ export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCe
         setSaving(true);
         setError(null);
         try {
-            const result = await confirmMonthlyPixChargeReceived(chargeId);
+            const result = statementTransactionId
+                ? await confirmMonthlyPixChargeFromOfx(chargeId, statementTransactionId)
+                : await confirmMonthlyPixChargeReceived(chargeId);
             if (!result.success) {
-                setError(result.error);
+                setError(result.error || 'Não foi possível confirmar. Confira o crédito integral e atualize o relatório.');
                 return;
             }
             setOpen(false);
@@ -45,7 +48,10 @@ export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCe
                 <DialogHeader>
                     <DialogTitle>Confirmar recebimento Pix</DialogTitle>
                     <DialogDescription>
-                        Primeiro localize o crédito integral no extrato bancário. O CRM não consulta o banco, e o comprovante do paciente sozinho não confirma o recebimento.
+                        Primeiro localize o crédito integral no banco. {statementTransactionId
+                            ? 'O CRM vai vincular esse crédito OFX à cobrança. '
+                            : 'O CRM não consulta o banco. '}
+                        O comprovante do paciente sozinho não confirma o recebimento.
                     </DialogDescription>
                 </DialogHeader>
                 <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label sm:grid-cols-2">

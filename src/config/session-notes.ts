@@ -190,9 +190,11 @@ export const SESSION_NOTE_TEXTS = {
     askAgain: (options: SessionNoteCandidate[], timeZone: string) => options.length
         ? `Não encontrei esse paciente. Responda com o número da lista ou o nome completo:\n${optionsList(options, timeZone)}\nResponda 0 para descartar.`
         : 'Não encontrei esse paciente entre os seus. Responda com o nome completo, ou 0 para descartar.',
-    saved: (patient: string, time: string | null, transcribed: boolean) =>
+    saved: (patient: string, time: string | null, transcribed: boolean, privacyBlocked = false) =>
         `Anotação salva na ficha de ${patient}${time ? ` (consulta das ${time})` : ''}.`
-        + (transcribed ? '' : ' Não consegui transcrever o áudio agora; ele ficou guardado na ficha.')
+        + (transcribed ? '' : privacyBlocked
+            ? ' O áudio ficou guardado na ficha e não foi enviado à IA externa por proteção dos dados de saúde.'
+            : ' Não consegui transcrever o áudio agora; ele ficou guardado na ficha.')
         + ' Se não for esse paciente, responda CORRIGIR.',
     discarded: 'Certo, descartei o áudio. Nada foi salvo.',
     next: 'Agora sobre o próximo áudio:',

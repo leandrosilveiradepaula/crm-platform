@@ -10,6 +10,8 @@ import { formatPrice } from '@/config/scheduling';
 import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
+import { PixOfxStatementAssistant } from './PixOfxStatementAssistant';
+import type { PixOfxSnapshot } from '@/services/PixBankStatementService';
 
 const PAGE_SIZE = 50;
 
@@ -90,7 +92,12 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
     </>;
 }
 
-export function PixReconciliationContent({ report, error }: { report: PixReconciliationReport | null; error: string | null }) {
+export function PixReconciliationContent({ report, error, ofxSnapshot, ofxError }: {
+    report: PixReconciliationReport | null;
+    error: string | null;
+    ofxSnapshot: PixOfxSnapshot | null;
+    ofxError: string | null;
+}) {
     const { can } = usePermissions();
     const filters = report?.filters;
     const download = report ? csvHref(report) : null;
@@ -157,6 +164,7 @@ export function PixReconciliationContent({ report, error }: { report: PixReconci
             {report.rows.length
                 ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} />
                 : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix mensal encontrada para esta seleção.</p>}
+            {can('billing:confirm') && <PixOfxStatementAssistant report={report} snapshot={ofxSnapshot} loadError={ofxError} />}
             <p className="ds-type-label text-muted-foreground">Período por vencimento: {report.filters.from} a {report.filters.to}. O CSV exporta a seleção atual, sem o código Pix nem dados bancários.</p>
         </>}
     </div>;
