@@ -24,7 +24,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     const [sendOpen, setSendOpen] = useState(false);
     const [sendConfirmed, setSendConfirmed] = useState(false);
     const [sending, setSending] = useState(false);
-    const [sent, setSent] = useState(false);
+    const [sent, setSent] = useState(charge.whatsappNotificationStatus === 'sent_automatic' || charge.whatsappNotificationStatus === 'sent_manual');
     const [sendError, setSendError] = useState<string | null>(null);
     const [sendNotice, setSendNotice] = useState<string | null>(null);
     const [manualUrl, setManualUrl] = useState<string | null>(null);
@@ -34,7 +34,28 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         .format(new Date(`${charge.dueOn}T12:00:00Z`));
     const createdAt = new Intl.DateTimeFormat('pt-BR', { timeZone, dateStyle: 'short', timeStyle: 'short' })
         .format(new Date(charge.createdAt));
+    const noticeAt = charge.whatsappNotificationSentAt
+        ? new Intl.DateTimeFormat('pt-BR', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(charge.whatsappNotificationSentAt)) : null;
     const itemDate = new Intl.DateTimeFormat('pt-BR', { timeZone, dateStyle: 'short', timeStyle: 'short' });
+    const whatsappNotice: Record<MonthlyBillingPixCharge['whatsappNotificationStatus'], string> = {
+        not_queued: charge.createdVia === 'automatic' ? 'Não enviada automaticamente. A equipe pode conferir a autorização e enviar manualmente.' : '',
+        pending: 'Envio automático aguardando processamento.',
+        sending: 'Envio pelo WhatsApp em andamento.',
+        sent_automatic: `Enviada automaticamente pelo WhatsApp${noticeAt ? ` em ${noticeAt}` : ''}.`,
+        sent_manual: `Enviada pela equipe pelo WhatsApp${noticeAt ? ` em ${noticeAt}` : ''}.`,
+        needs_review: 'O envio automático precisa de revisão. Confira a conversa antes de tentar novamente.',
+        suppressed: 'Não enviada automaticamente: a autorização do paciente não estava ativa quando a cobrança foi preparada.',
+    };
+    const alreadySent = sent || charge.whatsappNotificationStatus === 'sent_automatic' || charge.whatsappNotificationStatus === 'sent_manual';
+    const notificationMessage = charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'approved_template_required_outside_24h'
+        ? 'A janela de 24 horas terminou e não há modelo aprovado configurado. Use o envio manual e confira a conversa antes de repetir.'
+        : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'automatic_delivery_disabled'
+            ? 'Envio automático cancelado porque a automação foi desligada antes do envio. A equipe pode enviar manualmente.'
+            : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'phone_changed_since_consent'
+                ? 'Não enviada: o telefone mudou desde a autorização. Confirme novamente a autorização para este número.'
+                : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'consent_missing_or_revoked'
+                    ? 'Não enviada: a autorização do paciente foi revogada ou não está ativa.'
+                    : whatsappNotice[charge.whatsappNotificationStatus];
 
     const copy = async () => {
         try {
@@ -98,6 +119,9 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         <p className="mt-1 ds-type-label text-muted-foreground">
             {formatPrice(charge.amountCents / 100)} · {charge.createdVia === 'automatic' ? 'gerado automaticamente' : 'gerado manualmente'} · identificador {charge.txid} · preparado em {createdAt}
         </p>
+        {whatsappNotice[charge.whatsappNotificationStatus] && <p role="status" className="mt-2 rounded-[var(--radius-control)] border border-border bg-background/70 p-2 ds-type-label text-muted-foreground">
+            {notificationMessage}
+        </p>}
         <ul aria-label="Consultas incluídas no Pix" className="mt-2 divide-y divide-border rounded-[var(--radius-control)] border border-border bg-background/70 px-3">
             {charge.items.map((item) => <li key={item.appointmentId} className="flex flex-wrap justify-between gap-2 py-2 ds-type-label">
                 <span>{item.serviceName} · {item.coverageLabel} · {itemDate.format(new Date(item.startsAt))}</span>
@@ -114,9 +138,9 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 {copied ? 'Copiado' : 'Copiar código Pix'}
             </Button>
             {can('billing:confirm') && <>
-                <Button type="button" variant="outline" size="sm" disabled={sending || sent}
+                <Button type="button" variant="outline" size="sm" disabled={sending || alreadySent}
                     onClick={() => { setSendError(null); setSendNotice(null); setManualUrl(null); setSendConfirmed(false); setSendOpen(true); }}>
-                    {sent ? 'Enviada pelo WhatsApp' : 'Enviar cobrança pelo WhatsApp'}
+                    {alreadySent ? 'Enviada pelo WhatsApp' : 'Enviar cobrança pelo WhatsApp'}
                 </Button>
                 <Button type="button" size="sm" onClick={() => { setError(null); setConfirmOpen(true); }}>
                     Confirmar Pix recebido

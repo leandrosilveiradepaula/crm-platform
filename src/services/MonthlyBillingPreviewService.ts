@@ -21,6 +21,7 @@ type RawRow = {
 type RawCharge = {
     id: unknown; patient_id: unknown; amount_cents: unknown; due_on: unknown; pix_txid: unknown;
     pix_payload: unknown; created_at: unknown; appointment_ids: unknown; created_via: unknown;
+    whatsapp_notification_status: unknown; whatsapp_notification_detail: unknown; whatsapp_notification_sent_at: unknown;
 };
 type RawChargeItem = {
     charge_id: unknown; appointment_id: unknown; starts_at: unknown; service_name: unknown;
@@ -43,6 +44,8 @@ export type MonthlyBillingPixChargeItem = {
 export type MonthlyBillingPixCharge = {
     id: string; amountCents: number; dueOn: string; txid: string; payload: string;
     qrCodeDataUrl: string | null; createdAt: string; createdVia: 'manual' | 'automatic';
+    whatsappNotificationStatus: 'not_queued' | 'pending' | 'sending' | 'sent_automatic' | 'sent_manual' | 'needs_review' | 'suppressed';
+    whatsappNotificationDetail: string | null; whatsappNotificationSentAt: string | null;
     appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
 };
 export type MonthlyBillingPreviewPatient = {
@@ -148,7 +151,7 @@ function asPositiveCents(value: unknown): number | null {
 async function loadOpenPixCharges(organizationId: string): Promise<Map<string, { charge: MonthlyBillingPixCharge; patientName: string }>> {
     const db = createAdminClient();
     const { data, error } = await db.from('monthly_billing_charges')
-        .select('id,patient_id,amount_cents,due_on,pix_txid,pix_payload,created_at,appointment_ids,created_via')
+        .select('id,patient_id,amount_cents,due_on,pix_txid,pix_payload,created_at,appointment_ids,created_via,whatsapp_notification_status,whatsapp_notification_detail,whatsapp_notification_sent_at')
         .eq('organization_id', organizationId).eq('status', 'open').order('created_at', { ascending: false }).limit(PAGE_LIMIT + 1);
     if (error || !Array.isArray(data) || data.length > PAGE_LIMIT) throw new Error('MONTHLY_BILLING_CHARGES_UNAVAILABLE');
     if (!data.length) return new Map();
@@ -163,6 +166,9 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
             || typeof row.pix_payload !== 'string' || row.pix_payload.length < 40
             || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at))
             || !['manual', 'automatic'].includes(row.created_via as string)
+            || !['not_queued', 'pending', 'sending', 'sent_automatic', 'sent_manual', 'needs_review', 'suppressed'].includes(row.whatsapp_notification_status as string)
+            || (row.whatsapp_notification_detail !== null && typeof row.whatsapp_notification_detail !== 'string')
+            || (row.whatsapp_notification_sent_at !== null && (typeof row.whatsapp_notification_sent_at !== 'string' || !Number.isFinite(Date.parse(row.whatsapp_notification_sent_at))))
             || !Array.isArray(row.appointment_ids) || row.appointment_ids.some((id) => typeof id !== 'string' || !ID.test(id))) {
             throw new Error('MONTHLY_BILLING_CHARGE_INVALID');
         }
@@ -218,6 +224,9 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
             id: row.id as string, amountCents: asPositiveCents(row.amount_cents)!, dueOn: row.due_on as string,
             txid: row.pix_txid as string, payload: row.pix_payload as string, qrCodeDataUrl: null,
             createdAt: row.created_at as string, createdVia: row.created_via as 'manual' | 'automatic',
+            whatsappNotificationStatus: row.whatsapp_notification_status as MonthlyBillingPixCharge['whatsappNotificationStatus'],
+            whatsappNotificationDetail: row.whatsapp_notification_detail as string | null,
+            whatsappNotificationSentAt: row.whatsapp_notification_sent_at as string | null,
             appointmentIds: [...appointmentIds], items,
         };
         charge.qrCodeDataUrl = await QRCode.toDataURL(charge.payload, { errorCorrectionLevel: 'M', margin: 1, width: 256 }).catch(() => null);

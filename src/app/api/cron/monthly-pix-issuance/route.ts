@@ -1,12 +1,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { MonthlyBillingPreviewService } from '@/services/MonthlyBillingPreviewService';
+import { MonthlyPixWhatsAppService } from '@/services/MonthlyPixWhatsAppService';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
 
-/** Prepares due monthly Pix requests; sending and bank reconciliation stay with the clinic team. */
+/** Prepares due Pix requests, then sends only fresh opted-in notices when the separate WhatsApp setting is enabled. */
 export async function GET(request: Request) {
     const secret = process.env.CRON_SECRET || '';
     const header = request.headers.get('authorization') || '';
@@ -14,7 +16,9 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
     }
     try {
-        return NextResponse.json(await MonthlyBillingPreviewService.runAutomaticIssuance());
+        const issuance = await MonthlyBillingPreviewService.runAutomaticIssuance();
+        const whatsapp = await MonthlyPixWhatsAppService.runAutomaticNotifications();
+        return NextResponse.json({ issuance, whatsapp });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }
