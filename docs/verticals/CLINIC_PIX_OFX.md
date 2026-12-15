@@ -45,3 +45,7 @@ A leitura de comprovante Pix continua sendo uma operação financeira separada: 
 - Definir o prazo de retenção para dados clínicos e anexos financeiros. A branch não inventa nem apaga prazos.
 - A etapa de desidentificação clínica verificável continua pendente; até ela existir, a IA externa fica bloqueada para conteúdo clínico.
 - Revisão visual humana após aplicar migrations e revisão de segurança/fluxo antes de liberar em produção.
+
+## Requisito para a próxima rodada de implantação
+
+Depois que o paciente enviar o comprovante, o Financeiro deve conferir o crédito no banco e dar baixa no CRM. Somente após essa baixa confirmada o sistema deve gerar e enviar ao paciente um recibo de pagamento, preferencialmente pelo WhatsApp, registrar a tentativa e o resultado da entrega e impedir envios duplicados. Receber ou ler o comprovante não dispara o recibo nem confirma o pagamento. Antes de implementar, definir se o documento é um recibo simples de quitação ou um documento fiscal.
