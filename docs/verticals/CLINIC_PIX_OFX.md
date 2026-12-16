@@ -41,7 +41,7 @@ As regras ficam no banco (função `pix_ofx_credit_block_reason`); importações
 | Mesmo FITID, data e valor em outra conta já vinculada; ou, sem FITID, mesma data, valor e referência | bloqueado |
 | Conta desativada | não importa nem vincula |
 
-Um crédito bloqueado não impede a confirmação manual da cobrança, que não cria vínculo com o extrato.
+Um crédito bloqueado não impede a confirmação manual da cobrança, que não cria vínculo com o extrato. Também não há botão enquanto o mesmo pagamento aparecer duas vezes na lista (FITID regenerado ou extrato na conta errada): confirme pela tabela ou desative a conta errada.
 
 ### Limites conhecidos
 
