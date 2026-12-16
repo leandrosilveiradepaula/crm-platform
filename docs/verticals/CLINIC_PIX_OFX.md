@@ -63,4 +63,6 @@ No painel Saldos mensais, Financeiro/Admin pode registrar o código estático no
 
 Mensagens fora da janela usam modelos aprovados no WhatsApp Manager. O lembrete reutiliza o modelo de cobrança Pix de cinco parâmetros já configurado em Pagamentos. O recibo tem configuração Meta separada, com três parâmetros: nome do paciente, valor e data da baixa. Até que cada nome/idioma aprovado esteja configurado e a Meta aprove o modelo, mensagens fora da janela ficam em revisão.
 
+O interruptor de envio automático de WhatsApp em Pagamentos controla tanto as novas cobranças quanto os lembretes D+1. Desligá-lo suprime lembretes já enfileirados antes de qualquer chamada ao provedor.
+
 Recibos e lembretes precisam de chave idempotente e estado persistido por tentativa. Se o provedor puder ter aceitado a mensagem sem confirmação persistida no CRM, o estado fica para reconciliação humana e não há retry cego. Fora da janela de 24 horas, somente um modelo aprovado pode ser usado; sem modelo, a mensagem fica em revisão sem chamada ao provedor. Nenhum envio para pacientes reais deve ocorrer durante QA.

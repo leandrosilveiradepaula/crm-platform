@@ -79,9 +79,18 @@ export class MonthlyPixLifecycleService {
         const { data: due, error: dueError } = await db.from('monthly_billing_charges')
             .select('id,organization_id,due_on').eq('status', 'open').eq('due_on', new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)).limit(500);
         if (dueError || !Array.isArray(due)) throw new Error('PIX_LIFECYCLE_DUE_UNAVAILABLE');
+        const organizationIds = [...new Set((due as Array<{ organization_id: string }>).map((charge) => charge.organization_id))];
+        const settingsResult = organizationIds.length
+            ? await db.from('app_settings').select('organization_id,value').eq('key', PAYMENT_SETTINGS_KEY).in('organization_id', organizationIds)
+            : { data: [], error: null };
+        if (settingsResult.error || !Array.isArray(settingsResult.data)) throw new Error('PIX_LIFECYCLE_SETTINGS_UNAVAILABLE');
+        const remindersEnabled = new Map((settingsResult.data as Array<{ organization_id: string; value: unknown }>).map((row) => [
+            row.organization_id, sanitizePaymentSettings(row.value).monthlyBilling.automaticPixWhatsAppEnabled,
+        ]));
         let queued = 0;
         for (const charge of due as Array<{ id: string; organization_id: string; due_on: string }>) {
             if (monthlyPixReminderDueOn(charge.due_on) !== today) continue;
+            if (!remindersEnabled.get(charge.organization_id)) continue;
             const { error } = await db.from('monthly_pix_deliveries').upsert({
                 organization_id: charge.organization_id, charge_id: charge.id,
                 delivery_type: 'reminder', idempotency_key: `reminder:${charge.id}`,
@@ -214,6 +223,7 @@ export class MonthlyPixLifecycleService {
             .eq('organization_id', delivery.organization_id).eq('key', PAYMENT_SETTINGS_KEY).maybeSingle();
         if (settingError || !setting) return { state: 'needs_review', reason: 'payment_settings_unavailable' };
         const payment = sanitizePaymentSettings(setting.value);
+        if (!payment.monthlyBilling.automaticPixWhatsAppEnabled) return { state: 'suppressed', reason: 'automatic_whatsapp_disabled' };
         if (!isInsideCustomerWindow(conversation.last_inbound_at) && !payment.monthlyBilling.pixWhatsAppTemplateName) {
             return { state: 'needs_review', reason: 'approved_template_required_outside_24h' };
         }

@@ -247,9 +247,9 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                 <legend className="sr-only">Envio automático de cobrança mensal por WhatsApp</legend>
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                        <Label htmlFor="monthly-billing-automatic-whatsapp" className="ds-type-body font-medium text-foreground">Enviar novas cobranças automaticamente pelo WhatsApp</Label>
+                        <Label htmlFor="monthly-billing-automatic-whatsapp" className="ds-type-body font-medium text-foreground">Enviar cobranças Pix e lembretes automaticamente pelo WhatsApp</Label>
                         <p id="monthly-billing-automatic-whatsapp-help" className="text-metadata-ui text-muted-foreground">
-                            Envia somente cobranças Pix recém-geradas para pacientes com autorização registrada na ficha e para o mesmo telefone autorizado. O envio não confirma pagamento.
+                            Envia cobranças recém-geradas e um lembrete D+1 para pacientes com autorização registrada na ficha e para o mesmo telefone autorizado. Desative para pausar novos envios e lembretes; nenhum desses envios confirma pagamento.
                         </p>
                     </div>
                     <Switch id="monthly-billing-automatic-whatsapp" aria-describedby="monthly-billing-automatic-whatsapp-help"
