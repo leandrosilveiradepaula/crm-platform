@@ -8,7 +8,9 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatPrice } from '@/config/scheduling';
 import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
+import { usePermissions } from '@/hooks/usePermissions';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
+import { PixOfxStatementAssistant } from './PixOfxStatementAssistant';
 
 const PAGE_SIZE = 50;
 
@@ -66,7 +68,7 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                                 ? <span className="block">{times.format(new Date(row.confirmedAt))}<span className="block text-muted-foreground">{row.confirmedBy}</span></span>
                                 : <span className="text-muted-foreground">—</span>}
                         </TableCell>
-                        <TableCell>{row.createdVia === 'automatic' ? 'Automática' : 'Manual'}</TableCell>
+                        <TableCell>{row.createdVia === 'automatic' ? 'Automática' : row.createdVia === 'bank' ? 'Pix bancário' : 'Manual'}</TableCell>
                         <TableCell>
                             {row.status === 'open'
                                 ? <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
@@ -90,6 +92,7 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
 }
 
 export function PixReconciliationContent({ report, error }: { report: PixReconciliationReport | null; error: string | null }) {
+    const { can } = usePermissions();
     const filters = report?.filters;
     const download = report ? csvHref(report) : null;
     const number = (value: number) => value.toLocaleString('pt-BR');
@@ -97,6 +100,7 @@ export function PixReconciliationContent({ report, error }: { report: PixReconci
         <PageHeader title="Conciliação Pix" description="Cobranças Pix mensais para conferir com o extrato bancário.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Saldos mensais</Link></Button>
+            {can('billing:confirm') && <Button asChild variant="outline" size="sm"><Link href="/financeiro/comprovantes">Comprovantes Pix</Link></Button>}
             {download && <Button asChild size="sm"><a href={download}>Baixar CSV</a></Button>}
         </PageHeader>
 
@@ -151,6 +155,7 @@ export function PixReconciliationContent({ report, error }: { report: PixReconci
                     </div>
                 </dl>
             </section>
+            {can('billing:confirm') && <PixOfxStatementAssistant report={report} />}
             {report.rows.length
                 ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} />
                 : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix mensal encontrada para esta seleção.</p>}
