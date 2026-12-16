@@ -8,14 +8,14 @@ Este documento define como Claude, Codex e GitHub Copilot trabalham juntos neste
 |---|---|---|---|
 | Coordenador | Claude (sessão principal do usuário) | Somente `docs/codex/CURRENT_TASK.md`, `MEMORY.md` e `docs/agents/` | Define o bloco, escreve as specs, despacha os workers pelo Orca, consolida evidências, abre a PR draft e relata o estado ao proprietário. |
 | Desenvolvedor/integrador | Codex **ou** Claude (alterna por bloco) | Sim, apenas na worktree/branch do bloco | Implementa o bloco inteiro, com testes, em commits coesos. É o único que edita código no bloco. |
-| Revisor | GitHub Copilot (`copilot`) | Não | Revisão de código do diff do bloco, somente leitura. |
-| Verificador/QA | O agente que não for o desenvolvedor no bloco | Não (só executa gates) | Executa os gates no SHA candidato e relata resultados reproduzíveis. |
+| Revisor | Claude (`claude-opus-5-5`, esforço `high`) | Não | Revisão de código do diff do bloco, somente leitura. |
+| Verificador/QA | GitHub Copilot (`copilot`, modelo padrão) | Não (só executa gates) | Executa os gates no SHA candidato e relata resultados reproduzíveis. |
 
 ### Alternância do desenvolvedor
 
 - O coordenador escolhe o desenvolvedor no início de cada bloco e registra a escolha em `docs/codex/CURRENT_TASK.md`, na seção do bloco (`Dev: codex` ou `Dev: claude`).
 - Padrão: alternar a cada bloco. Exceção: correções de um bloco ainda aberto ficam com o mesmo desenvolvedor.
-- O outro agente assume o papel de Verificador no mesmo bloco. Assim quem verifica nunca é quem implementou.
+- O Verificador é sempre o Copilot, e o Revisor é sempre uma sessão Claude separada do desenvolvedor. Assim quem verifica ou revisa nunca é a sessão que implementou.
 - Branches seguem o prefixo do desenvolvedor: `codex/<bloco>` ou `claude/<bloco>`.
 
 ### Modelo e esforço por papel
@@ -71,9 +71,9 @@ CI verde ou contagem de testes não basta como aceite: o relatório informa o qu
 
 | Nome no Orca | Agente | Quando | O que faz |
 |---|---|---|---|
-| `crm-platform: revisão diária de PRs` | GitHub Copilot (`copilot`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
+| `crm-platform: revisão diária de PRs` | Claude (`claude-opus-5-5`, esforço `high`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
 
-Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit <id> --disabled`. Modelo e esforço da automação vêm do papel `reviewer.copilot` em `team.json`.
+Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit <id> --disabled`. Modelo e esforço da automação vêm do papel `reviewer.claude` em `team.json`.
 
 ## Como iniciar um bloco
 
@@ -81,6 +81,6 @@ Peça ao Coordenador, por exemplo: “Inicie o bloco P4 — <objetivo> com o tim
 
 ```text
 orca orchestration worker-start --environment local --agent <codex|claude> --model <developer.model> --effort <developer.effort> --worktree new-child --name <bloco> --task-title "Dev: <bloco>" --spec-file <dev-spec>
-orca orchestration worker-start --environment local --agent copilot --model <reviewer.model> --effort <reviewer.effort> --worktree <worktree-do-dev> --task-title "Review: <bloco>" --spec-file <review-spec>
-orca orchestration worker-start --environment local --agent <o outro> --model <qa.model> --effort <qa.effort> --worktree <worktree-do-dev> --task-title "QA: <bloco>" --spec-file <qa-spec>
+orca orchestration worker-start --environment local --agent claude --model <reviewer.model> --effort <reviewer.effort> --worktree <worktree-do-dev> --task-title "Review: <bloco>" --spec-file <review-spec>
+orca orchestration worker-start --environment local --agent copilot --worktree <worktree-do-dev> --task-title "QA: <bloco>" --spec-file <qa-spec>
 ```

@@ -5,11 +5,10 @@
       "claude": { "model": "claude-opus-5-5", "effort": "high" },
       "codex": { "model": "gpt-6.3-astra", "effort": "high" }
     },
-    "qa": {
-      "claude": { "model": "claude-sonnet-5-5", "effort": "medium" },
-      "codex": { "model": "gpt-6.3-astra", "effort": "medium" }
-    },
     "reviewer": {
+      "claude": { "model": "claude-opus-5-5", "effort": "high" }
+    },
+    "qa": {
       "copilot": { "model": null, "effort": null }
     }
   },
@@ -17,7 +16,7 @@
     "daily-pr-review": {
       "orcaId": "38d820ec-dc03-4a0f-9b3c-532584b4b46d",
       "role": "reviewer",
-      "agent": "copilot"
+      "agent": "claude"
     }
   }
 }
