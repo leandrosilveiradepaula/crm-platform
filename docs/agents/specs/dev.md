@@ -21,7 +21,7 @@
 **Entregáveis (no `worker_done`):**
 1. Branch e SHA final; lista de commits.
 2. Resumo do diff por área e decisões tomadas.
-3. Resultado de `npm run lint`, `npx tsc --noEmit`, `npm test` e `npm run build` (comando, código de saída, resumo).
+3. Resultado de `npm run lint`, `npm run lint:design-system`, `npx tsc --noEmit` e `npm test` (comando, código de saída, resumo). O build fica com o CI.
 4. Riscos, pendências e o que não foi verificado.
 
 Falha de gate é resultado a relatar, não motivo para parar sem `worker_done`. Não faça push nem abra PR: o Coordenador faz isso.

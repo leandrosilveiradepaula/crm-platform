@@ -30,17 +30,24 @@ A fonte única é `docs/agents/team.json`, em `roles.<papel>.<agente>` (`develop
 
 ## Fluxo de um bloco
 
-1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir escopo, critérios de aceite, o que não está autorizado e o desenvolvedor. Atualizar `CURRENT_TASK.md`.
-2. **Desenvolver** (Dev): worker Orca em worktree nova (`--worktree new-child`), spec a partir de `docs/agents/specs/dev.md`. Entrega: branch com commits, gates locais executados, resumo do diff.
-3. **Revisar e verificar em paralelo**:
-   - Revisor: spec de `docs/agents/specs/review.md`, na worktree do Dev, somente leitura.
-   - Verificador: spec de `docs/agents/specs/qa.md`, na worktree do Dev, executando gates sem editar.
-4. **Corrigir** (Dev): o Coordenador envia ao mesmo worker do Dev (`orca orchestration send`) as constatações confirmadas. Sugestões do Revisor não são aplicadas automaticamente: o Coordenador triagem cada uma e só repassa as que se confirmam no código.
-5. **Reverificar**: o Verificador roda novamente os gates no novo SHA. Repetir 4–5 até não haver falha bloqueante (máximo de 3 ciclos; depois disso, escalar ao proprietário).
-6. **Entregar** (Coordenador): push da branch, PR **draft** com escopo, SHA, evidências, riscos e pendências; atualizar `CURRENT_TASK.md` e `MEMORY.md`.
-7. **Merge**: sempre humano.
+Antes de começar, o Coordenador classifica o trabalho:
 
-O time executa o ciclo 1–6 sem pedir confirmação a cada etapa.
+| Tipo | Quando | Quem participa |
+|---|---|---|
+| Ajuste pequeno | Texto, estilo pontual, correção localizada | Só uma sessão, sem time |
+| Bloco normal | Funcionalidade sem os critérios abaixo | Coordenador, Desenvolvedor e Revisor |
+| Bloco crítico | Toca migrations, RLS/RBAC/RPC ou cálculos financeiros | Os três acima e o Verificador; Desenvolvedor com esforço `high` |
+
+1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir escopo, tipo, critérios de aceite e o desenvolvedor. Não ler `docs/history/` sem necessidade.
+2. **Desenvolver** (Dev): worker Orca em worktree nova (`--worktree new-child`), spec de `docs/agents/specs/dev.md`. Roda lint, lint do Design System, tipos e testes.
+3. **Abrir PR draft** (Coordenador): o CI roda tipos, testes, build, Postgres e E2E.
+4. **Verificar** (só bloco crítico): spec de `docs/agents/specs/qa.md`, cobrindo o que o CI não cobre (critérios de aceite, replay de migrations, RLS e grants).
+5. **Revisar** (Revisor): depois do CI verde, spec de `docs/agents/specs/review.md`, somente leitura.
+6. **Corrigir** (Dev): o Coordenador repassa ao mesmo worker apenas as constatações confirmadas no código. O CI roda de novo. Máximo de 3 ciclos; depois disso, escalar ao proprietário.
+7. **Entregar** (Coordenador): atualizar a PR com SHA, evidências, riscos e pendências; atualizar `CURRENT_TASK.md` e `MEMORY.md` de forma resumida.
+8. **Merge**: sempre humano.
+
+O time executa os passos 1 a 7 sem pedir confirmação a cada etapa. Entre blocos, limpar o contexto da sessão do Coordenador (`/clear`).
 
 ## Paradas obrigatórias (pedir ao proprietário)
 
@@ -50,9 +57,9 @@ O time executa o ciclo 1–6 sem pedir confirmação a cada etapa.
 - Escrita no repositório de origem `crm-infodive`.
 - Divergência entre Revisor e Verificador que mude o escopo do bloco, ou terceiro ciclo de correção sem sucesso.
 
-## Gates do Verificador
+## Gates
 
-Executados no SHA exato da worktree do Dev, sem alterar arquivos:
+O Dev roda dependências, lint, Design System, tipos e testes; o CI cobre build, Postgres e E2E. O Verificador, em bloco crítico, confere no SHA candidato, sem alterar arquivos, o que o CI não cobre:
 
 | Gate | Comando |
 |---|---|
