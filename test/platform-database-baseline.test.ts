@@ -54,6 +54,9 @@ const platformProduct = [
     '20261227000000_platform_monthly_pix_charges.sql',
     '20261228000000_platform_automatic_monthly_pix.sql',
     '20261229000000_platform_monthly_pix_due_guard.sql',
+    '20261230000000_platform_monthly_pix_receipts.sql',
+    '20261231000000_platform_monthly_pix_whatsapp_delivery.sql',
+    '20270101000000_platform_monthly_pix_requests.sql',
     '20270107000000_platform_agenda_alerts.sql',
 ];
 const reconstruction = [
@@ -118,7 +121,7 @@ describe('platform database baseline', () => {
     it('removes the source legacy-tenant seed rows only on a database where that tenant is unused', () => {
         const name = '20261028000000_platform_remove_legacy_seed_rows.sql';
         // Runs after every historical/reconstruction migration; only the origin
-        // alignment migrations (no seed rows) may follow it.
+        // alignment and product migrations (without legacy seed rows) may follow it.
         expect(files.slice(files.indexOf(name) + 1)).toEqual([...originAlignment, ...platformProduct]);
         const sql = readFileSync(`${dir}/${name}`, 'utf8');
         expect(sql).toContain('FROM public.profiles WHERE organization_id = legacy');
