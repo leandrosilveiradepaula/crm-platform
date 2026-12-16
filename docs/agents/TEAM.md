@@ -26,7 +26,7 @@ A fonte única é `docs/agents/team.json`, em `roles.<papel>.<agente>` (`develop
 - Esforços: Claude `low`, `medium`, `high`, `xhigh`, `max`; Codex e Copilot dependem do modelo (Copilot: `none` a `max`). Um valor inválido falha no início do worker; o Coordenador relata e não troca por outro sem avisar.
 - Para mudar, edite o arquivo ou peça ao Coordenador, por exemplo: “use `gpt-6.2-sol` com esforço `xhigh` para o Codex desenvolvedor”. A mudança vale para os próximos despachos e é registrada por commit.
 - Um pedido pontual em um bloco (“neste bloco, QA com Haiku”) vale só para aquele bloco e não altera o arquivo.
-- As automações listadas em `automations` usam o modelo e esforço do papel indicado; ao mudar esse papel, o Coordenador reaplica com `orca automations edit <orcaId> --extra-agent-args="--model <model> --effort <effort>"` (ou `--extra-agent-args=` para voltar ao padrão).
+- As automações listadas em `automations` usam o `model`/`effort` da própria entrada (ou, se ausentes, os do papel indicado); ao mudar esses valores, o Coordenador reaplica com `orca automations edit <orcaId> --extra-agent-args="--model <model> --effort <effort>"` (ou `--extra-agent-args=` para voltar ao padrão).
 
 ## Fluxo de um bloco
 
@@ -71,9 +71,9 @@ CI verde ou contagem de testes não basta como aceite: o relatório informa o qu
 
 | Nome no Orca | Agente | Quando | O que faz |
 |---|---|---|---|
-| `crm-platform: revisão diária de PRs` | Claude (`claude-opus-5-5`, esforço `high`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
+| `crm-platform: revisão diária de PRs` | Claude (`claude-sonnet-5-5`, esforço `medium`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
 
-Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit <id> --disabled`. Modelo e esforço da automação vêm do papel `reviewer.claude` em `team.json`.
+Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit <id> --disabled`. Modelo e esforço da automação vêm de `automations.daily-pr-review` em `team.json`. Antes de abrir o agente, um `--precheck` consulta o GitHub e pula a execução (`skipped_precheck`) se nenhuma PR aberta foi atualizada nas últimas 24 horas (72 às segundas). O disparo manual ignora a checagem.
 
 ## Como iniciar um bloco
 

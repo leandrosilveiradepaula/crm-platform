@@ -16,7 +16,9 @@
     "daily-pr-review": {
       "orcaId": "38d820ec-dc03-4a0f-9b3c-532584b4b46d",
       "role": "reviewer",
-      "agent": "claude"
+      "agent": "claude",
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
     }
   }
 }
