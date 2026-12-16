@@ -12,9 +12,24 @@ Resumo em 16/12/2026, conferido contra o GitHub nessa data. O texto anterior, co
 
 ## PRs abertas (escopo não verificado neste resumo)
 
-- #75: time de agentes.
-- #74: conciliação Pix por OFX e ciclo de cobrança. #72: apoio à conciliação com extrato OFX. Conferir sobreposição entre as duas.
+- #72: apoio local à conciliação com extrato OFX (processado no navegador, BRL, sugestão por TxID/valor, confirmação manual). Pronta para revisão e merge humano.
+- #74: conciliação Pix por OFX e ciclo de cobrança. Não fazer merge como está (ver decisão abaixo).
 - #68: agenda no celular e alertas. #67: aviso de paciente que passou para online. #66: profissional fecha horários da agenda.
+
+## Decisão sobre OFX (#72 x #74), 16/12/2026
+
+Fazer o merge da #72 e dividir a #74: fechá-la e reabrir em três PRs, sobre a #72.
+
+1. Persistência do OFX (`20270102`), mantendo os testes da #72 que a #74 descartou.
+2. Política de IA para clínicas (`20270103`), que depende de aceite do proprietário.
+3. Recibo e lembrete de Pix (`20270104`).
+
+Corrigir antes de reabrir:
+
+- Bloqueante: o recibo por WhatsApp não verifica `automaticPixWhatsAppEnabled` (conferido no código).
+- Bloqueante: as três migrations não estão registradas em `test/platform-database-baseline.test.ts` (CI falha).
+- Apontado pela revisão, não conferido: extratos sobrepostos podem quitar duas cobranças com o mesmo crédito; o lembrete D+1 não é enviado; guardar o OFX por 5 anos pede decisão de LGPD.
+- Versões de migration repetidas: #66 (`20261230`) e #67 (`20261231`) colidem com o `main`; #68 (`20270102`) colide com a #74. Renumerar antes do merge.
 
 ## Regras de cobrança confirmadas pelo proprietário
 
