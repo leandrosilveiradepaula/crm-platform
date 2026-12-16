@@ -72,6 +72,15 @@ describe('OFX assistant', () => {
         expect(render([row('a', { status: 'paid' })], [credit('c1')], 'paid', ['a'])).not.toContain('BUTTON');
     });
 
+    it('asks for the dismissal on the older open charge and offers to link the one registered later', () => {
+        const html = render([row('a'), row('b', { status: 'paid', createdAt: '2027-01-08T12:00:00Z' })],
+            [credit('c1', { reviewReasons: ['possible_manual_payment'] })]);
+
+        expect(html).toContain('BUTTON confirm a c1 possible_manual_payment;');
+        expect(html).toContain('BUTTON link b c1 possible_manual_payment;');
+        expect(html.match(/registrada depois deste crédito/g)).toHaveLength(1);
+    });
+
     it('keeps the scrollable list reachable by keyboard', () => {
         expect(render([row('a')], [credit('c1')])).toMatch(/<ol tabindex="0" aria-label="Créditos importados/);
     });

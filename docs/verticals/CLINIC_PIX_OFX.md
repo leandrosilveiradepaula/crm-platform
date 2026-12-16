@@ -39,11 +39,12 @@ As regras ficam no banco; importações, confirmações e vínculos de uma organ
 | Situação | Tratamento |
 |---|---|
 | Crédito já vinculado | bloqueio |
-| Crédito com data anterior à criação da cobrança (dias de America/Sao_Paulo) | recusado na sugestão, na confirmação e no vínculo |
+| Crédito com data anterior à criação da cobrança (dias de America/Sao_Paulo) | recusado na confirmação por OFX (e na sugestão dela) |
+| Vínculo a baixa manual com crédito datado antes da criação da cobrança | aceito até 7 dias antes; antes disso, recusado |
 | Banco gerou outro FITID, ou exportou sem FITID, na mesma data | bloqueio: por conta, dia e valor, só podem ser vinculados tantos créditos quanto o **maior número visto num único arquivo**. Se houver mesmo dois pagamentos iguais, importar um extrato com o dia inteiro libera o segundo |
 | Mesmo FITID e valor, datas a até 7 dias | bloqueio (data de lançamento alterada ou FITID reutilizado) |
 | Outro FITID (ou sem FITID), mesmo valor, datas a até 3 dias de um crédito já vinculado, e nenhum arquivo mostrou os dois juntos | **alerta** de possível duplicata |
-| Cobrança de mesmo valor confirmada manualmente, sem crédito, e crédito datado entre a criação dela e 3 dias após a confirmação | **alerta** de possível baixa manual, até vincular o crédito certo |
+| Cobrança de mesmo valor confirmada manualmente, sem crédito, e crédito datado entre 7 dias antes da criação dela e 3 dias após a confirmação | **alerta** de possível baixa manual, até vincular o crédito certo |
 | Mesmo arquivo em outra conta | importação recusada |
 | Mesmo FITID, data e valor em outra conta já vinculada; ou, sem FITID, mesma data, valor e referência | bloqueio |
 | Conta desativada | não importa nem vincula |
@@ -55,13 +56,14 @@ Um crédito bloqueado não impede a confirmação manual da cobrança. Não há 
 Com preço fixo, dois pagamentos legítimos se parecem. Espere alerta quando:
 
 - pagamentos de mesmo valor em dias próximos (até 3) chegam em extratos separados, por exemplo importação diária; importar o período em um só arquivo evita o alerta;
-- há cobrança antiga confirmada manualmente cujo dinheiro não veio por esta conta (dinheiro, outra conta, extrato não importado): créditos do mesmo valor no período dela continuam alertando até que um seja vinculado.
+- há cobrança antiga confirmada manualmente cujo dinheiro não veio por esta conta (dinheiro, outra conta, extrato não importado): créditos do mesmo valor, de 7 dias antes da criação dela a 3 dias após a confirmação, continuam alertando até que um seja vinculado.
 
 ### Limites conhecidos
 
 O CRM não tem como detectar, e a conferência humana continua necessária, quando:
 
-- o Pix caiu **antes** de a cobrança ser registrada no CRM e ela foi confirmada manualmente: esse crédito não pode ser vinculado a ela e, sem alerta, ainda pode quitar outra cobrança aberta do mesmo valor criada antes dele;
+- o Pix caiu **mais de 7 dias antes** de a cobrança ser registrada no CRM e ela foi confirmada manualmente: esse crédito não pode ser vinculado a ela e, sem alerta, ainda pode quitar outra cobrança aberta do mesmo valor criada antes dele;
+- o crédito é usado numa cobrança e **depois** outra é confirmada manualmente com base no mesmo dinheiro (a confirmação manual não consulta o extrato; enquanto nenhuma cobrança paga estiver sem crédito, não há o que alertar);
 - o recebimento foi registrado **sem cobrança Pix** (saldo ou consulta marcados como pagos): o crédito continua livre e sem alerta;
 - a pessoa dispensa um alerta ou vincula o crédito errado a uma cobrança já confirmada (o vínculo não pode ser desfeito);
 - o banco muda a data em mais de 3 dias e também o FITID (ou não o envia);

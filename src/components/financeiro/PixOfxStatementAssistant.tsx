@@ -4,7 +4,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/config/scheduling';
-import { suggestPixOfxMatches } from '@/lib/finance/pix-ofx-match';
+import { registeredAfterCredit, suggestPixOfxMatches } from '@/lib/finance/pix-ofx-match';
 import type { PixReconciliationReport } from '@/services/PixReconciliationService';
 import type { PixOfxBlockReason, PixOfxReviewReason, PixOfxSnapshot } from '@/services/PixBankStatementService';
 import {
@@ -212,6 +212,7 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                                 <p className="truncate ds-type-label font-medium text-foreground">{row.patientName}</p>
                                                 <p className="ds-type-label text-muted-foreground">
                                                     Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : 'Já confirmada no CRM'} · TxID {row.txid}
+                                                    {registeredAfterCredit(row, credit.postedOn) && ' · registrada depois deste crédito'}
                                                 </p>
                                             </div>
                                             {(offer?.id === row.id || linkable.some((paid) => paid.id === row.id))

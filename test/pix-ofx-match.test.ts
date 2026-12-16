@@ -55,6 +55,31 @@ describe('OFX credit suggestions', () => {
         expect(linkable({ postedOn: '2026-12-01' })).toEqual([]);
     });
 
+    it('lets money received up to 7 days before a paid charge be linked to it, without losing the open one', () => {
+        const suggest = (createdAt: string) => suggestPixOfxMatches([credit('1')], [
+            row('older'), row('newer', { status: 'paid', createdAt }),
+        ])[0];
+
+        const within = suggest('2027-01-13T02:00:00Z'); // the 12th in Sao Paulo
+        expect(within.offer?.id).toBe('older');
+        expect(within.linkable.map((item) => item.id)).toEqual(['newer']);
+
+        const outside = suggest('2027-01-13T03:30:00Z');
+        expect(outside.offer?.id).toBe('older');
+        expect(outside.match.rows.map((item) => item.id)).toEqual(['older']);
+        expect(outside.linkable).toEqual([]);
+
+        // A paid charge that already existed still leaves the choice to the person.
+        expect(suggest('2027-01-04T12:00:00Z').offer).toBeNull();
+    });
+
+    it('never offers to settle an open charge registered after the money arrived', () => {
+        const [entry] = suggestPixOfxMatches([credit('1')], [row('a', { createdAt: '2027-01-06T12:00:00Z' })]);
+
+        expect(entry.offer).toBeNull();
+        expect(entry.match.rows).toEqual([]);
+    });
+
     it('ignores used or blocked credits, which therefore do not hide the free one', () => {
         expect(offers([credit('1', { unavailable: true }), credit('2')], [row('a')])).toEqual([null, 'a']);
     });

@@ -23,11 +23,26 @@ const SAO_PAULO_DATE = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 
+/**
+ * A hand-confirmed charge may have been paid this many days before it was
+ * registered. Applies to linking only, which settles nothing; same as the database.
+ */
+const EARLY_PAYMENT_DAYS = 7;
+
+const registeredOn = (row: PixReconciliationRow) => SAO_PAULO_DATE.format(new Date(row.createdAt));
+
+export const registeredAfterCredit = (row: PixReconciliationRow, postedOn: string) => registeredOn(row) > postedOn;
+
+function canExplain(row: PixReconciliationRow, postedOn: string) {
+    const tolerance = row.status === 'paid' ? EARLY_PAYMENT_DAYS : 0;
+    return registeredOn(row) <= new Date(Date.parse(postedOn) + tolerance * 86_400_000).toISOString().slice(0, 10);
+}
+
 export function matchPixOfxCredit(
     credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable'>, allRows: PixReconciliationRow[],
 ): PixOfxMatch {
-    // Money received before the charge existed did not pay it. Same rule as the database.
-    const rows = allRows.filter((row) => SAO_PAULO_DATE.format(new Date(row.createdAt)) <= credit.postedOn);
+    // Money received before an open charge existed does not settle it.
+    const rows = allRows.filter((row) => canExplain(row, credit.postedOn));
     const reference = credit.references.toLocaleLowerCase('en-US');
     const txidMatches = rows.filter((row) => reference.includes(row.txid.toLocaleLowerCase('en-US')));
     if (txidMatches.length) {
@@ -62,7 +77,10 @@ export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
         }
     }
     return entries.map(({ credit, match }) => {
-        const only = match.rows.length === 1 ? match.rows[0] : null;
+        // Charges registered after the money arrived are only there to be linked:
+        // they neither get nor take away a confirmation.
+        const confirmable = match.rows.filter((row) => !registeredAfterCredit(row, credit.postedOn));
+        const only = confirmable.length === 1 ? confirmable[0] : null;
         const offer = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
             && only?.status === 'open' && candidateCounts.get(only.id) === 1
             ? only : null;

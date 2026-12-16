@@ -415,10 +415,44 @@ def check_charge_dates(admin, db) -> None:
     later = org.charge(created="2027-01-06T03:30:00Z")
     rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: confirm(db, org, later, credit_id))
     assert status(admin, later) == "open" and unpaid_appointments(admin, later) == 1
-    manual_confirm(admin, db, org, later, DAY + timedelta(days=1))
-    rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: link(db, org, later, credit_id))
     same_day = org.charge(created="2027-01-06T02:00:00Z")
     assert confirm(db, org, same_day, credit_id) is True
+
+
+def check_early_payment(admin, db) -> None:
+    """Money up to 7 days before the charge: flagged and linkable, never settling."""
+    org = Org(admin, "early")
+    older = org.charge()
+    import_file(db, org, [credit("k")])
+    k = credit_id_of(db, org, "k")
+    assert review(db, org, k) == []
+
+    # 2027-01-12 in Sao Paulo is exactly 7 days after the credit.
+    newer = org.charge(created="2027-01-13T02:00:00Z")
+    rejects("PIX_OFX_CREDIT_BEFORE_CHARGE",
+            lambda: confirm(db, org, newer, k, acknowledged=["possible_manual_payment"]))
+    manual_confirm(admin, db, org, newer, DAY + timedelta(days=8))
+    assert review(db, org, k) == ["possible_manual_payment"]
+    rejects("PIX_OFX_REVIEW_REQUIRED", lambda: confirm(db, org, older, k))
+    assert status(admin, older) == "open" and unpaid_appointments(admin, older) == 1
+    assert link(db, org, newer, k) is True
+    rejects("PIX_OFX_CREDIT_BLOCKED:matched", lambda: confirm(db, org, older, k))
+
+    # One day more and it is neither flagged nor linkable.
+    too_late = org.charge(30000, created="2027-01-13T03:30:00Z")
+    manual_confirm(admin, db, org, too_late, DAY + timedelta(days=8))
+    import_file(db, org, [credit("far", 30000)])
+    far = credit_id_of(db, org, "far")
+    assert review(db, org, far) == []
+    rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: link(db, org, too_late, far))
+
+    # A person may still state that the money is for the older charge.
+    open_one = org.charge(40000)
+    by_hand = org.charge(40000, created="2027-01-07T12:00:00Z")
+    manual_confirm(admin, db, org, by_hand, DAY + timedelta(days=2))
+    import_file(db, org, [credit("other", 40000)])
+    other = credit_id_of(db, org, "other")
+    assert confirm(db, org, open_one, other, acknowledged=["possible_manual_payment"]) is True
 
 
 def check_manual_link(admin, db) -> None:
@@ -625,7 +659,7 @@ def main() -> None:
     with psycopg.connect(DSN, autocommit=True) as admin, service() as db:
         check_grants(admin)
         print("PASS check_grants")
-        for check in (check_charge_dates, check_manual_link, check_shifted_date, check_mixed_fitid, check_guard,
+        for check in (check_charge_dates, check_early_payment, check_manual_link, check_shifted_date, check_mixed_fitid, check_guard,
                       check_import, check_overlap_and_identity, check_missing_fitid, check_fitid_reuse,
                       check_second_account, check_rejections_and_isolation, check_manual_confirmation,
                       check_concurrency):

@@ -252,11 +252,12 @@ RETURNS text[] LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
                 )
         ) THEN 'possible_shifted_duplicate' END,
         -- A charge of this amount was confirmed by hand and has no credit yet:
-        -- this may be the money that paid it.
+        -- this may be the money that paid it, even if it arrived up to 7 days
+        -- before the charge was registered.
         CASE WHEN EXISTS (
             SELECT 1 FROM public.monthly_billing_charges m
             WHERE m.organization_id = c.organization_id AND m.status = 'paid' AND m.amount_cents = c.amount_cents
-                AND c.posted_on >= (m.created_at AT TIME ZONE 'America/Sao_Paulo')::date
+                AND c.posted_on >= (m.created_at AT TIME ZONE 'America/Sao_Paulo')::date - 7
                 AND c.posted_on <= (m.paid_at AT TIME ZONE 'America/Sao_Paulo')::date + 3
                 AND NOT EXISTS (
                     SELECT 1 FROM public.pix_bank_statement_credits l
@@ -517,7 +518,9 @@ BEGIN
         WHERE c.organization_id = p_organization_id AND c.matched_charge_id = p_charge_id
     ) THEN RAISE EXCEPTION 'PIX_OFX_CHARGE_ALREADY_LINKED'; END IF;
     IF credit.amount_cents <> charge.amount_cents THEN RAISE EXCEPTION 'PIX_OFX_AMOUNT_MISMATCH'; END IF;
-    IF credit.posted_on < (charge.created_at AT TIME ZONE 'America/Sao_Paulo')::date THEN
+    -- Nothing is settled here, so money received shortly before the charge was
+    -- registered may be linked to it.
+    IF credit.posted_on < (charge.created_at AT TIME ZONE 'America/Sao_Paulo')::date - 7 THEN
         RAISE EXCEPTION 'PIX_OFX_CREDIT_BEFORE_CHARGE';
     END IF;
 
