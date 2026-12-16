@@ -52,6 +52,9 @@ export interface PaymentSettings {
         /** Approved Meta template for messages sent after the 24-hour customer service window. */
         pixWhatsAppTemplateName: string | null;
         pixWhatsAppTemplateLanguage: string;
+        /** Approved Meta template for post-settlement payment receipts. */
+        pixReceiptWhatsAppTemplateName: string | null;
+        pixReceiptWhatsAppTemplateLanguage: string;
         /** Public Pix details used to prepare a manual, patient-paid Pix request. */
         pixRecipient: { key: string; name: string; city: string };
         /** Organization-scoped receiving profiles for bank-generated Pix requests. */
@@ -81,6 +84,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
     monthlyBilling: {
         startsOn: null, automaticPixIssuanceEnabled: false, automaticPixWhatsAppEnabled: false,
         pixWhatsAppTemplateName: null, pixWhatsAppTemplateLanguage: 'pt_BR',
+        pixReceiptWhatsAppTemplateName: null, pixReceiptWhatsAppTemplateLanguage: 'pt_BR',
         pixRecipient: { key: '', name: '', city: '' }, pixRecipientProfiles: [],
     },
 }) as PaymentSettings;
@@ -110,6 +114,10 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
         ? monthlyBilling.pixWhatsAppTemplateName.trim().toLowerCase() : '';
     const templateLanguage = typeof monthlyBilling.pixWhatsAppTemplateLanguage === 'string'
         ? monthlyBilling.pixWhatsAppTemplateLanguage.trim() : '';
+    const receiptTemplateName = typeof monthlyBilling.pixReceiptWhatsAppTemplateName === 'string'
+        ? monthlyBilling.pixReceiptWhatsAppTemplateName.trim().toLowerCase() : '';
+    const receiptTemplateLanguage = typeof monthlyBilling.pixReceiptWhatsAppTemplateLanguage === 'string'
+        ? monthlyBilling.pixReceiptWhatsAppTemplateLanguage.trim() : '';
     const seen = new Set<string>();
     const methods = Array.isArray(raw.methods)
         ? raw.methods.map((item) => text(item, PAYMENT_LIMITS.method)).filter((item) => {
@@ -137,6 +145,9 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
             pixWhatsAppTemplateName: /^[a-z0-9_]{1,512}$/.test(templateName) ? templateName : null,
             pixWhatsAppTemplateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(templateLanguage)
                 ? templateLanguage : DEFAULT_PAYMENT_SETTINGS.monthlyBilling.pixWhatsAppTemplateLanguage,
+            pixReceiptWhatsAppTemplateName: /^[a-z0-9_]{1,512}$/.test(receiptTemplateName) ? receiptTemplateName : null,
+            pixReceiptWhatsAppTemplateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(receiptTemplateLanguage)
+                ? receiptTemplateLanguage : DEFAULT_PAYMENT_SETTINGS.monthlyBilling.pixReceiptWhatsAppTemplateLanguage,
             pixRecipient: {
                 key: pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey),
                 name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),

@@ -8,6 +8,7 @@
 - O Financeiro confere o crédito no banco antes de dar baixa. QR enviado, comprovante e leitura automática não confirmam pagamento.
 - A primeira etapa bancária usa extrato OFX importado pelo Financeiro. Conexão direta ao Bradesco ou a outros bancos fica para uma segunda onda.
 - A clínica precisa poder cadastrar várias instituições e contas desde a primeira versão. Desativar uma conta impede novos extratos e preserva os anteriores.
+- O arquivo OFX original é retido por cinco anos desde a importação; ao vencer o prazo, o cron remove somente o arquivo e preserva metadados e lançamentos para auditoria. Falhas de remoção permanecem elegíveis para nova tentativa.
 
 ## Fluxo OFX implementado nesta branch
 
@@ -51,3 +52,15 @@ A leitura de comprovante Pix continua sendo uma operação financeira separada: 
 Depois que o paciente enviar o comprovante, o Financeiro deve conferir o crédito no banco e dar baixa no CRM. Somente após essa baixa confirmada o sistema deve gerar e enviar ao paciente um recibo de pagamento, preferencialmente pelo WhatsApp, registrar a tentativa e o resultado da entrega e impedir envios duplicados. Receber ou ler o comprovante não dispara o recibo nem confirma o pagamento. Antes de implementar, definir se o documento é um recibo simples de quitação ou um documento fiscal.
 
 Se a cobrança Pix permanecer em aberto após o vencimento, o CRM deve enviar lembrete ao paciente por WhatsApp. Cada envio deve verificar novamente que a cobrança segue sem baixa, respeitar o consentimento do paciente, registrar tentativa e entrega e evitar duplicação; parar os lembretes assim que o pagamento for baixado. Cadência, período de carência, quantidade máxima e modelo da mensagem ficam para definição antes de ativar o fluxo.
+
+## Ciclo de recibo e lembrete aprovado
+
+O recibo será simples, de quitação, sem caráter fiscal, e só será criado depois da confirmação explícita da baixa pelo Financeiro/Admin. A baixa não depende do envio: erro de entrega mantém a cobrança paga e deixa a tentativa disponível para revisão/reenvio seguro. Comprovante, leitura automática e sugestão OFX nunca criam recibo nem confirmam pagamento.
+
+Para cobrança ainda aberta, o lembrete único vence em D+1. O fluxo pausa enquanto houver comprovante Pix ou crédito OFX aguardando conferência. Antes de reservar e imediatamente antes de enviar, o servidor confere novamente status aberto, autorização atual, telefone igual ao autorizado e disponibilidade do novo código Pix gerado pelo Financeiro. O código da cobrança anterior não é reutilizado. A cadência não se repete automaticamente.
+
+No painel Saldos mensais, Financeiro/Admin pode registrar o código estático novo emitido no banco para o lembrete em revisão. O servidor confere valor, chave, favorecido e cidade contra uma conta Pix ativa da organização e rejeita o mesmo código da cobrança anterior. A liberação não força o envio: o cron revalida cobrança, prova, crédito OFX, telefone e consentimento; sem janela WhatsApp aberta (ou template elegível), mantém o item em revisão. Não há integração de geração automática com banco.
+
+Mensagens fora da janela usam modelos aprovados no WhatsApp Manager. O lembrete reutiliza o modelo de cobrança Pix de cinco parâmetros já configurado em Pagamentos. O recibo tem configuração Meta separada, com três parâmetros: nome do paciente, valor e data da baixa. Até que cada nome/idioma aprovado esteja configurado e a Meta aprove o modelo, mensagens fora da janela ficam em revisão.
+
+Recibos e lembretes precisam de chave idempotente e estado persistido por tentativa. Se o provedor puder ter aceitado a mensagem sem confirmação persistida no CRM, o estado fica para reconciliação humana e não há retry cego. Fora da janela de 24 horas, somente um modelo aprovado pode ser usado; sem modelo, a mensagem fica em revisão sem chamada ao provedor. Nenhum envio para pacientes reais deve ocorrer durante QA.

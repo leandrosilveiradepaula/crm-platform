@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { MonthlyBillingPreviewService } from '@/services/MonthlyBillingPreviewService';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { MonthlyPixLifecycleService } from '@/services/MonthlyPixLifecycleService';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -125,4 +126,14 @@ export async function confirmMonthlyPixManualDelivery(chargeId: unknown) {
     if (!result) return { success: false as const, error: 'Não foi possível registrar o envio manual. Confira a solicitação.' };
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
+}
+
+export async function registerMonthlyPixReminderCode(deliveryId: unknown, payload: unknown) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    if (typeof deliveryId !== 'string' || !ID.test(deliveryId) || typeof payload !== 'string' || payload.length > 512) {
+        return { ok: false as const, message: 'Lembrete ou código inválido.' };
+    }
+    const result = await MonthlyPixLifecycleService.registerReminderCode(organizationId, userId, deliveryId, payload);
+    if (result.ok) revalidatePath('/financeiro/saldos');
+    return result;
 }

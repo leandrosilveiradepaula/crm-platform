@@ -32,6 +32,7 @@ type ImportRow = {
     ignored_count: number;
     invalid_count: number;
     imported_at: string;
+    file_purged_at: string | null;
 };
 
 type TransactionRow = {
@@ -147,7 +148,7 @@ export class PixBankStatementService {
             db.from('pix_bank_accounts').select('id,institution,account_label,is_active,created_at')
                 .eq('organization_id', organizationId).order('institution').order('account_label').limit(100),
             db.from('pix_bank_statement_imports')
-                .select('id,bank_account_id,original_filename,storage_path,file_size,statement_start_on,statement_end_on,transaction_count,credit_count,ignored_count,invalid_count,imported_at')
+                .select('id,bank_account_id,original_filename,storage_path,file_size,statement_start_on,statement_end_on,transaction_count,credit_count,ignored_count,invalid_count,imported_at,file_purged_at')
                 .or(`and(statement_start_on.lte.${to},statement_end_on.gte.${from}),and(statement_start_on.is.null,statement_end_on.is.null),and(statement_start_on.is.null,statement_end_on.gte.${from}),and(statement_start_on.lte.${to},statement_end_on.is.null)`)
                 .eq('organization_id', organizationId).order('imported_at', { ascending: false }).order('id', { ascending: false }).limit(MAX_IMPORTS_PER_VIEW + 1),
         ]);
@@ -293,11 +294,34 @@ export class PixBankStatementService {
     static async fileUrl(organizationId: string, importId: string): Promise<string | null> {
         if (!UUID.test(importId)) return null;
         const db = createAdminClient();
-        const { data, error } = await db.from('pix_bank_statement_imports').select('storage_path')
+        const { data, error } = await db.from('pix_bank_statement_imports').select('storage_path,file_purged_at')
             .eq('organization_id', organizationId).eq('id', importId).maybeSingle();
-        if (error || !data || data.storage_path !== `${organizationId}/${importId}.ofx`) return null;
+        if (error || !data || data.file_purged_at || data.storage_path !== `${organizationId}/${importId}.ofx`) return null;
         const { data: signed, error: signError } = await db.storage.from(BUCKET).createSignedUrl(data.storage_path, 120);
         return signError || !signed?.signedUrl ? null : signed.signedUrl;
+    }
+
+    /** Purges only the original OFX object after five years; parsed ledger rows remain. */
+    static async purgeExpiredOriginalFiles(now = new Date()): Promise<{ purged: number; failed: number }> {
+        const db = createAdminClient();
+        const cutoff = new Date(now);
+        cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 5);
+        const { data, error } = await db.from('pix_bank_statement_imports')
+            .select('id,organization_id,storage_path')
+            .is('file_purged_at', null).lt('imported_at', cutoff.toISOString())
+            .order('imported_at').limit(100);
+        if (error || !Array.isArray(data)) throwDatabase(error, 'PIX_OFX_RETENTION_QUERY_FAILED');
+        let purged = 0;
+        let failed = 0;
+        for (const row of data as Array<{ id: string; organization_id: string; storage_path: string }>) {
+            if (row.storage_path !== `${row.organization_id}/${row.id}.ofx`) { failed++; continue; }
+            const { error: removeError } = await db.storage.from(BUCKET).remove([row.storage_path]);
+            if (removeError) { failed++; continue; }
+            const { error: updateError } = await db.from('pix_bank_statement_imports').update({ file_purged_at: now.toISOString() })
+                .eq('id', row.id).eq('organization_id', row.organization_id).is('file_purged_at', null);
+            if (updateError) failed++; else purged++;
+        }
+        return { purged, failed };
     }
 
     static async confirmTransaction(organizationId: string, userId: string, transactionId: string, chargeId: string): Promise<boolean> {

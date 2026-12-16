@@ -263,7 +263,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
-                        <Label htmlFor="monthly-pix-whatsapp-template" className={labelClass}>Nome do modelo aprovado pela Meta (opcional)</Label>
+                    <Label htmlFor="monthly-pix-whatsapp-template" className={labelClass}>Modelo Meta para cobrança e lembrete (opcional)</Label>
                         <Input id="monthly-pix-whatsapp-template" autoComplete="off" maxLength={512}
                             value={settings.monthlyBilling.pixWhatsAppTemplateName ?? ''}
                             onChange={(event) => setMonthlyBilling({ pixWhatsAppTemplateName: event.target.value || null })}
@@ -278,7 +278,26 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                     </div>
                 </div>
                 <p className="text-metadata-ui text-muted-foreground">
-                    O modelo deve ter cinco campos no corpo, nesta ordem: nome do paciente, quantidade de consultas, valor, vencimento e código Pix copia e cola.
+                    O modelo deve estar aprovado no WhatsApp Manager e ter cinco campos no corpo, nesta ordem: nome do paciente, quantidade de consultas, valor, vencimento e código Pix copia e cola. É usado tanto na cobrança inicial quanto no lembrete D+1.
+                </p>
+                <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-receipt-template" className={labelClass}>Modelo Meta aprovado para recibo (opcional)</Label>
+                        <Input id="monthly-pix-receipt-template" autoComplete="off" maxLength={512}
+                            value={settings.monthlyBilling.pixReceiptWhatsAppTemplateName ?? ''}
+                            onChange={(event) => setMonthlyBilling({ pixReceiptWhatsAppTemplateName: event.target.value || null })}
+                            placeholder="Ex.: recibo_pix_pago" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-receipt-template-language" className={labelClass}>Idioma do modelo de recibo</Label>
+                        <Input id="monthly-pix-receipt-template-language" autoComplete="off" maxLength={10}
+                            value={settings.monthlyBilling.pixReceiptWhatsAppTemplateLanguage}
+                            onChange={(event) => setMonthlyBilling({ pixReceiptWhatsAppTemplateLanguage: event.target.value })}
+                            placeholder="pt_BR" />
+                    </div>
+                </div>
+                <p className="text-metadata-ui text-muted-foreground">
+                    O modelo de recibo deve estar aprovado no WhatsApp Manager e ter três campos no corpo, nesta ordem: nome do paciente, valor pago e data da baixa. Fora da janela de 24 horas, sem modelo configurado o recibo fica em revisão.
                 </p>
             </fieldset>
 
