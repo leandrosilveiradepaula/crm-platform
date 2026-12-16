@@ -35,7 +35,8 @@ export default async function PixReconciliationPage({ searchParams }: { searchPa
     const canConfirm = await requirePermission('billing:confirm').then(() => true, () => false);
     if (report && canConfirm) {
         try {
-            ofx = await PixBankStatementService.snapshot(organizationId, report.filters.from, report.filters.to);
+            ofx = await PixBankStatementService.snapshot(organizationId, report.filters.from, report.filters.to,
+                report.rows.filter((row) => row.status === 'paid').map((row) => row.id));
         } catch (cause) {
             ofxError = cause instanceof Error && cause.message === 'PIX_OFX_MIGRATION_REQUIRED'
                 ? 'A importação de extratos OFX precisa da migration 20270102000000, ainda não aplicada ao banco. A confirmação manual na tabela continua funcionando.'

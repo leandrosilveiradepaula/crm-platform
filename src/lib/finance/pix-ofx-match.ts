@@ -7,6 +7,7 @@ import type { PixReconciliationRow } from '@/services/PixReconciliationService';
 export type PixOfxMatchCredit = {
     id: string;
     amountCents: number;
+    postedOn: string;
     transactionType: string;
     references: string;
     /** Already linked, or the database refuses to link it: never offers a button. */
@@ -18,9 +19,15 @@ export type PixOfxMatch = {
     rows: PixReconciliationRow[];
 };
 
+const SAO_PAULO_DATE = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
 export function matchPixOfxCredit(
-    credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable'>, rows: PixReconciliationRow[],
+    credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable'>, allRows: PixReconciliationRow[],
 ): PixOfxMatch {
+    // Money received before the charge existed did not pay it. Same rule as the database.
+    const rows = allRows.filter((row) => SAO_PAULO_DATE.format(new Date(row.createdAt)) <= credit.postedOn);
     const reference = credit.references.toLocaleLowerCase('en-US');
     const txidMatches = rows.filter((row) => reference.includes(row.txid.toLocaleLowerCase('en-US')));
     if (txidMatches.length) {
@@ -40,8 +47,12 @@ export function matchPixOfxCredit(
 /**
  * `offer` is the only open charge a credit may be confirmed against: exactly one
  * candidate, and no other available credit pointing at the same charge.
+ * `linkable` are hand-confirmed charges the credit may be attached to; a person
+ * picks one, and nothing is settled again.
  */
-export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(credits: T[], rows: PixReconciliationRow[]) {
+export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
+    credits: T[], rows: PixReconciliationRow[], linkedChargeIds: ReadonlySet<string> = new Set(),
+) {
     const entries = credits.map((credit) => ({ credit, match: matchPixOfxCredit(credit, rows) }));
     const candidateCounts = new Map<string, number>();
     for (const { credit, match } of entries) {
@@ -55,6 +66,9 @@ export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(credits: T[], 
         const offer = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
             && only?.status === 'open' && candidateCounts.get(only.id) === 1
             ? only : null;
-        return { credit, match, offer };
+        const linkable = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
+            ? match.rows.filter((row) => row.status === 'paid' && !linkedChargeIds.has(row.id))
+            : [];
+        return { credit, match, offer, linkable };
     });
 }

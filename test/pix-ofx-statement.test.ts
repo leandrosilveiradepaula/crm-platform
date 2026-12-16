@@ -63,9 +63,41 @@ describe('OFX statement parsing for Pix reconciliation', () => {
             transaction({ amount: '80.00', fitId: 'same-id' }),
         ].join('\n')));
 
+        // "same-id" comes back with another amount: neither entry is silently dropped.
+        expect(result.credits.map((credit) => credit.amountCents)).toEqual([12590, 8000]);
+        expect(result.credits.every((credit) => credit.missingFitId)).toBe(true);
+        expect(new Set(result.credits.map((credit) => credit.id)).size).toBe(2);
+        expect(result.reusedFitIdCredits).toBe(2);
+        expect(result.ignoredTransactions).toBe(2);
+        expect(result.invalidTransactions).toBe(0);
+    });
+
+    it('reads an exact repetition of one entry only once', () => {
+        const result = parseOfxStatement(statement([
+            transaction({ fitId: 'same-id' }), transaction({ fitId: 'same-id' }),
+        ].join('\n')));
+
         expect(result.credits).toHaveLength(1);
-        expect(result.credits[0].amountCents).toBe(12590);
-        expect(result.ignoredTransactions).toBe(3);
+        expect(result.credits[0].id).toBe('same-id');
+        expect(result.credits[0].missingFitId).toBeUndefined();
+        expect(result.ignoredTransactions).toBe(1);
+        expect(result.reusedFitIdCredits).toBe(0);
+    });
+
+    it.each([
+        ['date', { date: '20261206101500' }],
+        ['amount', { amount: '80.00' }],
+        ['memo', { memo: 'Pix de outra pessoa' }],
+    ])('keeps both entries when a repeated FITID differs in %s', (_field, change) => {
+        const result = parseOfxStatement(statement([
+            transaction({ fitId: 'reused' }), transaction({ fitId: 'reused', ...change }),
+            transaction({ fitId: 'reused', ...change }), transaction({ fitId: 'other' }),
+        ].join('\n')));
+
+        expect(result.credits.map((credit) => [credit.id === 'other', credit.missingFitId ?? false]))
+            .toEqual([[false, true], [false, true], [true, false]]);
+        expect(result.reusedFitIdCredits).toBe(2);
+        expect(result.ignoredTransactions).toBe(1);
     });
 
     it('rejects statements without a declared currency and currencies other than BRL', () => {

@@ -8,7 +8,8 @@ const row = (id: string, overrides: Partial<PixReconciliationRow> = {}): PixReco
     confirmedAt: null, confirmedBy: null, appointmentCount: 1, ...overrides,
 });
 const credit = (id: string, overrides: Partial<PixOfxMatchCredit> = {}): PixOfxMatchCredit => ({
-    id, amountCents: 20000, transactionType: 'CREDIT', references: 'PIX RECEBIDO', unavailable: false, ...overrides,
+    id, amountCents: 20000, postedOn: '2027-01-05', transactionType: 'CREDIT', references: 'PIX RECEBIDO',
+    unavailable: false, ...overrides,
 });
 const offers = (credits: PixOfxMatchCredit[], rows: PixReconciliationRow[]) =>
     suggestPixOfxMatches(credits, rows).map((entry) => entry.offer?.id ?? null);
@@ -32,6 +33,26 @@ describe('OFX credit suggestions', () => {
         expect(mismatch.match.kind).toBe('txid_amount_mismatch');
         expect(mismatch.offer).toBeNull();
         expect(offers([credit('1', { transactionType: 'INT' })], [row('a')])).toEqual([null]);
+    });
+
+    it('never matches money received before the charge existed, by Sao Paulo date', () => {
+        const rows = [row('a', { createdAt: '2027-01-06T02:00:00Z' })]; // still the 5th in Sao Paulo
+
+        expect(offers([credit('1', { postedOn: '2027-01-05' })], rows)).toEqual(['a']);
+        expect(offers([credit('1', { postedOn: '2027-01-04' })], rows)).toEqual([null]);
+        const [byTxid] = suggestPixOfxMatches([credit('1', { postedOn: '2027-01-04', references: 'TXIDa' })], rows);
+        expect(byTxid.match).toEqual({ kind: 'none', rows: [] });
+    });
+
+    it('lets a person link a credit only to a hand-confirmed charge without one', () => {
+        const rows = [row('paid', { status: 'paid' }), row('linked', { status: 'paid' })];
+        const linkable = (overrides: Partial<PixOfxMatchCredit>) =>
+            suggestPixOfxMatches([credit('1', overrides)], rows, new Set(['linked']))[0].linkable.map((item) => item.id);
+
+        expect(linkable({})).toEqual(['paid']);
+        expect(linkable({ unavailable: true })).toEqual([]);
+        expect(linkable({ amountCents: 100 })).toEqual([]);
+        expect(linkable({ postedOn: '2026-12-01' })).toEqual([]);
     });
 
     it('ignores used or blocked credits, which therefore do not hide the free one', () => {

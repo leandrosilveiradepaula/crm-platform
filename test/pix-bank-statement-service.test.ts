@@ -13,7 +13,8 @@ vi.mock('@/lib/server-authorization', () => ({ requirePermission: mocks.requireP
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
 
 import {
-    confirmMonthlyPixChargeFromOfx, createPixBankAccount, importPixBankStatement, setPixBankAccountActive,
+    confirmMonthlyPixChargeFromOfx, createPixBankAccount, importPixBankStatement, linkPixOfxCreditToPaidCharge,
+    setPixBankAccountActive,
 } from '../src/app/(dashboard)/financeiro/conciliacao/actions';
 import { PixBankStatementService } from '../src/services/PixBankStatementService';
 
@@ -57,6 +58,7 @@ describe('OFX server actions', () => {
         await expect(createPixBankAccount(new FormData())).rejects.toThrow('Forbidden');
         await expect(setPixBankAccountActive(ACCOUNT, false)).rejects.toThrow('Forbidden');
         await expect(confirmMonthlyPixChargeFromOfx(CHARGE, CREDIT)).rejects.toThrow('Forbidden');
+        await expect(linkPixOfxCreditToPaidCharge(CHARGE, CREDIT)).rejects.toThrow('Forbidden');
         expect(mocks.requirePermission.mock.calls.every(([permission]) => permission === 'billing:confirm')).toBe(true);
         expect(mocks.rpc).not.toHaveBeenCalled();
         expect(mocks.from).not.toHaveBeenCalled();
@@ -78,12 +80,23 @@ describe('OFX server actions', () => {
             p_statement_end_on: '2027-01-31',
             p_ignored_count: 1,
             p_invalid_count: 0,
+            p_reused_fitid_count: 0,
             p_credits: [
                 { amountCents: 20000, postedOn: '2027-01-05', transactionType: 'CREDIT', reference: 'Pix João f1', fitId: 'f1' },
                 { amountCents: 5000, postedOn: '2027-01-06', transactionType: 'CREDIT', reference: 'Pix sem id', fitId: null },
             ],
         });
         expect(mocks.from).not.toHaveBeenCalled();
+    });
+
+    it('warns when the bank repeated a FITID and reads those entries without it', async () => {
+        const result = await importPixBankStatement(upload(OFX.replace('<FITID>d1', '<FITID>f1')
+            .replace('<TRNTYPE>DEBIT', '<TRNTYPE>CREDIT').replace('<TRNAMT>-10.00', '<TRNAMT>10.00')));
+
+        expect(result.message).toContain('2 crédito(s) repetiam o identificador');
+        const sent = mocks.rpc.mock.calls[0][1];
+        expect(sent.p_reused_fitid_count).toBe(2);
+        expect(sent.p_credits.map((credit: { fitId: string | null }) => credit.fitId)).toEqual([null, null, null]);
     });
 
     it.each([
@@ -146,9 +159,22 @@ describe('OFX server actions', () => {
         await expect(confirmMonthlyPixChargeFromOfx(CHARGE, CREDIT)).resolves.toEqual({ success: true });
         expect(mocks.rpc).toHaveBeenCalledWith('confirm_monthly_billing_pix_charge_from_ofx', {
             p_organization_id: ORG, p_charge_id: CHARGE, p_credit_id: CREDIT, p_confirmed_by: USER,
+            p_acknowledged_reasons: [],
         });
         expect(mocks.revalidatePath.mock.calls.map(([path]) => path))
             .toEqual(['/financeiro/saldos', '/financeiro/conciliacao', '/financeiro/revisao', '/agenda']);
+    });
+
+    it('links a hand-confirmed charge through its own procedure, passing only known acknowledgements', async () => {
+        mocks.rpc.mockResolvedValue({ data: true, error: null });
+
+        await expect(linkPixOfxCreditToPaidCharge(CHARGE, CREDIT, ['possible_shifted_duplicate', 'anything', 5]))
+            .resolves.toEqual({ success: true });
+        expect(mocks.rpc).toHaveBeenCalledTimes(1);
+        expect(mocks.rpc).toHaveBeenCalledWith('link_pix_ofx_credit_to_paid_charge', {
+            p_organization_id: ORG, p_charge_id: CHARGE, p_credit_id: CREDIT, p_linked_by: USER,
+            p_acknowledged_reasons: ['possible_shifted_duplicate'],
+        });
     });
 
     it.each([
@@ -156,6 +182,10 @@ describe('OFX server actions', () => {
         ['PIX_OFX_CREDIT_BLOCKED:day_amount_limit', 'dia inteiro'],
         ['PIX_OFX_AMOUNT_MISMATCH', 'diferente'],
         ['MONTHLY_BILLING_PIX_NOT_OPEN', 'em aberto'],
+        ['PIX_OFX_REVIEW_REQUIRED', 'precisa da sua conferência'],
+        ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'anterior à criação'],
+        ['PIX_OFX_CHARGE_NOT_PAID', 'já confirmada'],
+        ['PIX_OFX_CHARGE_ALREADY_LINKED', 'já tem um crédito'],
         ['anything else', 'Não foi possível registrar'],
     ])('explains the rejection %s', async (message, expected) => {
         mocks.rpc.mockResolvedValue({ data: null, error: { message } });
@@ -190,7 +220,8 @@ describe('OFX snapshot', () => {
         mocks.rpc.mockResolvedValue({ error: null, data: [{
             credit_id: CREDIT, account_id: ACCOUNT, amount_cents: '20000', posted_on: '2027-01-05',
             transaction_type: 'CREDIT', bank_reference: 'Pix', has_fitid: true, matched_charge_id: null,
-            confirmed_at: null, block_reason: 'day_amount_limit',
+            confirmed_at: null, match_kind: null, block_reason: 'day_amount_limit',
+            review_reasons: ['possible_manual_payment'],
         }] });
 
         const snapshot = await PixBankStatementService.snapshot(ORG, '2027-01-01', '2027-01-31');
@@ -200,8 +231,24 @@ describe('OFX snapshot', () => {
         expect(mocks.rpc).toHaveBeenCalledWith('list_pix_ofx_credits', {
             p_organization_id: ORG, p_from: '2026-12-01', p_to: '2027-03-03', p_limit: 901,
         });
-        expect(snapshot.credits[0]).toMatchObject({ amountCents: 20000, blockReason: 'day_amount_limit' });
+        expect(snapshot.credits[0]).toMatchObject({
+            amountCents: 20000, blockReason: 'day_amount_limit', reviewReasons: ['possible_manual_payment'],
+        });
+        expect(snapshot.linkedChargeIds).toEqual([]);
+        expect(mocks.rpc).toHaveBeenCalledTimes(1);
         expect(snapshot.creditsTruncated).toBe(false);
+    });
+
+    it('asks which paid charges of the report already have a credit', async () => {
+        mocks.from.mockImplementation(() => query([]));
+        mocks.rpc.mockImplementation((name: string) => Promise.resolve({
+            error: null, data: name === 'linked_pix_ofx_charges' ? [CHARGE] : [],
+        }));
+
+        const snapshot = await PixBankStatementService.snapshot(ORG, '2027-01-01', '2027-01-31', [CHARGE]);
+
+        expect(mocks.rpc).toHaveBeenCalledWith('linked_pix_ofx_charges', { p_organization_id: ORG, p_charge_ids: [CHARGE] });
+        expect(snapshot.linkedChargeIds).toEqual([CHARGE]);
     });
 
     it('reports a missing migration instead of failing with a database error', async () => {

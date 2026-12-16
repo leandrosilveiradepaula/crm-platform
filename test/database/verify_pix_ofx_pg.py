@@ -29,12 +29,16 @@ if (os.environ.get("CRM_PIX_OFX_ISOLATED") != "true"
     raise SystemExit("REFUSING_NON_ISOLATED_CRM_DATABASE")
 
 ROOT = Path(__file__).resolve().parents[2]
-TABLES = ["pix_bank_accounts", "pix_bank_statement_imports", "pix_bank_statement_credits"]
+TABLES = ["pix_bank_accounts", "pix_bank_statement_imports", "pix_bank_statement_credits",
+          "pix_bank_statement_sightings"]
 RPCS = [
     "public.pix_ofx_credit_block_reason(uuid,uuid)",
-    "public.import_pix_bank_statement(uuid,uuid,uuid,text,text,integer,date,date,integer,integer,jsonb)",
+    "public.pix_ofx_credit_review_reasons(uuid,uuid)",
+    "public.import_pix_bank_statement(uuid,uuid,uuid,text,text,integer,date,date,integer,integer,integer,jsonb)",
     "public.list_pix_ofx_credits(uuid,date,date,integer)",
-    "public.confirm_monthly_billing_pix_charge_from_ofx(uuid,uuid,uuid,uuid)",
+    "public.linked_pix_ofx_charges(uuid,uuid[])",
+    "public.confirm_monthly_billing_pix_charge_from_ofx(uuid,uuid,uuid,uuid,text[])",
+    "public.link_pix_ofx_credit_to_paid_charge(uuid,uuid,uuid,uuid,text[])",
 ]
 TRIGGER_FUNCTION = "public.guard_pix_bank_statement_credit_match()"
 DAY = date(2027, 1, 5)
@@ -81,7 +85,7 @@ class Org:
             (organization_id, institution, account_label, created_by, updated_by)
             VALUES (%s, 'Banco QA', %s, %s, %s) RETURNING id""", self.id, label, self.user, self.user)
 
-    def charge(self, cents: int = 20000) -> uuid.UUID:
+    def charge(self, cents: int = 20000, created: str = "2026-12-01T12:00:00Z") -> uuid.UUID:
         self.sequence += 1
         starts = datetime(2026, 12, 1, 12, tzinfo=timezone.utc) + timedelta(hours=self.sequence)
         patient, appointment = uuid.uuid4(), uuid.uuid4()
@@ -97,10 +101,10 @@ class Org:
             (appointment, self.id, patient, str(appointment), f"pro{self.sequence}", starts, starts + timedelta(minutes=50)))
         charge = scalar(self.admin, """INSERT INTO public.monthly_billing_charges
             (organization_id, patient_id, starts_on, from_at, before_at, due_on, amount_cents,
-             appointment_ids, pix_txid, pix_payload, created_by)
-            VALUES (%s, %s, '2026-12-01', '2026-12-01T03:00:00Z', '2027-01-01T03:00:00Z', %s, %s, %s, %s, %s, %s)
+             appointment_ids, pix_txid, pix_payload, created_by, created_at)
+            VALUES (%s, %s, '2026-12-01', '2026-12-01T03:00:00Z', '2027-01-01T03:00:00Z', %s, %s, %s, %s, %s, %s, %s)
             RETURNING id""", self.id, patient, DAY, cents, [appointment],
-            uuid.uuid4().hex[:25], "x" * 60, self.user)
+            uuid.uuid4().hex[:25], "x" * 60, self.user, created)
         self.admin.execute("""INSERT INTO public.monthly_billing_charge_items
             (organization_id, charge_id, appointment_id, starts_at, service_id, service_name,
              professional_name, coverage_kind, amount_cents)
@@ -125,7 +129,7 @@ def import_file(db, org: Org, credits, account=None, name=None, user=None, organ
     name = name or uuid.uuid4().hex
     digest = hashlib.sha256(name.encode()).hexdigest()
     return scalar(db, """SELECT public.import_pix_bank_statement(
-        %s, %s, %s, 'extrato.ofx', %s, 100, %s, %s, 0, 0, %s::jsonb)""",
+        %s, %s, %s, 'extrato.ofx', %s, 100, %s, %s, 0, 0, 0, %s::jsonb)""",
         organization or org.id, account or org.account, user or org.user, digest, DAY, DAY, json.dumps(credits))
 
 
@@ -138,9 +142,35 @@ def credits_of(db, org: Org, day: date = DAY):
         (org.id, day)).fetchall()
 
 
-def confirm(db, org: Org, charge, credit_id, user=None):
-    return scalar(db, "SELECT public.confirm_monthly_billing_pix_charge_from_ofx(%s, %s, %s, %s)",
-                  org.id, charge, credit_id, user or org.user)
+def confirm(db, org: Org, charge, credit_id, user=None, acknowledged=()):
+    return scalar(db, "SELECT public.confirm_monthly_billing_pix_charge_from_ofx(%s, %s, %s, %s, %s::text[])",
+                  org.id, charge, credit_id, user or org.user, list(acknowledged))
+
+
+def link(db, org: Org, charge, credit_id, user=None, acknowledged=()):
+    return scalar(db, "SELECT public.link_pix_ofx_credit_to_paid_charge(%s, %s, %s, %s, %s::text[])",
+                  org.id, charge, credit_id, user or org.user, list(acknowledged))
+
+
+def review(db, org: Org, credit_id):
+    return scalar(db, "SELECT public.pix_ofx_credit_review_reasons(%s, %s)", org.id, credit_id)
+
+
+def manual_confirm(admin, db, org: Org, charge, paid_on: date = DAY) -> None:
+    """The confirmation a person makes without OFX, dated for the test."""
+    assert scalar(db, "SELECT public.confirm_monthly_billing_pix_charge(%s, %s, %s)", org.id, charge, org.user)
+    admin.execute("UPDATE public.monthly_billing_charges SET paid_at = %s WHERE id = %s",
+                  (datetime(paid_on.year, paid_on.month, paid_on.day, 15, tzinfo=timezone.utc), charge))
+
+
+def credit_id_of(db, org: Org, fitid, day: date = DAY):
+    return next(row[0] for row in credits_of(db, org, day) if row[1] == fitid)
+
+
+def remove_credit(admin, credit_id) -> None:
+    """Only the test owner can do this; the application has no DELETE."""
+    admin.execute("DELETE FROM public.pix_bank_statement_sightings WHERE credit_id = %s", (credit_id,))
+    admin.execute("DELETE FROM public.pix_bank_statement_credits WHERE id = %s", (credit_id,))
 
 
 def rejects(expected: str, action) -> None:
@@ -205,7 +235,9 @@ def check_grants(admin) -> None:
     updatable = {
         "pix_bank_accounts": {"is_active", "updated_by", "updated_at"},
         "pix_bank_statement_imports": set(),
-        "pix_bank_statement_credits": {"same_day_amount_count", "matched_charge_id", "confirmed_by", "confirmed_at"},
+        "pix_bank_statement_credits": {"same_day_amount_count", "matched_charge_id", "match_kind", "confirmed_by",
+                                       "confirmed_at", "acknowledged_reasons"},
+        "pix_bank_statement_sightings": set(),
     }
     for table, expected in updatable.items():
         columns = {row[0] for row in admin.execute("""SELECT attname FROM pg_attribute
@@ -298,7 +330,7 @@ def check_fitid_reuse(admin, db) -> None:
         import_file(db, org, [credit("9", cents, day)])
         row = next(row for row in credits_of(db, org, day) if row[1] == "9")
         assert row[3] == expected, (shifted, cents, row[3])
-        admin.execute("DELETE FROM public.pix_bank_statement_credits WHERE id = %s", (row[0],))
+        remove_credit(admin, row[0])
 
 
 def check_second_account(admin, db) -> None:
@@ -346,9 +378,13 @@ def check_rejections_and_isolation(admin, db) -> None:
                       (other.id, DAY, DAY)).fetchone()[0] == 0
 
     # Composite keys refuse cross-organization rows even for the table owner.
-    rejects("foreign key", lambda: admin.execute("""UPDATE public.pix_bank_statement_credits
-        SET matched_charge_id = %s, confirmed_by = %s, confirmed_at = now() WHERE id = %s""",
-        (foreign, org.user, ids["f1"])))
+    cross = """UPDATE public.pix_bank_statement_credits SET matched_charge_id = %s,
+        match_kind = 'manual_link', confirmed_by = %s, confirmed_at = now() WHERE id = %s"""
+    rejects("PIX_OFX_CHARGE_NOT_PAID", lambda: admin.execute(cross, (foreign, org.user, ids["f1"])))
+    guard = "ALTER TABLE public.pix_bank_statement_credits %s TRIGGER pix_bank_statement_credit_match_guard"
+    admin.execute(guard % "DISABLE")
+    rejects("foreign key", lambda: admin.execute(cross, (foreign, org.user, ids["f1"])))
+    admin.execute(guard % "ENABLE")
     rejects("foreign key", lambda: admin.execute("""INSERT INTO public.pix_bank_statement_imports
         (organization_id, bank_account_id, original_filename, sha256, file_size, transaction_count,
          credit_count, ignored_count, invalid_count, imported_by)
@@ -370,14 +406,157 @@ def check_rejections_and_isolation(admin, db) -> None:
     anonymous.close()
 
 
+def check_charge_dates(admin, db) -> None:
+    """A credit dated before the charge existed did not pay it (Sao Paulo days)."""
+    org = Org(admin, "dates")
+    import_file(db, org, [credit("f1")])
+    credit_id = credit_id_of(db, org, "f1")
+    # 2027-01-06T02:00Z is still 2027-01-05 in Sao Paulo; 03:30Z is the 6th.
+    later = org.charge(created="2027-01-06T03:30:00Z")
+    rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: confirm(db, org, later, credit_id))
+    assert status(admin, later) == "open" and unpaid_appointments(admin, later) == 1
+    manual_confirm(admin, db, org, later, DAY + timedelta(days=1))
+    rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: link(db, org, later, credit_id))
+    same_day = org.charge(created="2027-01-06T02:00:00Z")
+    assert confirm(db, org, same_day, credit_id) is True
+
+
+def check_manual_link(admin, db) -> None:
+    org, other = Org(admin, "link"), Org(admin, "link-other")
+    paid, open_charge, foreign = org.charge(), org.charge(), other.charge()
+    manual_confirm(admin, db, org, paid)
+    manual_confirm(admin, db, other, foreign)
+    before = admin.execute("SELECT status, paid_by, paid_at FROM public.monthly_billing_charges WHERE id = %s",
+                           (paid,)).fetchone()
+    import_file(db, org, [credit("k"), credit("small", 100)])
+    k, small = credit_id_of(db, org, "k"), credit_id_of(db, org, "small")
+
+    # Flagged, so it cannot settle another charge by accident.
+    assert review(db, org, k) == ["possible_manual_payment"]
+    assert review(db, org, small) == []
+    rejects("PIX_OFX_REVIEW_REQUIRED", lambda: confirm(db, org, open_charge, k))
+    assert status(admin, open_charge) == "open" and unpaid_appointments(admin, open_charge) == 1
+
+    rejects("PIX_OFX_CHARGE_NOT_PAID", lambda: link(db, org, open_charge, k))
+    rejects("PIX_OFX_CHARGE_NOT_PAID", lambda: link(db, org, foreign, k))
+    rejects("PIX_OFX_CREDIT_NOT_FOUND", lambda: link(db, other, foreign, k))
+    rejects("PIX_OFX_AMOUNT_MISMATCH", lambda: link(db, org, paid, small))
+    rejects("PIX_OFX_ACTOR_NOT_AVAILABLE", lambda: link(db, org, paid, k, user=other.user))
+
+    assert link(db, org, paid, k) is True
+    assert admin.execute("SELECT status, paid_by, paid_at FROM public.monthly_billing_charges WHERE id = %s",
+                         (paid,)).fetchone() == before
+    assert admin.execute("""SELECT match_kind, matched_charge_id, confirmed_by
+        FROM public.pix_bank_statement_credits WHERE id = %s""", (k,)).fetchone() == ("manual_link", paid, org.user)
+    assert scalar(db, "SELECT public.linked_pix_ofx_charges(%s, %s::uuid[])", org.id, [paid, open_charge]) == [paid]
+    assert scalar(db, "SELECT public.linked_pix_ofx_charges(%s, %s::uuid[])", other.id, [paid]) == []
+
+    # Consumed: it cannot pay or explain anything else, and the charge has its credit.
+    rejects("PIX_OFX_CREDIT_BLOCKED:matched", lambda: confirm(db, org, open_charge, k))
+    rejects("PIX_OFX_CREDIT_BLOCKED:matched", lambda: link(db, org, paid, k))
+    import_file(db, org, [credit("k"), credit("second")])
+    second = credit_id_of(db, org, "second")
+    assert review(db, org, second) == []
+    rejects("PIX_OFX_CHARGE_ALREADY_LINKED", lambda: link(db, org, paid, second))
+    assert confirm(db, org, open_charge, second) is True
+    assert admin.execute("SELECT match_kind FROM public.pix_bank_statement_credits WHERE id = %s",
+                         (second,)).fetchone()[0] == "ofx_confirmation"
+
+    # The warning is never a dead end: a person may state it is other money.
+    day = DAY + timedelta(days=20)
+    manual = org.charge(70000)
+    manual_confirm(admin, db, org, manual, day)
+    import_file(db, org, [credit("m", 70000, day)])
+    m = credit_id_of(db, org, "m", day)
+    target = org.charge(70000)
+    assert review(db, org, m) == ["possible_manual_payment"]
+    assert confirm(db, org, target, m, acknowledged=["possible_manual_payment"]) is True
+    assert scalar(admin, "SELECT acknowledged_reasons FROM public.pix_bank_statement_credits WHERE id = %s", m) \
+        == ["possible_manual_payment"]
+
+    # A credit posted long after the manual confirmation is not that money.
+    late = org.charge(80000)
+    manual_confirm(admin, db, org, late)
+    for offset, expected in [(3, ["possible_manual_payment"]), (4, [])]:
+        posted = DAY + timedelta(days=offset)
+        import_file(db, org, [credit(f"after{offset}", 80000, posted)])
+        assert review(db, org, credit_id_of(db, org, f"after{offset}", posted)) == expected, offset
+
+
+def check_shifted_date(admin, db) -> None:
+    """The bank moves the date and renames the FITID of one credit."""
+    org = Org(admin, "shifted")
+    friday, monday = DAY + timedelta(days=3), DAY + timedelta(days=6)
+    import_file(db, org, [credit("d-fri", day=friday)])
+    assert confirm(db, org, org.charge(), credit_id_of(db, org, "d-fri", friday)) is True
+    import_file(db, org, [credit("d-mon", day=monday)])
+    moved = credit_id_of(db, org, "d-mon", monday)
+    charge = org.charge()
+    assert review(db, org, moved) == ["possible_shifted_duplicate"]
+    rejects("PIX_OFX_REVIEW_REQUIRED", lambda: confirm(db, org, charge, moved))
+    rejects("PIX_OFX_REVIEW_REQUIRED", lambda: confirm(db, org, charge, moved, acknowledged=["possible_manual_payment"]))
+    assert status(admin, charge) == "open"
+    # One file that shows both proves they are two credits.
+    import_file(db, org, [credit("d-fri", day=friday), credit("d-mon", day=monday)])
+    assert review(db, org, moved) == []
+    assert confirm(db, org, charge, moved) is True
+
+    for offset, cents, fitid, expected in [(4, 20000, "far", []), (1, 25000, "other-amount", []),
+                                           (2, 20000, None, ["possible_shifted_duplicate"])]:
+        day = monday + timedelta(days=offset)
+        import_file(db, org, [credit(fitid, cents, day)])
+        assert review(db, org, credit_id_of(db, org, fitid, day)) == expected, (offset, cents, fitid)
+    # Dismissing the warning is the way out for a genuine second payment.
+    day = monday + timedelta(days=2)
+    assert confirm(db, org, org.charge(), credit_id_of(db, org, None, day),
+                   acknowledged=["possible_shifted_duplicate"]) is True
+
+
+def check_mixed_fitid(admin, db) -> None:
+    """Same day and amount, one entry with FITID and one without, in one file."""
+    org = Org(admin, "mixed")
+    assert import_file(db, org, [credit("m1"), credit(None)])["newCreditCount"] == 2
+    assert import_file(db, org, [credit("m1"), credit(None)], name="again")["newCreditCount"] == 0
+    first, second = [row[0] for row in credits_of(db, org)]
+    assert confirm(db, org, org.charge(), first) is True
+    assert confirm(db, org, org.charge(), second) is True
+
+
+def check_guard(admin, db) -> None:
+    """Direct writes by the application role cannot bypass the procedures."""
+    org = Org(admin, "guard")
+    import_file(db, org, [credit("g"), credit("h")])
+    g = credit_id_of(db, org, "g")
+    charge = org.charge()
+    write = """UPDATE public.pix_bank_statement_credits SET matched_charge_id = %s,
+        match_kind = 'ofx_confirmation', confirmed_by = %s, confirmed_at = now() WHERE id = %s"""
+    rejects("PIX_OFX_CHARGE_NOT_PAID", lambda: db.execute(write, (charge, org.user, g)))
+    rejects("PIX_OFX_LIMIT_CANNOT_DECREASE", lambda: db.execute(
+        "UPDATE public.pix_bank_statement_credits SET same_day_amount_count = 1 WHERE id = %s", (g,)))
+    rejects("PIX_OFX_CHARGE_NOT_PAID", lambda: db.execute("""INSERT INTO public.pix_bank_statement_credits
+        (organization_id, bank_account_id, statement_import_id, amount_cents, posted_on, transaction_type,
+         matched_charge_id, match_kind, confirmed_by, confirmed_at)
+        SELECT organization_id, bank_account_id, statement_import_id, 1, posted_on, 'CREDIT',
+            %s, 'manual_link', %s, now() FROM public.pix_bank_statement_credits WHERE id = %s""",
+        (charge, org.user, g)))
+    assert status(admin, charge) == "open"
+
+
 def check_manual_confirmation(admin, db) -> None:
     org = Org(admin, "manual")
     charge = org.charge()
     assert scalar(db, "SELECT public.confirm_monthly_billing_pix_charge(%s, %s, %s)", org.id, charge, org.user)
     import_file(db, org, [credit("f1")])
     row = credits_of(db, org)[0]
-    rejects("MONTHLY_BILLING_PIX_NOT_OPEN", lambda: confirm(db, org, charge, row[0]))
+    admin.execute("UPDATE public.monthly_billing_charges SET paid_at = %s WHERE id = %s",
+                  (datetime(2027, 1, 5, 15, tzinfo=timezone.utc), charge))
+    assert review(db, org, row[0]) == ["possible_manual_payment"]
+    rejects("MONTHLY_BILLING_PIX_NOT_OPEN",
+            lambda: confirm(db, org, charge, row[0], acknowledged=["possible_manual_payment"]))
+    # Not locked for good, and consumed once linked to the charge it paid.
     assert credits_of(db, org)[0][3] is None
+    assert link(db, org, charge, row[0]) is True
+    assert credits_of(db, org)[0][3] == "matched"
 
 
 def check_concurrency(admin, db) -> None:
@@ -417,6 +596,17 @@ def check_concurrency(admin, db) -> None:
     assert "MONTHLY_BILLING_PIX_NOT_OPEN" in str(error), error
     assert next(row for row in credits_of(db, org, day) if row[0] == d_id)[3] is None
 
+    # The same credit linked to a paid charge and used on an open one at once.
+    day = DAY + timedelta(days=75)
+    paid, still_open = org.charge(60000), org.charge(60000)
+    manual_confirm(admin, db, org, paid, day)
+    import_file(db, org, [credit("h", 60000, day)])
+    h = credit_id_of(db, org, "h", day)
+    error = race(lambda c: link(c, org, paid, h),
+                 lambda c: confirm(c, org, still_open, h, acknowledged=["possible_manual_payment"]))
+    assert "PIX_OFX_CREDIT_BLOCKED:matched" in str(error), error
+    assert status(admin, still_open) == "open"
+
     # Overlapping files imported at the same time store the shared credit once.
     day = DAY + timedelta(days=90)
     result = race(lambda c: import_file(c, org, [credit("e", day=day)]),
@@ -435,7 +625,8 @@ def main() -> None:
     with psycopg.connect(DSN, autocommit=True) as admin, service() as db:
         check_grants(admin)
         print("PASS check_grants")
-        for check in (check_import, check_overlap_and_identity, check_missing_fitid, check_fitid_reuse,
+        for check in (check_charge_dates, check_manual_link, check_shifted_date, check_mixed_fitid, check_guard,
+                      check_import, check_overlap_and_identity, check_missing_fitid, check_fitid_reuse,
                       check_second_account, check_rejections_and_isolation, check_manual_confirmation,
                       check_concurrency):
             check(admin, db)

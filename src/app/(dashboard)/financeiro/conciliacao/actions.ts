@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import {
-    PIX_OFX_MAX_FILE_BYTES, PixBankStatementService, type PixOfxConfirmFailure,
+    PIX_OFX_MAX_FILE_BYTES, PixBankStatementService, type PixOfxConfirmFailure, type PixOfxMatchResult,
 } from '@/services/PixBankStatementService';
 
 const PAGE = '/financeiro/conciliacao';
@@ -31,7 +31,11 @@ const CONFIRM_MESSAGES: Record<PixOfxConfirmFailure, string> = {
     same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado. Confira no extrato antes de registrar.',
     other_account: 'Um crédito igual já foi conciliado em outra conta. Confira se o extrato foi importado na conta certa.',
     day_amount_limit: 'Todos os créditos desse dia e valor já foram conciliados. Se houver outro no banco, importe um extrato que contenha o dia inteiro.',
+    review_required: 'Este crédito tem um alerta que precisa da sua conferência. Atualize a tela e confira antes de confirmar.',
+    before_charge: 'O crédito é anterior à criação desta cobrança e não pode ser o pagamento dela.',
     amount_mismatch: 'O valor do crédito é diferente do valor da cobrança.',
+    charge_not_paid: 'Só é possível vincular a uma cobrança já confirmada. Atualize o relatório.',
+    charge_already_linked: 'Esta cobrança já tem um crédito vinculado. Atualize o relatório.',
     charge_not_open: 'Esta cobrança não está mais em aberto. Atualize o relatório.',
     not_found: 'Crédito ou cobrança não encontrados. Atualize a tela.',
     unavailable: 'Não foi possível registrar a conciliação. Confira o crédito no banco e atualize o relatório.',
@@ -87,20 +91,31 @@ export async function importPixBankStatement(form: FormData): Promise<{ success:
             success: true,
             message: result.duplicate
                 ? 'Este arquivo já tinha sido importado nesta conta. Nada foi duplicado.'
-                : `Extrato importado: ${result.newCreditCount} crédito(s) novo(s) de ${result.creditCount} no arquivo. O arquivo não é armazenado.`,
+                : `Extrato importado: ${result.newCreditCount} crédito(s) novo(s) de ${result.creditCount} no arquivo. O arquivo não é armazenado.`
+                    + (result.reusedFitIdCount
+                        ? ` Atenção: ${result.reusedFitIdCount} crédito(s) repetiam o identificador do banco com dados diferentes e foram lidos sem ele; confira no banco.`
+                        : ''),
         };
     } catch (error) {
         return failure(error, 'Não foi possível importar o extrato. Nenhum lançamento foi gravado.');
     }
 }
 
-export async function confirmMonthlyPixChargeFromOfx(chargeId: unknown, creditId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
-    const result = await PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId);
+function matched(result: PixOfxMatchResult) {
     if (!result.ok) return { success: false as const, error: CONFIRM_MESSAGES[result.reason] };
     revalidatePath('/financeiro/saldos');
     revalidatePath(PAGE);
     revalidatePath('/financeiro/revisao');
     revalidatePath('/agenda');
     return { success: true as const };
+}
+
+export async function confirmMonthlyPixChargeFromOfx(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    return matched(await PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId, acknowledged));
+}
+
+export async function linkPixOfxCreditToPaidCharge(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    return matched(await PixBankStatementService.linkPaidCharge(organizationId, userId, creditId, chargeId, acknowledged));
 }

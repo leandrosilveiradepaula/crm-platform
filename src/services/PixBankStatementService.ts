@@ -22,6 +22,10 @@ const DATABASE_ERRORS = ['PIX_OFX_ACCOUNT_NOT_AVAILABLE', 'PIX_OFX_ACTOR_NOT_AVA
 
 export type PixOfxBlockReason = 'matched' | 'account_inactive' | 'same_fitid' | 'other_account' | 'day_amount_limit';
 
+/** Warnings a person may dismiss after checking the bank. */
+export const PIX_OFX_REVIEW_REASONS = ['possible_shifted_duplicate', 'possible_manual_payment'] as const;
+export type PixOfxReviewReason = (typeof PIX_OFX_REVIEW_REASONS)[number];
+
 export type PixBankAccountItem = { id: string; institution: string; accountLabel: string; active: boolean };
 
 export type PixOfxImportItem = {
@@ -33,6 +37,7 @@ export type PixOfxImportItem = {
     creditCount: number;
     ignoredCount: number;
     invalidCount: number;
+    reusedFitIdCount: number;
     importedAt: string;
 };
 
@@ -45,8 +50,10 @@ export type PixOfxCreditItem = {
     references: string;
     hasFitId: boolean;
     matchedChargeId: string | null;
+    matchKind: 'ofx_confirmation' | 'manual_link' | null;
     confirmedAt: string | null;
     blockReason: PixOfxBlockReason | null;
+    reviewReasons: PixOfxReviewReason[];
 };
 
 export type PixOfxSnapshot = {
@@ -57,12 +64,32 @@ export type PixOfxSnapshot = {
     credits: PixOfxCreditItem[];
     /** True when the window holds more credits than the screen lists. */
     creditsTruncated: boolean;
+    /** Paid charges of the report that already have a credit. */
+    linkedChargeIds: string[];
 };
 
-export type PixOfxImportResult = { duplicate: boolean; creditCount: number; newCreditCount: number };
+export type PixOfxImportResult = {
+    duplicate: boolean;
+    creditCount: number;
+    newCreditCount: number;
+    reusedFitIdCount: number;
+};
 
 export type PixOfxConfirmFailure =
-    | PixOfxBlockReason | 'amount_mismatch' | 'charge_not_open' | 'not_found' | 'unavailable';
+    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'amount_mismatch' | 'charge_not_open'
+    | 'charge_not_paid' | 'charge_already_linked' | 'not_found' | 'unavailable';
+
+export type PixOfxMatchResult = { ok: true } | { ok: false; reason: PixOfxConfirmFailure };
+
+const CONFIRM_ERRORS: Array<[string, PixOfxConfirmFailure]> = [
+    ['PIX_OFX_REVIEW_REQUIRED', 'review_required'],
+    ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'before_charge'],
+    ['PIX_OFX_AMOUNT_MISMATCH', 'amount_mismatch'],
+    ['MONTHLY_BILLING_PIX_NOT_OPEN', 'charge_not_open'],
+    ['PIX_OFX_CHARGE_NOT_PAID', 'charge_not_paid'],
+    ['PIX_OFX_CHARGE_ALREADY_LINKED', 'charge_already_linked'],
+    ['PIX_OFX_CREDIT_NOT_FOUND', 'not_found'],
+];
 
 type DatabaseError = { code?: string; message?: string } | null | undefined;
 
@@ -109,24 +136,29 @@ function decodeOfx(bytes: Uint8Array): string {
 
 /** Server-only. Callers enforce billing:confirm and pass the session tenant. */
 export class PixBankStatementService {
-    static async snapshot(organizationId: string, from: string, to: string): Promise<PixOfxSnapshot> {
+    static async snapshot(
+        organizationId: string, from: string, to: string, paidChargeIds: string[] = [],
+    ): Promise<PixOfxSnapshot> {
         if (!validDate(from) || !validDate(to) || from > to) throw new Error('PIX_OFX_INVALID_RANGE');
         const creditsFrom = shiftDate(from, -DAYS_BEFORE_RANGE);
         const creditsTo = shiftDate(to, DAYS_AFTER_RANGE);
         const db = createAdminClient();
-        const [accounts, imports, credits] = await Promise.all([
+        const [accounts, imports, credits, linked] = await Promise.all([
             db.from('pix_bank_accounts').select('id,institution,account_label,is_active')
                 .eq('organization_id', organizationId).order('institution').order('account_label').limit(MAX_ACCOUNTS),
             db.from('pix_bank_statement_imports')
-                .select('id,bank_account_id,original_filename,statement_start_on,statement_end_on,credit_count,ignored_count,invalid_count,imported_at')
+                .select('id,bank_account_id,original_filename,statement_start_on,statement_end_on,credit_count,ignored_count,invalid_count,reused_fitid_count,imported_at')
                 .eq('organization_id', organizationId)
                 .order('imported_at', { ascending: false }).order('id', { ascending: false })
                 .limit(RECENT_IMPORTS),
             db.rpc('list_pix_ofx_credits', {
                 p_organization_id: organizationId, p_from: creditsFrom, p_to: creditsTo, p_limit: MAX_CREDITS_PER_VIEW + 1,
             }),
+            paidChargeIds.length
+                ? db.rpc('linked_pix_ofx_charges', { p_organization_id: organizationId, p_charge_ids: paidChargeIds })
+                : Promise.resolve({ data: [], error: null }),
         ]);
-        for (const result of [accounts, imports, credits]) {
+        for (const result of [accounts, imports, credits, linked]) {
             if (result.error || !Array.isArray(result.data)) fail(result.error, 'PIX_OFX_UNAVAILABLE');
         }
 
@@ -141,18 +173,22 @@ export class PixBankStatementService {
                 statementStartOn: (row.statement_start_on as string | null) ?? null,
                 statementEndOn: (row.statement_end_on as string | null) ?? null,
                 creditCount: Number(row.credit_count), ignoredCount: Number(row.ignored_count),
-                invalidCount: Number(row.invalid_count), importedAt: String(row.imported_at),
+                invalidCount: Number(row.invalid_count), reusedFitIdCount: Number(row.reused_fitid_count),
+                importedAt: String(row.imported_at),
             })),
             creditsFrom,
             creditsTo,
             creditsTruncated: creditRows.length > MAX_CREDITS_PER_VIEW,
+            linkedChargeIds: (linked.data as unknown[]).map(String),
             credits: creditRows.slice(0, MAX_CREDITS_PER_VIEW).map((row) => ({
                 id: String(row.credit_id), accountId: String(row.account_id), amountCents: Number(row.amount_cents),
                 postedOn: String(row.posted_on), transactionType: String(row.transaction_type),
                 references: String(row.bank_reference ?? ''), hasFitId: row.has_fitid === true,
                 matchedChargeId: (row.matched_charge_id as string | null) ?? null,
+                matchKind: (row.match_kind as PixOfxCreditItem['matchKind']) ?? null,
                 confirmedAt: (row.confirmed_at as string | null) ?? null,
                 blockReason: (row.block_reason as PixOfxBlockReason | null) ?? null,
+                reviewReasons: (row.review_reasons as PixOfxReviewReason[] | null) ?? [],
             })),
         };
     }
@@ -217,6 +253,7 @@ export class PixBankStatementService {
             p_statement_end_on: parsed.statementEndOn,
             p_ignored_count: parsed.ignoredTransactions,
             p_invalid_count: parsed.invalidTransactions + parsed.credits.length - credits.length,
+            p_reused_fitid_count: Math.min(parsed.reusedFitIdCredits, credits.length),
             p_credits: credits.map((credit) => ({
                 amountCents: credit.amountCents,
                 postedOn: credit.postedOn,
@@ -231,28 +268,43 @@ export class PixBankStatementService {
             duplicate: result.duplicate === true,
             creditCount: Number(result.creditCount),
             newCreditCount: Number(result.newCreditCount),
+            reusedFitIdCount: parsed.reusedFitIdCredits,
         };
     }
 
-    /** One database transaction links the credit and settles the charge. */
-    static async confirmCredit(
-        organizationId: string, userId: string, creditId: unknown, chargeId: unknown,
-    ): Promise<{ ok: true } | { ok: false; reason: PixOfxConfirmFailure }> {
+    /** One database transaction links the credit and settles the open charge. */
+    static confirmCredit(
+        organizationId: string, userId: string, creditId: unknown, chargeId: unknown, acknowledged: unknown = [],
+    ): Promise<PixOfxMatchResult> {
+        return PixBankStatementService.match('confirm_monthly_billing_pix_charge_from_ofx', 'p_confirmed_by',
+            organizationId, userId, creditId, chargeId, acknowledged);
+    }
+
+    /** Attaches the credit to a charge already confirmed by hand; settles nothing. */
+    static linkPaidCharge(
+        organizationId: string, userId: string, creditId: unknown, chargeId: unknown, acknowledged: unknown = [],
+    ): Promise<PixOfxMatchResult> {
+        return PixBankStatementService.match('link_pix_ofx_credit_to_paid_charge', 'p_linked_by',
+            organizationId, userId, creditId, chargeId, acknowledged);
+    }
+
+    private static async match(
+        procedure: string, actorParameter: string, organizationId: string, userId: string,
+        creditId: unknown, chargeId: unknown, acknowledged: unknown,
+    ): Promise<PixOfxMatchResult> {
         if (typeof creditId !== 'string' || !UUID.test(creditId) || typeof chargeId !== 'string' || !UUID.test(chargeId)) {
             return { ok: false, reason: 'not_found' };
         }
+        const dismissed = PIX_OFX_REVIEW_REASONS.filter((reason) => Array.isArray(acknowledged) && acknowledged.includes(reason));
         const db = createAdminClient();
-        const { data, error } = await db.rpc('confirm_monthly_billing_pix_charge_from_ofx', {
-            p_organization_id: organizationId, p_charge_id: chargeId,
-            p_credit_id: creditId, p_confirmed_by: userId,
+        const { data, error } = await db.rpc(procedure, {
+            p_organization_id: organizationId, p_charge_id: chargeId, p_credit_id: creditId,
+            [actorParameter]: userId, p_acknowledged_reasons: dismissed,
         });
         if (!error && data === true) return { ok: true };
         const message = error?.message ?? '';
         const blocked = /PIX_OFX_CREDIT_BLOCKED:(matched|account_inactive|same_fitid|other_account|day_amount_limit)/.exec(message);
         if (blocked) return { ok: false, reason: blocked[1] as PixOfxBlockReason };
-        if (message.includes('PIX_OFX_AMOUNT_MISMATCH')) return { ok: false, reason: 'amount_mismatch' };
-        if (message.includes('MONTHLY_BILLING_PIX_NOT_OPEN')) return { ok: false, reason: 'charge_not_open' };
-        if (message.includes('PIX_OFX_CREDIT_NOT_FOUND')) return { ok: false, reason: 'not_found' };
-        return { ok: false, reason: 'unavailable' };
+        return { ok: false, reason: CONFIRM_ERRORS.find(([code]) => message.includes(code))?.[1] ?? 'unavailable' };
     }
 }

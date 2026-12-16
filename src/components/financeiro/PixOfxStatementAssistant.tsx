@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/config/scheduling';
 import { suggestPixOfxMatches } from '@/lib/finance/pix-ofx-match';
 import type { PixReconciliationReport } from '@/services/PixReconciliationService';
-import type { PixOfxBlockReason, PixOfxSnapshot } from '@/services/PixBankStatementService';
+import type { PixOfxBlockReason, PixOfxReviewReason, PixOfxSnapshot } from '@/services/PixBankStatementService';
 import {
     createPixBankAccount, importPixBankStatement, setPixBankAccountActive,
 } from '@/app/(dashboard)/financeiro/conciliacao/actions';
@@ -22,6 +22,11 @@ const BLOCKED: Record<Exclude<PixOfxBlockReason, 'matched'>, string> = {
     same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado. Confira no extrato.',
     other_account: 'Um crédito igual já foi conciliado em outra conta. Confira se o extrato foi importado na conta certa.',
     day_amount_limit: 'Os créditos desse dia e valor já foram conciliados. Este pode ser o mesmo lançamento exportado novamente.',
+};
+
+const REVIEW: Record<PixOfxReviewReason, string> = {
+    possible_shifted_duplicate: 'Atenção: já há um crédito deste valor conciliado a até 3 dias, e nenhum extrato mostrou os dois juntos. Pode ser o mesmo lançamento com outra data.',
+    possible_manual_payment: 'Atenção: há cobrança deste valor confirmada manualmente e sem crédito. Se este crédito for dela, vincule-o (filtro “Todas” ou “Confirmadas no CRM”).',
 };
 
 function displayDate(value: string | null): string {
@@ -42,7 +47,7 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
 
     const entries = useMemo(() => suggestPixOfxMatches((ofx?.credits ?? []).map((credit) => ({
         ...credit, unavailable: credit.blockReason !== null,
-    })), report.rows), [ofx, report.rows]);
+    })), report.rows, new Set(ofx?.linkedChargeIds)), [ofx, report.rows]);
     const accountNames = useMemo(() => new Map((ofx?.accounts ?? [])
         .map((account) => [account.id, `${account.institution} · ${account.accountLabel}`])), [ofx]);
     const patientByCharge = useMemo(() => new Map(report.rows.map((row) => [row.id, row.patientName])), [report.rows]);
@@ -155,6 +160,9 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                 {accountNames.get(item.accountId) ?? 'Conta não listada'} · importado em {times.format(new Date(item.importedAt))}
                                 {' · '}período {displayDate(item.statementStartOn)} a {displayDate(item.statementEndOn)}
                                 {' · '}{item.creditCount.toLocaleString('pt-BR')} crédito(s), {item.ignoredCount.toLocaleString('pt-BR')} ignorado(s), {item.invalidCount.toLocaleString('pt-BR')} inválido(s)
+                                {item.reusedFitIdCount > 0 && <span className="text-warning-readable">
+                                    {' · '}{item.reusedFitIdCount.toLocaleString('pt-BR')} com identificador repetido pelo banco: confira
+                                </span>}
                             </p>
                         </li>)}
                     </ul>}
@@ -167,10 +175,10 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                     </p>
                     {ofx.creditsTruncated && <p role="note" className={WARNING}>Há mais créditos do que a tela lista. Reduza o período do relatório.</p>}
                     {report.filters.status === 'paid' && <p role="note" className={WARNING}>
-                        O relatório está filtrado para cobranças confirmadas. Selecione “Todas” ou “Aguardando conferência” para procurar cobranças em aberto.
+                        O relatório está filtrado para cobranças confirmadas. Para confirmar cobranças em aberto, selecione “Todas” ou “Aguardando conferência”.
                     </p>}
-                    {entries.length ? <ol aria-label="Créditos importados de extratos OFX" className="max-h-96 space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border p-3">
-                        {entries.map(({ credit, match, offer }) => {
+                    {entries.length ? <ol tabIndex={0} aria-label="Créditos importados de extratos OFX" className="max-h-96 space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                        {entries.map(({ credit, match, offer, linkable }) => {
                             const matchedPatient = credit.matchedChargeId ? patientByCharge.get(credit.matchedChargeId) : null;
                             return <li key={credit.id} className="rounded-[var(--radius-control)] border border-border bg-background p-3">
                                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -180,10 +188,12 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                     </p>
                                 </div>
                                 {credit.references && <p className="mt-1 break-words ds-type-label text-muted-foreground">{credit.references}</p>}
-                                {!credit.hasFitId && <p className="mt-1 ds-type-label text-muted-foreground">O banco não informou identificador (FITID): confira com atenção.</p>}
+                                {!credit.hasFitId && <p className="mt-1 ds-type-label text-muted-foreground">Sem identificador confiável do banco (FITID): confira com atenção.</p>}
                                 {credit.blockReason === 'matched' && <p className="mt-2 ds-type-label font-medium text-primary">
-                                    Conciliado{matchedPatient ? ` com ${matchedPatient}` : ''}{credit.confirmedAt ? ` em ${times.format(new Date(credit.confirmedAt))}` : ''}.
+                                    {credit.matchKind === 'manual_link' ? 'Vinculado à baixa manual' : 'Conciliado'}
+                                    {matchedPatient ? ` de ${matchedPatient}` : ''}{credit.confirmedAt ? ` em ${times.format(new Date(credit.confirmedAt))}` : ''}.
                                 </p>}
+                                {!credit.blockReason && credit.reviewReasons.map((reason) => <p key={reason} className="mt-2 ds-type-label text-warning-readable">{REVIEW[reason]}</p>)}
                                 {credit.blockReason && credit.blockReason !== 'matched' && <p className="mt-2 ds-type-label text-warning-readable">{BLOCKED[credit.blockReason]}</p>}
                                 {credit.blockReason !== 'matched' && <>
                                     {match.kind === 'none' && <p className="mt-2 ds-type-label text-muted-foreground">Nenhuma cobrança do relatório coincide pelo valor ou pelo TxID.</p>}
@@ -204,8 +214,11 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                                     Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : 'Já confirmada no CRM'} · TxID {row.txid}
                                                 </p>
                                             </div>
-                                            {offer?.id === row.id && <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
-                                                amountCents={row.amountCents} txid={row.txid} dueOn={displayDate(row.dueOn)} statementCreditId={credit.id} />}
+                                            {(offer?.id === row.id || linkable.some((paid) => paid.id === row.id))
+                                                && <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
+                                                    amountCents={row.amountCents} txid={row.txid} dueOn={displayDate(row.dueOn)}
+                                                    statementCreditId={credit.id} reviewReasons={credit.reviewReasons}
+                                                    linkPaidCharge={row.status === 'paid'} />}
                                         </div>)}
                                         {!offer && !credit.blockReason && <p className="ds-type-label text-warning-readable">
                                             Há mais de uma possibilidade ou a cobrança já está confirmada. O CRM não escolhe; confira o extrato.
