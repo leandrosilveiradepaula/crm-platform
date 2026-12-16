@@ -10,6 +10,7 @@ Applicable only to the private `crm-platform` repository. Read `CLAUDE.md`, `MEM
 - Keep tests and lockfile; adapt obsolete workflow branch guards, never weaken assertions. Certify the exact candidate with real application/browser results and inspect screenshots. Document known limitations.
 - No automatic merge, production deploy, infrastructure provisioning with cost, real integration calls, original repository writes, or access to original databases.
 - Parallel research may be read-only; coordinate all edits with one integration owner. Avoid micro-PRs. Report concrete blockers with instructions, no repetitive requests for routine approval.
+- Multi-agent work (Claude, Codex, Antigravity via Orca) follows the roles, flow and stop points in `docs/agents/TEAM.md`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
