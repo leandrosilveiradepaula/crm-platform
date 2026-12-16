@@ -7,9 +7,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { formatPrice } from '@/config/scheduling';
 import { usePermissions } from '@/hooks/usePermissions';
 import { confirmMonthlyPixChargeReceived } from '@/app/(dashboard)/financeiro/saldos/actions';
+import { confirmMonthlyPixChargeFromOfx } from '@/app/(dashboard)/financeiro/conciliacao/actions';
 
-export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCents, txid, dueOn }: {
+export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCents, txid, dueOn, statementCreditId }: {
     chargeId: string; patientName: string; amountCents: number; txid: string; dueOn: string;
+    /** Imported OFX credit to link to the charge in the same confirmation. */
+    statementCreditId?: string;
 }) {
     const { can } = usePermissions();
     const router = useRouter();
@@ -22,7 +25,9 @@ export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCe
         setSaving(true);
         setError(null);
         try {
-            const result = await confirmMonthlyPixChargeReceived(chargeId);
+            const result = statementCreditId
+                ? await confirmMonthlyPixChargeFromOfx(chargeId, statementCreditId)
+                : await confirmMonthlyPixChargeReceived(chargeId);
             if (!result.success) {
                 setError(result.error);
                 return;
@@ -46,6 +51,7 @@ export function ConfirmPixReconciliationButton({ chargeId, patientName, amountCe
                     <DialogTitle>Confirmar recebimento Pix</DialogTitle>
                     <DialogDescription>
                         Primeiro localize o crédito integral no extrato bancário. O CRM não consulta o banco, e o comprovante do paciente sozinho não confirma o recebimento.
+                        {statementCreditId ? ' O crédito do extrato OFX ficará vinculado a esta cobrança.' : ''}
                     </DialogDescription>
                 </DialogHeader>
                 <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label sm:grid-cols-2">

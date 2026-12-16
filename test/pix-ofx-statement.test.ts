@@ -93,4 +93,32 @@ describe('OFX statement parsing for Pix reconciliation', () => {
         expect(() => parseOfxStatement('not an ofx file')).toThrow('invalid_format');
         expect(() => parseOfxStatement(statement(''))).toThrow('no_transactions');
     });
+
+    it('rejects more than one bank or card statement in the same file', () => {
+        const contents = statement(transaction());
+
+        expect(() => parseOfxStatement(contents.replace('<STMTRS>', '<STMTRS><STMTRS>'))).toThrow('multiple_statements');
+        expect(() => parseOfxStatement(contents.replace('<STMTRS>', '<STMTRS><CCSTMTRS>'))).toThrow('multiple_statements');
+    });
+
+    it('reads the statement period and drops an inverted one', () => {
+        const period = (start: string, end: string) => parseOfxStatement(statement(
+            '<DTSTART>' + start + '\n<DTEND>' + end + '\n' + transaction(),
+        ));
+
+        expect(period('20261201000000', '20261231235959')).toMatchObject({
+            statementStartOn: '2026-12-01', statementEndOn: '2026-12-31',
+        });
+        expect(period('20261231', '20261201')).toMatchObject({ statementStartOn: null, statementEndOn: null });
+        expect(parseOfxStatement(statement(transaction()))).toMatchObject({ statementStartOn: null, statementEndOn: null });
+    });
+
+    it('marks credits the bank sent without FITID', () => {
+        const [withId, withoutId] = parseOfxStatement(statement([
+            transaction(), transaction({ fitId: '' }),
+        ].join('\n'))).credits;
+
+        expect(withId.missingFitId).toBeUndefined();
+        expect(withoutId.missingFitId).toBe(true);
+    });
 });

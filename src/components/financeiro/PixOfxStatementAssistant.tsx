@@ -1,199 +1,221 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/config/scheduling';
-import { parseOfxStatement, type OfxStatement } from '@/lib/finance/ofx-statement';
-import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
+import { suggestPixOfxMatches } from '@/lib/finance/pix-ofx-match';
+import type { PixReconciliationReport } from '@/services/PixReconciliationService';
+import type { PixOfxBlockReason, PixOfxSnapshot } from '@/services/PixBankStatementService';
+import {
+    createPixBankAccount, importPixBankStatement, setPixBankAccountActive,
+} from '@/app/(dashboard)/financeiro/conciliacao/actions';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const CONTROL = 'h-[var(--ds-control-height-default)] min-w-0 rounded-[var(--radius-control)] border border-input bg-background px-3 ds-type-control text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const WARNING = 'rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-warning-readable';
+const EMPTY = 'rounded-[var(--radius-control)] border border-dashed border-border p-3 ds-type-label text-muted-foreground';
 
-type Match = {
-    kind: 'txid' | 'txid_amount_mismatch' | 'amount' | 'none';
-    rows: PixReconciliationRow[];
+const BLOCKED: Record<Exclude<PixOfxBlockReason, 'matched'>, string> = {
+    account_inactive: 'Conta desativada: este crédito não pode ser vinculado.',
+    same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado. Confira no extrato.',
+    other_account: 'Um crédito igual já foi conciliado em outra conta. Confira se o extrato foi importado na conta certa.',
+    day_amount_limit: 'Os créditos desse dia e valor já foram conciliados. Este pode ser o mesmo lançamento exportado novamente.',
 };
 
-type ImportedCredit = OfxStatement['credits'][number];
-
-function matchCredit(credit: ImportedCredit, rows: PixReconciliationRow[]): Match {
-    const reference = credit.references.toLocaleLowerCase('en-US');
-    const txidMatches = rows.filter((row) => reference.includes(row.txid.toLocaleLowerCase('en-US')));
-    if (txidMatches.length) {
-        const sameAmount = txidMatches.filter((row) => row.amountCents === credit.amountCents);
-        return sameAmount.length
-            ? { kind: 'txid', rows: sameAmount }
-            : { kind: 'txid_amount_mismatch', rows: txidMatches };
-    }
-
-    if (!['CREDIT', 'DEP', 'DIRECTDEP', 'XFER'].includes(credit.transactionType)) {
-        return { kind: 'none', rows: [] };
-    }
-    const amountMatches = rows.filter((row) => row.amountCents === credit.amountCents);
-    return amountMatches.length ? { kind: 'amount', rows: amountMatches } : { kind: 'none', rows: [] };
-}
-
-function displayDate(value: string): string {
+function displayDate(value: string | null): string {
+    if (!value) return 'não informado';
     return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'short' })
-        .format(new Date(value + 'T12:00:00.000Z'));
+        .format(new Date(`${value}T12:00:00.000Z`));
 }
 
-function parseErrorMessage(code: unknown): string {
-    if (code === 'too_many_transactions') return 'O arquivo tem mais de 500 lançamentos. Exporte um período menor do extrato.';
-    if (code === 'no_transactions') return 'Não encontrei lançamentos OFX neste arquivo.';
-    if (code === 'invalid_format') return 'Este arquivo não parece ser um extrato OFX válido.';
-    if (code === 'currency_unknown') return 'O arquivo não informa a moeda. Não vou comparar valores sem confirmar que estão em reais.';
-    if (code === 'unsupported_currency') return 'O extrato não está em reais (BRL). Não é seguro comparar estes valores com cobranças Pix.';
-    return 'Não foi possível ler este arquivo OFX.';
-}
-
-export function PixOfxStatementAssistant({ report }: { report: PixReconciliationReport }) {
-    const fileInput = useRef<HTMLInputElement>(null);
-    const [statement, setStatement] = useState<OfxStatement | null>(null);
+export function PixOfxStatementAssistant({ report, ofx, loadError }: {
+    report: PixReconciliationReport;
+    ofx: PixOfxSnapshot | null;
+    loadError: string | null;
+}) {
+    const router = useRouter();
+    const [busy, setBusy] = useState<string | null>(null);
+    const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [reading, setReading] = useState(false);
 
-    const matches = useMemo(() => statement
-        ? statement.credits.map((credit) => ({ credit, match: matchCredit(credit, report.rows) }))
-        : [], [report.rows, statement]);
-    const openCandidateCounts = useMemo(() => {
-        const counts = new Map<string, number>();
-        for (const entry of matches) {
-            if (entry.match.kind !== 'txid' && entry.match.kind !== 'amount') continue;
-            for (const row of entry.match.rows) {
-                if (row.status === 'open') counts.set(row.id, (counts.get(row.id) ?? 0) + 1);
-            }
-        }
-        return counts;
-    }, [matches]);
+    const entries = useMemo(() => suggestPixOfxMatches((ofx?.credits ?? []).map((credit) => ({
+        ...credit, unavailable: credit.blockReason !== null,
+    })), report.rows), [ofx, report.rows]);
+    const accountNames = useMemo(() => new Map((ofx?.accounts ?? [])
+        .map((account) => [account.id, `${account.institution} · ${account.accountLabel}`])), [ofx]);
+    const patientByCharge = useMemo(() => new Map(report.rows.map((row) => [row.id, row.patientName])), [report.rows]);
+    const times = new Intl.DateTimeFormat('pt-BR', { timeZone: report.timeZone, dateStyle: 'short', timeStyle: 'short' });
+    const activeAccounts = ofx?.accounts.filter((account) => account.active) ?? [];
 
-    const readFile = async (file: File | undefined) => {
+    const run = async (key: string, action: () => Promise<{ success: boolean; message: string }>, done?: () => void) => {
+        setBusy(key);
+        setMessage(null);
         setError(null);
-        setStatement(null);
-        if (!file) return;
-        if (file.size > MAX_FILE_BYTES) {
-            setError('O arquivo excede 2 MB. Exporte um período menor do extrato.');
-            return;
-        }
-        setReading(true);
         try {
-            setStatement(parseOfxStatement(await file.text()));
-        } catch (cause) {
-            setError(parseErrorMessage(cause instanceof Error ? cause.message : null));
+            const result = await action();
+            if (!result.success) {
+                setError(result.message);
+                return;
+            }
+            setMessage(result.message);
+            done?.();
+            router.refresh();
+        } catch {
+            setError('Não foi possível concluir a operação. Atualize a tela e tente novamente.');
         } finally {
-            setReading(false);
+            setBusy(null);
         }
     };
 
-    const clearFile = () => {
-        setStatement(null);
-        setError(null);
-        if (fileInput.current) fileInput.current.value = '';
+    const addAccount = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        void run('account', () => createPixBankAccount(data), () => form.reset());
+    };
+
+    const importStatement = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        const file = data.get('statement');
+        if (file instanceof File && file.size > MAX_FILE_BYTES) {
+            setMessage(null);
+            setError('O arquivo excede 2 MB. Exporte um período menor do extrato.');
+            return;
+        }
+        void run('import', () => importPixBankStatement(data), () => form.reset());
     };
 
     return <details className="rounded-[var(--radius-panel)] border border-border bg-card">
         <summary className="cursor-pointer px-4 py-3 ds-type-body font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Conferir extrato OFX neste navegador
+            Extratos OFX e conciliação assistida
         </summary>
-        <div className="space-y-4 border-t border-border p-4">
+        <div className="space-y-5 border-t border-border p-4">
             <p className="ds-type-label text-muted-foreground">
-                Se o banco permitir, importe um arquivo OFX de até 2 MB. O arquivo é lido apenas nesta tela: não é enviado nem salvo pelo CRM.
-                O assistente sugere cobranças pelo TxID ou pelo valor, mas não confirma pagamentos automaticamente. Confira o crédito no banco antes de registrar a baixa.
+                Importe um extrato OFX por conta (até 2 MB e 500 lançamentos, em reais). O arquivo não é armazenado e os débitos são descartados:
+                o CRM grava só os créditos (data, valor, tipo e referência do banco). As sugestões nunca confirmam pagamento; confira o crédito no banco antes de registrar a baixa.
             </p>
-            <div className="flex flex-wrap items-end gap-3">
-                <div className="grid min-w-64 gap-1.5">
-                    <label htmlFor="pix-ofx-file" className="ds-type-label font-medium text-foreground">Extrato OFX</label>
-                    <input
-                        ref={fileInput}
-                        id="pix-ofx-file"
-                        type="file"
-                        accept=".ofx,.qfx,text/plain,application/xml,text/xml"
-                        disabled={reading}
-                        onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
-                            event.currentTarget.value = '';
-                            void readFile(file);
-                        }}
-                        className="max-w-full rounded-[var(--radius-control)] border border-input bg-background p-2 ds-type-control text-foreground file:mr-3 file:rounded-[var(--radius-control)] file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:font-medium file:text-secondary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                </div>
-                {reading && <p role="status" className="ds-type-label text-muted-foreground">Lendo o extrato no navegador…</p>}
-                {statement && <Button type="button" variant="ghost" size="sm" disabled={reading} onClick={clearFile}>Remover extrato</Button>}
-            </div>
+            {loadError && <p role="alert" className={WARNING}>{loadError}</p>}
             {error && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{error}</p>}
-            {statement && <>
-                <p role="status" className="ds-type-label text-muted-foreground">
-                    {statement.credits.length.toLocaleString('pt-BR')} crédito(s) positivo(s) lido(s); {statement.ignoredTransactions.toLocaleString('pt-BR')} débito(s)/duplicidade(s) ignorado(s) e {statement.invalidTransactions.toLocaleString('pt-BR')} lançamento(s) inválido(s).
-                    As sugestões consideram somente cobranças do período e da situação selecionados no relatório.
-                </p>
-                {report.filters.status === 'paid' && <p role="note" className="rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-warning-readable">
-                    O relatório está filtrado para cobranças confirmadas. Selecione “Todas” ou “Aguardando conferência” para procurar cobranças em aberto.
-                </p>}
-                {statement.credits.length === 0 && <p role="note" className="rounded-[var(--radius-control)] border border-border bg-muted/30 p-3 ds-type-label text-muted-foreground">
-                    Nenhum crédito positivo foi extraído deste arquivo.
-                </p>}
-                {statement.credits.length > 0 && <ol className="max-h-96 space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border p-3" aria-label="Créditos encontrados no arquivo OFX">
-                    {matches.map(({ credit, match }, index) => {
-                        const oneOpenCandidate = match.rows.length === 1
-                            ? match.rows[0].status === 'open' && openCandidateCounts.get(match.rows[0].id) === 1
-                                ? match.rows[0]
-                                : null
-                            : null;
-                        const amountOnly = match.kind === 'amount';
-                        return <li key={credit.id + '-' + index} className="rounded-[var(--radius-control)] border border-border bg-background p-3">
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                <p className="ds-type-label font-semibold text-foreground">
-                                    Crédito de {formatPrice(credit.amountCents / 100)}
-                                </p>
-                                <p className="ds-type-label text-muted-foreground">
-                                    {displayDate(credit.postedOn)}{credit.transactionType ? ' · ' + credit.transactionType : ''}
-                                </p>
+            {message && <p role="status" className="rounded-[var(--radius-control)] border border-primary/30 bg-primary/5 p-3 ds-type-label text-foreground">{message}</p>}
+
+            {ofx && <>
+                <section className="space-y-3" aria-labelledby="pix-ofx-accounts-title">
+                    <h3 id="pix-ofx-accounts-title" className="ds-type-body font-semibold text-foreground">Contas bancárias</h3>
+                    {ofx.accounts.length ? <ul className="divide-y divide-border rounded-[var(--radius-control)] border border-border">
+                        {ofx.accounts.map((account) => <li key={account.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                            <div className="min-w-0">
+                                <p className="truncate ds-type-label font-medium text-foreground">{accountNames.get(account.id)}</p>
+                                <p className="ds-type-label text-muted-foreground">{account.active ? 'Ativa' : 'Desativada; histórico preservado'}</p>
                             </div>
-                            {match.kind === 'none' && <p className="mt-2 ds-type-label text-muted-foreground">
-                                Nenhuma cobrança do relatório selecionado coincide pelo valor ou pelo TxID.
-                            </p>}
-                            {match.kind === 'txid_amount_mismatch' && <div className="mt-2 space-y-1">
-                                <p className="ds-type-label font-medium text-warning-readable">
-                                    O TxID aparece no arquivo, mas o valor difere da cobrança. Não confirme por esta sugestão.
-                                </p>
-                                {match.rows.map((row) => <p key={row.id} className="ds-type-label text-muted-foreground">
-                                    {row.patientName} · {formatPrice(row.amountCents / 100)} · TxID {row.txid}
-                                </p>)}
-                            </div>}
-                            {(match.kind === 'txid' || match.kind === 'amount') && <div className="mt-2 space-y-2">
-                                <p className="ds-type-label text-muted-foreground">
-                                    {match.kind === 'txid'
-                                        ? 'TxID e valor coincidem; confira data e crédito no banco.'
-                                        : 'Coincidência apenas pelo valor; confira paciente, TxID e crédito no banco.'}
-                                </p>
-                                {match.rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] bg-muted/30 p-3">
-                                    <div className="min-w-0">
-                                        <p className="truncate ds-type-label font-medium text-foreground">{row.patientName}</p>
-                                        <p className="ds-type-label text-muted-foreground">
-                                            Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : 'Já confirmada no CRM'} · TxID {row.txid}
-                                        </p>
-                                    </div>
-                                    {oneOpenCandidate?.id === row.id && <ConfirmPixReconciliationButton
-                                        chargeId={row.id}
-                                        patientName={row.patientName}
-                                        amountCents={row.amountCents}
-                                        txid={row.txid}
-                                        dueOn={displayDate(row.dueOn)}
-                                    />}
-                                </div>)}
-                                {amountOnly && match.rows.length > 1 && <p className="ds-type-label text-warning-readable">
-                                    Há várias cobranças com este valor. A importação não escolhe uma delas.
+                            <Button type="button" size="sm" variant="outline" disabled={busy !== null}
+                                aria-label={`${account.active ? 'Desativar' : 'Reativar'} a conta ${accountNames.get(account.id)}`}
+                                onClick={() => void run(account.id, () => setPixBankAccountActive(account.id, !account.active))}>
+                                {account.active ? 'Desativar' : 'Reativar'}
+                            </Button>
+                        </li>)}
+                    </ul> : <p className={EMPTY}>Nenhuma conta bancária cadastrada.</p>}
+                    <form onSubmit={addAccount} className="grid gap-3 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                        <div className="grid gap-1.5">
+                            <label htmlFor="pix-ofx-bank" className="ds-type-label font-medium text-foreground">Banco ou instituição</label>
+                            <input id="pix-ofx-bank" name="institution" required maxLength={80} className={CONTROL} />
+                        </div>
+                        <div className="grid gap-1.5">
+                            <label htmlFor="pix-ofx-account-label" className="ds-type-label font-medium text-foreground">Apelido da conta</label>
+                            <input id="pix-ofx-account-label" name="accountLabel" required maxLength={80} className={CONTROL} />
+                        </div>
+                        <Button type="submit" disabled={busy !== null}>{busy === 'account' ? 'Salvando…' : 'Adicionar conta'}</Button>
+                    </form>
+                </section>
+
+                <section className="space-y-3" aria-labelledby="pix-ofx-import-title">
+                    <h3 id="pix-ofx-import-title" className="ds-type-body font-semibold text-foreground">Importar extrato</h3>
+                    {activeAccounts.length ? <form onSubmit={importStatement} className="grid gap-3 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
+                        <div className="grid min-w-0 gap-1.5">
+                            <label htmlFor="pix-ofx-account" className="ds-type-label font-medium text-foreground">Conta</label>
+                            <select id="pix-ofx-account" name="accountId" required defaultValue="" className={CONTROL}>
+                                <option value="" disabled>Selecione a conta</option>
+                                {activeAccounts.map((account) => <option key={account.id} value={account.id}>{accountNames.get(account.id)}</option>)}
+                            </select>
+                        </div>
+                        <div className="grid min-w-0 gap-1.5">
+                            <label htmlFor="pix-ofx-file" className="ds-type-label font-medium text-foreground">Arquivo OFX</label>
+                            <input id="pix-ofx-file" name="statement" type="file" required accept=".ofx,.qfx,text/plain,application/xml,text/xml"
+                                className="min-w-0 max-w-full rounded-[var(--radius-control)] border border-input bg-background p-2 ds-type-control text-foreground file:mr-3 file:rounded-[var(--radius-control)] file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:font-medium file:text-secondary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                        </div>
+                        <Button type="submit" disabled={busy !== null}>{busy === 'import' ? 'Importando…' : 'Importar extrato'}</Button>
+                    </form> : <p className={EMPTY}>Adicione ou reative uma conta para importar extratos.</p>}
+                    {ofx.imports.length > 0 && <ul aria-label="Últimas importações" className="divide-y divide-border rounded-[var(--radius-control)] border border-border">
+                        {ofx.imports.map((item) => <li key={item.id} className="min-w-0 p-3">
+                            <p className="truncate ds-type-label font-medium text-foreground">{item.filename}</p>
+                            <p className="ds-type-label text-muted-foreground">
+                                {accountNames.get(item.accountId) ?? 'Conta não listada'} · importado em {times.format(new Date(item.importedAt))}
+                                {' · '}período {displayDate(item.statementStartOn)} a {displayDate(item.statementEndOn)}
+                                {' · '}{item.creditCount.toLocaleString('pt-BR')} crédito(s), {item.ignoredCount.toLocaleString('pt-BR')} ignorado(s), {item.invalidCount.toLocaleString('pt-BR')} inválido(s)
+                            </p>
+                        </li>)}
+                    </ul>}
+                </section>
+
+                <section className="space-y-3" aria-labelledby="pix-ofx-credits-title">
+                    <h3 id="pix-ofx-credits-title" className="ds-type-body font-semibold text-foreground">Créditos importados</h3>
+                    <p className="ds-type-label text-muted-foreground">
+                        Lançados de {displayDate(ofx.creditsFrom)} a {displayDate(ofx.creditsTo)}. As sugestões consideram as cobranças do período e da situação filtrados no relatório.
+                    </p>
+                    {ofx.creditsTruncated && <p role="note" className={WARNING}>Há mais créditos do que a tela lista. Reduza o período do relatório.</p>}
+                    {report.filters.status === 'paid' && <p role="note" className={WARNING}>
+                        O relatório está filtrado para cobranças confirmadas. Selecione “Todas” ou “Aguardando conferência” para procurar cobranças em aberto.
+                    </p>}
+                    {entries.length ? <ol aria-label="Créditos importados de extratos OFX" className="max-h-96 space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border p-3">
+                        {entries.map(({ credit, match, offer }) => {
+                            const matchedPatient = credit.matchedChargeId ? patientByCharge.get(credit.matchedChargeId) : null;
+                            return <li key={credit.id} className="rounded-[var(--radius-control)] border border-border bg-background p-3">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <p className="ds-type-label font-semibold text-foreground">Crédito de {formatPrice(credit.amountCents / 100)}</p>
+                                    <p className="ds-type-label text-muted-foreground">
+                                        {displayDate(credit.postedOn)} · {credit.transactionType} · {accountNames.get(credit.accountId) ?? 'Conta não listada'}
+                                    </p>
+                                </div>
+                                {credit.references && <p className="mt-1 break-words ds-type-label text-muted-foreground">{credit.references}</p>}
+                                {!credit.hasFitId && <p className="mt-1 ds-type-label text-muted-foreground">O banco não informou identificador (FITID): confira com atenção.</p>}
+                                {credit.blockReason === 'matched' && <p className="mt-2 ds-type-label font-medium text-primary">
+                                    Conciliado{matchedPatient ? ` com ${matchedPatient}` : ''}{credit.confirmedAt ? ` em ${times.format(new Date(credit.confirmedAt))}` : ''}.
                                 </p>}
-                                {match.kind === 'amount' && match.rows.length === 1 && !oneOpenCandidate && <p className="ds-type-label text-warning-readable">
-                                    Esta cobrança já está confirmada ou o mesmo lançamento pode corresponder a outro crédito; revise o extrato antes de qualquer ação.
-                                </p>}
-                            </div>}
-                        </li>;
-                    })}
-                </ol>}
-                <p className="ds-type-label text-muted-foreground">
-                    A referência do lançamento bancário não fica registrada no CRM. A baixa grava apenas o usuário e o horário da confirmação.
-                </p>
+                                {credit.blockReason && credit.blockReason !== 'matched' && <p className="mt-2 ds-type-label text-warning-readable">{BLOCKED[credit.blockReason]}</p>}
+                                {credit.blockReason !== 'matched' && <>
+                                    {match.kind === 'none' && <p className="mt-2 ds-type-label text-muted-foreground">Nenhuma cobrança do relatório coincide pelo valor ou pelo TxID.</p>}
+                                    {match.kind === 'txid_amount_mismatch' && <div className="mt-2 space-y-1">
+                                        <p className="ds-type-label font-medium text-warning-readable">O TxID aparece, mas o valor difere da cobrança. Não confirme por esta sugestão.</p>
+                                        {match.rows.map((row) => <p key={row.id} className="ds-type-label text-muted-foreground">
+                                            {row.patientName} · {formatPrice(row.amountCents / 100)} · TxID {row.txid}
+                                        </p>)}
+                                    </div>}
+                                    {(match.kind === 'txid' || match.kind === 'amount') && <div className="mt-2 space-y-2">
+                                        <p className="ds-type-label text-muted-foreground">{match.kind === 'txid'
+                                            ? 'TxID e valor coincidem; confira data e crédito no banco.'
+                                            : 'Coincidência apenas pelo valor; confira paciente, TxID e crédito no banco.'}</p>
+                                        {match.rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] bg-muted/30 p-3">
+                                            <div className="min-w-0">
+                                                <p className="truncate ds-type-label font-medium text-foreground">{row.patientName}</p>
+                                                <p className="ds-type-label text-muted-foreground">
+                                                    Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : 'Já confirmada no CRM'} · TxID {row.txid}
+                                                </p>
+                                            </div>
+                                            {offer?.id === row.id && <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
+                                                amountCents={row.amountCents} txid={row.txid} dueOn={displayDate(row.dueOn)} statementCreditId={credit.id} />}
+                                        </div>)}
+                                        {!offer && !credit.blockReason && <p className="ds-type-label text-warning-readable">
+                                            Há mais de uma possibilidade ou a cobrança já está confirmada. O CRM não escolhe; confira o extrato.
+                                        </p>}
+                                    </div>}
+                                </>}
+                            </li>;
+                        })}
+                    </ol> : <p className={EMPTY}>Nenhum crédito importado neste período.</p>}
+                </section>
             </>}
         </div>
     </details>;

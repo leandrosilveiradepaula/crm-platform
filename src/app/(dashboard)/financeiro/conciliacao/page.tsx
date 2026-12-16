@@ -1,5 +1,6 @@
 import { PixReconciliationContent } from '@/components/financeiro/PixReconciliationContent';
 import { requirePermission } from '@/lib/server-authorization';
+import { PixBankStatementService, type PixOfxSnapshot } from '@/services/PixBankStatementService';
 import { PixReconciliationService, type PixReconciliationReport } from '@/services/PixReconciliationService';
 
 export const metadata = { title: 'Conciliação Pix' };
@@ -28,5 +29,18 @@ export default async function PixReconciliationPage({ searchParams }: { searchPa
                 ? 'O filtro é inválido. Informe datas válidas, com início anterior ao fim e intervalo máximo de 366 dias.'
                 : 'Não foi possível carregar a conciliação Pix. Nenhum resultado parcial foi exibido.';
     }
-    return <PixReconciliationContent report={report} error={error} />;
+    let ofx: PixOfxSnapshot | null = null;
+    let ofxError: string | null = null;
+    // Statements are restricted to who may confirm; billing:view alone sees none.
+    const canConfirm = await requirePermission('billing:confirm').then(() => true, () => false);
+    if (report && canConfirm) {
+        try {
+            ofx = await PixBankStatementService.snapshot(organizationId, report.filters.from, report.filters.to);
+        } catch (cause) {
+            ofxError = cause instanceof Error && cause.message === 'PIX_OFX_MIGRATION_REQUIRED'
+                ? 'A importação de extratos OFX precisa da migration 20270102000000, ainda não aplicada ao banco. A confirmação manual na tabela continua funcionando.'
+                : 'Não foi possível carregar as contas e os créditos OFX. A confirmação manual na tabela continua funcionando.';
+        }
+    }
+    return <PixReconciliationContent report={report} error={error} ofx={ofx} ofxError={ofxError} />;
 }

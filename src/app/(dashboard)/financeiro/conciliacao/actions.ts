@@ -1,0 +1,106 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { requirePermission } from '@/lib/server-authorization';
+import {
+    PIX_OFX_MAX_FILE_BYTES, PixBankStatementService, type PixOfxConfirmFailure,
+} from '@/services/PixBankStatementService';
+
+const PAGE = '/financeiro/conciliacao';
+
+const MESSAGES: Record<string, string> = {
+    PIX_OFX_MIGRATION_REQUIRED: 'A atualização do banco de dados para extratos OFX ainda não foi aplicada.',
+    PIX_OFX_INVALID_ACCOUNT: 'Informe o banco e um apelido para a conta, com até 80 caracteres.',
+    PIX_OFX_DUPLICATE_ACCOUNT: 'Já existe uma conta com esse banco e apelido.',
+    PIX_OFX_ACCOUNT_NOT_AVAILABLE: 'A conta não está ativa ou não pertence à sua organização.',
+    PIX_OFX_ACTOR_NOT_AVAILABLE: 'Seu usuário não pode registrar esta operação.',
+    PIX_OFX_FILE_IN_OTHER_ACCOUNT: 'Este arquivo já foi importado em outra conta. Confira de qual conta é o extrato.',
+    PIX_OFX_INVALID_FILENAME: 'Use um arquivo com extensão .ofx ou .qfx.',
+    PIX_OFX_INVALID_SIZE: 'O arquivo deve ter conteúdo e no máximo 2 MB.',
+    PIX_OFX_INVALID_FORMAT: 'Este arquivo não parece ser um extrato OFX válido.',
+    PIX_OFX_CURRENCY_UNKNOWN: 'O arquivo não informa a moeda. Não é possível comparar valores sem confirmar que estão em reais.',
+    PIX_OFX_UNSUPPORTED_CURRENCY: 'O extrato não está em reais (BRL).',
+    PIX_OFX_MULTIPLE_STATEMENTS: 'O arquivo contém mais de um extrato. Exporte um arquivo por conta.',
+    PIX_OFX_TOO_MANY_TRANSACTIONS: 'O arquivo tem mais de 500 lançamentos. Exporte um período menor.',
+    PIX_OFX_NO_TRANSACTIONS: 'Não há lançamentos OFX neste arquivo.',
+};
+
+const CONFIRM_MESSAGES: Record<PixOfxConfirmFailure, string> = {
+    matched: 'Este crédito já foi usado em uma cobrança.',
+    account_inactive: 'A conta deste crédito está desativada.',
+    same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado. Confira no extrato antes de registrar.',
+    other_account: 'Um crédito igual já foi conciliado em outra conta. Confira se o extrato foi importado na conta certa.',
+    day_amount_limit: 'Todos os créditos desse dia e valor já foram conciliados. Se houver outro no banco, importe um extrato que contenha o dia inteiro.',
+    amount_mismatch: 'O valor do crédito é diferente do valor da cobrança.',
+    charge_not_open: 'Esta cobrança não está mais em aberto. Atualize o relatório.',
+    not_found: 'Crédito ou cobrança não encontrados. Atualize a tela.',
+    unavailable: 'Não foi possível registrar a conciliação. Confira o crédito no banco e atualize o relatório.',
+};
+
+function failure(error: unknown, fallback: string) {
+    return { success: false, message: (error instanceof Error && MESSAGES[error.message]) || fallback };
+}
+
+export async function createPixBankAccount(form: FormData): Promise<{ success: boolean; message: string }> {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    try {
+        await PixBankStatementService.createAccount(organizationId, userId, {
+            institution: form.get('institution'), accountLabel: form.get('accountLabel'),
+        });
+    } catch (error) {
+        return failure(error, 'Não foi possível salvar a conta bancária.');
+    }
+    revalidatePath(PAGE);
+    return { success: true, message: 'Conta bancária adicionada.' };
+}
+
+export async function setPixBankAccountActive(accountId: unknown, active: unknown): Promise<{ success: boolean; message: string }> {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    try {
+        if (!await PixBankStatementService.setAccountActive(organizationId, userId, accountId, active)) {
+            return { success: false, message: 'Conta não encontrada. Atualize a tela.' };
+        }
+    } catch (error) {
+        return failure(error, 'Não foi possível atualizar a conta.');
+    }
+    revalidatePath(PAGE);
+    return { success: true, message: active ? 'Conta reativada.' : 'Conta desativada. O histórico foi preservado.' };
+}
+
+export async function importPixBankStatement(form: FormData): Promise<{ success: boolean; message: string }> {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const accountId = form.get('accountId');
+    const file = form.get('statement');
+    if (typeof accountId !== 'string' || !(file instanceof File)) {
+        return { success: false, message: 'Escolha uma conta e um arquivo OFX.' };
+    }
+    // Checked before reading the bytes into memory; the service checks again.
+    if (file.size < 1 || file.size > PIX_OFX_MAX_FILE_BYTES) {
+        return { success: false, message: MESSAGES.PIX_OFX_INVALID_SIZE };
+    }
+    try {
+        const result = await PixBankStatementService.importStatement(
+            organizationId, userId, accountId, file.name, new Uint8Array(await file.arrayBuffer()),
+        );
+        revalidatePath(PAGE);
+        return {
+            success: true,
+            message: result.duplicate
+                ? 'Este arquivo já tinha sido importado nesta conta. Nada foi duplicado.'
+                : `Extrato importado: ${result.newCreditCount} crédito(s) novo(s) de ${result.creditCount} no arquivo. O arquivo não é armazenado.`,
+        };
+    } catch (error) {
+        return failure(error, 'Não foi possível importar o extrato. Nenhum lançamento foi gravado.');
+    }
+}
+
+export async function confirmMonthlyPixChargeFromOfx(chargeId: unknown, creditId: unknown) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const result = await PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId);
+    if (!result.ok) return { success: false as const, error: CONFIRM_MESSAGES[result.reason] };
+    revalidatePath('/financeiro/saldos');
+    revalidatePath(PAGE);
+    revalidatePath('/financeiro/revisao');
+    revalidatePath('/agenda');
+    return { success: true as const };
+}

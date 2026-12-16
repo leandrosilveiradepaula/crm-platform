@@ -4,18 +4,23 @@ export type OfxCredit = {
     postedOn: string;
     transactionType: string;
     references: string;
+    /** Set only when the bank sent no FITID; `id` is then positional. */
+    missingFitId?: true;
 };
 
 export type OfxStatement = {
     credits: OfxCredit[];
     ignoredTransactions: number;
     invalidTransactions: number;
+    statementStartOn: string | null;
+    statementEndOn: string | null;
 };
 
 export type OfxStatementError =
     | 'invalid_format'
     | 'currency_unknown'
     | 'unsupported_currency'
+    | 'multiple_statements'
     | 'too_many_transactions'
     | 'no_transactions';
 
@@ -59,6 +64,7 @@ function xmlText(value: string): string {
 
 export function parseOfxStatement(contents: string): OfxStatement {
     if (!/<OFX(?:\s|>)/i.test(contents)) throw new Error('invalid_format' satisfies OfxStatementError);
+    if ([...contents.matchAll(/<(?:CC)?STMTRS\b/gi)].length > 1) throw new Error('multiple_statements' satisfies OfxStatementError);
     const currencyCodes = [...contents.matchAll(/<CURDEF\b[^>]*>([\s\S]*?)(?:<\/CURDEF\s*>|(?=<[A-Z][A-Z0-9_]*(?:\s|>)|$))/gi)]
         .map((entry) => (entry[1] ?? '').trim().toUpperCase())
         .filter(Boolean);
@@ -108,8 +114,19 @@ export function parseOfxStatement(contents: string): OfxStatement {
             .join(' ')
             .replace(/\s+/g, ' ')
             .slice(0, 500);
-        credits.push({ id, amountCents: cents, postedOn: date, transactionType, references });
+        credits.push({
+            id, amountCents: cents, postedOn: date, transactionType, references,
+            ...(fitId ? {} : { missingFitId: true as const }),
+        });
     });
 
-    return { credits, ignoredTransactions, invalidTransactions };
+    const startOn = postedDate(field(contents, 'DTSTART'));
+    const endOn = postedDate(field(contents, 'DTEND'));
+    // An inverted period is bank noise: keep the credits, drop the period.
+    const validPeriod = !startOn || !endOn || startOn <= endOn;
+    return {
+        credits, ignoredTransactions, invalidTransactions,
+        statementStartOn: validPeriod ? startOn : null,
+        statementEndOn: validPeriod ? endOn : null,
+    };
 }
