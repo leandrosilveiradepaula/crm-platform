@@ -7,8 +7,12 @@ import type { MonthlyBillingPreview, MonthlyBillingPreviewPatient } from '@/serv
 import { ConfirmMonthlyBalanceButton } from './ConfirmMonthlyBalanceButton';
 import { IssueMonthlyPixButton } from './IssueMonthlyPixButton';
 import { MonthlyPixChargeCard } from './MonthlyPixChargeCard';
+import { MonthlyPixRequestPanel } from './MonthlyPixRequestPanel';
+import { MonthlyWhatsAppConsent } from '@/components/leads/MonthlyWhatsAppConsent';
 
-function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPreviewPatient; preview: MonthlyBillingPreview }) {
+function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
+    patient: MonthlyBillingPreviewPatient; preview: MonthlyBillingPreview; canManageWhatsApp: boolean;
+}) {
     const date = new Intl.DateTimeFormat('pt-BR', {
         timeZone: preview.timeZone, dateStyle: 'short', timeStyle: 'short',
     });
@@ -19,13 +23,18 @@ function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPrevi
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 className="ds-type-body font-semibold text-foreground">{patient.patientName}</h2>
             <span className="ds-type-label text-muted-foreground">
-                {patient.charge ? `Vencimento: ${patient.charge.dueOn}` : `Vencimento padrão: dia ${patient.dueDay}`}
+                {patient.charge ? `Vencimento: ${patient.charge.dueOn}` : patient.pixRequest ? `Vencimento: ${patient.pixRequest.dueOn}` : `Vencimento padrão: dia ${patient.dueDay}`}
             </span>
         </div>
-        {patient.charge && <MonthlyPixChargeCard charge={patient.charge} patientName={patient.patientName} timeZone={preview.timeZone} />}
+        {canManageWhatsApp && <MonthlyWhatsAppConsent key={`billing-whatsapp-${patient.patientId}`} leadId={patient.patientId} />}
+        {patient.charge && <MonthlyPixChargeCard charge={patient.charge} patientName={patient.patientName} timeZone={preview.timeZone} request={patient.pixRequest} />}
+        {patient.pixRequest && <MonthlyPixRequestPanel patientId={patient.patientId}
+            appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents}
+            request={patient.pixRequest} profiles={preview.bankPixProfiles} />}
         {patient.status === 'ready' && preview.complete ? <>
             <p className="mt-3 ds-type-section-title font-semibold text-foreground">
-                Saldo em aberto: {formatPrice((patient.totalCents ?? 0) / 100)}
+                {patient.pixRequest && !patient.charge ? 'Saldo solicitado: ' : 'Saldo em aberto: '}
+                {formatPrice(((patient.pixRequest && !patient.charge ? patient.pixRequest.amountCents : patient.totalCents) ?? 0) / 100)}
             </p>
             {patient.charge ? <>
                 {notInCharge.length > 0 && <>
@@ -44,11 +53,14 @@ function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPrevi
                         <span className="font-medium text-foreground">{formatPrice(item.amountCents / 100)}</span>
                     </li>)}
                 </ul>
-                {preview.pixRecipientReady
+                {!patient.pixRequest && preview.pixRecipientReady
                     ? <IssueMonthlyPixButton patientId={patient.patientId} appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents ?? 0} />
-                    : <p className="mt-3 ds-type-label text-muted-foreground">Configure chave Pix, favorecido e cidade em Configurações → Agenda → Pagamento para preparar um QR ou código Pix.</p>}
-                <ConfirmMonthlyBalanceButton patientId={patient.patientId} patientName={patient.patientName}
-                    appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents ?? 0} />
+                    : !patient.pixRequest && <p className="mt-3 ds-type-label text-muted-foreground">Configure a chave Pix, favorecido e cidade em Configurações → Agenda → Pagamento para preparar o Pix interno.</p>}
+                {!patient.pixRequest && <ConfirmMonthlyBalanceButton patientId={patient.patientId} patientName={patient.patientName}
+                    appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents ?? 0} />}
+                {!patient.pixRequest && <MonthlyPixRequestPanel patientId={patient.patientId}
+                    appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents}
+                    request={null} profiles={preview.bankPixProfiles} />}
             </>}
         </> : <>
             {patient.status === 'review' && <>
@@ -61,7 +73,7 @@ function PatientBalanceCard({ patient, preview }: { patient: MonthlyBillingPrevi
     </li>;
 }
 
-export function MonthlyBalanceContent({ preview }: { preview: MonthlyBillingPreview | null }) {
+export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { preview: MonthlyBillingPreview | null; canManageWhatsApp?: boolean }) {
     const preparedAt = preview ? new Intl.DateTimeFormat('pt-BR', {
         timeZone: preview.timeZone, dateStyle: 'short', timeStyle: 'short',
     }) : null;
@@ -91,7 +103,7 @@ export function MonthlyBalanceContent({ preview }: { preview: MonthlyBillingPrev
                     </>}
                 {preview.patients.length > 0
                     ? <ul aria-label="Saldos mensais por paciente" className="space-y-3">
-                        {preview.patients.map((patient) => <PatientBalanceCard key={patient.patientId} patient={patient} preview={preview} />)}
+                        {preview.patients.map((patient) => <PatientBalanceCard key={patient.patientId} patient={patient} preview={preview} canManageWhatsApp={canManageWhatsApp} />)}
                     </ul>
                     : preview.startsOn && preview.complete
                         ? <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhum saldo mensal aberto foi encontrado para o período.</p>
