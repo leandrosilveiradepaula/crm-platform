@@ -9,7 +9,7 @@
       "claude": { "model": "claude-opus-5-5", "effort": "high" }
     },
     "qa": {
-      "copilot": { "model": null, "effort": null }
+      "claude": { "model": "claude-haiku-5-5", "effort": "low" }
     }
   },
   "automations": {
