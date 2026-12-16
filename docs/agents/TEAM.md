@@ -18,6 +18,16 @@ Este documento define como Claude, Codex e GitHub Copilot trabalham juntos neste
 - O outro agente assume o papel de Verificador no mesmo bloco. Assim quem verifica nunca é quem implementou.
 - Branches seguem o prefixo do desenvolvedor: `codex/<bloco>` ou `claude/<bloco>`.
 
+### Modelo e esforço por papel
+
+A fonte única é `docs/agents/team.json`, em `roles.<papel>.<agente>` (`developer`, `qa`, `reviewer`). O Coordenador lê o arquivo a cada despacho e passa `--model <model> --effort <effort>` ao `worker-start`; `null` usa o padrão do agente, e `effort` exige `model`. O modelo do Coordenador é o da sessão principal (`/model` no Claude Code), não deste arquivo.
+
+- Modelos disponíveis: `orca agent models --agent <claude|codex|copilot>`.
+- Esforços: Claude `low`, `medium`, `high`, `xhigh`, `max`; Codex e Copilot dependem do modelo (Copilot: `none` a `max`). Um valor inválido falha no início do worker; o Coordenador relata e não troca por outro sem avisar.
+- Para mudar, edite o arquivo ou peça ao Coordenador, por exemplo: “use `gpt-6.2-sol` com esforço `xhigh` para o Codex desenvolvedor”. A mudança vale para os próximos despachos e é registrada por commit.
+- Um pedido pontual em um bloco (“neste bloco, QA com Haiku”) vale só para aquele bloco e não altera o arquivo.
+- As automações listadas em `automations` usam o modelo e esforço do papel indicado; ao mudar esse papel, o Coordenador reaplica com `orca automations edit <orcaId> --extra-agent-args="--model <model> --effort <effort>"` (ou `--extra-agent-args=` para voltar ao padrão).
+
 ## Fluxo de um bloco
 
 1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir escopo, critérios de aceite, o que não está autorizado e o desenvolvedor. Atualizar `CURRENT_TASK.md`.
@@ -63,14 +73,14 @@ CI verde ou contagem de testes não basta como aceite: o relatório informa o qu
 |---|---|---|---|
 | `crm-platform: revisão diária de PRs` | GitHub Copilot (`copilot`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
 
-Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit --id <id> --disabled`.
+Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit <id> --disabled`. Modelo e esforço da automação vêm do papel `reviewer.copilot` em `team.json`.
 
 ## Como iniciar um bloco
 
-Peça ao Coordenador, por exemplo: “Inicie o bloco P4 — <objetivo> com o time.” O Coordenador escreve as specs em arquivos temporários a partir dos modelos em `docs/agents/specs/` e despacha:
+Peça ao Coordenador, por exemplo: “Inicie o bloco P4 — <objetivo> com o time.” O Coordenador escreve as specs em arquivos temporários a partir dos modelos em `docs/agents/specs/` e despacha, com `--model`/`--effort` tirados de `team.json` (omitidos quando `null`):
 
 ```text
-orca orchestration worker-start --environment local --agent <codex|claude> --worktree new-child --name <bloco> --task-title "Dev: <bloco>" --spec-file <dev-spec>
-orca orchestration worker-start --environment local --agent copilot --worktree <worktree-do-dev> --task-title "Review: <bloco>" --spec-file <review-spec>
-orca orchestration worker-start --environment local --agent <o outro> --worktree <worktree-do-dev> --task-title "QA: <bloco>" --spec-file <qa-spec>
+orca orchestration worker-start --environment local --agent <codex|claude> --model <developer.model> --effort <developer.effort> --worktree new-child --name <bloco> --task-title "Dev: <bloco>" --spec-file <dev-spec>
+orca orchestration worker-start --environment local --agent copilot --model <reviewer.model> --effort <reviewer.effort> --worktree <worktree-do-dev> --task-title "Review: <bloco>" --spec-file <review-spec>
+orca orchestration worker-start --environment local --agent <o outro> --model <qa.model> --effort <qa.effort> --worktree <worktree-do-dev> --task-title "QA: <bloco>" --spec-file <qa-spec>
 ```
