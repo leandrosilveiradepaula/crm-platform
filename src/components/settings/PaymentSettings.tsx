@@ -12,7 +12,7 @@ import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { getPaymentSettings, savePaymentSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
     CANCELLATION_FREE_HOURS, FIRST_VISIT_PAYMENT_LABELS, FIRST_VISIT_PAYMENT_MODES, PAYMENT_HOLD_HOURS, PAYMENT_LIMITS,
-    cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings,
+    cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings, type PixRecipientProfile,
 } from '@/config/payment';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -50,6 +50,15 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
     const setFirst = (patch: Partial<Settings['firstVisit']>) => setSettings({ ...settings, firstVisit: { ...settings.firstVisit, ...patch } });
     const setCancellation = (patch: Partial<Settings['cancellation']>) => setSettings({ ...settings, cancellation: { ...settings.cancellation, ...patch } });
     const setMonthlyBilling = (patch: Partial<Settings['monthlyBilling']>) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, ...patch } });
+    const setRecipientProfile = (id: string, patch: Partial<PixRecipientProfile>) => setMonthlyBilling({
+        pixRecipientProfiles: settings.monthlyBilling.pixRecipientProfiles.map((profile) => profile.id === id ? { ...profile, ...patch } : profile),
+    });
+    const addRecipientProfile = () => {
+        if (settings.monthlyBilling.pixRecipientProfiles.length >= PAYMENT_LIMITS.pixProfiles) return;
+        setMonthlyBilling({ pixRecipientProfiles: [...settings.monthlyBilling.pixRecipientProfiles, {
+            id: crypto.randomUUID(), institution: '', nickname: '', key: '', name: '', city: '', active: true,
+        }] });
+    };
     const addMethod = () => {
         const value = newMethod.replace(/\s+/g, ' ').trim();
         if (!value) return;
@@ -109,6 +118,60 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                         </Button>
                     </div>
                 )}
+            </fieldset>
+
+            <fieldset className="space-y-3 border-t border-border pt-4">
+                <div className="flex items-start justify-between gap-3">
+                    <div>
+                        <legend className="ds-type-body font-medium text-foreground">Contas recebedoras para Pix bancário</legend>
+                        <p className="mt-1 text-metadata-ui text-muted-foreground">Cadastre destinos sem credenciais bancárias. Desativar um perfil preserva as solicitações antigas.</p>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={addRecipientProfile}
+                        disabled={settings.monthlyBilling.pixRecipientProfiles.length >= PAYMENT_LIMITS.pixProfiles}>
+                        <Plus className="h-4 w-4" /> Adicionar conta
+                    </Button>
+                </div>
+                {settings.monthlyBilling.pixRecipientProfiles.length === 0
+                    ? <p className="text-metadata-ui text-muted-foreground">Nenhum perfil bancário cadastrado.</p>
+                    : <ul className="space-y-3">
+                        {settings.monthlyBilling.pixRecipientProfiles.map((profile, index) => <li key={profile.id} className="space-y-3 rounded-[var(--radius-control)] border border-border p-3">
+                            <div className="flex items-center justify-between gap-3">
+                                <h5 className="ds-type-body font-medium text-foreground">Conta recebedora {index + 1}</h5>
+                                <div className="flex items-center gap-3">
+                                    <Label htmlFor={`pix-profile-active-${profile.id}`} className="text-metadata-ui">{profile.active ? 'Ativo' : 'Inativo'}</Label>
+                                    <Switch id={`pix-profile-active-${profile.id}`} checked={profile.active}
+                                        onCheckedChange={(active) => setRecipientProfile(profile.id, { active })} />
+                                </div>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <Label htmlFor={`pix-profile-institution-${profile.id}`} className={labelClass}>Instituição</Label>
+                                    <Input id={`pix-profile-institution-${profile.id}`} maxLength={PAYMENT_LIMITS.pixInstitution} value={profile.institution}
+                                        onChange={(event) => setRecipientProfile(profile.id, { institution: event.target.value })} placeholder="Ex.: Bradesco" />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor={`pix-profile-nickname-${profile.id}`} className={labelClass}>Apelido da conta</Label>
+                                    <Input id={`pix-profile-nickname-${profile.id}`} maxLength={PAYMENT_LIMITS.pixNickname} value={profile.nickname}
+                                        onChange={(event) => setRecipientProfile(profile.id, { nickname: event.target.value })} placeholder="Ex.: Recebimentos da clínica" />
+                                </div>
+                                <div className="space-y-1 sm:col-span-2">
+                                    <Label htmlFor={`pix-profile-key-${profile.id}`} className={labelClass}>Chave Pix</Label>
+                                    <Input id={`pix-profile-key-${profile.id}`} autoComplete="off" maxLength={PAYMENT_LIMITS.pixKey} value={profile.key}
+                                        onChange={(event) => setRecipientProfile(profile.id, { key: event.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor={`pix-profile-name-${profile.id}`} className={labelClass}>Favorecido</Label>
+                                    <Input id={`pix-profile-name-${profile.id}`} autoComplete="organization" maxLength={PAYMENT_LIMITS.pixName} value={profile.name}
+                                        onChange={(event) => setRecipientProfile(profile.id, { name: event.target.value })} />
+                                </div>
+                                <div className="space-y-1">
+                                    <Label htmlFor={`pix-profile-city-${profile.id}`} className={labelClass}>Cidade</Label>
+                                    <Input id={`pix-profile-city-${profile.id}`} autoComplete="address-level2" maxLength={PAYMENT_LIMITS.pixCity} value={profile.city}
+                                        onChange={(event) => setRecipientProfile(profile.id, { city: event.target.value })} />
+                                </div>
+                            </div>
+                        </li>)}
+                    </ul>}
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">
@@ -171,10 +234,52 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                     <Switch id="monthly-billing-automatic-pix" aria-describedby="monthly-billing-automatic-pix-help"
                         checked={settings.monthlyBilling.automaticPixIssuanceEnabled}
                         disabled={!settings.monthlyBilling.automaticPixIssuanceEnabled && (!settings.monthlyBilling.startsOn || !isPixRecipientReady(settings.monthlyBilling.pixRecipient))}
-                        onCheckedChange={(checked) => setMonthlyBilling({ automaticPixIssuanceEnabled: checked })} />
+                        onCheckedChange={(checked) => setMonthlyBilling({
+                            automaticPixIssuanceEnabled: checked,
+                            ...(!checked ? { automaticPixWhatsAppEnabled: false } : {}),
+                        })} />
                 </div>
                 {!settings.monthlyBilling.startsOn && <p className="text-metadata-ui text-muted-foreground">Informe primeiro a data inicial para habilitar esta opção.</p>}
                 {!isPixRecipientReady(settings.monthlyBilling.pixRecipient) && <p className="text-metadata-ui text-muted-foreground">Informe a chave Pix, o favorecido e a cidade para habilitar esta opção.</p>}
+            </fieldset>
+
+            <fieldset className="space-y-3 border-t border-border pt-4">
+                <legend className="sr-only">Envio automático de cobrança mensal por WhatsApp</legend>
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="monthly-billing-automatic-whatsapp" className="ds-type-body font-medium text-foreground">Enviar novas cobranças automaticamente pelo WhatsApp</Label>
+                        <p id="monthly-billing-automatic-whatsapp-help" className="text-metadata-ui text-muted-foreground">
+                            Envia somente cobranças Pix recém-geradas para pacientes com autorização registrada na ficha e para o mesmo telefone autorizado. O envio não confirma pagamento.
+                        </p>
+                    </div>
+                    <Switch id="monthly-billing-automatic-whatsapp" aria-describedby="monthly-billing-automatic-whatsapp-help"
+                        checked={settings.monthlyBilling.automaticPixWhatsAppEnabled}
+                        disabled={!settings.monthlyBilling.automaticPixWhatsAppEnabled && !settings.monthlyBilling.automaticPixIssuanceEnabled}
+                        onCheckedChange={(checked) => setMonthlyBilling({ automaticPixWhatsAppEnabled: checked })} />
+                </div>
+                {!settings.monthlyBilling.automaticPixIssuanceEnabled && <p className="text-metadata-ui text-muted-foreground">Ative primeiro a emissão automática de Pix; os dois controles permanecem desligados por padrão.</p>}
+                <p className="text-metadata-ui text-muted-foreground">
+                    Na API oficial da Meta, mensagens fora da janela de 24 horas exigem um modelo previamente aprovado. Sem modelo, cobranças fora da janela ficam para envio manual. O Evolution usa a conexão já configurada.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-whatsapp-template" className={labelClass}>Nome do modelo aprovado pela Meta (opcional)</Label>
+                        <Input id="monthly-pix-whatsapp-template" autoComplete="off" maxLength={512}
+                            value={settings.monthlyBilling.pixWhatsAppTemplateName ?? ''}
+                            onChange={(event) => setMonthlyBilling({ pixWhatsAppTemplateName: event.target.value || null })}
+                            placeholder="Ex.: cobranca_pix_mensal" />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="monthly-pix-whatsapp-template-language" className={labelClass}>Idioma do modelo</Label>
+                        <Input id="monthly-pix-whatsapp-template-language" autoComplete="off" maxLength={10}
+                            value={settings.monthlyBilling.pixWhatsAppTemplateLanguage}
+                            onChange={(event) => setMonthlyBilling({ pixWhatsAppTemplateLanguage: event.target.value })}
+                            placeholder="pt_BR" />
+                    </div>
+                </div>
+                <p className="text-metadata-ui text-muted-foreground">
+                    O modelo deve ter cinco campos no corpo, nesta ordem: nome do paciente, quantidade de consultas, valor, vencimento e código Pix copia e cola.
+                </p>
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">

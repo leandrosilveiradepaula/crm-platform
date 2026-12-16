@@ -1,81 +1,52 @@
-# UX1 — Nova interface (etapas 1 a 3)
+# Tarefa atual
 
-Status: etapa 1 (menu, cor e tela Hoje) integrada na PR #8; etapa 2 (Conversas com ficha fixa e Jornada em três fases) na PR #9. Etapa 3 (tela Agenda) integrada na PR #10. Logo da organização no menu (envio em Configurações → Identidade) na branch `claude/project-thread-xswspz`, PR para revisão humana. Ver `docs/ux/NEW_INTERFACE.md`. Revisão final de temas e tamanhos na branch `claude/project-thread-xswspz`, PR para revisão humana.
+Resumo em 16/12/2026, conferido contra o GitHub nessa data. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-# P0 — Importação limpa e certificação da base independente
+## Entregue no `main`
 
-Status: PR #1 merged into main. Next block in progress: configurable business vocabulary per organization (see "P1" below and `docs/handoff/VOCABULARY.md`).
+- P0: importação limpa e certificação da base (PR #1).
+- UX1: nova interface, etapas 1 a 3 (PRs #8 a #10).
+- P1: vocabulário do negócio por organização (`docs/handoff/VOCABULARY.md`).
+- P2: cobrança Pix mensal, relatório e conciliação, envio manual e automático (desligado) por WhatsApp e recepção de comprovantes (PRs #62, #64, #65, #69, #70, #71).
+- P3: solicitação financeira e QR Pix bancário (PR #73). A migration `20270101000000` foi aplicada no Supabase real pelo proprietário.
 
-Previous status: gates green on `platform/initial-import` (PR #1), awaiting human review and merge. Items marked [x] are implemented and verified by the destination CI on the PR head. Screenshot review by a person is still open: the agent environment cannot download CI artifacts. Start from current private destination main. Read CLAUDE.md and AGENTS.md.
+## PRs abertas (escopo não verificado neste resumo)
 
-Goal: transfer and adapt the existing application as one cohesive initial block, preserving the original.
+- #72: apoio local à conciliação com extrato OFX (processado no navegador, BRL, sugestão por TxID/valor, confirmação manual). Pronta para revisão e merge humano.
+- #74: conciliação Pix por OFX e ciclo de cobrança. Não fazer merge como está (ver decisão abaixo).
+- #68: agenda no celular e alertas. #67: aviso de paciente que passou para online. #66: profissional fecha horários da agenda.
 
-## Deliverables and acceptance gates
+## Decisão sobre OFX (#72 x #74), 16/12/2026
 
-- [x] Verify destination is private, origin read-only, pinned SHA and tree match the handoff. Use an isolated source checkout; never add the origin as a push remote.
-- [x] Enumerate tracked files; classify include / adapt / exclude. Perform content-level credential and sensitive-data review, inspect binary assets and scripts; record sanitized path-based inventory. Use an explicit reviewed allowlist before committing anything. No copying origin Git history, dumps, secrets, linked metadata or private screenshots.
-- [x] Import legitimate application sources, tests, lockfile, and reviewed documentation. Keep new governance files; reconcile old workflow paths/branch filters and avoid old deployment hooks.
-- [x] Centralize identity/brand, environment variables and optional integrations; introduce placeholder-only configuration templates. Keep existing semantic Design System and functional behavior.
-- [x] Prepare independent database configuration and migration baseline in the new repository, resolve duplicate migration version only in destination, verify deterministic fresh bootstrap in disposable environment. Verify final RLS, RPC grants and tenant isolation; report failures, do not hide them.
-- [x] Rebuild the app and run existing automated tests, TypeScript and build. Preserve prior coverage (509 baseline tests, 458+33 prior real checks; explain any legitimate changes). Run real authenticated QA using four roles and two synthetic tenants, including commercial persistence, editor/public proposal/portal, orders, access boundaries, WCAG and responsive states. No calls to external services. No reliance on fabricated results or old screenshots as new evidence.
-- [ ] Provide exact candidate SHA, source provenance, sanitized inventory, fresh test receipts, screenshot review, remaining limitations and a single human-reviewed PR. Keep draft until gates pass. Human merge only.
-  - Done except the visual review of the CI screenshot artifact, which needs a person (see MEMORY.md).
+Fazer o merge da #72 e dividir a #74: fechá-la e reabrir em três PRs, sobre a #72.
 
-## Not authorized
+1. Persistência do OFX (`20270102`), mantendo os testes da #72 que a #74 descartou.
+2. Política de IA para clínicas (`20270103`), que depende de aceite do proprietário.
+3. Recibo e lembrete de Pix (`20270104`).
 
-No writes to CRM Infodive, no new hosted project or production deployment, no credential access/copy, no real customer data, no feature expansion or clinical workflows, no automatic merge. Do not enable external integrations or paid resources. Do not certify the platform from source QA alone.
+Corrigir antes de reabrir:
 
-If external access is genuinely blocked, preserve completed work and request the minimum necessary action with a direct link. Do not create alternative projects or repeat routine approval requests.
+- Bloqueante: o recibo por WhatsApp não verifica `automaticPixWhatsAppEnabled` (conferido no código).
+- Bloqueante: as três migrations não estão registradas em `test/platform-database-baseline.test.ts` (CI falha).
+- Apontado pela revisão, não conferido: extratos sobrepostos podem quitar duas cobranças com o mesmo crédito; o lembrete D+1 não é enviado; guardar o OFX por 5 anos pede decisão de LGPD.
+- Versões de migration repetidas: #66 (`20261230`) e #67 (`20261231`) colidem com o `main`; #68 (`20270102`) colide com a #74. Renumerar antes do merge.
 
-# P1 — Vocabulário do negócio configurável por organização
+## Regras de cobrança confirmadas pelo proprietário
 
-Status: implemented on `claude/project-thread-40sws4`, separate PR, human merge only.
+- Cobrar consultas realizadas e ainda em aberto; as anteriores ao marco de adoção da agenda CRM são cobradas manualmente.
+- Vencimento individual, dia 5 por padrão; em mês curto, vence no último dia.
+- Convênio: o Pix do paciente inclui o valor por sessão do serviço/plano somente se a coparticipação do plano estiver ligada (desligada por padrão). É o mesmo valor que a clínica recebe do convênio.
+- Uma cobrança Pix aberta por paciente; reenvio reutiliza o código.
 
-- [x] Inventory IT-reseller-specific visible vocabulary (hardware/software/licenses/distributor/manufacturer/part number/IBM/Lenovo/Ingram/Watson).
-- [x] Central vocabulary with neutral default preset and opt-in IT reseller preset; per-organization overrides stored in `app_settings` (`vocabulary`), audited admin save, sanitized input.
-- [x] Apply to catalog, deals, partners, companies, post-sales, handover, sales, commissions, leads, settings, web/PDF/DOCX/public proposals. Stored values and business rules unchanged.
-- [x] Unit/source tests (`test/platform-vocabulary.test.ts`), typecheck, full test suite, build, proposal render.
-- [ ] Human review of the PR and rendered screens in both presets.
+## Pendências
 
-Not in scope: clinical/segment specializations, new integrations, fixing inherited simulated stock check (recorded as pending).
+- Definir o marco de início da cobrança e cadastrar os dados Pix reais (ambos vazios; emissão e envio automáticos desligados).
+- Confirmar se a migration `20261231000000` (envio Pix por WhatsApp) está aplicada no Supabase real: não há registro.
+- Integração Bradesco; política e fluxo auditado de pagamento parcial, estorno e invalidação de Pix estático.
+- QA autenticado após a emissão Pix e revisão visual humana das telas (P1 a P3).
+- Clínica: integração de escrita com o Clínica Total e WhatsApp oficial (ver `docs/verticals/`).
+- Stock check simulado herdado.
 
-# P2 — Cobrança mensal Pix da clínica (emissão automática publicada; ativação pendente)
+## Não autorizado
 
-Autorizado pelo proprietário nesta conversa. Regras confirmadas: cobrar consultas realizadas ainda em aberto; consultas anteriores ao marco futuro de adoção da agenda CRM serão cobradas manualmente. O vencimento individual varia por paciente e é dia 5 por padrão. Pagamento por Pix é realizado pelo paciente; financeiro deve comparar com o banco antes de confirmar. Emissão mensal manual e automática opcional estão publicadas e permanecem desligadas até o administrador configurar o marco inicial e os dados Pix reais. O envio manual de Pix pelo WhatsApp e a recepção de comprovantes estão publicados. O envio recorrente automático está implementado na PR #71, mas a migration de produção ainda não foi aplicada; nenhuma mensagem real será enviada. Bradesco segue sem integração.
-
-Regra de valores dos convênios (12/12/2026): o Pix do paciente soma o valor particular dos atendimentos particulares e, para atendimentos por convênio, inclui o valor por sessão cadastrado para aquele serviço/plano somente quando a coparticipação do plano está ativada. Esse é o valor efetivamente recebido pela clínica do convênio e o mesmo valor cobrado do paciente via Pix quando a opção está ligada; não há um segundo valor separado de coparticipação. O total do plano é a soma dos valores das consultas realizadas e ainda não pagas. O botão começa desligado em todos os planos, inclusive os já cadastrados. A palavra “PICS” foi interpretada como “Pix” no contexto da mensagem; não foi encontrada uma categoria de serviço PICS no código.
-
-## Estado publicado
-
-- [x] Guardar o valor registrado para a consulta sem substituir histórico por uma tabela atualizada.
-- [x] Configurar preferência do dia de vencimento por paciente, com padrão 5.
-- [x] Disponibilizar uma data explícita para separar consultas cobradas manualmente das futuras consultas elegíveis, sem ativar a cobrança automática ao salvá-la.
-- [x] Implementar cálculo puro que encaminha dados ausentes ou ambíguos para revisão, sem gerar cobrança.
-- [x] Criar fila de revisão financeira de consultas realizadas da agenda CRM, valores conhecidos e estado de pagamento existente. O endpoint usa a organização autenticada, paginação estável e função SQL sem acesso direto do navegador. Administrador, gerente e Financeiro podem consultar; vendedor e terapeuta não.
-- [x] Autorizar somente Administrador e o novo perfil restrito Financeiro a confirmar pagamentos; gerente pode consultar, mas não confirmar. O perfil Financeiro vê apenas a revisão financeira, sem acesso à agenda completa, ficha de paciente, conversas ou configurações. Cada confirmação exige a conferência do extrato e grava o usuário e horário nos campos de pagamento existentes.
-- [x] Disponibilizar a confirmação de um agendamento pendente dentro da revisão financeira. A ausência de confirmação continua sem ser tratada como dívida; a ação só aparece quando o status existente é `pending`.
-- [x] A confirmação preexistente de pagamentos antecipados agora exige `billing:confirm`, em vez de `leads:edit`; os controles da interface também respeitam a permissão.
-- [x] Criar a prévia de saldos mensais por paciente, limitada à forma de pagamento `Mensal`, à agenda do CRM e às consultas realizadas depois da data de início. Dia individual de vencimento é exibido, com padrão 5. Sem data de início configurada, o relatório não calcula saldos.
-- [x] Permitir que Financeiro ou Administrador confirme um saldo mensal integral depois da conferência no banco. A operação compara novamente o paciente, a lista completa de consultas e o total; a atualização dos pagamentos é atômica e grava usuário e horário. Gerentes podem consultar, mas não confirmar.
-- [x] Levar dados ausentes, leitura acima do limite, presença indefinida e preço/serviço divergentes para revisão, sem mostrar total confirmável para esses casos.
-- [x] No PR #64, `validate`, build do preview Vercel e E2E local autenticado passaram. A auditoria E2E percorreu a matriz de 23 rotas; as capturas não foram comparadas manualmente com referências privadas.
-- [x] Validar as migrations em PostgreSQL descartável, com replay limpo de 114/114 arquivos, verificador de bootstrap aprovado (67 tabelas e 83 políticas) e permissões das RPCs conferidas: somente `service_role` executa; `anon` e `authenticated` não leem as tabelas financeiras.
-- [x] Aplicar as migrations `20261228000000` e `20261229000000` ao Supabase de produção e publicar a emissão automática desligada por padrão. Nenhuma cobrança Pix ou baixa de pagamento foi criada pela implantação.
-- [x] A implantação incluiu uma migration que mapeia os rótulos antigos de cancelamento `Valor`, `Horário não serve mais` e `Imprevisto ou saúde` para as categorias atuais. Nenhuma cobrança Pix ou baixa de pagamento foi criada durante a implantação.
-- [x] Preparar configuração da chave Pix, nome do favorecido e cidade; gerar payload Pix estático com valor/TxID e QR Code. Emissão registra valor, consultas incluídas, payload e vencimento.
-- [x] Impedir duplicação: uma cobrança Pix aberta por paciente; reenvio reutiliza o mesmo código. Confirmação financeira liquida somente as consultas daquela cobrança, preservando atendimentos feitos depois da emissão para uma cobrança posterior.
-- [x] Cadastrar um valor por serviço/plano: o que a clínica recebe do convênio por sessão. O botão por plano decide se esse mesmo valor também entra no Pix do paciente. Planos existentes recebem coparticipação desligada por padrão.
-- [x] Definir o comportamento manual em meses curtos: dia escolhido maior que o último dia do mês vence no último dia daquele mês.
-- [x] Implementar emissão automática diária opcional de Pix mensal, desligada por padrão, com vencimento individual (dia 5 como padrão), recuperação de execução atrasada durante o mês do vencimento, proteção de uma emissão por ciclo e validação transacional do saldo e dos dados Pix no banco. A emissão não envia WhatsApp nem confirma pagamento; uma cobrança aberta ou qualquer dado financeiro que exija revisão impede nova emissão.
-- [ ] Definir a data efetiva de início/corte e concluir a adoção da agenda CRM; o campo de configuração está vazio por padrão e os atendimentos antigos continuam manuais.
-- [x] Implantar as migrations e publicar a emissão automática como opção desligada; ativar continua sendo uma decisão do administrador depois de cadastrar o marco de início e os dados Pix reais. PR #64; produção no commit `87bf6dd`.
-- [x] Publicar o relatório **Conciliação Pix**: filtros por vencimento e situação, resumo do período, CSV e confirmação manual somente depois de conferir o crédito integral no banco. PR #65, produção `c0f7be4`; a tela não recebe extrato nem confirma pagamentos pelo Bradesco.
-- [x] Publicar o envio manual de Pix pelo WhatsApp. PR #69, produção no commit `a61b0d3`: Administrador/Financeiro confirmam número e autorização antes de enviar. O Cloud API só envia texto dentro da janela de 24 horas; fora dela (ou sem conexão), o CRM prepara um link `wa.me` para a pessoa revisar e enviar manualmente. Evolution usa a conexão da organização. O conteúdo é o código copia e cola; não confirma pagamento. Envio recorrente automático e modelo aprovado para cobrança Pix continuam pendentes.
-- [x] Receber comprovantes de Pix pelo WhatsApp e encaminhá-los à fila Financeira. PR #70, produção no commit `69105ac`; migration `20261230000000` aplicada. Captura imagem/PDF com legenda que identifique “comprovante” e cobrança mensal aberta; arquivo privado, visível a Financeiro/Administrador. A leitura por IA é iniciada manualmente após confirmação explícita de envio ao provedor e sugere valor/data/IDs sem dar baixa.
-- [ ] Enviar automaticamente novas cobranças mensais por WhatsApp. PR #71, branch `codex/monthly-pix-whatsapp-automation`: autorização por paciente vinculada ao telefone autorizado, opção desligada por padrão, uso de modelo Meta aprovado fora da janela de 24 horas, idempotência e revisão manual quando o envio não puder ser confirmado. `validate` e E2E local autenticado passaram; a migration `20261231000000` ainda não foi aplicada porque o pooler Supabase recusa conexões TCP do executor. Nenhuma mensagem real foi enviada.
-- [ ] Integrar com o Bradesco para verificar créditos automaticamente. A equipe ainda precisa conferir no extrato; não existe conexão bancária nem confirmação automática.
-- [ ] Apoiar a conferência manual por arquivo OFX em `codex/ofx-bank-statement-assist`. O processamento é local no navegador, valida moeda BRL e sugere candidatos por TxID/valor; mantém a confirmação manual existente, não registra dados bancários nem integra com o Bradesco. Aguardando revisão e CI.
-- [ ] Definir política e fluxo auditado para pagamentos parciais, estornos e invalidação de Pix estático; hoje só se confirma o valor integral e o Pix aberto não expira automaticamente.
-- [ ] Fazer QA autenticado na interface após a nova emissão Pix e revisar visualmente as telas com a equipe.
-
-Nenhuma cobrança, comprovante ou pagamento de paciente foi usado para validação. A migration `20261231000000` e o código que depende dela ainda não foram publicados; a emissão automática de Pix continua desligada por padrão. O marco para incluir consultas novas continua vazio. Conciliação Pix, envio manual de cobranças e recebimento/leitura assistida de comprovantes pelo WhatsApp estão publicados. O assistente OFX está em desenvolvimento e não substitui uma integração bancária. Integração Bradesco, pagamentos parciais e estornos seguem pendentes.
+Escrita no CRM Infodive, novo projeto hospedado ou custo, deploy de produção, merge automático, integrações ou mensagens reais, dados reais de clientes. Exceções vigentes: ver `CLAUDE.md`.
