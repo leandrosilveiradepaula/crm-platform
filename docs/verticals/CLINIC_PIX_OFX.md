@@ -61,6 +61,7 @@ Com preço fixo, dois pagamentos legítimos se parecem. Espere alerta quando:
 
 O CRM não tem como detectar, e a conferência humana continua necessária, quando:
 
+- o Pix caiu **antes** de a cobrança ser registrada no CRM e ela foi confirmada manualmente: esse crédito não pode ser vinculado a ela e, sem alerta, ainda pode quitar outra cobrança aberta do mesmo valor criada antes dele;
 - o recebimento foi registrado **sem cobrança Pix** (saldo ou consulta marcados como pagos): o crédito continua livre e sem alerta;
 - a pessoa dispensa um alerta ou vincula o crédito errado a uma cobrança já confirmada (o vínculo não pode ser desfeito);
 - o banco muda a data em mais de 3 dias e também o FITID (ou não o envia);
