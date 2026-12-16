@@ -1,6 +1,6 @@
 # Time de agentes do crm-platform
 
-Este documento define como Claude, Codex e Antigravity trabalham juntos neste repositório, coordenados pelo Orca. Ele complementa `CLAUDE.md` e `AGENTS.md` e não os substitui: em caso de conflito, valem esses dois arquivos.
+Este documento define como Claude, Codex e GitHub Copilot trabalham juntos neste repositório, coordenados pelo Orca. Ele complementa `CLAUDE.md` e `AGENTS.md` e não os substitui: em caso de conflito, valem esses dois arquivos.
 
 ## Papéis
 
@@ -8,7 +8,7 @@ Este documento define como Claude, Codex e Antigravity trabalham juntos neste re
 |---|---|---|---|
 | Coordenador | Claude (sessão principal do usuário) | Somente `docs/codex/CURRENT_TASK.md`, `MEMORY.md` e `docs/agents/` | Define o bloco, escreve as specs, despacha os workers pelo Orca, consolida evidências, abre a PR draft e relata o estado ao proprietário. |
 | Desenvolvedor/integrador | Codex **ou** Claude (alterna por bloco) | Sim, apenas na worktree/branch do bloco | Implementa o bloco inteiro, com testes, em commits coesos. É o único que edita código no bloco. |
-| Revisor | Antigravity (`gemini-4-hydrogen`) | Não | Revisão de código do diff do bloco, somente leitura. |
+| Revisor | GitHub Copilot (`copilot`) | Não | Revisão de código do diff do bloco, somente leitura. |
 | Verificador/QA | O agente que não for o desenvolvedor no bloco | Não (só executa gates) | Executa os gates no SHA candidato e relata resultados reproduzíveis. |
 
 ### Alternância do desenvolvedor
@@ -61,7 +61,7 @@ CI verde ou contagem de testes não basta como aceite: o relatório informa o qu
 
 | Nome no Orca | Agente | Quando | O que faz |
 |---|---|---|---|
-| `crm-platform: revisão diária de PRs` | Antigravity (`gemini-4-hydrogen`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
+| `crm-platform: revisão diária de PRs` | GitHub Copilot (`copilot`) | Dias úteis, 09:00 (America/Sao_Paulo) | Lista as PRs abertas e revisa, em modo leitura, as que tiveram commits novos desde a última revisão. Não comenta no GitHub, não edita e não faz push; o relatório fica no histórico da automação no Orca. |
 
 Gerenciar: `orca automations list`, `orca automations runs --id <id>`, `orca automations edit --id <id> --disabled`.
 
@@ -71,6 +71,6 @@ Peça ao Coordenador, por exemplo: “Inicie o bloco P4 — <objetivo> com o tim
 
 ```text
 orca orchestration worker-start --environment local --agent <codex|claude> --worktree new-child --name <bloco> --task-title "Dev: <bloco>" --spec-file <dev-spec>
-orca orchestration worker-start --environment local --agent antigravity --model gemini-4-hydrogen --worktree <worktree-do-dev> --task-title "Review: <bloco>" --spec-file <review-spec>
+orca orchestration worker-start --environment local --agent copilot --worktree <worktree-do-dev> --task-title "Review: <bloco>" --spec-file <review-spec>
 orca orchestration worker-start --environment local --agent <o outro> --worktree <worktree-do-dev> --task-title "QA: <bloco>" --spec-file <qa-spec>
 ```
