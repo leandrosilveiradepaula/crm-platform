@@ -75,6 +75,7 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
     const setup = (mode: 'approve' | 'auto', items: ReturnType<typeof item>[], blocked: string | null = null) => {
         vi.spyOn(AppointmentChangeService, 'upcoming').mockResolvedValue(items);
         vi.spyOn(SchedulingService, 'blockedReason').mockReturnValue(blocked);
+        vi.spyOn(AppointmentChangeService, 'registerRequest').mockResolvedValue(undefined);
         const task = vi.spyOn(ServiceFlowService, 'task').mockResolvedValue(undefined);
         const reschedule = vi.spyOn(SchedulingService, 'reschedule').mockResolvedValue({ ok: false, message: 'not expected' });
         const cancel = vi.spyOn(SchedulingService, 'cancel').mockResolvedValue({ ok: true });
@@ -87,6 +88,7 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
         expect(changes.tools.definitions.map((tool) => tool.name)).toEqual([APPOINTMENT_CHANGE_TOOLS.list, APPOINTMENT_CHANGE_TOOLS.request]);
         await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.request, { agendamento: 'a1', tipo: 'cancel', preferencia: 'viagem' });
         expect(task).toHaveBeenCalledTimes(1);
+        expect(AppointmentChangeService.registerRequest).toHaveBeenCalledWith('org-1', expect.objectContaining({ id: 'appt-A1', leadId: 'lead-1' }), 'cancel');
         expect(cancel).not.toHaveBeenCalled();
         expect(changes.handoffNote()).toContain('Pedido para cancelar a consulta de Ana Teste');
     });
@@ -98,12 +100,20 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
         expect(cancel).not.toHaveBeenCalled();
         await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true, motivo_categoria: 'Viagem', motivo: 'vou viajar a trabalho' });
         // The reason the person gave goes with it; their words only for administrators.
-        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', 'Viagem', { skipCharge: true, by: { type: 'agent' }, note: 'vou viajar a trabalho' });
+        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', 'Viagem', { leadId: 'lead-1', by: { type: 'agent' }, note: 'vou viajar a trabalho' });
         // Inside the free period: a request for the team, never a cancellation.
         await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A2', confirmado: true });
         expect(cancel).toHaveBeenCalledTimes(1);
         expect(task).toHaveBeenCalledTimes(1);
         expect(changes.handoffNote()).toContain('prazo de cancelamento');
+    });
+
+    it('does not claim a failed request was recorded', async () => {
+        const { changes, task } = setup('approve', [item(24)]);
+        vi.mocked(AppointmentChangeService.registerRequest).mockRejectedValueOnce(new Error('failed'));
+        expect((await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.request, { agendamento: 'A1', tipo: 'cancel' })).isError).toBe(true);
+        expect(task).not.toHaveBeenCalled();
+        expect(changes.handoffNote()).toBeNull();
     });
 
     it('reschedules only to a time of the same professional', async () => {

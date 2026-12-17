@@ -3,19 +3,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
+import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { Input } from '@/components/ui/input';
 import type { WaitlistEntry } from '@/config/waitlist';
-import { CANCEL_REASON_GROUPS, cancelReasonGroup } from '@/config/agenda-insights';
+import { CANCEL_REASON_GROUPS } from '@/config/agenda-insights';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import {
-    bookSlot, cancelAppointment, getScheduling, joinWaitlist, leaveWaitlist, rescheduleSlot, searchSlots,
+    bookSlot, cancelAppointment, getScheduling, joinWaitlist, leaveWaitlist, registerChangeNotice, rescheduleSlot, searchSlots,
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
-import { cancellationCharged, cancellationRuleText } from '@/config/payment';
+import { ChangeFields, changePreview, emptyChange } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
 import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
@@ -66,6 +67,8 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const [modality, setModality] = useState<AppointmentModality | ''>('');
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+    const [cancelForm, setCancelForm] = useState(emptyChange);
+    const [moveForm, setMoveForm] = useState(emptyChange);
     const [cancelReason, setCancelReason] = useState('');
     /** Appointment being moved to another time; null books a new one. */
     const [rescheduling, setRescheduling] = useState<string | null>(rescheduleId);
@@ -95,9 +98,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     }, [targetKey]);
 
     const professionals = useMemo(() => (data?.professionals || []).filter((item) => item.serviceIds.includes(serviceId)), [data, serviceId]);
-    const upcoming = useMemo(() => (data?.appointments || []).filter((item) => item.status === 'confirmed' && Date.parse(item.end) > loadedAt)
+    const upcoming = useMemo(() => (data?.appointments || []).filter((item) => item.status === 'confirmed'
+        && (Date.parse(item.end) > loadedAt || Boolean(item.cancelRequestedAt || item.rescheduleRequestedAt)))
         .sort((a, b) => a.start.localeCompare(b.start)), [data, loadedAt]);
-    const past = useMemo(() => (data?.appointments || []).filter((item) => !upcoming.includes(item)).slice(0, 5), [data, upcoming]);
+    const past = useMemo(() => (data?.appointments || []).filter((item) => !upcoming.includes(item))
+        .filter((item, index) => index < 5 || item.cancelCharged === true), [data, upcoming]);
     /** Triage chose several professionals: offer only their times when none was picked. */
     const triageProfessionals = useMemo(() => data?.suggestion?.professionalIds ?? [], [data]);
     const fitting = useMemo(() => (slots && !professionalId && triageProfessionals.length > 1
@@ -132,7 +137,12 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
 
     const movingItem = useMemo(() => (rescheduling ? upcoming.find((item) => item.id === rescheduling) ?? null : null), [rescheduling, upcoming]);
 
+    const movePreview = data && movingItem ? changePreview(data, movingItem, moveForm, true) : null;
+    const cancelling = upcoming.find((item) => item.id === confirmCancel);
+    const cancelPreview = data && cancelling && cancelReason ? changePreview(data, cancelling, cancelForm, false, cancelReason) : null;
+
     const startRescheduling = (item: AppointmentView) => {
+        setMoveForm(emptyChange);
         setRescheduling(item.id);
         const sameService = data?.services.find((service) => service.name === item.serviceName)?.id;
         if (sameService) setServiceId(sameService);
@@ -145,11 +155,12 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         const notifyContact = notify && canNotify;
         const weeklyChosen = weekly && !movingItem && Boolean(data?.weeklyAllowed);
         const result = movingItem
-            ? await rescheduleSlot(target, movingItem.id, { serviceId, slotRef: selected.ref, notifyContact })
+            ? await rescheduleSlot(target, movingItem.id, { decision: movePreview?.decision, serviceId, slotRef: selected.ref, notifyContact })
             : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
+            if (movingItem) { setMoveForm(emptyChange); await reload(); }
             await search();
             return;
         }
@@ -167,13 +178,24 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         onChanged({ leadMoved });
     };
 
+    const recordNotice = async (id: string, kind: 'cancel' | 'reschedule') => {
+        setBusy(true);
+        const result = await registerChangeNotice(target, id, kind);
+        if (result.success) {
+            await reload();
+            toast.success('Aviso registrado. O horário continua marcado até a confirmação da equipe.');
+        } else toast.error(result.error);
+        setBusy(false);
+    };
+
     const cancel = async (appointment: AppointmentView) => {
         setBusy(true);
-        const result = await cancelAppointment(target, appointment.id, cancelReason || null);
+        const result = await cancelAppointment(target, appointment.id, cancelReason || null, cancelPreview?.decision);
         setBusy(false);
         setConfirmCancel(null);
         setCancelReason('');
-        if (!result.success) { toast.error(result.error); return; }
+        setCancelForm(emptyChange);
+        if (!result.success) { toast.error(result.error); await reload(); return; }
         toast.success(result.data.charged ? 'Agendamento cancelado. Pela regra da clínica, esta consulta é cobrada.' : 'Agendamento cancelado.');
         announceWaitlist(result.data.waitlistFits);
         await reload();
@@ -218,10 +240,17 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                             {item.serviceName} · {item.professionalName}
                                             {item.status === 'cancelled' ? ` · Cancelado${item.cancelReason ? ` (${item.cancelReason})` : ''}` : Date.parse(item.end) <= loadedAt ? ' · Passou' : ''}
                                             {item.bookedBy === 'agent' ? ' · pelo assistente' : ''}
-                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' ? ` · Faltou${item.noShowReason ? ` (${item.noShowReason})` : ''}` : ''}
+                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' && item.status === 'confirmed' ? ` · Faltou${!item.isSimulated ? ' (cobrável)' : ''}${item.noShowReason ? ` (${item.noShowReason})` : ''}` : ''}
                                             {item.contactConfirmed ? ' · Contato confirmou' : item.reminder === 'sent' ? ' · Lembrete enviado' : item.reminder === 'failed' ? ' · Lembrete não enviado' : ''}
                                             {item.status === 'cancelled' && item.cancelCharged ? ' · Cobrado' : ''}
                                         </p>
+                                        {item.status === 'cancelled' && item.cancelCharged && !item.isSimulated && <AppointmentPriceEditor appointmentId={item.id} />}
+                                        {item.status === 'confirmed' && (item.cancelRequestedAt || item.rescheduleRequestedAt) && (
+                                            <p className="ds-type-label font-medium text-warning-readable">
+                                                {item.cancelRequestedAt && 'Aviso de cancelamento registrado. '}
+                                                {item.rescheduleRequestedAt && 'Aviso de remarcação registrado.'}
+                                            </p>
+                                        )}
                                         {item.status === 'confirmed' && item.payment && (
                                             <p className={`mt-1 ds-type-label font-medium ${item.payment === 'paid' ? 'text-success-readable' : 'text-warning-readable'}`}>
                                                 {item.payment === 'paid' ? 'Pago' : `Aguardando pagamento${item.paymentDueAt ? ` até ${formatSlotTime(item.paymentDueAt, data.timeZone)}` : ''}`}
@@ -230,17 +259,8 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                         {upcoming.includes(item) && (confirmCancel === item.id ? (
                                             <div className="mt-2 flex flex-wrap items-center gap-2">
                                                 <span className="ds-type-label text-foreground">Cancelar este horário?</span>
-                                                {data.cancellation.enabled && (
-                                                    <span role="note" className={`w-full ds-type-label ${cancellationCharged(data, item.start) && cancelReasonGroup(cancelReason) !== 'clinic' ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>
-                                                        {cancelReasonGroup(cancelReason) === 'clinic'
-                                                            ? 'Desmarcado pela clínica ou pelo profissional: não é cobrado do paciente.'
-                                                            : cancellationCharged(data, item.start)
-                                                            ? `Faltam menos de ${data.cancellation.freeHours} horas: pela regra da clínica, esta consulta é cobrada.`
-                                                            : cancellationRuleText(data)}
-                                                    </span>
-                                                )}
                                                 <label htmlFor={`cancel-reason-${item.id}`} className="sr-only">Motivo do cancelamento</label>
-                                                <ThemeSelect id={`cancel-reason-${item.id}`} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} className="h-8 w-full sm:w-auto" aria-describedby={`cancel-reason-hint-${item.id}`}>
+                                                <ThemeSelect id={`cancel-reason-${item.id}`} value={cancelReason} onChange={(event) => { setCancelReason(event.target.value); setCancelForm(emptyChange); }} className="h-10 w-full min-w-0" aria-describedby={`cancel-reason-hint-${item.id}`}>
                                                     <option value="">Por que vai cancelar?</option>
                                                     {CANCEL_REASON_GROUPS.map((group) => (
                                                         <optgroup key={group.key} label={group.label}>
@@ -249,7 +269,10 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                     ))}
                                                 </ThemeSelect>
                                                 <span id={`cancel-reason-hint-${item.id}`} className="sr-only">Escolha um motivo para cancelar. Se a pessoa não disse, escolha “Paciente não disse”.</span>
-                                                <Button type="button" size="sm" variant="destructive" disabled={busy || !cancelReason} title={cancelReason ? undefined : 'Escolha o motivo primeiro'} onClick={() => cancel(item)}>Cancelar horário</Button>
+                                                {!item.cancelRequestedAt && <Button type="button" size="sm" variant="outline" disabled={busy}
+                                                    onClick={() => recordNotice(item.id, 'cancel')}>Registrar aviso agora e cancelar depois</Button>}
+                                                {cancelPreview && <ChangeFields preview={cancelPreview} data={data} form={cancelForm} update={setCancelForm} />}
+                                                <Button type="button" size="sm" variant="destructive" disabled={busy || !cancelPreview?.valid} title={cancelReason ? undefined : 'Escolha o motivo primeiro'} onClick={() => cancel(item)}>{cancelPreview?.charge ? 'Cancelar com cobrança' : 'Cancelar horário'}</Button>
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirmCancel(null); setCancelReason(''); }}>Manter</Button>
                                             </div>
                                         ) : (
@@ -264,7 +287,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                         <BadgeCheck className="h-4 w-4" /> Marcar pago
                                                     </Button>
                                                 )}
-                                                <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmCancel(item.id)}>
+                                                <Button type="button" size="sm" variant="ghost" onClick={() => { setCancelReason(''); setCancelForm(emptyChange); setConfirmCancel(item.id); }}>
                                                     <CalendarX className="h-4 w-4" /> Cancelar
                                                 </Button>
                                             </div>
@@ -295,6 +318,9 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                     </button>
                                 </p>
                             )}
+                            {movingItem && !movingItem.rescheduleRequestedAt && <Button type="button" size="sm" variant="outline" disabled={busy}
+                                onClick={() => recordNotice(movingItem.id, 'reschedule')}>Registrar aviso agora e remarcar depois</Button>}
+                            {movePreview && <ChangeFields preview={movePreview} data={data} form={moveForm} update={setMoveForm} />}
                             <div className="grid gap-3">
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Serviço</span>
@@ -400,7 +426,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                 {!canNotify && <span className="block">Só dá para avisar até 24 horas depois da última mensagem do contato no WhatsApp.</span>}
                             </span>
                         </label>
-                        <Button type="button" className="w-full" onClick={book} disabled={busy}>
+                        <Button type="button" className="w-full" onClick={book} disabled={busy || movePreview?.valid === false}>
                             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarCheck className="h-4 w-4" />} {movingItem ? 'Confirmar remarcação' : 'Confirmar agendamento'}
                         </Button>
                     </footer>

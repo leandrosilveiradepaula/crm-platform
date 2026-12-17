@@ -845,6 +845,8 @@ export interface AppointmentView {
     paymentDueAt?: string | null;
     /** A cancellation made with less notice than the free period. */
     cancelCharged?: boolean | null;
+    cancelRequestedAt?: string | null;
+    rescheduleRequestedAt?: string | null;
     /** Why it was cancelled (one of the known reasons), when cancelled. */
     cancelReason?: string | null;
     /** Why the person missed, registered by the team. */

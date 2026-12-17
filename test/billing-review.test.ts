@@ -56,6 +56,16 @@ describe('financial review queue', () => {
         expect(result.next).toBeNull();
     });
 
+    it('filters credits and refunds server-side and rejects incomplete payment records', async () => {
+        fixture.rows = [row(1, { payment_status: 'paid', paid_resolution: 'credit', resolution_cents: 8000,
+            decided_at: '2026-12-17T12:00:00Z', decided_by: id(5), outcome: 'cancel' })];
+        const page = await getBillingReview(null, null, true);
+        expect(fixture.calls[0]).toMatchObject({ p_organization_id: 'org-a', p_resolutions: true });
+        expect(page.items[0].resolution).toMatchObject({ kind: 'credit', amountCents: 8000, decidedBy: id(5) });
+        fixture.rows[0].resolution_cents = null;
+        await expect(getBillingReview(null, null, true)).rejects.toThrow('INVALID_RESOLUTION');
+    });
+
     it('keeps an exact microsecond cursor and exposes a next page only when necessary', async () => {
         fixture.rows = Array.from({ length: 51 }, (_, index) => row(index + 1));
         const result = await getBillingReview();

@@ -1,3 +1,4 @@
+import { appointmentChargeable } from './payment';
 import { servicePriceFor, type HealthPlan, type SchedulingServiceItem } from './scheduling';
 
 /** The coverage must be explicitly identified; an unknown plan is not particular. */
@@ -62,6 +63,7 @@ export interface MonthlyBillingItem {
     source: 'crm' | 'simulated' | 'clinica_total';
     startsAtMs: number;
     status: 'confirmed' | 'cancelled';
+    cancelCharged?: boolean | null;
     attendance: 'attended' | 'no_show' | null;
     /** Confirmed financial state, not inferred from an absent payment record. */
     payment: 'open' | 'paid' | 'unknown';
@@ -136,9 +138,11 @@ export function prepareMonthlyBalance(input: {
         }
         if (entry.source === 'simulated') continue;
         if (entry.source !== 'crm') { issues.push({ appointmentId: id, reason: 'unsupported_source' }); continue; }
-        if (entry.status === 'cancelled' || entry.attendance === 'no_show') continue;
-        if (entry.attendance === null) { issues.push({ appointmentId: id, reason: 'attendance_unknown' }); continue; }
         if (entry.payment === 'paid') continue;
+        if (!appointmentChargeable(entry.status, entry.attendance, entry.cancelCharged)) {
+            if (entry.status === 'confirmed') issues.push({ appointmentId: id, reason: 'attendance_unknown' });
+            continue;
+        }
         if (entry.payment !== 'open') { issues.push({ appointmentId: id, reason: 'payment_unknown' }); continue; }
         if (!Number.isSafeInteger(entry.paidCents) || entry.paidCents === null || entry.paidCents < 0) {
             issues.push({ appointmentId: id, reason: 'payment_unknown' }); continue;

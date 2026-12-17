@@ -41,7 +41,7 @@ function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
                     <p className="mt-2 ds-type-label text-muted-foreground">Estas consultas ainda não estão no Pix aberto. Poderão ser cobradas depois da confirmação do Pix atual:</p>
                     <ul className="mt-2 divide-y divide-border rounded-[var(--radius-control)] border border-border px-3">
                         {notInCharge.map((item) => <li key={item.appointmentId} className="flex flex-wrap justify-between gap-2 py-2 ds-type-label">
-                            <span>{item.serviceName} · {item.coverageLabel} · {date.format(new Date(item.startsAt))}</span>
+                            <span>{item.serviceName} · {item.outcome && `${item.outcome} · `}{item.coverageLabel} · {date.format(new Date(item.startsAt))}</span>
                             <span className="font-medium text-foreground">{formatPrice(item.amountCents / 100)}</span>
                         </li>)}
                     </ul>
@@ -49,7 +49,7 @@ function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
             </> : <>
                 <ul className="mt-3 divide-y divide-border rounded-[var(--radius-control)] border border-border px-3">
                     {patient.items.map((item) => <li key={item.appointmentId} className="flex flex-wrap justify-between gap-2 py-2 ds-type-label">
-                        <span>{item.serviceName} · {item.coverageLabel} · {date.format(new Date(item.startsAt))}</span>
+                        <span>{item.serviceName} · {item.outcome && `${item.outcome} · `}{item.coverageLabel} · {date.format(new Date(item.startsAt))}</span>
                         <span className="font-medium text-foreground">{formatPrice(item.amountCents / 100)}</span>
                     </li>)}
                 </ul>
@@ -80,7 +80,7 @@ export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { 
     const globalIssues = new Map<string, number>();
     for (const issue of preview?.globalIssues ?? []) globalIssues.set(issue.reason, (globalIssues.get(issue.reason) ?? 0) + 1);
     return <div className="flex-1 space-y-4 pb-10">
-        <PageHeader title="Saldos mensais" description="Consultas realizadas e ainda não marcadas como pagas, a partir do início definido pela clínica.">
+        <PageHeader title="Saldos mensais" description="Consultas realizadas, faltas e cancelamentos cobráveis ainda sem baixa, a partir do início definido pela clínica.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>

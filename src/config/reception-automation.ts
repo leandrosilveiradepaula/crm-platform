@@ -15,6 +15,8 @@
  *   asks which appointment it is.
  */
 
+import { insideNoticePeriod } from './payment';
+
 export const APPOINTMENT_CHANGE_MODES = ['off', 'approve', 'auto'] as const;
 export type AppointmentChangeMode = typeof APPOINTMENT_CHANGE_MODES[number];
 
@@ -51,10 +53,7 @@ export interface UpcomingAppointment {
 }
 
 /** The change is inside the free-cancellation period: only the team decides. */
-export function insideNoticePeriod(startsAt: string, freeHours: number, now = Date.now()): boolean {
-    const start = Date.parse(startsAt);
-    return !Number.isFinite(start) || start - now < freeHours * 3_600_000;
-}
+export { insideNoticePeriod };
 
 export function appointmentsForAgent(items: readonly UpcomingAppointment[], format: (iso: string) => string, freeHours: number, now = Date.now()): string {
     if (!items.length) return 'Nenhum agendamento futuro encontrado para este telefone.';

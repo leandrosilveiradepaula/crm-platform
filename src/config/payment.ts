@@ -176,11 +176,34 @@ export function isPixRecipientReady(value: PaymentSettings['monthlyBilling']['pi
     return Boolean(value.key.trim() && value.name.trim() && value.city.trim());
 }
 
+export type ChargeDecision = {
+    charge: boolean | null;
+    resolution?: 'credit' | 'refund';
+    amountCents?: number;
+};
+
+/** Elapsed hours between instants, including across offset changes. Invalid dates block automation. */
+export function insideNoticePeriod(startsAt: string, freeHours: number, now = Date.now()): boolean {
+    const start = Date.parse(startsAt);
+    return !Number.isFinite(start) || !Number.isFinite(now) || start - now < freeHours * 3_600_000;
+}
+
+/** A null result means staff must choose whether to charge the old slot. */
+export function changeChargeDue(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string,
+    noticeAt: number, clinic: boolean, moving: boolean, choice: boolean | null = null): boolean | null {
+    if (clinic || !settings.cancellation.enabled || !insideNoticePeriod(startsAt, settings.cancellation.freeHours, noticeAt)) return false;
+    return moving ? choice : true;
+}
+
+/** Only the frozen decision counts for a cancellation, whatever today's policy. */
+export function appointmentChargeable(status: string, attendance: string | null, cancelCharged?: boolean | null): boolean {
+    return status === 'cancelled' ? cancelCharged === true
+        : status === 'confirmed' && (attendance === 'attended' || attendance === 'no_show');
+}
+
 /** A cancellation made now is charged: the rule is on and the notice is shorter than the free period. */
 export function cancellationCharged(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string, now = Date.now()): boolean {
-    if (!settings.cancellation.enabled) return false;
-    const start = Date.parse(startsAt);
-    return Number.isFinite(start) && start - now < settings.cancellation.freeHours * 3_600_000;
+    return Number.isFinite(Date.parse(startsAt)) && changeChargeDue(settings, startsAt, now, false, false) === true;
 }
 
 /** The cancellation rule in the clinic's words, for the team and for the assistant. */
@@ -207,8 +230,7 @@ export function paymentAgentNote(settings: PaymentSettings): string {
     if (settings.firstVisit.mode === 'advance') lines.push('- A primeira consulta é paga antecipadamente. Quando agendar, o sistema devolve as instruções de pagamento: envie-as com o prazo.');
     if (settings.firstVisit.mode === 'on_day') lines.push('- A primeira consulta é paga no dia.');
     if (settings.firstVisit.mode === 'free') lines.push('- A primeira consulta não é cobrada.');
-    const rule = cancellationRuleText(settings);
-    if (rule) lines.push(`- Regra de cancelamento: ${rule} Informe a regra sempre que a pessoa pedir para cancelar ou remarcar.`);
+    if (settings.cancellation.enabled) lines.push('- Regra de cancelamento e remarcação: nunca fale de cobrança ou isenção. Encaminhe dúvidas à recepção.');
     return lines.join('\n');
 }
 

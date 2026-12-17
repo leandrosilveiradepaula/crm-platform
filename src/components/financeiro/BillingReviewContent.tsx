@@ -5,26 +5,32 @@ import { formatPrice } from '@/config/scheduling';
 import type { BillingReviewPage } from '@/services/BillingReviewService';
 import { ConfirmAppointmentPaymentButton } from './ConfirmAppointmentPaymentButton';
 
-export function BillingReviewContent({ page }: { page: BillingReviewPage | null }) {
-    const next = page?.next ? `/financeiro/revisao?${new URLSearchParams({ antes: page.next.before, consulta: page.next.id })}` : null;
+export function BillingReviewContent({ page, resolutions = false }: { page: BillingReviewPage | null; resolutions?: boolean }) {
+    const next = page?.next ? `/financeiro/revisao?${new URLSearchParams({ antes: page.next.before, consulta: page.next.id, ...(resolutions ? { pendencias: '1' } : {}) })}` : null;
     const date = page ? new Intl.DateTimeFormat('pt-BR', { timeZone: page.timeZone, dateStyle: 'short', timeStyle: 'short' }) : null;
     return <div className="flex-1 space-y-4 pb-10">
-        <PageHeader title="Revisão financeira" description="Consultas realizadas na agenda do CRM e seus valores registrados.">
+        <PageHeader title="Revisão financeira" description={resolutions ? 'Créditos a aplicar e devoluções a fazer. Confira o histórico antes de movimentar valores.' : 'Presenças, faltas e horários cancelados com cobrança na agenda do CRM.'}>
+            <Button asChild variant="outline" size="sm"><Link href={resolutions ? '/financeiro/revisao' : '/financeiro/revisao?pendencias=1'}>{resolutions ? 'Consultas cobráveis' : 'Créditos e devoluções'}</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Saldos mensais</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
-            Compare os pagamentos com o extrato bancário antes de confirmar. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.
+            {resolutions ? 'Esta lista registra decisões. A aplicação de créditos e as devoluções são manuais e a lista não acompanha a execução.'
+                : 'Compare os pagamentos com o extrato bancário antes de confirmar. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.'}
         </p>
         {!page ? <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">Não foi possível carregar a revisão financeira ou seu perfil não tem acesso.</p>
-            : !page.items.length ? <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma consulta realizada encontrada nesta página.</p>
+            : !page.items.length ? <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">{resolutions ? 'Nenhum crédito ou devolução nesta página.' : 'Nenhuma consulta realizada, falta ou cancelamento cobrável nesta página.'}</p>
                 : <ul aria-label="Consultas para revisão financeira" className="space-y-3">
                     {page.items.map((item) => <li key={item.appointmentId} className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                             <p className="ds-type-body font-semibold text-foreground">{item.patientName}</p>
                             <time className="ds-type-label text-muted-foreground" dateTime={item.startsAt}>{date!.format(new Date(item.startsAt))}</time>
                         </div>
-                        <p className="mt-1 ds-type-label text-muted-foreground">{item.serviceName} · {item.professionalName}</p>
+                        <p className="mt-1 ds-type-label text-muted-foreground">{item.serviceName} · {item.professionalName}{item.outcome && ` · ${item.outcome}`}</p>
+                        {item.resolution ? <div className="mt-3 break-words ds-type-body text-foreground">
+                            <strong>{item.resolution.kind === 'credit' ? 'Crédito a aplicar' : 'Devolução a fazer'} · {formatPrice(item.resolution.amountCents / 100)}</strong>
+                            <p className="ds-type-label text-muted-foreground">Pagamento mantido. Decisão em {date!.format(new Date(item.resolution.decidedAt))} por {item.resolution.decidedBy || 'usuário indisponível'}.</p>
+                        </div> :
                         <dl className="mt-3 grid gap-2 ds-type-label sm:grid-cols-2">
                             <div><dt className="text-muted-foreground">Valor da consulta</dt><dd className="font-medium text-foreground">{item.priceMismatch ? 'Paciente ou serviço mudou; revisar valor' : item.price ? `${formatPrice(item.price.amountCents / 100)} · ${item.price.coverageLabel}` : 'Valor não registrado'}</dd></div>
                             <div>
@@ -36,7 +42,7 @@ export function BillingReviewContent({ page }: { page: BillingReviewPage | null 
                                     amount={item.priceMismatch ? 'Valor divergente; confira no extrato antes de confirmar' : item.price ? `${formatPrice(item.price.amountCents / 100)} · ${item.price.coverageLabel}` : 'Sem valor registrado; confirme com outra referência no banco'}
                                 />}
                             </div>
-                        </dl>
+                        </dl>}
                     </li>)}
                 </ul>}
         {next && <Button asChild variant="outline"><Link href={next}>Mais consultas</Link></Button>}

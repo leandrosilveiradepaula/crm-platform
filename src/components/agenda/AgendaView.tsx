@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { appointmentChargeable } from '@/config/payment';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -449,7 +450,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 <p className="mt-1 ds-type-label font-medium text-success-readable">Pago</p>
             )}
             {appointment.status === 'cancelled' && appointment.cancelCharged && (
-                <p className="mt-1 ds-type-label font-medium text-destructive">Cancelado em cima da hora: cobrado</p>
+                <p className="mt-1 ds-type-label font-medium text-destructive">Horário cancelado com cobrança</p>
             )}
             {markable && !appointment.attendance && (
                 <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Presença de ${person}`}>
@@ -457,7 +458,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         <Check className="h-3.5 w-3.5" /> Veio
                     </Button>
                     <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('no_show')}>
-                        <UserX className="h-3.5 w-3.5" /> Faltou
+                        <UserX className="h-3.5 w-3.5" /> Faltou{!appointment.isSimulated && ' (cobrável)'}
                     </Button>
                 </div>
             )}
@@ -466,7 +467,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     Desfazer marcação
                 </button>
             )}
-            {appointment.attendance === 'attended' && appointment.status === 'confirmed' && !external && !appointment.isSimulated && appointment.leadId && (
+            {appointmentChargeable(appointment.status, appointment.attendance, appointment.cancelCharged) && !external && !appointment.isSimulated && appointment.leadId && (
                 <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
@@ -477,7 +478,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
             {appointment.seriesId && !external && appointment.status === 'confirmed' && !past && (
                 confirmEnd ? (
                     <div className="mt-1 space-y-1 rounded-[var(--radius-control)] bg-muted/60 p-2 ds-type-label">
-                        <p className="text-foreground">Encerrar o horário fixo? As próximas datas serão canceladas e o horário fica livre toda semana.</p>
+                        <p className="text-foreground">Encerrar o horário fixo? As próximas datas sem pagamento serão canceladas. Cancele as pagas individualmente para registrar crédito ou devolução.</p>
                         <div className="flex gap-1">
                             <Button type="button" size="sm" variant="destructive" className="h-7 px-2" disabled={saving} onClick={() => void endSeries()}>Encerrar</Button>
                             <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => setConfirmEnd(false)}>Voltar</Button>

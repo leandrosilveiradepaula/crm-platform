@@ -73,6 +73,13 @@ export class AppointmentChangeService {
         }));
     }
 
+    static async registerRequest(organizationId: string, item: Pick<Item, 'id' | 'leadId'>, kind: AppointmentChangeKind) {
+        const { data, error } = await createAdminClient().rpc('request_appointment_change', {
+            p_org: organizationId, p_id: item.id, p_lead: item.leadId, p_kind: kind,
+        });
+        if (error || !data) throw new Error('CHANGE_REQUEST_FAILED');
+    }
+
     static agentTools(organizationId: string, conversation: { id: string; leadId: string | null; isSimulated: boolean },
         context: { mode: AppointmentChangeMode; scheduling: SchedulingSettings; payment: PaymentSettings | null }): AppointmentChangeTools | null {
         const { mode, scheduling } = context;
@@ -89,6 +96,7 @@ export class AppointmentChangeService {
         const find = async (ref: unknown) => typeof ref === 'string' ? (await load()).find((item) => item.ref === ref.trim().toUpperCase()) ?? null : null;
 
         const request = async (item: Item, kind: AppointmentChangeKind, preference: string, reason: 'approve' | 'notice' | 'failed') => {
+            await AppointmentChangeService.registerRequest(organizationId, item, kind);
             await ServiceFlowService.task(organizationId, item.leadId, changeRequestTaskTitle(kind, item, format)).catch(() => undefined);
             requests.push(changeRequestLine(kind, item, format, preference, reason));
             return { text: 'Pedido registrado e passado para a recepção. Diga à pessoa que a recepção vai confirmar em seguida. Não diga que já mudou.' };
@@ -147,36 +155,36 @@ export class AppointmentChangeService {
                         const late = insideNoticePeriod(item.start, freeHours);
                         if (name === T.request) {
                             const kind = (APPOINTMENT_CHANGE_KINDS as readonly unknown[]).includes(args.tipo) ? args.tipo as AppointmentChangeKind : 'reschedule';
-                            return request(item, kind, cleanPreference(args.preferencia), late ? 'notice' : 'approve');
+                            return await request(item, kind, cleanPreference(args.preferencia), late ? 'notice' : 'approve');
                         }
                         if (!canChange) return { text: 'Mudança direta desligada.', isError: true };
                         if (name === T.slots) {
-                            if (late) return request(item, 'reschedule', '', 'notice');
-                            if (!item.serviceId) return request(item, 'reschedule', '', 'failed');
+                            if (late) return await request(item, 'reschedule', '', 'notice');
+                            if (!item.serviceId) return await request(item, 'reschedule', '', 'failed');
                             const found = await SchedulingService.search(organizationId, { serviceId: item.serviceId, professionalId: item.professionalId, limit: SCHEDULING_LIMITS.agentSlots }, scheduling);
                             return found.ok ? { text: slotsForAgent(found.slots, scheduling.timeZone) } : { text: found.message, isError: true };
                         }
                         if (args.confirmado !== true) return { text: 'Pergunte à pessoa e espere o sim antes de mudar.', isError: true };
                         if (name === T.reschedule) {
-                            if (late) return request(item, 'reschedule', '', 'notice');
-                            if (!item.serviceId) return request(item, 'reschedule', '', 'failed');
+                            if (late) return await request(item, 'reschedule', '', 'notice');
+                            if (!item.serviceId) return await request(item, 'reschedule', '', 'failed');
                             const slotRef = typeof args.ref === 'string' ? args.ref.trim() : '';
                             // Same professional only: another one is a new booking for the team to decide.
                             if (item.professionalId && parseSlotRef(slotRef)?.professionalId !== item.professionalId) return { text: `Use um horário de ${T.slots} para este agendamento.`, isError: true };
-                            const result = await SchedulingService.reschedule(organizationId, item.id, { serviceId: item.serviceId, slotRef, actor: { type: 'agent' } });
+                            const result = await SchedulingService.reschedule(organizationId, item.id, { serviceId: item.serviceId, slotRef, leadId: item.leadId, actor: { type: 'agent' } });
                             items = null;
                             if (result.ok) await WaitlistOfferService.offerFreedTime(organizationId, scheduling, item, item.leadId).catch(() => 0);
                             return result.ok
                                 ? { text: `Remarcado: ${item.patientName}, ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.` }
-                                : { text: result.message, isError: true };
+                                : await request(item, 'reschedule', '', 'failed');
                         }
                         if (name === T.cancel) {
-                            if (late) return request(item, 'cancel', cancelRequestWish(args), 'notice');
+                            if (late) return await request(item, 'cancel', cancelRequestWish(args), 'notice');
                             const result = await SchedulingService.cancel(organizationId, item.id, patientCancelReason(args.motivo_categoria), {
-                                skipCharge: true, by: { type: 'agent' }, note: cleanPreference(args.motivo) || null,
+                                leadId: item.leadId, by: { type: 'agent' }, note: cleanPreference(args.motivo) || null,
                             });
                             items = null;
-                            if (!result.ok) return request(item, 'cancel', cancelRequestWish(args), 'failed');
+                            if (!result.ok) return await request(item, 'cancel', cancelRequestWish(args), 'failed');
                             await WaitlistOfferService.offerFreedTime(organizationId, scheduling, item, item.leadId).catch(() => 0);
                             return { text: `Cancelado: consulta de ${item.patientName}, ${format(item.start)}.` };
                         }

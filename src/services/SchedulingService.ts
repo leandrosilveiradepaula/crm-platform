@@ -3,6 +3,7 @@ import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
+import type { ChargeDecision } from '@/config/payment';
 import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
@@ -134,7 +135,8 @@ export class SchedulingService {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('app_settings').select('value')
             .eq('key', SCHEDULING_SETTINGS_KEY).eq('organization_id', organizationId).maybeSingle();
-        return sanitizeSchedulingSettings(error || !data ? null : data.value);
+        if (error) throw new Error('Não foi possível carregar a configuração da agenda.');
+        return sanitizeSchedulingSettings(!data ? null : data.value);
     }
 
     static async saveSettings(organizationId: string, input: unknown): Promise<SchedulingSettings> {
@@ -173,7 +175,8 @@ export class SchedulingService {
      * lead moves to the scheduled stage when the funnel has it and the lead
      * is still in an open stage.
      */
-    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null }): Promise<BookingResult> {
+    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null },
+        move?: { originalId: string; decision?: ChargeDecision }): Promise<BookingResult> {
         const parsed = parseSlotRef(input.slotRef);
         if (!parsed) return { ok: false, message: 'Horário inválido.' };
         const supabase = createAdminClient();
@@ -202,18 +205,28 @@ export class SchedulingService {
         try { ({ externalId } = await provider.book(organizationId, slot)); } catch {
             return { ok: false, message: 'A agenda não confirmou o horário. Nada foi marcado.' };
         }
-        const { data: row, error } = await supabase.from('appointments').insert([{
-            organization_id: organizationId, lead_id: input.leadId, conversation_id: input.conversationId || null,
+        const booking = {
+            lead_id: input.leadId, conversation_id: input.conversationId || null,
             provider: provider.id, external_id: externalId, service_id: slot.serviceId, service_name: slot.serviceName,
             professional_id: slot.professionalId, professional_name: slot.professionalName, starts_at: slot.start, ends_at: slot.end,
             booked_by_type: input.actor.type, booked_by: input.actor.type === 'user' ? input.actor.userId : null,
             modality: isAppointmentModality(input.modality) ? input.modality : null, unit: leadUnit,
-        }]).select(COLUMNS).single();
-        if (error || !row) {
-            if (!provider.simulated) await provider.cancel(organizationId, externalId).catch(() => undefined);
-            return { ok: false, message: error?.code === '23505' ? 'Este horário acabou de ser ocupado. Escolha outro.' : 'Não foi possível registrar o agendamento.' };
+        };
+        let row: AppointmentRow;
+        if (move) {
+            const result = await PaymentService.recordCancellation(organizationId, move.originalId, input.leadId,
+                input.actor, null, move.decision, null, booking);
+            if (!result.ok) return result;
+            row = result.replacement as AppointmentRow;
+        } else {
+            const { data, error } = await supabase.from('appointments').insert([{ ...booking, organization_id: organizationId }]).select(COLUMNS).single();
+            if (error || !data) {
+                if (!provider.simulated) await provider.cancel(organizationId, externalId).catch(() => undefined);
+                return { ok: false, message: error?.code === '23505' ? 'Este horário acabou de ser ocupado. Escolha outro.' : 'Não foi possível registrar o agendamento.' };
+            }
+            row = data as AppointmentRow;
         }
-        const appointment = view(row as AppointmentRow);
+        const appointment = view(row);
         const leadMoved = await SchedulingService.moveLead(organizationId, lead as { id: string; status: string }, input.actor);
         await WaitlistService.markBooked(organizationId, input.leadId).catch(() => undefined);
         // The booked service fills the lead's interest when nobody set one.
@@ -323,34 +336,30 @@ export class SchedulingService {
      * who cancelled and, from the assistant, what the person said (seen only
      * by administrators).
      */
-    static async cancel(organizationId: string, appointmentId: string, reason: string | null = null,
-        options: { skipCharge?: boolean; by?: CancelActor; note?: string | null } = {}): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
+    static async cancel(organizationId: string, appointmentId: string, reason: string,
+        options: { by: CancelActor; leadId: string | null; decision?: ChargeDecision; note?: string | null }): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
         const row = data as AppointmentRow | null;
         if (!row) return { ok: false, message: 'Agendamento não encontrado.' };
-        if (row.status === 'cancelled') return { ok: true };
+        if (row.status === 'cancelled' || row.lead_id !== options.leadId) return { ok: false, message: 'Este horário mudou. Atualize a agenda.' };
         const local = row.provider === 'simulated' ? simulatedProvider : row.provider === 'crm' ? crmProvider : null;
         if (!local) return { ok: false, message: 'Cancele este horário na agenda oficial.' };
         try { await local.cancel(organizationId, row.external_id); } catch {
             return { ok: false, message: 'A agenda não confirmou o cancelamento.' };
         }
-        const now = new Date().toISOString();
         const note = typeof options.note === 'string' ? options.note.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
-        const { error } = await supabase.from('appointments').update({
-            status: 'cancelled', cancelled_at: now, cancel_reason: cleanCancelReason(reason), updated_at: now,
-            cancelled_by_type: options.by?.type ?? null, cancelled_by: options.by?.type === 'user' ? options.by.userId : null, cancel_note: note || null,
-        })
-            .eq('id', appointmentId).eq('organization_id', organizationId);
-        if (error) return { ok: false, message: 'Não foi possível cancelar.' };
-        // The clinic's rule: a late cancellation is charged (not for a reschedule nor a release for missing payment).
-        const charged = options.skipCharge ? false : await PaymentService.recordCancellation(organizationId, appointmentId, row.starts_at).catch(() => false);
+        const result = await PaymentService.recordCancellation(organizationId, appointmentId, row.lead_id, options.by,
+            cleanCancelReason(reason), options.decision, note);
+        if (!result.ok) return result;
+        const { charged } = result;
         if (row.conversation_id) {
-            const settings = await SchedulingService.settings(organizationId);
+            const settings = await SchedulingService.settings(organizationId).catch(() => null);
+            if (!settings) return { ok: true, charged };
             await supabase.from('omnichannel_messages').insert([{
                 organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
-                content: appointmentLine('cancelled', view(row), settings.timeZone, row.provider === 'simulated') + (charged ? ' Cancelado com pouca antecedência: a consulta é cobrada pela regra da clínica.' : ''),
+                content: appointmentLine('cancelled', view(row), settings.timeZone, row.provider === 'simulated'),
             }]);
         }
         return { ok: true, charged };
@@ -371,10 +380,10 @@ export class SchedulingService {
         if (!row) return { ok: false, message: 'Agendamento não encontrado.' };
         if (!canMarkAttendance({ status: row.status, start: row.starts_at }, now)) return { ok: false, message: 'Só dá para marcar presença depois do início de um horário confirmado.' };
         const at = new Date(now).toISOString();
-        const { error } = await supabase.from('appointments').update({
+        const { data: saved, error } = await supabase.from('appointments').update({
             attendance, attendance_at: attendance ? at : null, attendance_by: attendance ? userId : null, updated_at: at,
-        }).eq('id', appointmentId).eq('organization_id', organizationId);
-        if (error) return { ok: false, message: 'Não foi possível registrar a presença.' };
+        }).eq('id', appointmentId).eq('organization_id', organizationId).eq('status', 'confirmed').select('id').maybeSingle();
+        if (error || !saved) return { ok: false, message: 'Não foi possível registrar a presença.' };
 
         let leadMoved = false;
         if (attendance === 'attended' && row.lead_id) {
@@ -527,23 +536,17 @@ export class SchedulingService {
      * booked first (so the person never ends up without a time), linked to
      * the old one, and the old one is cancelled.
      */
-    static async reschedule(organizationId: string, appointmentId: string, input: { serviceId: string; slotRef: string; actor: BookingActor }):
+    static async reschedule(organizationId: string, appointmentId: string, input: { serviceId: string; slotRef: string; actor: BookingActor; leadId: string; decision?: ChargeDecision }):
         Promise<BookingResult> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
         const old = data as AppointmentRow | null;
-        if (!old || !old.lead_id) return { ok: false, message: 'Agendamento não encontrado.' };
+        if (!old || !old.lead_id || old.lead_id !== input.leadId) return { ok: false, message: 'Agendamento não encontrado.' };
         if (old.status !== 'confirmed') return { ok: false, message: 'Este horário já foi cancelado.' };
-        const booked = await SchedulingService.book(organizationId, {
+        return SchedulingService.book(organizationId, {
             serviceId: input.serviceId, slotRef: input.slotRef, leadId: old.lead_id, conversationId: old.conversation_id, actor: input.actor,
-        });
-        if (!booked.ok) return booked;
-        await supabase.from('appointments').update({ rescheduled_from: old.id })
-            .eq('id', booked.appointment.id).eq('organization_id', organizationId);
-        const cancelled = await SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true });
-        if (!cancelled.ok) return { ok: false, message: `O novo horário foi marcado, mas o anterior não foi cancelado: ${cancelled.message}` };
-        return booked;
+        }, { originalId: old.id, decision: input.decision });
     }
 
     /**
@@ -774,9 +777,11 @@ export class SchedulingService {
             .eq('id', seriesId).eq('organization_id', organizationId);
         if (error) return { ok: false, message: 'Não foi possível encerrar o horário fixo.' };
         const at = new Date(now).toISOString();
-        const { data: cancelled } = await supabase.from('appointments')
-            .update({ status: 'cancelled', cancelled_at: at, updated_at: at, cancel_reason: CANCEL_REASON_FIXED_END, cancelled_by_type: 'system' })
-            .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', at).select('id');
+        const { data: cancelled, error: cancelError } = await supabase.from('appointments')
+            .update({ status: 'cancelled', cancelled_at: at, updated_at: at, cancel_reason: CANCEL_REASON_FIXED_END, cancelled_by_type: 'system', cancel_charged: false })
+            .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', at)
+            .or('payment_status.is.null,payment_status.neq.paid').select('id');
+        if (cancelError) return { ok: false, message: 'Confira as próximas consultas da série. Não foi possível cancelá-las.' };
         return { ok: true, cancelled: cancelled?.length ?? 0 };
     }
 
@@ -911,7 +916,7 @@ export class SchedulingService {
         let released = 0;
         for (const row of await PaymentService.overdue(now)) {
             const organizationId = row.organization_id;
-            const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { skipCharge: true, by: { type: 'system' } }).catch(() => null);
+            const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { by: { type: 'system' }, leadId: row.lead_id }).catch(() => null);
             if (!result?.ok) continue;
             released++;
             if (!row.lead_id) continue;

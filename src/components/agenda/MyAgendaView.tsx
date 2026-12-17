@@ -175,7 +175,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                                     <button type="button" disabled={working} onClick={() => attendance(item, 'attended')}
                                                         className="ds-situation-solid-attended min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Veio</button>
                                                     <button type="button" disabled={working} onClick={() => attendance(item, 'no_show')}
-                                                        className="ds-situation-solid-no_show min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Faltou</button>
+                                                        className="ds-situation-solid-no_show min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Faltou{!item.isSimulated && ' (cobrável)'}</button>
                                                 </>
                                             ) : null}
                                             <div role="group" aria-label="Online ou presencial" className="flex flex-1 basis-56 gap-1 rounded-[var(--radius-control)] bg-background/60 p-1">
