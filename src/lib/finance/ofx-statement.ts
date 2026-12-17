@@ -4,18 +4,25 @@ export type OfxCredit = {
     postedOn: string;
     transactionType: string;
     references: string;
+    /** Set when the bank sent no usable FITID; `id` is then positional. */
+    missingFitId?: true;
 };
 
 export type OfxStatement = {
     credits: OfxCredit[];
     ignoredTransactions: number;
     invalidTransactions: number;
+    /** Credits whose FITID was repeated in the file with other data. */
+    reusedFitIdCredits: number;
+    statementStartOn: string | null;
+    statementEndOn: string | null;
 };
 
 export type OfxStatementError =
     | 'invalid_format'
     | 'currency_unknown'
     | 'unsupported_currency'
+    | 'multiple_statements'
     | 'too_many_transactions'
     | 'no_transactions';
 
@@ -59,6 +66,7 @@ function xmlText(value: string): string {
 
 export function parseOfxStatement(contents: string): OfxStatement {
     if (!/<OFX(?:\s|>)/i.test(contents)) throw new Error('invalid_format' satisfies OfxStatementError);
+    if ([...contents.matchAll(/<(?:CC)?STMTRS\b/gi)].length > 1) throw new Error('multiple_statements' satisfies OfxStatementError);
     const currencyCodes = [...contents.matchAll(/<CURDEF\b[^>]*>([\s\S]*?)(?:<\/CURDEF\s*>|(?=<[A-Z][A-Z0-9_]*(?:\s|>)|$))/gi)]
         .map((entry) => (entry[1] ?? '').trim().toUpperCase())
         .filter(Boolean);
@@ -70,8 +78,7 @@ export function parseOfxStatement(contents: string): OfxStatement {
     if (!blocks.length) throw new Error('no_transactions' satisfies OfxStatementError);
     if (blocks.length > MAX_TRANSACTIONS) throw new Error('too_many_transactions' satisfies OfxStatementError);
 
-    const credits: OfxCredit[] = [];
-    const seenIds = new Set<string>();
+    const readable: Array<Omit<OfxCredit, 'id' | 'missingFitId'> & { fitId: string; index: number }> = [];
     let ignoredTransactions = 0;
     let invalidTransactions = 0;
 
@@ -95,21 +102,51 @@ export function parseOfxStatement(contents: string): OfxStatement {
         }
 
         const fitId = xmlText(field(block, 'FITID'));
-        const id = fitId || 'ofx-' + date + '-' + cents + '-' + index;
-        if (seenIds.has(id)) {
-            ignoredTransactions += 1;
-            return;
-        }
-        seenIds.add(id);
-
         const references = ['NAME', 'MEMO', 'REFNUM', 'CHECKNUM', 'FITID']
             .map((name) => xmlText(field(block, name)))
             .filter(Boolean)
             .join(' ')
             .replace(/\s+/g, ' ')
             .slice(0, 500);
-        credits.push({ id, amountCents: cents, postedOn: date, transactionType, references });
+        readable.push({ fitId, index, amountCents: cents, postedOn: date, transactionType, references });
     });
 
-    return { credits, ignoredTransactions, invalidTransactions };
+    // Some banks repeat one FITID for different entries. Such a FITID does not
+    // identify anything: its entries are read as if the bank had sent none.
+    const signature = (item: (typeof readable)[number]) =>
+        JSON.stringify([item.postedOn, item.amountCents, item.references]);
+    const signatures = new Map<string, Set<string>>();
+    for (const item of readable) {
+        if (!item.fitId) continue;
+        signatures.set(item.fitId, (signatures.get(item.fitId) ?? new Set<string>()).add(signature(item)));
+    }
+
+    const credits: OfxCredit[] = [];
+    const seen = new Set<string>();
+    let reusedFitIdCredits = 0;
+    for (const { fitId, index, ...item } of readable) {
+        const reused = (signatures.get(fitId)?.size ?? 0) > 1;
+        const positional = !fitId || reused;
+        // An exact repetition of the same entry is still read only once.
+        const key = !fitId ? 'position:' + index
+            : reused ? fitId + signature({ fitId, index, ...item }) : fitId;
+        if (seen.has(key)) {
+            ignoredTransactions += 1;
+            continue;
+        }
+        seen.add(key);
+        if (reused) reusedFitIdCredits += 1;
+        const id = positional ? 'ofx-' + item.postedOn + '-' + item.amountCents + '-' + index : fitId;
+        credits.push({ id, ...item, ...(positional ? { missingFitId: true as const } : {}) });
+    }
+
+    const startOn = postedDate(field(contents, 'DTSTART'));
+    const endOn = postedDate(field(contents, 'DTEND'));
+    // An inverted period is bank noise: keep the credits, drop the period.
+    const validPeriod = !startOn || !endOn || startOn <= endOn;
+    return {
+        credits, ignoredTransactions, invalidTransactions, reusedFitIdCredits,
+        statementStartOn: validPeriod ? startOn : null,
+        statementEndOn: validPeriod ? endOn : null,
+    };
 }
