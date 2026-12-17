@@ -13,6 +13,7 @@ import type { PixOfxReviewReason } from '@/services/PixBankStatementService';
 const ACKNOWLEDGEMENTS: Record<PixOfxReviewReason, string> = {
     possible_shifted_duplicate: 'Conferi no banco: são dois recebimentos diferentes, não o mesmo lançamento com outra data.',
     possible_manual_payment: 'Conferi no banco: este crédito não é o de uma cobrança já confirmada manualmente.',
+    same_fitid: 'Conferi no banco: este crédito tem o mesmo identificador de outro já conciliado, mas é um recebimento diferente.',
 };
 
 export function ConfirmPixReconciliationButton({

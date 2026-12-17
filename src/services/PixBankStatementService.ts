@@ -23,7 +23,7 @@ const DATABASE_ERRORS = ['PIX_OFX_ACCOUNT_NOT_AVAILABLE', 'PIX_OFX_ACTOR_NOT_AVA
 export type PixOfxBlockReason = 'matched' | 'account_inactive' | 'same_fitid' | 'other_account' | 'day_amount_limit';
 
 /** Warnings a person may dismiss after checking the bank. */
-export const PIX_OFX_REVIEW_REASONS = ['possible_shifted_duplicate', 'possible_manual_payment'] as const;
+export const PIX_OFX_REVIEW_REASONS = ['possible_shifted_duplicate', 'possible_manual_payment', 'same_fitid'] as const;
 export type PixOfxReviewReason = (typeof PIX_OFX_REVIEW_REASONS)[number];
 
 export type PixBankAccountItem = { id: string; institution: string; accountLabel: string; active: boolean };
@@ -76,7 +76,7 @@ export type PixOfxImportResult = {
 };
 
 export type PixOfxConfirmFailure =
-    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'amount_mismatch' | 'charge_not_open'
+    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'after_payment' | 'amount_mismatch' | 'charge_not_open'
     | 'charge_not_paid' | 'charge_already_linked' | 'not_found' | 'unavailable';
 
 export type PixOfxMatchResult = { ok: true } | { ok: false; reason: PixOfxConfirmFailure };
@@ -84,6 +84,7 @@ export type PixOfxMatchResult = { ok: true } | { ok: false; reason: PixOfxConfir
 const CONFIRM_ERRORS: Array<[string, PixOfxConfirmFailure]> = [
     ['PIX_OFX_REVIEW_REQUIRED', 'review_required'],
     ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'before_charge'],
+    ['PIX_OFX_CREDIT_AFTER_PAYMENT', 'after_payment'],
     ['PIX_OFX_AMOUNT_MISMATCH', 'amount_mismatch'],
     ['MONTHLY_BILLING_PIX_NOT_OPEN', 'charge_not_open'],
     ['PIX_OFX_CHARGE_NOT_PAID', 'charge_not_paid'],

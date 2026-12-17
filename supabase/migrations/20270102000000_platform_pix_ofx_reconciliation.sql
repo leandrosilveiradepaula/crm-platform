@@ -192,6 +192,32 @@ CREATE TRIGGER pix_bank_statement_credit_match_guard
     FOR EACH ROW EXECUTE FUNCTION public.guard_pix_bank_statement_credit_match();
 REVOKE ALL ON FUNCTION public.guard_pix_bank_statement_credit_match() FROM PUBLIC, anon, authenticated, service_role;
 
+-- Calendar days of the rules below follow the organization's configured time
+-- zone (app_settings 'scheduling'), America/Sao_Paulo when absent or invalid.
+CREATE FUNCTION public.pix_ofx_time_zone(p_organization_id uuid) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+    configured text;
+BEGIN
+    SELECT s.value ->> 'timeZone' INTO configured FROM public.app_settings s
+    WHERE s.organization_id = p_organization_id AND s.key = 'scheduling';
+    IF configured IS NOT NULL THEN
+        BEGIN
+            PERFORM now() AT TIME ZONE configured;
+            RETURN configured;
+        EXCEPTION WHEN invalid_parameter_value THEN NULL;
+        END;
+    END IF;
+    RETURN 'America/Sao_Paulo';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.pix_ofx_time_zone(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pix_ofx_time_zone(uuid) TO service_role;
+
+-- Looks up paid charges by amount for the manual-payment warning.
+CREATE INDEX monthly_billing_charges_paid_amount
+    ON public.monthly_billing_charges (organization_id, amount_cents, paid_at) WHERE status = 'paid';
+
 -- Why a credit cannot be linked to a charge; NULL means it can. Used both by the
 -- listing shown to finance and by the confirmation itself.
 CREATE FUNCTION public.pix_ofx_credit_block_reason(p_organization_id uuid, p_credit_id uuid)
@@ -257,8 +283,8 @@ RETURNS text[] LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
         CASE WHEN EXISTS (
             SELECT 1 FROM public.monthly_billing_charges m
             WHERE m.organization_id = c.organization_id AND m.status = 'paid' AND m.amount_cents = c.amount_cents
-                AND c.posted_on >= (m.created_at AT TIME ZONE 'America/Sao_Paulo')::date - 7
-                AND c.posted_on <= (m.paid_at AT TIME ZONE 'America/Sao_Paulo')::date + 3
+                AND c.posted_on >= (m.created_at AT TIME ZONE zone.name)::date - 7
+                AND c.posted_on <= (m.paid_at AT TIME ZONE zone.name)::date + 3
                 AND NOT EXISTS (
                     SELECT 1 FROM public.pix_bank_statement_credits l
                     WHERE l.organization_id = m.organization_id AND l.matched_charge_id = m.id
@@ -266,6 +292,7 @@ RETURNS text[] LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
         ) THEN 'possible_manual_payment' END
     ], NULL)
     FROM public.pix_bank_statement_credits c
+    CROSS JOIN LATERAL (SELECT public.pix_ofx_time_zone(c.organization_id) AS name) zone
     WHERE c.id = p_credit_id AND c.organization_id = p_organization_id AND c.matched_charge_id IS NULL
 $$;
 REVOKE ALL ON FUNCTION public.pix_ofx_credit_review_reasons(uuid, uuid) FROM PUBLIC, anon, authenticated;
@@ -424,6 +451,7 @@ DECLARE
     charge public.monthly_billing_charges%ROWTYPE;
     block_reason text;
     review_reasons text[];
+    time_zone text;
 BEGIN
     IF p_organization_id IS NULL OR p_charge_id IS NULL OR p_credit_id IS NULL OR p_confirmed_by IS NULL THEN
         RAISE EXCEPTION 'INVALID_PIX_OFX_CONFIRMATION';
@@ -453,7 +481,8 @@ BEGIN
     FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_NOT_OPEN'; END IF;
     IF credit.amount_cents <> charge.amount_cents THEN RAISE EXCEPTION 'PIX_OFX_AMOUNT_MISMATCH'; END IF;
-    IF credit.posted_on < (charge.created_at AT TIME ZONE 'America/Sao_Paulo')::date THEN
+    time_zone := public.pix_ofx_time_zone(p_organization_id);
+    IF credit.posted_on < (charge.created_at AT TIME ZONE time_zone)::date THEN
         RAISE EXCEPTION 'PIX_OFX_CREDIT_BEFORE_CHARGE';
     END IF;
 
@@ -483,6 +512,7 @@ DECLARE
     charge public.monthly_billing_charges%ROWTYPE;
     block_reason text;
     review_reasons text[];
+    time_zone text;
 BEGIN
     IF p_organization_id IS NULL OR p_charge_id IS NULL OR p_credit_id IS NULL OR p_linked_by IS NULL THEN
         RAISE EXCEPTION 'INVALID_PIX_OFX_CONFIRMATION';
@@ -499,12 +529,18 @@ BEGIN
     FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'PIX_OFX_CREDIT_NOT_FOUND'; END IF;
     block_reason := public.pix_ofx_credit_block_reason(p_organization_id, p_credit_id);
-    IF block_reason IS NOT NULL THEN
+    -- A reused FITID is either the same bank entry on another date or a recycled
+    -- identifier. Linking settles nothing, so a person decides; settling stays blocked.
+    IF block_reason = 'same_fitid' THEN
+        review_reasons := ARRAY['same_fitid'];
+    ELSIF block_reason IS NOT NULL THEN
         RAISE EXCEPTION 'PIX_OFX_CREDIT_BLOCKED:%', block_reason;
+    ELSE
+        review_reasons := '{}';
     END IF;
     -- Linking to a hand-confirmed charge is what that warning asks for.
-    review_reasons := array_remove(
-        public.pix_ofx_credit_review_reasons(p_organization_id, p_credit_id), 'possible_manual_payment');
+    review_reasons := review_reasons || COALESCE(array_remove(
+        public.pix_ofx_credit_review_reasons(p_organization_id, p_credit_id), 'possible_manual_payment'), '{}');
     IF NOT review_reasons <@ COALESCE(p_acknowledged_reasons, '{}') THEN
         RAISE EXCEPTION 'PIX_OFX_REVIEW_REQUIRED';
     END IF;
@@ -520,8 +556,13 @@ BEGIN
     IF credit.amount_cents <> charge.amount_cents THEN RAISE EXCEPTION 'PIX_OFX_AMOUNT_MISMATCH'; END IF;
     -- Nothing is settled here, so money received shortly before the charge was
     -- registered may be linked to it.
-    IF credit.posted_on < (charge.created_at AT TIME ZONE 'America/Sao_Paulo')::date - 7 THEN
+    time_zone := public.pix_ofx_time_zone(p_organization_id);
+    IF credit.posted_on < (charge.created_at AT TIME ZONE time_zone)::date - 7 THEN
         RAISE EXCEPTION 'PIX_OFX_CREDIT_BEFORE_CHARGE';
+    END IF;
+    -- Same window as the warning: up to 3 days after the manual confirmation.
+    IF charge.paid_at IS NULL OR credit.posted_on > (charge.paid_at AT TIME ZONE time_zone)::date + 3 THEN
+        RAISE EXCEPTION 'PIX_OFX_CREDIT_AFTER_PAYMENT';
     END IF;
 
     UPDATE public.pix_bank_statement_credits c
@@ -535,3 +576,69 @@ $$;
 REVOKE ALL ON FUNCTION public.link_pix_ofx_credit_to_paid_charge(uuid, uuid, uuid, uuid, text[])
     FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.link_pix_ofx_credit_to_paid_charge(uuid, uuid, uuid, uuid, text[]) TO service_role;
+
+-- Manual confirmation, unchanged except that it takes the organization lock above.
+CREATE OR REPLACE FUNCTION public.confirm_monthly_billing_pix_charge(
+    p_organization_id uuid, p_charge_id uuid, p_confirmed_by uuid
+) RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+    charge public.monthly_billing_charges%ROWTYPE;
+    confirmed_at timestamptz := clock_timestamp();
+    item_count integer;
+    item_total numeric;
+    item_ids uuid[];
+    updated_count integer;
+BEGIN
+    IF p_organization_id IS NULL OR p_charge_id IS NULL OR p_confirmed_by IS NULL THEN
+        RAISE EXCEPTION 'INVALID_MONTHLY_PIX_CONFIRMATION';
+    END IF;
+    -- Same lock as the OFX import, confirmation and link of this organization, so a
+    -- hand confirmation is always seen by the warnings of a concurrent OFX one.
+    PERFORM pg_advisory_xact_lock(hashtextextended('pix_ofx:' || p_organization_id::text, 0));
+    SELECT * INTO charge FROM public.monthly_billing_charges c
+    WHERE c.id = p_charge_id AND c.organization_id = p_organization_id AND c.status = 'open'
+    FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_NOT_OPEN'; END IF;
+    PERFORM l.id FROM public.leads l WHERE l.id = charge.patient_id AND l.organization_id = p_organization_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'MONTHLY_BILLING_PATIENT_CHANGED'; END IF;
+    PERFORM a.id FROM public.appointments a
+    JOIN public.monthly_billing_charge_items i ON i.appointment_id = a.id
+        AND i.organization_id = a.organization_id AND i.charge_id = charge.id
+    ORDER BY a.id FOR UPDATE OF a;
+    SELECT count(*), COALESCE(sum(i.amount_cents), 0), array_agg(i.appointment_id ORDER BY i.appointment_id)
+    INTO item_count, item_total, item_ids FROM public.monthly_billing_charge_items i
+    WHERE i.charge_id = charge.id AND i.organization_id = p_organization_id;
+    IF item_count <> cardinality(charge.appointment_ids) OR item_ids IS DISTINCT FROM charge.appointment_ids
+        OR item_total <> charge.amount_cents THEN
+        RAISE EXCEPTION 'MONTHLY_BILLING_PIX_ITEMS_CHANGED';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.monthly_billing_charge_items i
+        LEFT JOIN public.appointments a ON a.id = i.appointment_id AND a.organization_id = i.organization_id
+        WHERE i.charge_id = charge.id AND i.organization_id = p_organization_id
+            AND (a.id IS NULL OR a.lead_id IS DISTINCT FROM charge.patient_id OR a.provider <> 'crm'
+                OR a.status <> 'confirmed' OR a.attendance IS DISTINCT FROM 'attended'
+                OR a.starts_at IS DISTINCT FROM i.starts_at OR a.payment_status = 'paid')
+    ) THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_APPOINTMENT_CHANGED'; END IF;
+    UPDATE public.appointments a
+    SET payment_status = 'paid', paid_at = confirmed_at, paid_by = p_confirmed_by,
+        payment_due_at = NULL, updated_at = confirmed_at
+    FROM public.monthly_billing_charge_items i
+    WHERE i.charge_id = charge.id AND i.organization_id = p_organization_id
+        AND a.id = i.appointment_id AND a.organization_id = i.organization_id
+        AND a.payment_status IS DISTINCT FROM 'paid';
+    GET DIAGNOSTICS updated_count = ROW_COUNT;
+    IF updated_count <> item_count THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_APPOINTMENT_CHANGED'; END IF;
+    UPDATE public.monthly_billing_charges SET status = 'paid', paid_by = p_confirmed_by, paid_at = confirmed_at
+    WHERE id = charge.id AND organization_id = p_organization_id AND status = 'open';
+    IF NOT FOUND THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_NOT_OPEN'; END IF;
+    IF charge.source_request_id IS NOT NULL THEN
+        UPDATE public.monthly_billing_pix_requests SET status = 'paid', updated_at = confirmed_at
+        WHERE id = charge.source_request_id AND organization_id = p_organization_id AND status IN ('ready', 'sent', 'manual_pending', 'needs_review');
+        IF NOT FOUND THEN RAISE EXCEPTION 'MONTHLY_BANK_PIX_REQUEST_LINK_CHANGED'; END IF;
+    END IF;
+    RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.confirm_monthly_billing_pix_charge(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.confirm_monthly_billing_pix_charge(uuid, uuid, uuid) TO service_role;

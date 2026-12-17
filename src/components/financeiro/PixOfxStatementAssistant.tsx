@@ -19,7 +19,7 @@ const EMPTY = 'rounded-[var(--radius-control)] border border-dashed border-borde
 
 const BLOCKED: Record<Exclude<PixOfxBlockReason, 'matched'>, string> = {
     account_inactive: 'Conta desativada: este crédito não pode ser vinculado.',
-    same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado. Confira no extrato.',
+    same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado, então ele não quita cobrança em aberto. Confira no extrato; se for o recebimento de uma baixa manual, vincule-o a ela.',
     other_account: 'Um crédito igual já foi conciliado em outra conta. Confira se o extrato foi importado na conta certa.',
     day_amount_limit: 'Os créditos desse dia e valor já foram conciliados. Este pode ser o mesmo lançamento exportado novamente.',
 };
@@ -27,6 +27,7 @@ const BLOCKED: Record<Exclude<PixOfxBlockReason, 'matched'>, string> = {
 const REVIEW: Record<PixOfxReviewReason, string> = {
     possible_shifted_duplicate: 'Atenção: já há um crédito deste valor conciliado a até 3 dias, e nenhum extrato mostrou os dois juntos. Pode ser o mesmo lançamento com outra data.',
     possible_manual_payment: 'Atenção: há cobrança deste valor confirmada manualmente e sem crédito. Se este crédito for dela, vincule-o (filtro “Todas” ou “Confirmadas no CRM”).',
+    same_fitid: 'Atenção: outro crédito com o mesmo identificador do banco já foi conciliado.',
 };
 
 function displayDate(value: string | null): string {
@@ -46,8 +47,11 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
     const [error, setError] = useState<string | null>(null);
 
     const entries = useMemo(() => suggestPixOfxMatches((ofx?.credits ?? []).map((credit) => ({
-        ...credit, unavailable: credit.blockReason !== null,
-    })), report.rows, new Set(ofx?.linkedChargeIds)), [ofx, report.rows]);
+        ...credit,
+        // A reused FITID still lets a person link the credit to a hand confirmation.
+        unavailable: credit.blockReason !== null && credit.blockReason !== 'same_fitid',
+        linkOnly: credit.blockReason === 'same_fitid',
+    })), report.rows, new Set(ofx?.linkedChargeIds), report.timeZone), [ofx, report.rows, report.timeZone]);
     const accountNames = useMemo(() => new Map((ofx?.accounts ?? [])
         .map((account) => [account.id, `${account.institution} · ${account.accountLabel}`])), [ofx]);
     const patientByCharge = useMemo(() => new Map(report.rows.map((row) => [row.id, row.patientName])), [report.rows]);
@@ -212,13 +216,15 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                                 <p className="truncate ds-type-label font-medium text-foreground">{row.patientName}</p>
                                                 <p className="ds-type-label text-muted-foreground">
                                                     Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : 'Já confirmada no CRM'} · TxID {row.txid}
-                                                    {registeredAfterCredit(row, credit.postedOn) && ' · registrada depois deste crédito'}
+                                                    {registeredAfterCredit(row, credit.postedOn, report.timeZone) && ' · registrada depois deste crédito'}
                                                 </p>
                                             </div>
                                             {(offer?.id === row.id || linkable.some((paid) => paid.id === row.id))
                                                 && <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
                                                     amountCents={row.amountCents} txid={row.txid} dueOn={displayDate(row.dueOn)}
-                                                    statementCreditId={credit.id} reviewReasons={credit.reviewReasons}
+                                                    statementCreditId={credit.id}
+                                                    reviewReasons={row.status === 'paid' && credit.blockReason === 'same_fitid'
+                                                        ? [...credit.reviewReasons, 'same_fitid'] : credit.reviewReasons}
                                                     linkPaidCharge={row.status === 'paid'} />}
                                         </div>)}
                                         {!offer && !credit.blockReason && <p className="ds-type-label text-warning-readable">

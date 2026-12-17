@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { suggestPixOfxMatches, type PixOfxMatchCredit } from '../src/lib/finance/pix-ofx-match';
+import { matchPixOfxCredit, suggestPixOfxMatches, type PixOfxMatchCredit } from '../src/lib/finance/pix-ofx-match';
 import type { PixReconciliationRow } from '../src/services/PixReconciliationService';
 
 const row = (id: string, overrides: Partial<PixReconciliationRow> = {}): PixReconciliationRow => ({
@@ -71,6 +71,37 @@ describe('OFX credit suggestions', () => {
 
         // A paid charge that already existed still leaves the choice to the person.
         expect(suggest('2027-01-04T12:00:00Z').offer).toBeNull();
+    });
+
+    it('follows the organization time zone for the calendar day', () => {
+        // 03:30Z is the 6th in Sao Paulo and still the 5th in Manaus.
+        const rows = [row('a', { createdAt: '2027-01-06T03:30:00Z' })];
+
+        expect(suggestPixOfxMatches([credit('1')], rows)[0].offer).toBeNull();
+        expect(suggestPixOfxMatches([credit('1')], rows, new Set(), 'America/Manaus')[0].offer?.id).toBe('a');
+        expect(matchPixOfxCredit(credit('1'), rows, 'America/Manaus').kind).toBe('amount');
+    });
+
+    it('links only until 3 days after the manual confirmation, in the organization time zone', () => {
+        const rows = [row('old', { status: 'paid', createdAt: '2026-12-01T12:00:00Z', confirmedAt: '2027-01-05T02:00:00Z' })];
+        const linkable = (postedOn: string, zone?: string) =>
+            suggestPixOfxMatches([credit('1', { postedOn })], rows, new Set(), zone)[0].linkable.map((item) => item.id);
+
+        expect(linkable('2027-01-07')).toEqual(['old']); // confirmed on the 4th in Sao Paulo
+        expect(linkable('2027-01-08')).toEqual([]);
+        expect(linkable('2027-01-08', 'UTC')).toEqual(['old']); // the 5th in UTC
+        expect(linkable('2027-02-10')).toEqual([]);
+    });
+
+    it('lets a credit with a reused FITID be linked but never confirm an open charge', () => {
+        const rows = [row('open'), row('paid', { status: 'paid' })];
+        const [entry] = suggestPixOfxMatches([credit('1', { linkOnly: true })], rows);
+
+        expect(entry.offer).toBeNull();
+        expect(entry.linkable.map((item) => item.id)).toEqual(['paid']);
+        expect(suggestPixOfxMatches([credit('1', { linkOnly: true, unavailable: true })], rows)[0].linkable).toEqual([]);
+        // A link-only credit does not make another credit's offer ambiguous.
+        expect(suggestPixOfxMatches([credit('1', { linkOnly: true }), credit('2')], [row('open')])[1].offer?.id).toBe('open');
     });
 
     it('never offers to settle an open charge registered after the money arrived', () => {

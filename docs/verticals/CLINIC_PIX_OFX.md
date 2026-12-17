@@ -30,7 +30,7 @@ A referência do banco pode conter o nome do pagador e outros dados pessoais. O 
 
 ## Um crédito nunca quita duas cobranças
 
-As regras ficam no banco; importações, confirmações e vínculos de uma organização são executados um de cada vez. Há dois níveis: **bloqueio** (o crédito não pode ser vinculado) e **alerta** (pode, depois que a pessoa marca no diálogo que conferiu o banco; o alerta dispensado fica registrado).
+As regras ficam no banco; importações, confirmações (inclusive a manual, sem OFX) e vínculos de uma organização são executados um de cada vez, então uma baixa manual é sempre vista pelos alertas de uma confirmação por OFX simultânea. Os dias das regras abaixo seguem o fuso da organização (`scheduling.timeZone`; America/Sao_Paulo quando ausente ou inválido), no banco e na tela. Há dois níveis: **bloqueio** (o crédito não pode ser vinculado) e **alerta** (pode, depois que a pessoa marca no diálogo que conferiu o banco; o alerta dispensado fica registrado).
 
 **Identidade do crédito na conta:** data, valor e FITID. MEMO e NAME não entram, então reexportar o mesmo período com textos diferentes não cria outro crédito. Sem FITID, a identidade é data, valor e a ordem entre os lançamentos iguais do arquivo. O mesmo arquivo na mesma conta não grava nada de novo.
 
@@ -39,10 +39,10 @@ As regras ficam no banco; importações, confirmações e vínculos de uma organ
 | Situação | Tratamento |
 |---|---|
 | Crédito já vinculado | bloqueio |
-| Crédito com data anterior à criação da cobrança (dias de America/Sao_Paulo) | recusado na confirmação por OFX (e na sugestão dela) |
-| Vínculo a baixa manual com crédito datado antes da criação da cobrança | aceito até 7 dias antes; antes disso, recusado |
+| Crédito com data anterior à criação da cobrança | recusado na confirmação por OFX (e na sugestão dela) |
+| Vínculo a baixa manual | aceito com crédito de até 7 dias antes da criação da cobrança até 3 dias depois da confirmação manual dela; fora disso, recusado |
 | Banco gerou outro FITID, ou exportou sem FITID, na mesma data | bloqueio: por conta, dia e valor, só podem ser vinculados tantos créditos quanto o **maior número visto num único arquivo**. Se houver mesmo dois pagamentos iguais, importar um extrato com o dia inteiro libera o segundo |
-| Mesmo FITID e valor, datas a até 7 dias | bloqueio (data de lançamento alterada ou FITID reutilizado) |
+| Mesmo FITID e valor, datas a até 7 dias | bloqueio para quitar cobrança em aberto (data alterada ou FITID reutilizado); o crédito ainda pode ser vinculado a uma baixa manual, depois que a pessoa marca que conferiu no banco (a dispensa fica registrada) |
 | Outro FITID (ou sem FITID), mesmo valor, datas a até 3 dias de um crédito já vinculado, e nenhum arquivo mostrou os dois juntos | **alerta** de possível duplicata |
 | Cobrança de mesmo valor confirmada manualmente, sem crédito, e crédito datado entre 7 dias antes da criação dela e 3 dias após a confirmação | **alerta** de possível baixa manual, até vincular o crédito certo |
 | Mesmo arquivo em outra conta | importação recusada |
@@ -56,7 +56,7 @@ Um crédito bloqueado não impede a confirmação manual da cobrança. Não há 
 Com preço fixo, dois pagamentos legítimos se parecem. Espere alerta quando:
 
 - pagamentos de mesmo valor em dias próximos (até 3) chegam em extratos separados, por exemplo importação diária; importar o período em um só arquivo evita o alerta;
-- há cobrança antiga confirmada manualmente cujo dinheiro não veio por esta conta (dinheiro, outra conta, extrato não importado): créditos do mesmo valor, de 7 dias antes da criação dela a 3 dias após a confirmação, continuam alertando até que um seja vinculado.
+- há cobrança antiga confirmada manualmente cujo dinheiro não veio por esta conta (dinheiro, outra conta, extrato não importado): créditos do mesmo valor, de 7 dias antes da criação dela a 3 dias após a confirmação, continuam alertando até que um seja vinculado (ou, para os que ficaram fora dessa janela, deixam de alertar).
 
 ### Limites conhecidos
 

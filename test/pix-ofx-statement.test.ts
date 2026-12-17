@@ -55,7 +55,7 @@ describe('OFX statement parsing for Pix reconciliation', () => {
         expect(result.invalidTransactions).toBe(0);
     });
 
-    it('ignores debits, non-positive transactions, and repeated FITIDs', () => {
+    it('ignores debits and non-positive transactions, and keeps entries that reuse a FITID', () => {
         const result = parseOfxStatement(statement([
             transaction({ fitId: 'same-id' }),
             transaction({ type: 'DEBIT', amount: '-25.00', fitId: 'debit-id' }),

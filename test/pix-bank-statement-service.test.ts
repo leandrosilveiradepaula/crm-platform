@@ -168,12 +168,12 @@ describe('OFX server actions', () => {
     it('links a hand-confirmed charge through its own procedure, passing only known acknowledgements', async () => {
         mocks.rpc.mockResolvedValue({ data: true, error: null });
 
-        await expect(linkPixOfxCreditToPaidCharge(CHARGE, CREDIT, ['possible_shifted_duplicate', 'anything', 5]))
+        await expect(linkPixOfxCreditToPaidCharge(CHARGE, CREDIT, ['possible_shifted_duplicate', 'same_fitid', 'anything', 5]))
             .resolves.toEqual({ success: true });
         expect(mocks.rpc).toHaveBeenCalledTimes(1);
         expect(mocks.rpc).toHaveBeenCalledWith('link_pix_ofx_credit_to_paid_charge', {
             p_organization_id: ORG, p_charge_id: CHARGE, p_credit_id: CREDIT, p_linked_by: USER,
-            p_acknowledged_reasons: ['possible_shifted_duplicate'],
+            p_acknowledged_reasons: ['possible_shifted_duplicate', 'same_fitid'],
         });
     });
 
@@ -184,6 +184,7 @@ describe('OFX server actions', () => {
         ['MONTHLY_BILLING_PIX_NOT_OPEN', 'em aberto'],
         ['PIX_OFX_REVIEW_REQUIRED', 'precisa da sua conferência'],
         ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'anterior à criação'],
+        ['PIX_OFX_CREDIT_AFTER_PAYMENT', 'posterior à confirmação manual'],
         ['PIX_OFX_CHARGE_NOT_PAID', 'já confirmada'],
         ['PIX_OFX_CHARGE_ALREADY_LINKED', 'já tem um crédito'],
         ['anything else', 'Não foi possível registrar'],

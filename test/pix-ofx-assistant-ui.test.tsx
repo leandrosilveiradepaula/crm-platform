@@ -81,6 +81,14 @@ describe('OFX assistant', () => {
         expect(html.match(/registrada depois deste crédito/g)).toHaveLength(1);
     });
 
+    it('lets a credit with a reused FITID be linked to a manual payment, never confirm an open charge', () => {
+        const html = render([row('a'), row('b', { status: 'paid' })], [credit('c1', { blockReason: 'same_fitid' })]);
+
+        expect(html).toContain('BUTTON link b c1 same_fitid;');
+        expect(html).not.toContain('BUTTON confirm');
+        expect(html).toContain('não quita cobrança em aberto');
+    });
+
     it('keeps the scrollable list reachable by keyboard', () => {
         expect(render([row('a')], [credit('c1')])).toMatch(/<ol tabindex="0" aria-label="Créditos importados/);
     });

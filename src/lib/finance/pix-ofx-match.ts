@@ -12,6 +12,8 @@ export type PixOfxMatchCredit = {
     references: string;
     /** Already linked, or the database refuses to link it: never offers a button. */
     unavailable: boolean;
+    /** May be attached to a hand-confirmed charge but never settles an open one. */
+    linkOnly?: boolean;
 };
 
 export type PixOfxMatch = {
@@ -19,30 +21,48 @@ export type PixOfxMatch = {
     rows: PixReconciliationRow[];
 };
 
-const SAO_PAULO_DATE = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
-});
+export const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 
-/**
- * A hand-confirmed charge may have been paid this many days before it was
- * registered. Applies to linking only, which settles nothing; same as the database.
- */
+/** A hand-confirmed charge may have been paid this many days before it was registered. */
 const EARLY_PAYMENT_DAYS = 7;
+/** ...and the credit may arrive this many days after the manual confirmation. */
+const LATE_PAYMENT_DAYS = 3;
 
-const registeredOn = (row: PixReconciliationRow) => SAO_PAULO_DATE.format(new Date(row.createdAt));
+const formatters = new Map<string, Intl.DateTimeFormat>();
+/** Calendar day of an instant in the organization's time zone, like the database. */
+function dayIn(timeZone: string, instant: string) {
+    let formatter = formatters.get(timeZone);
+    if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+        formatters.set(timeZone, formatter);
+    }
+    return formatter.format(new Date(instant));
+}
 
-export const registeredAfterCredit = (row: PixReconciliationRow, postedOn: string) => registeredOn(row) > postedOn;
+const addDays = (day: string, days: number) =>
+    new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
 
-function canExplain(row: PixReconciliationRow, postedOn: string) {
+export const registeredAfterCredit = (row: PixReconciliationRow, postedOn: string, timeZone = DEFAULT_TIME_ZONE) =>
+    dayIn(timeZone, row.createdAt) > postedOn;
+
+/** Open charges need the money after their creation; paid ones may have been paid a few days earlier. */
+function canExplain(row: PixReconciliationRow, postedOn: string, timeZone: string) {
     const tolerance = row.status === 'paid' ? EARLY_PAYMENT_DAYS : 0;
-    return registeredOn(row) <= new Date(Date.parse(postedOn) + tolerance * 86_400_000).toISOString().slice(0, 10);
+    return dayIn(timeZone, row.createdAt) <= addDays(postedOn, tolerance);
+}
+
+/** Linking a credit to a hand-confirmed charge: not long after that confirmation. */
+function canLink(row: PixReconciliationRow, postedOn: string, timeZone: string) {
+    return row.status === 'paid'
+        && (!row.confirmedAt || postedOn <= addDays(dayIn(timeZone, row.confirmedAt), LATE_PAYMENT_DAYS));
 }
 
 export function matchPixOfxCredit(
-    credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable'>, allRows: PixReconciliationRow[],
+    credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable' | 'linkOnly'>, allRows: PixReconciliationRow[],
+    timeZone = DEFAULT_TIME_ZONE,
 ): PixOfxMatch {
     // Money received before an open charge existed does not settle it.
-    const rows = allRows.filter((row) => canExplain(row, credit.postedOn));
+    const rows = allRows.filter((row) => canExplain(row, credit.postedOn, timeZone));
     const reference = credit.references.toLocaleLowerCase('en-US');
     const txidMatches = rows.filter((row) => reference.includes(row.txid.toLocaleLowerCase('en-US')));
     if (txidMatches.length) {
@@ -67,11 +87,12 @@ export function matchPixOfxCredit(
  */
 export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
     credits: T[], rows: PixReconciliationRow[], linkedChargeIds: ReadonlySet<string> = new Set(),
+    timeZone = DEFAULT_TIME_ZONE,
 ) {
-    const entries = credits.map((credit) => ({ credit, match: matchPixOfxCredit(credit, rows) }));
+    const entries = credits.map((credit) => ({ credit, match: matchPixOfxCredit(credit, rows, timeZone) }));
     const candidateCounts = new Map<string, number>();
     for (const { credit, match } of entries) {
-        if (credit.unavailable || (match.kind !== 'txid' && match.kind !== 'amount')) continue;
+        if (credit.unavailable || credit.linkOnly || (match.kind !== 'txid' && match.kind !== 'amount')) continue;
         for (const row of match.rows) {
             if (row.status === 'open') candidateCounts.set(row.id, (candidateCounts.get(row.id) ?? 0) + 1);
         }
@@ -79,13 +100,13 @@ export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
     return entries.map(({ credit, match }) => {
         // Charges registered after the money arrived are only there to be linked:
         // they neither get nor take away a confirmation.
-        const confirmable = match.rows.filter((row) => !registeredAfterCredit(row, credit.postedOn));
+        const confirmable = match.rows.filter((row) => !registeredAfterCredit(row, credit.postedOn, timeZone));
         const only = confirmable.length === 1 ? confirmable[0] : null;
-        const offer = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
+        const offer = !credit.unavailable && !credit.linkOnly && (match.kind === 'txid' || match.kind === 'amount')
             && only?.status === 'open' && candidateCounts.get(only.id) === 1
             ? only : null;
         const linkable = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
-            ? match.rows.filter((row) => row.status === 'paid' && !linkedChargeIds.has(row.id))
+            ? match.rows.filter((row) => canLink(row, credit.postedOn, timeZone) && !linkedChargeIds.has(row.id))
             : [];
         return { credit, match, offer, linkable };
     });

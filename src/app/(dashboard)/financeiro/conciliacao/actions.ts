@@ -33,6 +33,7 @@ const CONFIRM_MESSAGES: Record<PixOfxConfirmFailure, string> = {
     day_amount_limit: 'Todos os créditos desse dia e valor já foram conciliados. Se houver outro no banco, importe um extrato que contenha o dia inteiro.',
     review_required: 'Este crédito tem um alerta que precisa da sua conferência. Atualize a tela e confira antes de confirmar.',
     before_charge: 'O crédito é anterior à criação desta cobrança e não pode ser o pagamento dela.',
+    after_payment: 'O crédito é mais de 3 dias posterior à confirmação manual desta cobrança e não pode ser o pagamento dela.',
     amount_mismatch: 'O valor do crédito é diferente do valor da cobrança.',
     charge_not_paid: 'Só é possível vincular a uma cobrança já confirmada. Atualize o relatório.',
     charge_already_linked: 'Esta cobrança já tem um crédito vinculado. Atualize o relatório.',

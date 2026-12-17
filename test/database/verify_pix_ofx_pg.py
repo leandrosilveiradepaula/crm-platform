@@ -33,12 +33,14 @@ TABLES = ["pix_bank_accounts", "pix_bank_statement_imports", "pix_bank_statement
           "pix_bank_statement_sightings"]
 RPCS = [
     "public.pix_ofx_credit_block_reason(uuid,uuid)",
+    "public.pix_ofx_time_zone(uuid)",
     "public.pix_ofx_credit_review_reasons(uuid,uuid)",
     "public.import_pix_bank_statement(uuid,uuid,uuid,text,text,integer,date,date,integer,integer,integer,jsonb)",
     "public.list_pix_ofx_credits(uuid,date,date,integer)",
     "public.linked_pix_ofx_charges(uuid,uuid[])",
     "public.confirm_monthly_billing_pix_charge_from_ofx(uuid,uuid,uuid,uuid,text[])",
     "public.link_pix_ofx_credit_to_paid_charge(uuid,uuid,uuid,uuid,text[])",
+    "public.confirm_monthly_billing_pix_charge(uuid,uuid,uuid)",
 ]
 TRIGGER_FUNCTION = "public.guard_pix_bank_statement_credit_match()"
 DAY = date(2027, 1, 5)
@@ -455,6 +457,120 @@ def check_early_payment(admin, db) -> None:
     assert confirm(db, org, open_one, other, acknowledged=["possible_manual_payment"]) is True
 
 
+def set_time_zone(admin, org: Org, zone: str) -> None:
+    admin.execute("SET ROLE service_role")
+    admin.execute("""INSERT INTO public.app_settings (organization_id, key, value)
+        VALUES (%s, 'scheduling', %s::jsonb)
+        ON CONFLICT (organization_id, key) DO UPDATE SET value = excluded.value""",
+        (org.id, json.dumps({"timeZone": zone})))
+    admin.execute("RESET ROLE")
+
+
+def check_time_zone(admin, db) -> None:
+    """Calendar days follow the organization's zone; Sao Paulo when absent or invalid."""
+    default, manaus, broken = Org(admin, "tz-default"), Org(admin, "tz-manaus"), Org(admin, "tz-broken")
+    set_time_zone(admin, manaus, "America/Manaus")
+    set_time_zone(admin, broken, "Mars/Olympus")
+    zones = [scalar(db, "SELECT public.pix_ofx_time_zone(%s)", org.id) for org in (default, manaus, broken)]
+    assert zones == ["America/Sao_Paulo", "America/Manaus", "America/Sao_Paulo"], zones
+
+    # 03:30Z is 00:30 of the 6th in Sao Paulo but 23:30 of the 5th in Manaus (UTC-4).
+    for org, accepted in ((default, False), (broken, False), (manaus, True)):
+        import_file(db, org, [credit("t")])
+        charge = org.charge(created="2027-01-06T03:30:00Z")
+        k = credit_id_of(db, org, "t")
+        if accepted:
+            assert confirm(db, org, charge, k) is True
+        else:
+            rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: confirm(db, org, charge, k))
+    late = manaus.charge(30000, created="2027-01-06T04:30:00Z")
+    import_file(db, manaus, [credit("t2", 30000)])
+    rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: confirm(db, manaus, late, credit_id_of(db, manaus, "t2")))
+
+    # The 7-day window of the warning and of the link moves with the zone too.
+    for org, flagged in ((default, False), (manaus, True)):
+        import_file(db, org, [credit("w", 50000)])
+        paid = org.charge(50000, created="2027-01-13T03:30:00Z")
+        manual_confirm(admin, db, org, paid, DAY + timedelta(days=8))
+        w = credit_id_of(db, org, "w")
+        assert review(db, org, w) == (["possible_manual_payment"] if flagged else [])
+        if flagged:
+            assert link(db, org, paid, w) is True
+        else:
+            rejects("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: link(db, org, paid, w))
+
+
+def check_link_window(admin, db) -> None:
+    """Linking follows the warning: from 7 days before the charge to 3 days after its manual payment."""
+    org = Org(admin, "window")
+    paid = org.charge()
+    manual_confirm(admin, db, org, paid, DAY)  # confirmed at noon of DAY in Sao Paulo
+    import_file(db, org, [credit("in", day=DAY + timedelta(days=3)), credit("out", day=DAY + timedelta(days=4))])
+    inside = credit_id_of(db, org, "in", DAY + timedelta(days=3))
+    outside = credit_id_of(db, org, "out", DAY + timedelta(days=4))
+    assert review(db, org, inside) == ["possible_manual_payment"]
+    assert review(db, org, outside) == []
+    rejects("PIX_OFX_CREDIT_AFTER_PAYMENT", lambda: link(db, org, paid, outside))
+    assert link(db, org, paid, inside) is True
+    # An older manual confirmation cannot swallow a much later credit meant for another charge.
+    old = org.charge(70000)
+    manual_confirm(admin, db, org, old, DAY - timedelta(days=60))
+    import_file(db, org, [credit("later", 70000)])
+    rejects("PIX_OFX_CREDIT_AFTER_PAYMENT", lambda: link(db, org, old, credit_id_of(db, org, "later")))
+
+
+def check_reused_fitid_link(admin, db) -> None:
+    """A reused FITID never settles a charge, but a person may link it to a manual payment."""
+    org = Org(admin, "reused")
+    import_file(db, org, [credit("x")])
+    assert confirm(db, org, org.charge(), credit_id_of(db, org, "x")) is True
+    later = DAY + timedelta(days=2)
+    import_file(db, org, [credit("x", day=later)])
+    k = credit_id_of(db, org, "x", later)
+    assert scalar(db, "SELECT public.pix_ofx_credit_block_reason(%s, %s)", org.id, k) == "same_fitid"
+    open_charge, by_hand = org.charge(), org.charge()
+    manual_confirm(admin, db, org, by_hand, later)
+
+    rejects("PIX_OFX_CREDIT_BLOCKED:same_fitid",
+            lambda: confirm(db, org, open_charge, k, acknowledged=["same_fitid", "possible_manual_payment"]))
+    assert status(admin, open_charge) == "open" and unpaid_appointments(admin, open_charge) == 1
+    rejects("PIX_OFX_REVIEW_REQUIRED", lambda: link(db, org, by_hand, k))
+    assert credits_of(db, org, later)[0][3] == "same_fitid"
+    # Other blocks stay hard for linking as well.
+    rejects("PIX_OFX_CREDIT_BLOCKED:matched", lambda: link(db, org, by_hand, credit_id_of(db, org, "x")))
+    assert link(db, org, by_hand, k, acknowledged=["same_fitid"]) is True
+    assert scalar(admin, "SELECT acknowledged_reasons FROM public.pix_bank_statement_credits WHERE id = %s", k) \
+        == ["same_fitid"]
+
+
+def check_manual_confirmation_lock(admin, db) -> None:
+    """A hand confirmation waits for, and is seen by, a concurrent OFX confirmation."""
+    org = Org(admin, "manual-lock")
+    today = (datetime.now(timezone.utc) - timedelta(hours=3)).date()
+    by_hand, still_open = org.charge(), org.charge()
+    import_file(db, org, [credit("m", day=today)])
+    k = credit_id_of(db, org, "m", today)
+    assert review(db, org, k) == []
+    error = race(lambda c: scalar(c, "SELECT public.confirm_monthly_billing_pix_charge(%s, %s, %s)",
+                                  org.id, by_hand, org.user),
+                 lambda c: confirm(c, org, still_open, k))
+    assert "PIX_OFX_REVIEW_REQUIRED" in str(error), error
+    assert status(admin, by_hand) == "paid" and status(admin, still_open) == "open"
+
+
+def check_review_index(admin, db) -> None:
+    """The warning looks paid charges up through the partial index (a tiny table prefers a scan)."""
+    org = Org(admin, "index")
+    org.charge()
+    admin.execute("SET enable_seqscan = off")
+    try:
+        plan = "\n".join(row[0] for row in admin.execute("""EXPLAIN SELECT 1 FROM public.monthly_billing_charges m
+            WHERE m.organization_id = %s AND m.status = 'paid' AND m.amount_cents = 20000""", (org.id,)))
+    finally:
+        admin.execute("RESET enable_seqscan")
+    assert "monthly_billing_charges_paid_amount" in plan, plan
+
+
 def check_manual_link(admin, db) -> None:
     org, other = Org(admin, "link"), Org(admin, "link-other")
     paid, open_charge, foreign = org.charge(), org.charge(), other.charge()
@@ -659,7 +775,8 @@ def main() -> None:
     with psycopg.connect(DSN, autocommit=True) as admin, service() as db:
         check_grants(admin)
         print("PASS check_grants")
-        for check in (check_charge_dates, check_early_payment, check_manual_link, check_shifted_date, check_mixed_fitid, check_guard,
+        for check in (check_charge_dates, check_early_payment, check_time_zone, check_link_window,
+                      check_reused_fitid_link, check_manual_confirmation_lock, check_review_index, check_manual_link, check_shifted_date, check_mixed_fitid, check_guard,
                       check_import, check_overlap_and_identity, check_missing_fitid, check_fitid_reuse,
                       check_second_account, check_rejections_and_isolation, check_manual_confirmation,
                       check_concurrency):
