@@ -58,6 +58,7 @@ const platformProduct = [
     '20261231000000_platform_monthly_pix_whatsapp_delivery.sql',
     '20270101000000_platform_monthly_pix_requests.sql',
     '20270102000000_platform_pix_ofx_reconciliation.sql',
+    '20270105000000_platform_agenda_blocks.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
