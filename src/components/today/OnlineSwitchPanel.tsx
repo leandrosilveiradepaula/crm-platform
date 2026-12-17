@@ -12,7 +12,8 @@ import { setOnlineSwitchReason, type TodayOverview } from '@/app/(dashboard)/hoj
 import type { OnlineSwitchAlert } from '@/config/online-switch';
 
 /** One patient who switched to online, with a ready message and the reason to record. */
-function OnlineSwitchRow({ item, reasons, canNote, onSaved }: { item: OnlineSwitchAlert; reasons: string[]; canNote: boolean; onSaved: () => void }) {
+function OnlineSwitchRow({ item, reasons, onSaved }: { item: OnlineSwitchAlert & { canNote: boolean }; reasons: string[]; onSaved: () => void }) {
+    const canNote = item.canNote;
     const [reason, setReason] = useState('');
     const [note, setNote] = useState('');
     const [saving, setSaving] = useState(false);
@@ -86,7 +87,7 @@ export function OnlineSwitchPanel({ data }: { data: TodayOverview['onlineSwitch'
                 : (
                     <ul>
                         {items.map((item) => (
-                            <OnlineSwitchRow key={item.appointmentId} item={item} reasons={data.reasons} canNote={data.canNote}
+                            <OnlineSwitchRow key={item.appointmentId} item={item} reasons={data.reasons}
                                 onSaved={() => { setHidden((current) => new Set(current).add(item.appointmentId)); router.refresh(); }} />
                         ))}
                     </ul>

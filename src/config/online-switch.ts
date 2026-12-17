@@ -43,6 +43,10 @@ export interface OnlineStreak {
     upcoming: number;
     lastAt: string;
     professionalName: string;
+    /** Professional of the first session of the streak, where the reason and its note are kept. */
+    professionalId: string | null;
+    /** Professional of the session where the recorded reason is (the first one unless it was recorded elsewhere). */
+    noteProfessionalId: string | null;
     reason: string | null;
     note: string | null;
 }
@@ -72,6 +76,8 @@ export function currentOnlineStreak(rows: readonly ModalityRow[], now: number, m
         upcoming: streak.filter((row) => Date.parse(row.starts_at) > now).length,
         lastAt: last.starts_at,
         professionalName: last.professional_name,
+        professionalId: streak[0].professional_id,
+        noteProfessionalId: (recorded ?? streak[0]).professional_id,
         reason: recorded?.modality_change_reason ?? null,
         note: recorded?.modality_change_note ?? null,
     };
@@ -86,6 +92,8 @@ export interface OnlineSwitchAlert {
     /** "3 sessões seguidas online, desde 03/12 (1 já marcada)". */
     detail: string;
     professionalName: string | null;
+    /** Professional of the session that keeps the reason (who may write its note). */
+    professionalId: string | null;
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -125,7 +133,7 @@ export function onlineSwitchAlerts(
         if (!info || info.kind === 'lost' || info.kind === 'closed') continue;
         alerts.push({
             leadId, leadName: info.name, appointmentId: streak.appointmentId, since: streak.since, sessions: streak.sessions,
-            detail: onlineStreakLine(streak, timeZone), professionalName: streak.professionalName || null,
+            detail: onlineStreakLine(streak, timeZone), professionalName: streak.professionalName || null, professionalId: streak.professionalId,
         });
     }
     return alerts.sort((a, b) => b.sessions - a.sessions || a.since.localeCompare(b.since) || a.leadName.localeCompare(b.leadName, 'pt-BR'));

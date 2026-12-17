@@ -27,7 +27,8 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
 
 import { SchedulingService } from '../src/services/SchedulingService';
 import { DEFAULT_SCHEDULING_SETTINGS } from '../src/config/scheduling';
-import { currentOnlineStreak, type ModalityRow } from '../src/config/online-switch';
+import { currentOnlineStreak, onlineSwitchAlerts, type ModalityRow } from '../src/config/online-switch';
+import { sessionNoteAccessCovers } from '../src/config/session-notes';
 
 let seq = 0;
 const row = (daysAgo: number, modality: 'online' | 'in_person', extra: Partial<ModalityRow> = {}): ModalityRow => ({
@@ -50,9 +51,9 @@ describe('"Mudou para online": the free-text note may carry health information',
     it('keeps the note only when the user may read clinical notes', async () => {
         fixture.rows = streak();
         const first = fixture.rows[1].id as string;
-        expect(await SchedulingService.setModalityChangeReason('org-a', first, { reason: 'Viagem', note: 'cirurgia no joelho' }, 'u1', { canWriteNote: true })).toEqual({ ok: true });
+        expect(await SchedulingService.setModalityChangeReason('org-a', first, { reason: 'Viagem', note: 'cirurgia no joelho' }, 'u1', { noteAccess: { kind: 'all' } })).toEqual({ ok: true });
         expect(fixture.patches.at(-1)).toMatchObject({ modality_change_reason: 'Viagem', modality_change_note: 'cirurgia no joelho' });
-        expect(await SchedulingService.setModalityChangeReason('org-a', first, { reason: 'Viagem', note: 'cirurgia no joelho' }, 'u2', { canWriteNote: false })).toEqual({ ok: true });
+        expect(await SchedulingService.setModalityChangeReason('org-a', first, { reason: 'Viagem', note: 'cirurgia no joelho' }, 'u2', { noteAccess: { kind: 'none' } })).toEqual({ ok: true });
         expect(fixture.patches.at(-1)).toMatchObject({ modality_change_reason: 'Viagem' });
         expect(fixture.patches.at(-1)).not.toHaveProperty('modality_change_note');
         // The default is the safe one.
@@ -61,21 +62,55 @@ describe('"Mudou para online": the free-text note may carry health information',
     });
 
     it('clearing the reason also clears the note, whoever clears it', async () => {
-        await SchedulingService.setModalityChangeReason('org-a', 'any-online-session', { reason: null }, 'u2', { canWriteNote: false });
+        await SchedulingService.setModalityChangeReason('org-a', 'any-online-session', { reason: null }, 'u2', { noteAccess: { kind: 'none' } });
         expect(fixture.patches.at(-1)).toMatchObject({ modality_change_reason: null, modality_change_note: null, modality_change_at: null, modality_change_by: null });
     });
 
     it('is read and written only by who may read clinical notes (Hoje, the record and the action)', () => {
         const today = readFileSync('src/app/(dashboard)/hoje/actions.ts', 'utf8');
         expect(today).toContain('SessionNoteService.access(organizationId, userId)');
-        expect(today).toMatch(/\{ canWriteNote \}\)/);
-        expect(today).toMatch(/canNote,/);
+        expect(today).toMatch(/\{ noteAccess \}\)/);
+        expect(today).toContain('canNote: sessionNoteAccessCovers(noteAccess, item.professionalId)');
+        expect(today).not.toMatch(/access\.kind !== 'none'/);
         const leads = readFileSync('src/app/(dashboard)/leads/actions.ts', 'utf8');
         expect(leads).toMatch(/noteVisible \? streak\.note : null/);
+        expect(leads).toContain('sessionNoteAccessCovers(access, streak?.noteProfessionalId)');
+        expect(leads).not.toMatch(/access\.kind !== 'none'/);
         expect(leads).toContain('SessionNoteService.access(organizationId, userId)');
         const panel = readFileSync('src/components/today/OnlineSwitchPanel.tsx', 'utf8');
         expect(panel).toContain('{canNote && <Input');
         expect(panel).toContain('canNote ? note : null');
+    });
+});
+
+describe('"Mudou para online": a professional reaches only the notes of the own sessions', () => {
+    const own = (...professionalIds: string[]) => ({ kind: 'own' as const, professionalIds });
+    const streak = () => [row(21, 'in_person'), row(14, 'online'), row(7, 'online')]; // every session is of professional p1
+
+    it('writes the note on a session of the own professional, not on one of another', async () => {
+        fixture.rows = streak();
+        const first = fixture.rows[1].id as string;
+        await SchedulingService.setModalityChangeReason('org-a', first, { reason: 'Viagem', note: 'cirurgia no joelho' }, 'u1', { noteAccess: own('p2') });
+        expect(fixture.patches.at(-1)).toMatchObject({ modality_change_reason: 'Viagem' });
+        expect(fixture.patches.at(-1)).not.toHaveProperty('modality_change_note');
+        await SchedulingService.setModalityChangeReason('org-a', first, { reason: 'Viagem', note: 'cirurgia no joelho' }, 'u1', { noteAccess: own('p2', 'p1') });
+        expect(fixture.patches.at(-1)).toMatchObject({ modality_change_note: 'cirurgia no joelho' });
+    });
+
+    it('the covered professionals follow the access kind', () => {
+        expect(sessionNoteAccessCovers({ kind: 'all' }, 'p1')).toBe(true);
+        expect(sessionNoteAccessCovers({ kind: 'all' }, null)).toBe(true);
+        expect(sessionNoteAccessCovers(own('p1'), 'p1')).toBe(true);
+        expect(sessionNoteAccessCovers(own('p1'), 'p2')).toBe(false);
+        expect(sessionNoteAccessCovers(own('p1'), null)).toBe(false);
+        expect(sessionNoteAccessCovers({ kind: 'none' }, 'p1')).toBe(false);
+    });
+
+    it('the streak says whose session keeps the reason and the note', () => {
+        const rows = [row(21, 'in_person'), row(14, 'online', { professional_id: 'p2' }), row(7, 'online', { professional_id: 'p3', modality_change_reason: 'Viagem' })];
+        expect(currentOnlineStreak(rows, NOW)).toMatchObject({ professionalId: 'p2', noteProfessionalId: 'p3' });
+        const alerts = onlineSwitchAlerts([row(21, 'in_person'), row(14, 'online', { professional_id: 'p2' }), row(7, 'online')], NOW, 2, 'America/Sao_Paulo', () => ({ name: 'A', kind: 'won' }));
+        expect(alerts[0].professionalId).toBe('p2');
     });
 });
 

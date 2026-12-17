@@ -10,6 +10,7 @@ import type { FreeWindow } from '@/config/agenda';
 import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
 import { ONLINE_SWITCH_RULES, currentOnlineStreak, type ModalityRow } from '@/config/online-switch';
+import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/session-notes';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -835,16 +836,17 @@ export class SchedulingService {
 
     /**
      * Why a patient who comes in person switched to online, kept on the first online session of the streak (or cleared).
-     * The free-text note may carry health information: it is only written when `canWriteNote` (who may read clinical
-     * notes); for anyone else a saved note stays as it is.
+     * The free-text note may carry health information: it is only written when `noteAccess` reaches the clinical notes of
+     * the professional of that session (all, or the own professionals); for anyone else a saved note stays as it is.
      */
     static async setModalityChangeReason(organizationId: string, appointmentId: string, input: { reason: string | null; note?: string | null }, userId: string | null,
-        options: { canWriteNote?: boolean } = {}):
+        options: { noteAccess?: SessionNoteAccess } = {}):
         Promise<{ ok: true } | { ok: false; message: string }> {
         const settings = await SchedulingService.settings(organizationId);
         const reason = input.reason === null ? null : settings.onlineSwitch.reasons.find((item) => item === input.reason) ?? null;
         if (input.reason !== null && !reason) return { ok: false, message: 'Motivo inválido.' };
-        const note = reason && options.canWriteNote && typeof input.note === 'string' ? input.note.replace(/\r\n?/g, '\n').trim().slice(0, 300) || null : null;
+        let note = reason && typeof input.note === 'string' ? input.note.replace(/\r\n?/g, '\n').trim().slice(0, 300) || null : null;
+        let mayWriteNote = false;
         const supabase = createAdminClient();
         if (reason) {
             // A reason belongs to the first session of the patient's current online streak, not to any online session.
@@ -857,14 +859,17 @@ export class SchedulingService {
                 organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
             ).catch(() => null);
             if (!rows) return { ok: false, message: 'Não foi possível salvar o motivo.' };
-            if (currentOnlineStreak(rows, now)?.appointmentId !== appointmentId) return { ok: false, message: 'A sequência de sessões online mudou. Atualize a tela e tente de novo.' };
+            const streak = currentOnlineStreak(rows, now);
+            if (streak?.appointmentId !== appointmentId) return { ok: false, message: 'A sequência de sessões online mudou. Atualize a tela e tente de novo.' };
+            mayWriteNote = sessionNoteAccessCovers(options.noteAccess ?? { kind: 'none' }, streak.professionalId);
+            if (!mayWriteNote) note = null;
         }
         const patch: Record<string, unknown> = {
             modality_change_reason: reason,
             modality_change_at: reason ? new Date().toISOString() : null, modality_change_by: reason ? userId : null,
             updated_at: new Date().toISOString(),
         };
-        if (options.canWriteNote || !reason) patch.modality_change_note = note;
+        if (mayWriteNote || !reason) patch.modality_change_note = note;
         const { data, error } = await supabase.from('appointments').update(patch).eq('id', appointmentId).eq('organization_id', organizationId).eq('modality', 'online').select('id');
         if (error) return { ok: false, message: 'Não foi possível salvar o motivo.' };
         if (!data?.length) return { ok: false, message: 'Sessão não encontrada.' };

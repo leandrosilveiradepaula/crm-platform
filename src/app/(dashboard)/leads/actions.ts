@@ -20,6 +20,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
 import { ONLINE_SWITCH_RULES, currentOnlineStreak, onlineStreakLine } from '../../../config/online-switch';
+import { sessionNoteAccessCovers } from '../../../config/session-notes';
 import {
     ATTENDANCE_HISTORY_DAYS, ATTENDANCE_RULES, attendancePeriodDays, computeAttendanceReport, frequencyLine, frequencyOf, isAtRisk, isAttendanceReportPeriod,
     type AttendanceReport, type AttendanceReportPeriod, type Frequency,
@@ -466,8 +467,8 @@ export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceS
     const streak = settings.onlineSwitch.sessions === 0 ? null : await SchedulingService.modalityRows(
         organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
     ).then((list) => currentOnlineStreak(list, now)).catch(() => null);
-    // The note may carry health information: only who may read clinical notes sees it.
-    const noteVisible = Boolean(streak?.note) && await SessionNoteService.access(organizationId, userId).then((access) => access.kind !== 'none', () => false);
+    // The note may carry health information: only who may read the clinical notes of that session's professional sees it.
+    const noteVisible = Boolean(streak?.note) && await SessionNoteService.access(organizationId, userId).then((access) => sessionNoteAccessCovers(access, streak?.noteProfessionalId), () => false);
     const online = streak && streak.sessions >= settings.onlineSwitch.sessions
         ? { line: onlineStreakLine(streak, settings.timeZone), reason: streak.reason, note: noteVisible ? streak.note : null }
         : null;
