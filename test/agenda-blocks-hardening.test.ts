@@ -100,6 +100,14 @@ describe('closing a period: duplicates and quantity', () => {
         expect(mergeConflicts(many.slice(0, 6), many).length).toBeLessThanOrEqual(50);
     });
 
+    it('never drops a saved patient when new appointments overflow the warning', () => {
+        const known = Array.from({ length: 49 }, (_, n) => ({
+            appointmentId: String(n), start: '2026-12-01T13:00:00.000Z', name: 'Paciente', leadId: null,
+        }));
+        const earlier = ['a', 'b'].map((appointmentId) => ({ ...known[0], appointmentId, start: '2026-12-01T12:00:00.000Z' }));
+        expect(mergeConflicts(known, earlier)).toEqual([earlier[0], ...known]);
+    });
+
     it('refuses a new period when the professional already keeps the most that can be listed and reopened', async () => {
         fixture.result = { data: [], error: null, count: 100 };
         await expect(AgendaBlockService.create('org-a', input)).rejects.toThrow('muitos períodos fechados');

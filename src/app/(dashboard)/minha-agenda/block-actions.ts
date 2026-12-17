@@ -89,8 +89,12 @@ export async function closeMyAgenda(professionalId: string, input: unknown):
     revalidatePath('/minha-agenda');
     revalidatePath('/agenda');
     revalidatePath('/hoje');
-    // The count is what the saved period really warns about (a period closed again keeps its earlier patients too).
-    return { success: true, conflicts: saved.conflicts.length, incomplete };
+    // A resolved warning stays out of Hoje until a new conflict reopens it.
+    return {
+        success: true,
+        conflicts: saved.conflictsResolved ? 0 : saved.conflicts.length,
+        incomplete: incomplete || saved.conflicts.length >= AGENDA_BLOCK_LIMITS.conflicts,
+    };
 }
 
 /** Opens a closed period again (of a professional the user may open). */

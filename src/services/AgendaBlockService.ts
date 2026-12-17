@@ -20,7 +20,9 @@ export function mergeConflicts(current: AgendaBlockConflict[], found: AgendaBloc
     const seen = new Set(current.map(conflictKey));
     const added = found.filter((item) => !seen.has(conflictKey(item)) && seen.add(conflictKey(item)));
     if (!added.length) return current;
-    return [...current, ...added].sort((a, b) => a.start.localeCompare(b.start)).slice(0, AGENDA_BLOCK_LIMITS.conflicts);
+    // Keep every existing patient even when earlier appointments arrive after the first close.
+    const available = AGENDA_BLOCK_LIMITS.conflicts - current.length;
+    return [...current, ...added.slice(0, available)].sort((a, b) => a.start.localeCompare(b.start));
 }
 
 const view = (row: Row, withNote: (professionalId: string) => boolean): AgendaBlockView => ({

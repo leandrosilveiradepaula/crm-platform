@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ saved: null as null | { conflicts: unknown[] }, created: [] as unknown[] }));
+const fixture = vi.hoisted(() => ({ saved: null as null | { conflicts: unknown[]; resolved?: boolean }, created: [] as unknown[] }));
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 vi.mock('@/lib/auth-server', () => ({ requireSessionContext: async () => ({ organizationId: 'org-a', userId: '00000000-0000-4000-8000-000000000001' }) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
@@ -32,7 +32,7 @@ function arrange(read: { appointments: unknown[]; truncated?: boolean }) {
     vi.spyOn(AgendaBlockService, 'create').mockImplementation(async (_org, created) => {
         fixture.created.push(created);
         return { id: 'b1', professionalId: 'ana', professionalName: 'Dra. Ana', start: created.start, end: created.end, allDay: true, reason: null, note: null,
-            conflicts: fixture.saved?.conflicts ?? created.conflicts, conflictsResolved: false } as never;
+            conflicts: fixture.saved?.conflicts ?? created.conflicts, conflictsResolved: fixture.saved?.resolved ?? false } as never;
     });
 }
 
@@ -54,6 +54,18 @@ describe('closing time: what the person is told', () => {
     it('says it too when there are more patients than the warning holds', async () => {
         arrange({ appointments: Array.from({ length: 60 }, (_, i) => patient(i + 1)) });
         expect(await closeMyAgenda('ana', input)).toEqual({ success: true, conflicts: 50, incomplete: true });
+    });
+
+    it('flags a full saved warning even when the new reading was short', async () => {
+        arrange({ appointments: [patient(1)] });
+        fixture.saved = { conflicts: Array.from({ length: 50 }, () => ({})) };
+        expect(await closeMyAgenda('ana', input)).toEqual({ success: true, conflicts: 50, incomplete: true });
+    });
+
+    it('does not claim reception was warned again for an already resolved period', async () => {
+        arrange({ appointments: [patient(1)] });
+        fixture.saved = { conflicts: [{}], resolved: true };
+        expect(await closeMyAgenda('ana', input)).toEqual({ success: true, conflicts: 0, incomplete: false });
     });
 
     it('does not warn when the reading was whole', async () => {
