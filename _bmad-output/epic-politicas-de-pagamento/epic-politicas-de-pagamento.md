@@ -26,8 +26,8 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-1 | Consultas cobráveis em aberto incluídas na cobrança do dia da política | Só pacientes "Mensal" são cobrados | 100% das consultas cobráveis em aberto do paciente, por ciclo | 100% | 100% | Comparar, por ciclo, consultas cobráveis em aberto com as cobradas; qualquer diferença sem exclusão registrada pela equipe é falha | A definir ao fatiar |
-| OKR-2 | Cobranças em dobro do mesmo atendimento | Não medido; um Pix aberto por paciente impede o caso | 0 | 0 | 0 | Contar atendimentos presentes em mais de uma cobrança ativa, por ciclo | A definir ao fatiar |
+| OKR-1 | Consultas cobráveis em aberto incluídas na cobrança do dia da política | Só pacientes "Mensal" são cobrados | 100% das consultas cobráveis em aberto do paciente, por ciclo | 100% | 100% | Comparar, por ciclo, consultas cobráveis em aberto com as cobradas; qualquer diferença sem exclusão registrada pela equipe é falha | História 2 |
+| OKR-2 | Cobranças em dobro do mesmo atendimento | Não medido; um Pix aberto por paciente impede o caso | 0 | 0 | 0 | Contar atendimentos presentes em mais de uma cobrança ativa, por ciclo | História 2 |
 
 ## Invariants
 
@@ -48,13 +48,13 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 - **REQ-07 — Uma política por paciente:** The system shall assign each patient exactly one payment policy.
 - **REQ-08 — Migração do texto livre:** WHEN the feature is enabled, the system shall map existing free-text payment methods to the matching initial policies.
 - **REQ-09 — Paciente sem política:** IF a patient has no valid payment policy, THEN the system shall alert the team to set one.
-- **REQ-09b — Sem política, sem cobrança:** WHILE a patient has no valid payment policy, the system shall issue no charge for that patient.
+- **REQ-21 — Sem política, sem cobrança:** WHILE a patient has no valid payment policy, the system shall issue no charge for that patient.
 - **REQ-10 — Após a sessão:** WHEN the team marks an appointment attended or no-show for an after-session patient, the system shall prepare a charge.
 - **REQ-11 — No agendamento:** WHEN an appointment is booked for an at-booking patient, the system shall prepare a charge for that appointment only.
 - **REQ-12 — Semanal e mensal:** WHEN the configured payment weekday or day arrives, the system shall prepare a charge for the weekly or monthly patient.
 - **REQ-13 — Tudo em aberto:** WHERE the scope is all open, the charge shall include every chargeable, unpaid appointment up to the charge date.
 - **REQ-14 — Seleção pela equipe:** Before issuing a charge, the system shall let authorized staff deselect appointments.
-- **REQ-14b — Total recalculado:** WHEN staff deselect an appointment, the system shall recalculate the charge total.
+- **REQ-22 — Total recalculado:** WHEN staff deselect an appointment, the system shall recalculate the charge total.
 - **REQ-15 — O restante fica aberto:** Appointments deselected by staff shall remain open and eligible for the next charge.
 - **REQ-16 — Cobrança substitui a anterior:** WHEN a new charge includes appointments of an open charge, the system shall mark the earlier charge replaced.
 - **REQ-17 — Pix antigo pago:** IF a payment is confirmed against a replaced charge, THEN the system shall let finance settle that charge's appointments and recalculate the open balance.
@@ -66,7 +66,9 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| A definir ao fatiar | — | — | — | — |
+| **1** Políticas e vínculo | A clínica define políticas e cada paciente tem uma | REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08, REQ-09, REQ-19, REQ-21 | — | — |
+| **2** Cobrança mensal e semanal | Tudo em aberto, seleção pela equipe, substituição e relatório de ciclo | REQ-12, REQ-13, REQ-14, REQ-22, REQ-15, REQ-16, REQ-17, REQ-18, REQ-20 | INV-1, INV-2, INV-3, INV-4, INV-5 | OKR-1, OKR-2 |
+| **3** Após a sessão e no agendamento | Gatilhos por presença e por agendamento | REQ-10, REQ-11 | INV-1, INV-2, INV-3, INV-4 | OKR-1 |
 
 ## Done when
 
@@ -96,6 +98,9 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 
 ## Notes
 
+- Decision (2026-12-17): divisão em 3 histórias aprovada: (1) políticas e vínculo, (2) cobrança mensal e semanal com seleção e substituição, (3) gatilhos após a sessão e no agendamento. A ordem prova primeiro o caminho de maior risco (história 2), logo após a base.
+- Source conflict: a emissão atual exige todas as consultas em aberto e permite um único Pix aberto por paciente, o que contradiz REQ-14 e REQ-16; a história 2 muda essas regras.
+- Waits on o bloco A1 (PR #77) e o bloco A2 (crédito) porque INV-2 usa a regra do A1 e o crédito altera o total.
 - Decision (2026-12-17): o épico cobre três gatilhos além do mensal e fica no mesmo bloco; A1 e A2 vêm antes ou junto.
 - Decision (2026-12-17): consulta desmarcada ou remarcada com menos de 48 h (prazo configurado) nunca tem a cobrança abonada; remarcar dentro do prazo gera outra sessão cobrada. A regra mora no A1.
 - Decision (2026-12-17): falta sem aviso é cobrada; cancelamento dentro do prazo é cobrado; convênio segue a mesma regra.
