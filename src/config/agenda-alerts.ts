@@ -298,7 +298,12 @@ export function deviceLabel(userAgent: string | null | undefined): string {
 }
 
 /** Push service addresses the browsers really use; anything else is refused before it is stored. */
-const PUSH_HOSTS = [/\.googleapis\.com$/, /\.push\.apple\.com$/, /\.mozilla\.com$/, /\.mozaws\.net$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
+const PUSH_HOSTS = [
+    /^fcm\.googleapis\.com$/,
+    /^(?:[a-z0-9-]+\.)+push\.services\.mozilla\.com$/,
+    /^web\.push\.apple\.com$/,
+    /^(?:[a-z0-9-]+\.)+notify\.windows\.com$/,
+];
 export function isPushEndpoint(value: unknown): value is string {
     if (typeof value !== 'string' || value.length > 1000) return false;
     try {
@@ -321,7 +326,11 @@ export const AGENDA_ALERT_CRON_JOB = 'crm-alertas-agenda';
  */
 export function cronJobSql(url: string, token: string, everyMinutes: number): string {
     const minutes = (AGENDA_ALERT_CHECK_MINUTES as readonly number[]).includes(everyMinutes) ? everyMinutes : 10;
-    if (!/^https?:\/\/[A-Za-z0-9.:-]+\/api\/cron\/agenda-alerts$/.test(url) || !/^[a-f0-9]{64}$/.test(token)) throw new Error('INVALID');
+    // The code travels in a header: HTTPS, except plain HTTP while developing.
+    const address = process.env.NODE_ENV === 'development'
+        ? /^https?:\/\/[A-Za-z0-9.:-]+\/api\/cron\/agenda-alerts$/
+        : /^https:\/\/[A-Za-z0-9.:-]+\/api\/cron\/agenda-alerts$/;
+    if (!address.test(url) || !/^[a-f0-9]{64}$/.test(token)) throw new Error('INVALID');
     return [
         '-- Alertas da agenda no celular: confere a agenda a cada ' + minutes + ' minutos, das 6h às 22h (Brasília).',
         'create extension if not exists pg_cron;',

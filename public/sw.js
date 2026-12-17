@@ -4,13 +4,25 @@
  * tapped. Nothing is cached: the CRM always reads fresh data from the server.
  */
 self.addEventListener('install', () => self.skipWaiting());
+
+const HOME = '/minha-agenda';
+// Only a path of this app: "/" followed by something other than "/" or a backslash (no "//host", no "/\host").
+const safePath = (value) => (typeof value === 'string' && /^\/(?![/\\])/.test(value) ? value : HOME);
+// Whatever the path says, the address must stay on this origin.
+function sameOriginUrl(path) {
+    try {
+        const url = new URL(safePath(path), self.location.origin);
+        if (url.origin === self.location.origin) return url.href;
+    } catch { /* falls back below */ }
+    return new URL(HOME, self.location.origin).href;
+}
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (event) => {
     let data = {};
     try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
     const title = typeof data.title === 'string' && data.title ? data.title : 'Agenda';
-    const url = typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/minha-agenda';
+    const url = safePath(data.url);
     event.waitUntil(self.registration.showNotification(title, {
         body: typeof data.body === 'string' ? data.body : '',
         tag: typeof data.tag === 'string' ? data.tag : undefined,
@@ -21,7 +33,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const url = new URL((event.notification.data && event.notification.data.url) || '/minha-agenda', self.location.origin).href;
+    const url = sameOriginUrl(event.notification.data && event.notification.data.url);
     event.waitUntil((async () => {
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const client of windows) {

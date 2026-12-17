@@ -11,7 +11,7 @@ import { SchedulingService } from './SchedulingService';
 import { SessionNoteService } from './SessionNoteService';
 
 type Subscription = { id: string; endpoint: string; p256dh: string; auth: string; device_label: string | null; created_at: string; last_sent_at: string | null };
-type StateRow = { organization_id: string; source: string | null; checked_at: string | null; watched_until: string | null; professional_ids: string[] | null };
+type StateRow = { source: string | null; watched_until: string | null; professional_ids: string[] | null };
 type WatchRow = { appointment_key: string; professional_id: string; starts_at: string; patient_name: string | null; service_name: string | null; unit: string | null };
 
 export interface PushDevice { id: string; label: string; createdAt: string; lastSentAt: string | null }
@@ -21,6 +21,10 @@ export interface AgendaCheckResult { checked: boolean; changes: number; sent: nu
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) || null : null);
 const PUSH_KEY = /^[A-Za-z0-9_-]{16,200}={0,2}$/;
+/** A check holds its organization for at most this long; the lease also frees itself if the server dies. */
+const CHECK_LOCK_SECONDS = 120;
+
+const sameSecret = (a: unknown, b: string) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 function baseUrl(): string {
     const explicit = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
@@ -121,6 +125,11 @@ export class AgendaAlertService {
         const auth = raw.keys?.auth;
         if (!isPushEndpoint(raw.endpoint) || typeof p256dh !== 'string' || typeof auth !== 'string' || !PUSH_KEY.test(p256dh) || !PUSH_KEY.test(auth)) return false;
         const supabase = createAdminClient();
+        // A known address moves to someone else only with the keys of that very subscription (the same phone signing in as
+        // another person has them); knowing the address alone does not take a phone from its owner.
+        const { data: known } = await supabase.from('push_subscriptions').select('organization_id,user_id,p256dh,auth').eq('endpoint', raw.endpoint).maybeSingle();
+        const owner = known as { organization_id: string; user_id: string; p256dh: string; auth: string } | null;
+        if (owner && (owner.organization_id !== organizationId || owner.user_id !== userId) && !(sameSecret(owner.p256dh, p256dh) && sameSecret(owner.auth, auth))) return false;
         const { count } = await supabase.from('push_subscriptions').select('id', { count: 'exact', head: true })
             .eq('organization_id', organizationId).eq('user_id', userId).neq('endpoint', raw.endpoint);
         if ((count ?? 0) >= AGENDA_ALERT_LIMITS.subscriptionsPerUser) {
@@ -207,17 +216,29 @@ export class AgendaAlertService {
 
     // ── Checking the agenda ─────────────────────────────────────────────
 
-    /** Claims the next check: null when another one ran a few minutes ago. */
+    /**
+     * Claims the next check of the organization, one at a time: null when another check is running (even when forced)
+     * or, unless forced, when one ran a few minutes ago. Answers the previous reading's bookkeeping.
+     */
     private static async claim(organizationId: string, now: number, force: boolean): Promise<StateRow | null> {
-        const supabase = createAdminClient();
-        await supabase.from('agenda_alert_state').upsert({ organization_id: organizationId }, { onConflict: 'organization_id', ignoreDuplicates: true });
-        const { data: before } = await supabase.from('agenda_alert_state').select('organization_id,source,checked_at,watched_until,professional_ids')
-            .eq('organization_id', organizationId).maybeSingle();
-        let query = supabase.from('agenda_alert_state').update({ checked_at: new Date(now).toISOString() }).eq('organization_id', organizationId);
-        if (!force) query = query.or(`checked_at.is.null,checked_at.lt.${new Date(now - AGENDA_ALERT_THROTTLE_MS).toISOString()}`);
-        const { data } = await query.select('organization_id');
-        if (!before || !Array.isArray(data) || !data.length) return null;
-        return before as StateRow;
+        const { data, error } = await createAdminClient().rpc('claim_agenda_alert_check', {
+            p_organization_id: organizationId, p_now: new Date(now).toISOString(),
+            p_throttle_seconds: force ? 0 : Math.round(AGENDA_ALERT_THROTTLE_MS / 1000), p_lock_seconds: CHECK_LOCK_SECONDS,
+        });
+        const row = !error && Array.isArray(data) ? data[0] as { out_source: string | null; out_watched_until: string | null; out_professional_ids: string[] | null } | undefined : undefined;
+        return row ? { source: row.out_source, watched_until: row.out_watched_until, professional_ids: row.out_professional_ids } : null;
+    }
+
+    /** Saves the reading and its bookkeeping in one transaction; false when it could not be saved (the previous one stays whole). */
+    private static async saveReading(organizationId: string, reading: { source: string | null; watchedUntil: string | null; professionalIds: string[]; items: WatchedAppointment[] }): Promise<boolean> {
+        const { error } = await createAdminClient().rpc('replace_agenda_alert_watch', {
+            p_organization_id: organizationId, p_source: reading.source, p_watched_until: reading.watchedUntil, p_professional_ids: reading.professionalIds,
+            p_rows: reading.items.map((item) => ({
+                appointment_key: item.key, professional_id: item.professionalId, starts_at: item.start,
+                patient_name: item.patient, service_name: item.service, unit: item.unit,
+            })),
+        });
+        return !error;
     }
 
     /**
@@ -232,19 +253,33 @@ export class AgendaAlertService {
         if (!settings.enabled) return result;
         const supabase = createAdminClient();
         const links = (await SessionNoteService.settings(organizationId)).professionalUsers;
-        const { data: subs } = await supabase.from('push_subscriptions').select('user_id').eq('organization_id', organizationId);
+        const { data: subs, error: subsError } = await supabase.from('push_subscriptions').select('user_id').eq('organization_id', organizationId);
+        // A phone list that did not load must not look like "nobody has a phone" (that forgets the last reading).
+        if (subsError) return result;
         const withPhone = new Set(((subs || []) as Array<{ user_id: string }>).map((row) => row.user_id.toLowerCase()));
         const watched = Object.entries(links).filter(([, user]) => withPhone.has(user));
         if (!watched.length) {
             // Nobody to tell: forget the last reading, so the next one starts fresh instead of reporting old changes.
-            await supabase.from('agenda_alert_watch').delete().eq('organization_id', organizationId);
-            await supabase.from('agenda_alert_state').update({ source: null, watched_until: null, professional_ids: [] }).eq('organization_id', organizationId);
+            await AgendaAlertService.saveReading(organizationId, { source: null, watchedUntil: null, professionalIds: [], items: [] });
             return result;
         }
         const state = await AgendaAlertService.claim(organizationId, now, Boolean(options.force));
         if (!state) return result;
         result.checked = true;
+        try {
+            return await AgendaAlertService.compareAndSend(organizationId, { now, settings, links, watched, state, result });
+        } finally {
+            // Frees the organization for the next check (the lease would also expire by itself).
+            await supabase.from('agenda_alert_state').update({ lock_until: null }).eq('organization_id', organizationId);
+        }
+    }
 
+    /** The part of a check that runs while the organization is held: read, compare, save, send. */
+    private static async compareAndSend(organizationId: string, run: {
+        now: number; settings: AgendaAlertSettings; links: Record<string, string>; watched: Array<[string, string]>; state: StateRow; result: AgendaCheckResult;
+    }): Promise<AgendaCheckResult> {
+        const { now, settings, links, watched, state, result } = run;
+        const supabase = createAdminClient();
         const scheduling = await SchedulingService.settings(organizationId);
         if (scheduling.provider === 'none') return result;
         const until = now + settings.horizonDays * 86_400_000;
@@ -260,8 +295,10 @@ export class AgendaAlertService {
                 patient: text(item.leadName, 80), service: text(item.serviceName, 80), unit: text(item.unit, 80),
             }));
 
-        const { data: rows } = await supabase.from('agenda_alert_watch').select('appointment_key,professional_id,starts_at,patient_name,service_name,unit')
+        const { data: rows, error: watchError } = await supabase.from('agenda_alert_watch').select('appointment_key,professional_id,starts_at,patient_name,service_name,unit')
             .eq('organization_id', organizationId).limit(10_000);
+        // Without the last reading everything would look new: nothing is compared or sent.
+        if (watchError) return result;
         const previous: WatchedAppointment[] = ((rows || []) as WatchRow[]).map((row) => ({
             key: row.appointment_key, professionalId: row.professional_id, start: new Date(row.starts_at).toISOString(),
             patient: row.patient_name, service: row.service_name, unit: row.unit,
@@ -275,16 +312,9 @@ export class AgendaAlertService {
             { now, watchedUntil: Math.min(Date.parse(state.watched_until!), until) },
         );
 
-        await supabase.from('agenda_alert_watch').delete().eq('organization_id', organizationId);
-        for (let index = 0; index < current.length; index += 500) {
-            await supabase.from('agenda_alert_watch').insert(current.slice(index, index + 500).map((item) => ({
-                organization_id: organizationId, appointment_key: item.key, professional_id: item.professionalId, starts_at: item.start,
-                patient_name: item.patient, service_name: item.service, unit: item.unit,
-            })));
-        }
-        await supabase.from('agenda_alert_state')
-            .update({ source: read.source, watched_until: new Date(until).toISOString(), professional_ids: professionalIds })
-            .eq('organization_id', organizationId);
+        // Saved before anything is sent, all or nothing: a reading that could not be saved sends nothing and the next check compares again.
+        const saved = await AgendaAlertService.saveReading(organizationId, { source: read.source, watchedUntil: new Date(until).toISOString(), professionalIds, items: current });
+        if (!saved) return result;
 
         const users = Array.from(new Set(watched.map(([, user]) => user)));
         const { data: prefRows } = await supabase.from('agenda_alert_preferences').select('user_id,preferences')

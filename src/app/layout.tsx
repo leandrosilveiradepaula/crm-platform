@@ -34,10 +34,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [theme, shell, session] = await Promise.all([
-    getUserTheme(), loadWorkspaceShell(), requireSessionContext({ allowOwnAgendaOnly: true }).catch(() => null),
-  ]);
-  const appIcon = shell.brand.logoUrl && session ? session.organizationId : "default";
+  const [theme, shell] = await Promise.all([getUserTheme(), loadWorkspaceShell()]);
+  // Only an organization with a logo of its own needs its id for the icon; everyone else (and every
+  // public page without a session) uses the platform's, with no extra read.
+  const session = shell.brand.logoUrl ? await requireSessionContext({ allowOwnAgendaOnly: true }).catch(() => null) : null;
+  const appIcon = session ? session.organizationId : "default";
   // Brand color is a vetted preset name, applied as a data attribute that
   // tokens.css maps to color primitives; the default needs no attribute.
   const brandColor = shell.workspace.color === DEFAULT_BRAND_COLOR ? undefined : shell.workspace.color;

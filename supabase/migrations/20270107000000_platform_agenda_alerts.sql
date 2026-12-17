@@ -11,7 +11,8 @@
 --   push_subscriptions       each phone/browser that accepted alerts.
 --   agenda_alert_preferences what each person chose (missing = clinic default).
 --   agenda_alert_state       per organization: last reading of the agenda,
---                            how far it went, and the hash of the token of
+--                            how far it went, a short lease so two checks
+--                            never run at once, and the hash of the token of
 --                            the frequent trigger (pg_cron), when created.
 --   agenda_alert_watch       the appointments seen on the last reading, to
 --                            tell what changed (works for the CRM agenda and
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS public.agenda_alert_state (
   checked_at timestamptz,
   watched_until timestamptz,
   professional_ids text[] NOT NULL DEFAULT '{}'::text[],
+  lock_until timestamptz,
   trigger_token_hash text,
   CONSTRAINT agenda_alert_state_source_check CHECK (source IS NULL OR source IN ('crm', 'clinica_total')),
   CONSTRAINT agenda_alert_state_professionals_check CHECK (cardinality(professional_ids) <= 200),
@@ -103,6 +105,51 @@ BEGIN
     EXECUTE format('GRANT ALL ON TABLE public.%I TO service_role', t);
   END LOOP;
 END $$;
+
+-- The check of one organization runs one at a time: the lease and the throttle
+-- are decided under a row lock, so a booking and the scheduler asking together
+-- do not both read the same "before" and send the same alert twice.
+-- Returns the previous reading (one row) when the caller got the lease, and no
+-- row when another check holds it or ran inside the throttle.
+CREATE OR REPLACE FUNCTION public.claim_agenda_alert_check(
+  p_organization_id uuid, p_now timestamptz, p_throttle_seconds integer, p_lock_seconds integer
+) RETURNS TABLE (out_source text, out_watched_until timestamptz, out_professional_ids text[])
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  state public.agenda_alert_state%ROWTYPE;
+BEGIN
+  INSERT INTO public.agenda_alert_state (organization_id) VALUES (p_organization_id) ON CONFLICT (organization_id) DO NOTHING;
+  SELECT * INTO state FROM public.agenda_alert_state WHERE organization_id = p_organization_id FOR UPDATE;
+  IF state.lock_until IS NOT NULL AND state.lock_until > p_now THEN RETURN; END IF;
+  IF p_throttle_seconds > 0 AND state.checked_at IS NOT NULL AND state.checked_at >= p_now - make_interval(secs => p_throttle_seconds) THEN RETURN; END IF;
+  UPDATE public.agenda_alert_state
+     SET checked_at = p_now, lock_until = p_now + make_interval(secs => GREATEST(p_lock_seconds, 1))
+   WHERE organization_id = p_organization_id;
+  RETURN QUERY SELECT state.source, state.watched_until, state.professional_ids;
+END $$;
+REVOKE ALL ON FUNCTION public.claim_agenda_alert_check(uuid, timestamptz, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_agenda_alert_check(uuid, timestamptz, integer, integer) TO service_role;
+
+-- Replaces the last reading of the agenda and its bookkeeping in one
+-- transaction: a failure leaves the previous reading whole, never half of
+-- the new one (which would read as new bookings on the next check).
+CREATE OR REPLACE FUNCTION public.replace_agenda_alert_watch(
+  p_organization_id uuid, p_source text, p_watched_until timestamptz, p_professional_ids text[], p_rows jsonb
+) RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+BEGIN
+  IF p_rows IS NULL OR jsonb_typeof(p_rows) <> 'array' THEN RAISE EXCEPTION 'AGENDA_ALERT_WATCH_INVALID'; END IF;
+  DELETE FROM public.agenda_alert_watch WHERE organization_id = p_organization_id;
+  INSERT INTO public.agenda_alert_watch (organization_id, appointment_key, professional_id, starts_at, patient_name, service_name, unit)
+  SELECT p_organization_id, r.appointment_key, r.professional_id, r.starts_at, r.patient_name, r.service_name, r.unit
+    FROM jsonb_to_recordset(p_rows) AS r(appointment_key text, professional_id text, starts_at timestamptz, patient_name text, service_name text, unit text)
+  ON CONFLICT (organization_id, appointment_key) DO NOTHING;
+  UPDATE public.agenda_alert_state
+     SET source = p_source, watched_until = p_watched_until, professional_ids = COALESCE(p_professional_ids, '{}'::text[])
+   WHERE organization_id = p_organization_id;
+END $$;
+REVOKE ALL ON FUNCTION public.replace_agenda_alert_watch(uuid, text, timestamptz, text[], jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.replace_agenda_alert_watch(uuid, text, timestamptz, text[], jsonb) TO service_role;
 
 COMMENT ON TABLE public.push_subscriptions IS 'Celulares/navegadores que aceitaram os alertas da agenda (só o servidor lê).';
 COMMENT ON TABLE public.agenda_alert_watch IS 'Última leitura da agenda dos profissionais com alertas, para saber o que mudou.';
