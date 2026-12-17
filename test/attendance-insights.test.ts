@@ -172,7 +172,10 @@ describe('Who sees what', () => {
         expect(sql).toContain('ADD COLUMN IF NOT EXISTS cancel_note text');
         expect(sql).toContain("cancelled_by_type = ANY (ARRAY['user'::text, 'agent'::text, 'system'::text])");
         expect(sql).not.toMatch(/\bGRANT\b|CREATE POLICY|DROP |DELETE FROM/);
-        expect(service).toContain("cancel_reason: CANCEL_REASON_FIXED_END, cancelled_by_type: 'system'");
+        // Ending a fixed time never writes the cancellations directly: each date goes through the charge decision.
+        expect(service).not.toContain('CANCEL_REASON_FIXED_END');
+        expect(service).toContain("rpc('end_appointment_series'");
+        expect(read('supabase/migrations/20270108000000_platform_charge_rule.sql')).toContain("'Horário fixo encerrado'");
     });
 
     it('asks the patient the reason gently, once, without health details', () => {

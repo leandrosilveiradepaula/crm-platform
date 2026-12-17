@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatSlotTime, parseSlotRef, slotsForAgent, SCHEDULING_LIMITS, type SchedulingSettings } from '@/config/scheduling';
-import type { PaymentSettings } from '@/config/payment';
+import { CHANGE_NOTICE_REASON_MAX, type PaymentSettings } from '@/config/payment';
 import {
     APPOINTMENT_CHANGE_KINDS, APPOINTMENT_CHANGE_LIMITS, APPOINTMENT_CHANGE_TOOLS, appointmentChangeAgentNote, appointmentsForAgent, changeRequestLine,
     changeRequestTaskTitle, cleanPreference, insideNoticePeriod, type AppointmentChangeKind, type AppointmentChangeMode, type UpcomingAppointment,
@@ -73,9 +73,18 @@ export class AppointmentChangeService {
         }));
     }
 
-    static async registerRequest(organizationId: string, item: Pick<Item, 'id' | 'leadId'>, kind: AppointmentChangeKind) {
+    /**
+     * Records (or, with `withdrawAt`, withdraws) the notice of a change. The
+     * database timestamps it and keeps who did it and why; the assistant is
+     * never given a way to withdraw one.
+     */
+    static async registerRequest(organizationId: string, item: Pick<Item, 'id' | 'leadId'>, kind: AppointmentChangeKind,
+        actor: { type: 'user'; userId: string } | { type: 'agent' }, reason: string, withdrawAt: string | null = null) {
+        const why = reason.replace(/\s+/g, ' ').trim().slice(0, CHANGE_NOTICE_REASON_MAX);
+        if (!why) throw new Error('CHANGE_REQUEST_FAILED');
         const { data, error } = await createAdminClient().rpc('request_appointment_change', {
             p_org: organizationId, p_id: item.id, p_lead: item.leadId, p_kind: kind,
+            p_actor: actor.type, p_user: actor.type === 'user' ? actor.userId : null, p_reason: why, p_withdraw_at: withdrawAt,
         });
         if (error || !data) throw new Error('CHANGE_REQUEST_FAILED');
     }
@@ -96,7 +105,8 @@ export class AppointmentChangeService {
         const find = async (ref: unknown) => typeof ref === 'string' ? (await load()).find((item) => item.ref === ref.trim().toUpperCase()) ?? null : null;
 
         const request = async (item: Item, kind: AppointmentChangeKind, preference: string, reason: 'approve' | 'notice' | 'failed') => {
-            await AppointmentChangeService.registerRequest(organizationId, item, kind);
+            await AppointmentChangeService.registerRequest(organizationId, item, kind, { type: 'agent' },
+                `Pedido do paciente ao assistente${preference ? `: ${preference}` : ''}`);
             await ServiceFlowService.task(organizationId, item.leadId, changeRequestTaskTitle(kind, item, format)).catch(() => undefined);
             requests.push(changeRequestLine(kind, item, format, preference, reason));
             return { text: 'Pedido registrado e passado para a recepção. Diga à pessoa que a recepção vai confirmar em seguida. Não diga que já mudou.' };

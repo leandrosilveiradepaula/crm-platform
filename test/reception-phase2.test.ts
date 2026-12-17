@@ -88,7 +88,8 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
         expect(changes.tools.definitions.map((tool) => tool.name)).toEqual([APPOINTMENT_CHANGE_TOOLS.list, APPOINTMENT_CHANGE_TOOLS.request]);
         await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.request, { agendamento: 'a1', tipo: 'cancel', preferencia: 'viagem' });
         expect(task).toHaveBeenCalledTimes(1);
-        expect(AppointmentChangeService.registerRequest).toHaveBeenCalledWith('org-1', expect.objectContaining({ id: 'appt-A1', leadId: 'lead-1' }), 'cancel');
+        expect(AppointmentChangeService.registerRequest).toHaveBeenCalledWith('org-1', expect.objectContaining({ id: 'appt-A1', leadId: 'lead-1' }), 'cancel',
+            { type: 'agent' }, 'Pedido do paciente ao assistente: viagem');
         expect(cancel).not.toHaveBeenCalled();
         expect(changes.handoffNote()).toContain('Pedido para cancelar a consulta de Ana Teste');
     });

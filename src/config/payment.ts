@@ -176,9 +176,12 @@ export function isPixRecipientReady(value: PaymentSettings['monthlyBilling']['pi
     return Boolean(value.key.trim() && value.name.trim() && value.city.trim());
 }
 
+/** Longest reason kept with a registered or withdrawn notice. */
+export const CHANGE_NOTICE_REASON_MAX = 100;
+
 export type ChangeConfirmation = {
-    /** Only for detecting a stale screen. Never the effective time of notice. */
-    previewAt: string;
+    /** The outcome the screen showed. The database aborts when it records another one: a guard, never a choice. */
+    expectedCharged: boolean;
     resolution?: 'credit' | 'refund';
     amountCents?: number;
 };
@@ -196,8 +199,8 @@ export function changeChargeDue(settings: Pick<PaymentSettings, 'cancellation'>,
 }
 
 /** Only the frozen decision counts for a cancellation, whatever today's policy. */
-export function appointmentChargeable(status: string, attendance: string | null, cancelCharged?: boolean | null): boolean {
-    return status === 'cancelled' ? cancelCharged === true
+export function appointmentChargeable(status: string, attendance: string | null, cancelCharged?: boolean | null, changeKind?: string | null): boolean {
+    return status === 'cancelled' ? cancelCharged === true && changeKind != null
         : status === 'confirmed' && (attendance === 'attended' || attendance === 'no_show');
 }
 

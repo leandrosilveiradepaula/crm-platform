@@ -63,6 +63,7 @@ export interface MonthlyBillingItem {
     source: 'crm' | 'simulated' | 'clinica_total';
     startsAtMs: number;
     status: 'confirmed' | 'cancelled';
+    changeKind?: string | null;
     cancelCharged?: boolean | null;
     attendance: 'attended' | 'no_show' | null;
     /** Confirmed financial state, not inferred from an absent payment record. */
@@ -139,7 +140,7 @@ export function prepareMonthlyBalance(input: {
         if (entry.source === 'simulated') continue;
         if (entry.source !== 'crm') { issues.push({ appointmentId: id, reason: 'unsupported_source' }); continue; }
         if (entry.payment === 'paid') continue;
-        if (!appointmentChargeable(entry.status, entry.attendance, entry.cancelCharged)) {
+        if (!appointmentChargeable(entry.status, entry.attendance, entry.cancelCharged, entry.changeKind)) {
             if (entry.status === 'confirmed') issues.push({ appointmentId: id, reason: 'attendance_unknown' });
             continue;
         }

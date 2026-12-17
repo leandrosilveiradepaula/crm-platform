@@ -88,7 +88,11 @@ try:
     from psycopg.types.json import Jsonb
 
     # Run actual TS functions against the same inputs as the migrated SQL helpers.
-    cases = list(itertools.product(["confirmed", "cancelled"], ["attended", "no_show", None], [True, False, None]))
+    cases = list(
+        itertools.product(
+            ["confirmed", "cancelled"], ["attended", "no_show", None], [True, False, None], [None, "cancel", "reschedule"]
+        )
+    )
     changes = list(
         itertools.product(
             [12, 24, 48, 72], [-3600000, -1000, -1, 0, 1, 1000, 3600000], [True, False], [True, False]
@@ -113,7 +117,7 @@ try:
         return c.execute(sql, args).fetchone()[0]
 
     for args, result in zip(cases, expected[0], strict=True):
-        assert value("select appointment_chargeable(%s,%s,%s)", args) == result, args
+        assert value("select appointment_chargeable(%s,%s,%s,%s)", args) == result, args
     for args, result in zip(changes, expected[1], strict=True):
         hours, delta, enabled, clinic = args
         assert (
@@ -130,7 +134,7 @@ try:
         assert not value(
             """select exists (select from pg_proc where pronamespace='public'::regnamespace
          and proname in ('appointment_chargeable','change_charge_due','request_appointment_change',
-         'decide_appointment_change','lock_monthly_balance','guard_request_appointments','list_billing_review','list_monthly_billing_preview',
+         'decide_appointment_change','end_appointment_series','lock_monthly_balance','guard_request_appointments','list_billing_review','list_monthly_billing_preview',
          'create_monthly_billing_pix_charge','confirm_monthly_billing_paid','confirm_monthly_billing_pix_charge')
          and has_function_privilege(%s,oid,'execute'))""",
             (role,),
@@ -163,13 +167,16 @@ try:
     )
     c.execute("set role service_role")
 
-    def appointment(attendance=None, hours=-1, paid=False):
+    def appointment(attendance=None, hours=2, paid=False, overdue=False, series=None):
+        # Future by default: only a start still ahead can be changed by the team or the assistant.
         key = uuid4()
         c.execute(
             """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
-         professional_id,professional_name,starts_at,ends_at,booked_by_type,attendance,payment_status,paid_at,paid_by)
+         professional_id,professional_name,starts_at,ends_at,booked_by_type,attendance,payment_status,paid_at,paid_by,
+         payment_due_at,series_id)
          values (%s,%s,%s,'crm',%s,'s','Test',%s,'Test',now()+make_interval(hours=>%s),
-         now()+make_interval(hours=>%s),'user',%s,%s,case when %s then now() end,%s)""",
+         now()+make_interval(hours=>%s),'user',%s,%s,case when %s then now() end,%s,
+         case when %s then now()-interval '1 hour' end,%s)""",
             (
                 key,
                 org,
@@ -179,12 +186,25 @@ try:
                 hours,
                 hours + 1,
                 attendance,
-                "paid" if paid else None,
+                "paid" if paid else "pending" if overdue else None,
                 paid,
                 user if paid else None,
+                overdue,
+                series,
             ),
         )
         return key
+
+    def elapse(*keys):
+        # Time passes: the session was due and is now over, so it enters the monthly balance.
+        for key in keys:
+            c.execute("update appointments set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=%s", (key,))
+
+    def notice(key, kind="cancel", actor="user", reason="Paciente avisou", withdraw=None, tenant=org, conn=c):
+        return conn.execute(
+            "select request_appointment_change(%s,%s,%s,%s,%s,%s,%s,%s)",
+            (tenant, key, lead, kind, actor, user if actor == "user" else None, reason, withdraw),
+        ).fetchone()[0]
 
     def price(key, cents=7000):
         return value(
@@ -201,8 +221,9 @@ try:
         tenant=org,
         conn=c,
         actor="user",
-        preview="now",
+        expect=None,
     ):
+        # `expect` is the outcome the screen showed. The database aborts when it records another one.
         return conn.execute(
             "select decide_appointment_change(%s,%s,%s,%s,%s,%s,null,%s,%s,%s,%s)",
             (
@@ -212,7 +233,7 @@ try:
                 actor,
                 user if actor == "user" else None,
                 reason,
-                preview if actor == "user" else None,
+                expect if actor == "user" else None,
                 resolution,
                 cents,
                 Jsonb(move) if move else None,
@@ -227,12 +248,51 @@ try:
             return
         raise AssertionError(error)
 
-    miss, late, free = appointment("no_show"), appointment(), appointment()
-    fails(lambda: decide(late, tenant=other), "INVALID_CHANGE_ACTOR")
-    fails(lambda: decide(late, preview="2020-01-01"), "CHANGE_PREVIEW_EXPIRED")
+    miss, late, free = appointment("no_show", hours=-1), appointment(), appointment()
+    fails(lambda: decide(late, tenant=other, expect=True), "INVALID_CHANGE_ACTOR")
+    # The screen said no charge, the database would record one: nothing is saved.
+    fails(lambda: decide(late, expect=False), "CHANGE_PREVIEW_EXPIRED")
+    assert value("select status from appointments where id=%s", (late,)) == "confirmed"
     fails(lambda: decide(late, actor="agent"), "CHANGE_UNAVAILABLE")
-    assert decide(late)["charged"]
-    assert not decide(free, "Profissional desmarcou")["charged"]
+    assert decide(late, expect=True)["charged"]
+    assert not decide(free, "Profissional desmarcou", expect=False)["charged"]
+    # A charged slot stays in the balance; a free one never leaves a pending payment behind.
+    assert value("select payment_status is null and payment_due_at is null and cancel_charged is false from appointments where id=%s", (free,))
+    elapse(late)
+
+    # B1: "Pagamento não confirmado" belongs to the system. No user, however privileged, can use it to waive a charge.
+    scratch = []
+
+    def kept(**kwargs):
+        # Negative cases leave nothing behind for the billing assertions that follow.
+        scratch.append(appointment(**kwargs))
+        return scratch[-1]
+
+    unpaid_reason = kept(hours=2)
+    for expected in (True, False):
+        fails(lambda: decide(unpaid_reason, "Pagamento não confirmado", expect=expected), "INVALID_CHANGE_ACTOR")
+    fails(lambda: decide(unpaid_reason, "Pagamento não confirmado", actor="agent"), "INVALID_CHANGE_ACTOR")
+    assert value("select status from appointments where id=%s", (unpaid_reason,)) == "confirmed"
+    lapsed = appointment(hours=48, overdue=True)
+    fails(lambda: decide(lapsed, "Pagamento não confirmado", expect=False), "INVALID_CHANGE_ACTOR")
+    fails(lambda: decide(lapsed, "Viagem", actor="system"), "CHANGE_UNAVAILABLE")
+    fails(lambda: decide(kept(hours=48), "Pagamento não confirmado", actor="system"), "CHANGE_UNAVAILABLE")
+    assert not decide(lapsed, "Pagamento não confirmado", actor="system")["charged"]
+    assert value(
+        """select status='cancelled' and cancel_charged is false and payment_status is null and payment_due_at is null
+     and cancelled_by_type='system' and cancelled_by is null and change_kind='cancel'
+     from appointments where id=%s""",
+        (lapsed,),
+    )
+
+    # I1: the team and the assistant cannot cancel after the start or once presence/absence is marked.
+    fails(lambda: decide(kept(hours=-1), "Profissional desmarcou", expect=False), "CHANGE_UNAVAILABLE")
+    fails(lambda: decide(kept(attendance="no_show", hours=-1), "Profissional desmarcou", expect=False), "CHANGE_UNAVAILABLE")
+    fails(lambda: decide(kept(attendance="attended", hours=2), "Profissional desmarcou", expect=False), "CHANGE_UNAVAILABLE")
+    fails(lambda: decide(kept(attendance="no_show", hours=100), "Viagem", actor="agent"), "CHANGE_UNAVAILABLE")
+    fails(lambda: notice(kept(hours=-1)), "INVALID_CHANGE_REQUEST")
+    fails(lambda: notice(kept(attendance="no_show", hours=2)), "INVALID_CHANGE_REQUEST")
+    c.execute("delete from appointments where id = any(%s)", (scratch,))
     price(miss)
     cutoff = "date '2020-01-01',timestamptz '2020-01-01 03:00Z',clock_timestamp()"
 
@@ -253,6 +313,20 @@ try:
     assert not value("select count(*) from list_billing_review(%s,null,null,50)", (other,))
     assert value("select count(*) from list_billing_review(%s,null,null,50)", (org,)) == 2
 
+    # I4: a cancellation stored before the rule (cancel_charged without a recorded decision) is never converted into a charge.
+    legacy = appointment(hours=-3)
+    c.execute(
+        "update appointments set status='cancelled',cancelled_at=now(),cancelled_by_type='user',cancel_reason='Viagem',cancel_charged=true where id=%s",
+        (legacy,),
+    )
+    assert value("select change_kind is null and cancel_charged from appointments where id=%s", (legacy,))
+    assert legacy not in {
+        row[0] for row in c.execute("select appointment_id from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (org,))
+    }
+    assert value("select count(*) from list_billing_review(%s,null,null,50)", (org,)) == 2
+    fails(lambda: price(legacy), "APPOINTMENT_NOT_ELIGIBLE")
+    c.execute("delete from appointments where id=%s", (legacy,))
+
     def assert_blocked(second):
         # Prove actual blocking, not just sequential execution.
         for _ in range(100):
@@ -265,7 +339,7 @@ try:
         second.execute("set role service_role")
         with c.transaction():
             charge = issue()
-            pending = pool.submit(decide, miss, "Profissional desmarcou", conn=second)
+            pending = pool.submit(decide, miss, "Profissional desmarcou", conn=second, expect=False)
             assert_blocked(second)
         fails(pending.result, "CHANGE_PIX_OPEN")
     assert value(
@@ -275,14 +349,24 @@ try:
     assert value("select count(*) from appointments where payment_status='paid'") == 2
 
     paid = appointment(hours=72, paid=True)
-    notice = value("select request_appointment_change(%s,%s,%s,'cancel')", (org, paid, lead))
-    assert value("select request_appointment_change(%s,%s,%s,'cancel')", (org, paid, lead)) == notice
+    # I2: a notice records who registered it and why, once per kind, and cannot be anonymous or blank.
+    for bad in (
+        lambda: notice(paid, reason="  "),
+        lambda: notice(paid, reason="x" * 101),
+        lambda: notice(paid, actor="system"),
+        lambda: notice(paid, actor="agent", withdraw="2020-01-01"),
+        lambda: notice(paid, tenant=other),
+    ):
+        fails(bad, "INVALID_CHANGE_REQUEST")
+    first = notice(paid)
+    assert notice(paid, reason="Outra tentativa") == first
+    fails(lambda: notice(paid, withdraw="2020-01-01"), "INVALID_CHANGE_REQUEST")
     c.execute(
         "update appointments set cancel_requested_at=now()-interval '80 hours', starts_at=now()+interval '1 hour' where id=%s",
         (paid,),
     )
-    fails(lambda: decide(paid), "PAID_RESOLUTION_REQUIRED")
-    assert not decide(paid, resolution="credit", cents=8000)["charged"]
+    fails(lambda: decide(paid, expect=False), "PAID_RESOLUTION_REQUIRED")
+    assert not decide(paid, resolution="credit", cents=8000, expect=False)["charged"]
     assert value(
         """select payment_status='paid' and paid_by=%s and paid_at is not null and change_free_hours=24
      and change_time_zone='America/Sao_Paulo' and change_notice_at=cancel_requested_at and cancelled_by=%s
@@ -304,28 +388,28 @@ try:
     }
     old = appointment(hours=2, paid=True)
     fails(lambda: decide(old, None, move=move, actor="agent"), "CHANGE_UNAVAILABLE")
-    fails(lambda: decide(old, "Pagamento não confirmado", move=move), "INVALID_CHANGE_ACTOR")
-    fails(lambda: decide(old, None, "credit", 7000, move), "INVALID_PAID_RESOLUTION")
-    fails(lambda: decide(old, None, move=move, preview="2020-01-01"), "CHANGE_PREVIEW_EXPIRED")
+    fails(lambda: decide(old, "Pagamento não confirmado", move=move, expect=False), "INVALID_CHANGE_ACTOR")
+    fails(lambda: decide(old, None, "credit", 7000, move, expect=True), "INVALID_PAID_RESOLUTION")
+    fails(lambda: decide(old, None, move=move, expect=False), "CHANGE_PREVIEW_EXPIRED")
     assert not value("select count(*) from appointments where rescheduled_from=%s", (old,))
-    assert not decide(old, "Profissional desmarcou", "refund", 7000, move)["charged"]
+    assert not decide(old, "Profissional desmarcou", "refund", 7000, move, expect=False)["charged"]
     assert value("select count(*) from appointments where rescheduled_from=%s", (old,)) == 1
     assert value(
         "select cancel_reason='Profissional desmarcou' and paid_resolution='refund' and payment_status='paid' from appointments where id=%s",
         (old,),
     )
 
-    other_slot = appointment(hours=-2)
-    fails(lambda: decide(other_slot, None, move=move), "duplicate key")
+    other_slot = appointment(hours=2)
+    fails(lambda: decide(other_slot, None, move=move, expect=True), "duplicate key")
     assert value("select status from appointments where id=%s", (other_slot,)) == "confirmed"
     move["external_id"] = "newer"
     move["professional_id"] = "q"
     with connect() as second, ThreadPoolExecutor(1) as pool:
         second.execute("set role service_role")
         with c.transaction():
-            result = decide(other_slot, None, move=move)
+            result = decide(other_slot, None, move=move, expect=True)
             competing = {**move, "external_id": "competing", "professional_id": "another"}
-            pending = pool.submit(decide, other_slot, None, move=competing, conn=second)
+            pending = pool.submit(decide, other_slot, None, move=competing, conn=second, expect=True)
             assert_blocked(second)
         fails(pending.result, "CHANGE_UNAVAILABLE")
     assert value("select count(*) from appointments where rescheduled_from=%s", (other_slot,)) == 1
@@ -344,6 +428,7 @@ try:
         "update appointments set starts_at=now()-interval '1 hour',ends_at=now(),attendance='attended' where id=%s",
         (new_slot,),
     )
+    elapse(other_slot)
     price(other_slot)
     price(new_slot)
     moved_charge = issue(ids=[other_slot, UUID(new_slot)], txid="MOVED")
@@ -356,21 +441,76 @@ try:
 
     # Earliest notice, not processing time, decides the fee.
     early = appointment(hours=2)
-    value("select request_appointment_change(%s,%s,%s,'reschedule')", (org, early, lead))
+    notice(early, "reschedule")
     c.execute("update appointments set reschedule_requested_at=now()-interval '26 hours' where id=%s", (early,))
-    assert not decide(early, None, move={**move, "external_id": "early", "professional_id": "r"})["charged"]
+    assert not decide(early, None, move={**move, "external_id": "early", "professional_id": "r"}, expect=False)["charged"]
     assert value(
         "select change_notice_at=reschedule_requested_at and cancel_charged is false from appointments where id=%s",
         (early,),
     )
 
     prepaid = appointment(hours=2, paid=True)
-    result = decide(prepaid, None, move={**move, "external_id": "prepaid", "professional_id": "t"})
+    result = decide(prepaid, None, move={**move, "external_id": "prepaid", "professional_id": "t"}, expect=True)
     assert result["charged"] and result["replacement"]["payment_status"] is None
     assert value(
         "select payment_status='paid' and paid_resolution is null and cancel_charged from appointments where id=%s",
         (prepaid,),
     )
+    # I2: withdrawing a notice is audited, needs the exact active timestamp and makes the decision count from now.
+    kept_notice = appointment(hours=72)
+    registered = notice(kept_notice, reason="Paciente avisou por mensagem")
+    notice(kept_notice, reason="Paciente manteve a consulta", withdraw=registered)
+    fails(lambda: notice(kept_notice, withdraw=registered), "INVALID_CHANGE_REQUEST")
+    notice(kept_notice, actor="agent", reason="Pedido do paciente ao assistente")
+    assert value(
+        """select cancel_requested_at is not null and jsonb_array_length(change_notice_history)=3
+     and change_notice_history->0->>'event'='registered' and change_notice_history->0->>'actor'='user'
+     and change_notice_history->0->>'user_id'=%s::text
+     and change_notice_history->1->>'event'='withdrawn' and change_notice_history->1->>'reason'='Paciente manteve a consulta'
+     and change_notice_history->2->>'actor'='agent' and change_notice_history->2->>'user_id' is null
+     from appointments where id=%s""",
+        (user, kept_notice),
+    )
+    revoked = appointment(hours=2)
+    notice(revoked)
+    c.execute("update appointments set cancel_requested_at=now()-interval '80 hours' where id=%s", (revoked,))
+    active = value("select cancel_requested_at from appointments where id=%s", (revoked,))
+    notice(revoked, reason="Paciente desistiu do pedido", withdraw=active)
+    assert value("select cancel_requested_at is null from appointments where id=%s", (revoked,))
+    assert decide(revoked, expect=True)["charged"]
+
+    # B2: ending a fixed time follows the single rule for every future date, in one transaction, with the author recorded.
+    series = uuid4()
+    c.execute(
+        """insert into appointment_series(id,organization_id,lead_id,provider,service_id,service_name,professional_id,
+     professional_name,weekday,start_time,duration_minutes,starts_on) values (%s,%s,%s,'crm','s','Test','sp','Test',1,'10:00',60,current_date-30)""",
+        (series, org, lead),
+    )
+    far, near = appointment(hours=100, series=series), appointment(hours=3, series=series)
+    settled = appointment(hours=100, paid=True, series=series)
+
+    def end_series(expected, tenant=org):
+        return value("select end_appointment_series(%s,%s,%s,%s)", (tenant, series, user, Jsonb(expected) if expected is not None else None))
+
+    plan = end_series(None)
+    assert plan == {str(far): False, str(near): True}
+    for wrong in ({str(far): False, str(near): False}, {str(far): False}, {}):
+        fails(lambda: end_series(wrong), "CHANGE_PREVIEW_EXPIRED")
+    fails(lambda: end_series(plan, tenant=other), "INVALID_CHANGE_ACTOR")
+    assert value("select count(*) from appointments where series_id=%s and status='confirmed'", (series,)) == 3
+    assert value("select ends_on is null from appointment_series where id=%s", (series,))
+    assert end_series(plan) == plan
+    assert value(
+        """select (select count(*) from appointments where series_id=%s and status='cancelled' and cancelled_by=%s
+         and cancelled_by_type='user' and cancel_reason='Horário fixo encerrado' and change_kind='cancel'
+         and payment_status is null and cancel_charged is false and id=%s)=1
+     and (select count(*) from appointments where series_id=%s and status='cancelled' and cancelled_by=%s
+         and cancel_charged and id=%s)=1
+     and (select status='confirmed' and payment_status='paid' from appointments where id=%s)
+     and (select ends_on is not null from appointment_series where id=%s)""",
+        (series, user, far, series, user, near, settled, series),
+    )
+    fails(lambda: end_series(plan), "SERIES_UNAVAILABLE")
     print("PASS: grants, tenant isolation, review, snapshot, manual Pix, lock, paid, requests, atomic rescheduling")
 
     # The due guard and bank code registration delegate to the same lock and total.
@@ -378,7 +518,7 @@ try:
         "insert into patient_monthly_due_preferences(organization_id,lead_id,monthly_due_day) values(%s,%s,1)",
         (org, lead),
     )
-    auto = appointment("no_show")
+    auto = appointment("no_show", hours=-1)
     price(auto)
     due = "date_trunc('month',now() at time zone 'America/Sao_Paulo')::date"
 
@@ -396,7 +536,8 @@ try:
     assert value("select confirm_monthly_billing_pix_charge(%s,%s,%s)", (org, auto_id, user))
 
     bank = appointment()
-    assert decide(bank)["charged"]
+    assert decide(bank, expect=True)["charged"]
+    elapse(bank)
     price(bank)
     request_id = value(
         f"""insert into monthly_billing_pix_requests(organization_id,patient_id,patient_name,starts_on,
@@ -412,7 +553,7 @@ try:
     )
     assert value("select confirm_monthly_billing_pix_charge(%s,%s,%s)", (org, bank_id, user))
     assert value("select status from monthly_billing_pix_requests where id=%s", (request_id,)) == "paid"
-    plain = appointment("no_show")
+    plain = appointment("no_show", hours=-1)
     price(plain)
     assert value(f"select confirm_monthly_billing_paid(%s,%s,{cutoff},%s,7000,%s)", (org, lead, [plain], user))
     # A new setting cannot change an existing decision or price.
@@ -421,10 +562,7 @@ try:
         (org,),
     )
     assert value("select change_free_hours=24 and cancel_charged from appointments where id=%s", (late,))
-    fails(
-        lambda: value("select request_appointment_change(%s,%s,%s,'cancel')", (other, other_slot, lead)),
-        "INVALID_CHANGE_REQUEST",
-    )
+    fails(lambda: notice(appointment(hours=72), tenant=other), "INVALID_CHANGE_REQUEST")
     assert not value("select count(*) from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (other,))
     print("PASS: due guard, automatic issuance, bank request, settlement with and without Pix")
 

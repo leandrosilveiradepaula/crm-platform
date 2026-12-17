@@ -1,6 +1,6 @@
 'use server';
 
-import { cleanCancelReason, isClinicChangeReason } from '@/config/agenda-insights';
+import { CANCEL_REASON_UNPAID, cleanCancelReason, isClinicChangeReason } from '@/config/agenda-insights';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { WaitlistOfferService } from '@/services/WaitlistOfferService';
@@ -10,7 +10,7 @@ import { WaitlistService } from '@/services/WaitlistService';
 import { AppointmentChangeService } from '@/services/AppointmentChangeService';
 import { PaymentService } from '@/services/PaymentService';
 import { ServiceFlowService } from '@/services/ServiceFlowService';
-import type { ChangeConfirmation, PaymentSettings } from '../../../config/payment';
+import { CHANGE_NOTICE_REASON_MAX, type ChangeConfirmation, type PaymentSettings } from '../../../config/payment';
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
@@ -174,14 +174,23 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
     return { success: true, data: { appointment: result.appointment, leadMoved: result.leadMoved, notified, notifyError, paymentNote: result.paymentNote, weekly, skippedWeeks } };
 }
 
-/** Reception may record notice now and resolve the request later. No caller-supplied clock. */
-export async function registerChangeNotice(target: SchedulingTarget, appointmentId: string, kind: 'cancel' | 'reschedule'): Promise<Result> {
+/**
+ * Reception may record notice now and resolve the request later, or withdraw
+ * it (with the exact timestamp shown). Both need a reason and are kept in the
+ * appointment's trail with the person who did it. No caller-supplied clock.
+ */
+export async function registerChangeNotice(target: SchedulingTarget, appointmentId: string, kind: 'cancel' | 'reschedule',
+    reason: string, withdrawAt?: string | null): Promise<Result> {
     const ready = await context(target);
-    if (!ready?.conversation.leadId || !isId(appointmentId) || (kind !== 'cancel' && kind !== 'reschedule')) {
-        return { success: false, error: 'Pedido inválido.' };
+    const why = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim() : '';
+    if (!ready?.conversation.leadId || !isId(appointmentId) || (kind !== 'cancel' && kind !== 'reschedule')
+        || !why || why.length > CHANGE_NOTICE_REASON_MAX || (withdrawAt != null && (typeof withdrawAt !== 'string' || !Number.isFinite(Date.parse(withdrawAt))))) {
+        return { success: false, error: 'Informe o motivo do aviso.' };
     }
     try {
-        await AppointmentChangeService.registerRequest(ready.organizationId, { id: appointmentId, leadId: ready.conversation.leadId }, kind);
+        await AppointmentChangeService.registerRequest(ready.organizationId, { id: appointmentId, leadId: ready.conversation.leadId }, kind,
+            { type: 'user', userId: ready.userId }, why, withdrawAt ?? null);
+        revalidatePath('/agenda');
         return { success: true, data: undefined };
     } catch {
         return { success: false, error: 'Não foi possível registrar o aviso. Confira a agenda.' };
@@ -197,7 +206,7 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     if (!appointment) return { success: false, error: 'Agendamento não encontrado.' };
     // A time the clinic or the professional called off is never charged to the patient.
     const clean = cleanCancelReason(reason);
-    if (!clean || !decision?.previewAt) return { success: false, error: 'Informe o motivo e confirme a consequência do cancelamento.' };
+    if (!clean || clean === CANCEL_REASON_UNPAID || typeof decision?.expectedCharged !== 'boolean') return { success: false, error: 'Informe o motivo e confirme a consequência do cancelamento.' };
     const result = await SchedulingService.cancel(ready.organizationId, appointmentId, clean, {
         by: { type: 'user', userId: ready.userId }, leadId: ready.conversation.leadId, decision,
     });
@@ -245,7 +254,7 @@ export async function rescheduleSlot(target: SchedulingTarget, appointmentId: st
     if (!own.some((item) => item.id === appointmentId && item.status === 'confirmed')) return { success: false, error: 'Agendamento não encontrado.' };
     const blocked = SchedulingService.blockedReason(settings, conversation);
     if (blocked) return { success: false, error: blocked };
-    if (!input?.confirmation?.previewAt || (input.reason != null && !isClinicChangeReason(input.reason))) {
+    if (typeof input?.confirmation?.expectedCharged !== 'boolean' || (input.reason != null && !isClinicChangeReason(input.reason))) {
         return { success: false, error: 'Confira a origem da remarcação e atualize a agenda.' };
     }
     const result = await SchedulingService.reschedule(organizationId, appointmentId, {

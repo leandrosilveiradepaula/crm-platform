@@ -8,7 +8,7 @@ import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
 import type { FreeWindow } from '@/config/agenda';
-import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
+import { cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
@@ -216,7 +216,11 @@ export class SchedulingService {
         if (move) {
             const result = await PaymentService.recordCancellation(organizationId, move.originalId, input.leadId,
                 input.actor, move.reason, move.confirmation, null, booking);
-            if (!result.ok) return result;
+            if (!result.ok) {
+                // The agenda holds the new time but nothing was recorded: release it.
+                if (!provider.simulated) await provider.cancel(organizationId, externalId).catch(() => undefined);
+                return result;
+            }
             row = result.replacement as AppointmentRow;
         } else {
             const { data, error } = await supabase.from('appointments').insert([{ ...booking, organization_id: organizationId }]).select(COLUMNS).single();
@@ -762,27 +766,27 @@ export class SchedulingService {
     }
 
     /**
-     * Ends a fixed weekly time from today: the future dates are cancelled
-     * (no late-cancellation charge) and the time is free every week again.
+     * Ends a fixed weekly time from today and frees it every week again. Each
+     * future date follows the same rule as a single cancellation, decided in
+     * one database transaction by the person who ended it: a date outside the
+     * free period leaves without a charge, a date inside it is charged, and
+     * paid dates stay for individual handling (credit or refund). Without
+     * `expected` nothing changes and the decisions are returned for a
+     * preview; with it, any difference from what was previewed aborts.
      */
-    static async endSeries(organizationId: string, seriesId: string, now = Date.now()): Promise<{ ok: true; cancelled: number } | { ok: false; message: string }> {
-        const supabase = createAdminClient();
-        const settings = await SchedulingService.settings(organizationId);
-        const { data: row } = await supabase.from('appointment_series').select('*').eq('id', seriesId).eq('organization_id', organizationId).maybeSingle();
-        if (!row) return { ok: false, message: 'Horário fixo não encontrado.' };
-        const today = localDate(now, settings.timeZone);
-        const series = row as SeriesRow;
-        const endsOn = today < series.starts_on ? series.starts_on : today;
-        const { error } = await supabase.from('appointment_series').update({ ends_on: endsOn, updated_at: new Date(now).toISOString() })
-            .eq('id', seriesId).eq('organization_id', organizationId);
-        if (error) return { ok: false, message: 'Não foi possível encerrar o horário fixo.' };
-        const at = new Date(now).toISOString();
-        const { data: cancelled, error: cancelError } = await supabase.from('appointments')
-            .update({ status: 'cancelled', cancelled_at: at, updated_at: at, cancel_reason: CANCEL_REASON_FIXED_END, cancelled_by_type: 'system', cancel_charged: false })
-            .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', at)
-            .or('payment_status.is.null,payment_status.neq.paid').select('id');
-        if (cancelError) return { ok: false, message: 'Confira as próximas consultas da série. Não foi possível cancelá-las.' };
-        return { ok: true, cancelled: cancelled?.length ?? 0 };
+    static async endSeries(organizationId: string, seriesId: string, userId: string, expected: Record<string, boolean> | null = null):
+        Promise<{ ok: true; decisions: Record<string, boolean> } | { ok: false; message: string }> {
+        const { data, error } = await createAdminClient().rpc('end_appointment_series', {
+            p_org: organizationId, p_series: seriesId, p_user: userId, p_expected: expected,
+        });
+        if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
+            const message = error?.message === 'SERIES_UNAVAILABLE' ? 'Horário fixo não encontrado ou já encerrado.'
+                : error?.message === 'CHANGE_PREVIEW_EXPIRED' ? 'As datas ou a cobrança mudaram. Confira de novo antes de encerrar.'
+                : error?.message === 'CHANGE_PIX_OPEN' ? 'Há um Pix aberto para uma das datas. Procure o Financeiro antes de encerrar.'
+                : 'Não foi possível encerrar o horário fixo. Nada foi alterado.';
+            return { ok: false, message };
+        }
+        return { ok: true, decisions: data as Record<string, boolean> };
     }
 
     /** Series of a professional's own appointment, to check who may end it. */

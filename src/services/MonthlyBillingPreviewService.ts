@@ -14,7 +14,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type RawRow = {
     appointment_id: unknown; starts_at: unknown; lead_id: unknown; patient_name: unknown;
     service_id: unknown; service_name: unknown; professional_name: unknown; provider: unknown;
-    appointment_status: unknown; cancel_charged: unknown; attendance: unknown; payment_status: unknown; payment_method: unknown;
+    appointment_status: unknown; cancel_charged: unknown; change_kind: unknown; attendance: unknown; payment_status: unknown; payment_method: unknown;
     monthly_due_day: unknown; price_revision: unknown; price_lead_id: unknown; price_service_id: unknown;
     amount_cents: unknown; coverage_kind: unknown; plan_id: unknown; plan_name: unknown;
 };
@@ -100,7 +100,7 @@ function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingIte
         || typeof row.starts_at !== 'string' || !Number.isFinite(Date.parse(row.starts_at))
         || typeof row.service_name !== 'string' || typeof row.professional_name !== 'string'
         || !['confirmed', 'cancelled'].includes(row.appointment_status as string)
-        || (row.appointment_status === 'cancelled' && typeof row.cancel_charged !== 'boolean')
+        || (row.appointment_status === 'cancelled' && (typeof row.cancel_charged !== 'boolean' || !['cancel', 'reschedule'].includes(row.change_kind as string)))
         || !['attended', 'no_show', null].includes(row.attendance as string | null)
         || row.provider !== 'crm') return null;
 
@@ -122,6 +122,7 @@ function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingIte
         serviceId: typeof row.service_id === 'string' ? row.service_id : null,
         source: 'crm', startsAtMs: Date.parse(row.starts_at),
         status: row.appointment_status as MonthlyBillingItem['status'], cancelCharged: row.cancel_charged === true,
+        changeKind: typeof row.change_kind === 'string' ? row.change_kind : null,
         attendance: row.attendance as MonthlyBillingItem['attendance'], payment,
         paidCents: payment === 'open' ? 0 : null,
         snapshot: snapshot as MonthlyBillingItem['snapshot'],
@@ -454,7 +455,7 @@ export class MonthlyBillingPreviewService {
                         const row = rowById.get(item.appointmentId)!;
                         return {
                             appointmentId: item.appointmentId, startsAt: row.starts_at as string,
-                            outcome: row.appointment_status === 'cancelled' ? 'Horário cancelado' : row.attendance === 'no_show' ? 'Falta sem aviso' : 'Presença',
+                            outcome: row.appointment_status === 'cancelled' ? (row.change_kind === 'reschedule' ? 'Remarcação' : 'Cancelamento') : row.attendance === 'no_show' ? 'Falta sem aviso' : 'Presença',
                             serviceName: row.service_name as string, professionalName: row.professional_name as string,
                             amountCents: item.amountCents,
                             coverageLabel: row.coverage_kind === 'particular' ? 'Particular' : typeof row.plan_name === 'string' ? row.plan_name : 'Plano não identificado',

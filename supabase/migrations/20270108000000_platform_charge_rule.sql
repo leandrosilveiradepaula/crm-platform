@@ -1,6 +1,7 @@
 -- Decisions are frozen on the original, server-only appointment. A request is
 -- timestamped by Postgres, once per kind, never by the browser or the model.
 ALTER TABLE public.appointments
+    ADD COLUMN change_notice_history jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN cancel_requested_at timestamptz,
     ADD COLUMN reschedule_requested_at timestamptz,
     ADD COLUMN change_kind text CHECK (change_kind IN ('cancel','reschedule')),
@@ -22,10 +23,10 @@ ALTER TABLE public.appointments
 ALTER TABLE public.monthly_billing_charge_items ADD COLUMN outcome text
     CHECK (outcome IN ('attended','no_show','cancel','reschedule'));
 
-CREATE FUNCTION public.appointment_chargeable(p_status text, p_attendance text, p_cancel_charged boolean)
+CREATE FUNCTION public.appointment_chargeable(p_status text, p_attendance text, p_cancel_charged boolean, p_change_kind text)
 RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
     SELECT CASE p_status WHEN 'confirmed' THEN COALESCE(p_attendance IN ('attended','no_show'), false)
-        WHEN 'cancelled' THEN p_cancel_charged IS TRUE ELSE false END
+        WHEN 'cancelled' THEN p_cancel_charged IS TRUE AND p_change_kind IS NOT NULL ELSE false END
 $$;
 
 CREATE FUNCTION public.change_charge_due(p_start timestamptz, p_notice timestamptz, p_hours integer,
@@ -34,24 +35,47 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path =
     SELECT p_enabled AND NOT p_clinic AND p_start - p_notice < make_interval(hours => p_hours)
 $$;
 
-CREATE FUNCTION public.request_appointment_change(p_org uuid, p_id uuid, p_lead uuid, p_kind text)
+-- The event trail is private to the appointment. Withdrawing requires the
+-- exact active timestamp so an old form cannot remove a subsequent request.
+CREATE FUNCTION public.request_appointment_change(p_org uuid, p_id uuid, p_lead uuid, p_kind text,
+    p_actor text, p_user uuid, p_reason text, p_withdraw_at timestamptz)
 RETURNS timestamptz LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
-DECLARE notice_at timestamptz;
+DECLARE
+    active_at timestamptz;
+    event_at timestamptz := statement_timestamp();
+    next_at timestamptz;
 BEGIN
-    UPDATE public.appointments SET
-        cancel_requested_at = CASE WHEN p_kind = 'cancel' THEN COALESCE(cancel_requested_at, statement_timestamp()) ELSE cancel_requested_at END,
-        reschedule_requested_at = CASE WHEN p_kind = 'reschedule' THEN COALESCE(reschedule_requested_at, statement_timestamp()) ELSE reschedule_requested_at END
+    IF p_actor IS NULL OR p_actor NOT IN ('user','agent') OR (p_actor = 'user') <> (p_user IS NOT NULL)
+        OR (p_actor = 'agent' AND p_withdraw_at IS NOT NULL)
+        OR p_reason IS NULL OR btrim(p_reason) = '' OR length(p_reason) > 100
+        OR (p_actor = 'user' AND NOT EXISTS (
+            SELECT 1 FROM public.profiles WHERE id = p_user AND organization_id = p_org
+                AND status = 'active' AND role IN ('admin','manager','vendedor')
+        )) THEN RAISE EXCEPTION 'INVALID_CHANGE_REQUEST'; END IF;
+    SELECT CASE WHEN p_kind = 'cancel' THEN cancel_requested_at ELSE reschedule_requested_at END
+    INTO active_at FROM public.appointments
     WHERE organization_id = p_org AND id = p_id AND lead_id = p_lead AND status = 'confirmed'
-        AND provider IN ('crm','simulated') AND p_kind IN ('cancel','reschedule')
-    RETURNING CASE WHEN p_kind = 'cancel' THEN cancel_requested_at ELSE reschedule_requested_at END INTO notice_at;
-    IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_CHANGE_REQUEST'; END IF;
-    RETURN notice_at;
+        AND starts_at > event_at AND attendance IS NULL
+        AND provider IN ('crm','simulated') AND p_kind IN ('cancel','reschedule') FOR UPDATE;
+    IF NOT FOUND OR (p_withdraw_at IS NOT NULL AND active_at IS DISTINCT FROM p_withdraw_at)
+        THEN RAISE EXCEPTION 'INVALID_CHANGE_REQUEST'; END IF;
+    IF p_withdraw_at IS NULL AND active_at IS NOT NULL THEN RETURN active_at; END IF;
+    next_at := CASE WHEN p_withdraw_at IS NULL THEN event_at END;
+    UPDATE public.appointments SET
+        cancel_requested_at = CASE WHEN p_kind = 'cancel' THEN next_at ELSE cancel_requested_at END,
+        reschedule_requested_at = CASE WHEN p_kind = 'reschedule' THEN next_at ELSE reschedule_requested_at END,
+        change_notice_history = change_notice_history || jsonb_build_array(jsonb_build_object(
+            'kind',p_kind,'actor',p_actor,'user_id',p_user,'reason',btrim(p_reason),'at',event_at,
+            'event',CASE WHEN p_withdraw_at IS NULL THEN 'registered' ELSE 'withdrawn' END,
+            'notice_at',COALESCE(active_at,event_at)))
+    WHERE organization_id = p_org AND id = p_id;
+    RETURN event_at;
 END;
 $$;
 
 CREATE FUNCTION public.decide_appointment_change(
     p_org uuid, p_id uuid, p_lead uuid, p_actor text, p_user uuid, p_reason text, p_note text,
-    p_preview_at timestamptz, p_resolution text, p_cents numeric, p_replacement jsonb
+    p_expected_charged boolean, p_resolution text, p_cents numeric, p_replacement jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
     a public.appointments%ROWTYPE;
@@ -61,7 +85,7 @@ DECLARE
     hours integer;
     enabled boolean;
     moving boolean := p_replacement IS NOT NULL;
-    clinic boolean := COALESCE(p_reason IN ('Profissional desmarcou','Clínica precisou desmarcar','Pagamento não confirmado'), false);
+    clinic boolean := p_actor = 'system' OR COALESCE(p_reason IN ('Profissional desmarcou','Clínica precisou desmarcar'), false);
     action_at timestamptz := statement_timestamp();
     notice_at timestamptz;
     charged boolean;
@@ -75,6 +99,7 @@ BEGIN
         )) OR (moving AND p_reason IS NOT NULL AND (p_actor <> 'user'
             OR p_reason NOT IN ('Profissional desmarcou','Clínica precisou desmarcar')))
         OR (NOT moving AND p_reason IS NULL)
+        OR (p_actor <> 'system' AND p_reason = 'Pagamento não confirmado')
         OR (p_actor = 'agent' AND clinic) THEN RAISE EXCEPTION 'INVALID_CHANGE_ACTOR'; END IF;
 
     SELECT value -> 'cancellation' INTO policy FROM public.app_settings
@@ -100,15 +125,15 @@ BEGIN
         OR EXISTS (SELECT 1 FROM public.monthly_billing_pix_requests r WHERE r.organization_id = p_org
         AND r.patient_id = a.lead_id AND r.status = 'awaiting_code' AND a.id = ANY(r.appointment_ids))
         THEN RAISE EXCEPTION 'CHANGE_PIX_OPEN'; END IF;
+    IF p_actor IN ('agent','user') AND (a.attendance IS NOT NULL OR a.starts_at <= clock_timestamp())
+        THEN RAISE EXCEPTION 'CHANGE_UNAVAILABLE'; END IF;
     notice_at := COALESCE(CASE WHEN moving THEN a.reschedule_requested_at ELSE a.cancel_requested_at END, action_at);
     -- A move only changes which request timestamp applies. No caller can
     -- override the charge. A stale preview can only abort the transaction.
     charged := public.change_charge_due(a.starts_at, notice_at, hours, enabled, clinic);
     IF charged IS NULL OR (p_actor <> 'user' AND charged) THEN RAISE EXCEPTION 'CHANGE_UNAVAILABLE'; END IF;
-    IF p_actor = 'user' AND (p_preview_at IS NULL OR NOT isfinite(p_preview_at)
-        OR charged IS DISTINCT FROM public.change_charge_due(a.starts_at,
-            COALESCE(CASE WHEN moving THEN a.reschedule_requested_at ELSE a.cancel_requested_at END, p_preview_at),
-            hours, enabled, clinic)) THEN RAISE EXCEPTION 'CHANGE_PREVIEW_EXPIRED'; END IF;
+    IF p_actor = 'user' AND charged IS DISTINCT FROM p_expected_charged
+        THEN RAISE EXCEPTION 'CHANGE_PREVIEW_EXPIRED'; END IF;
 
     IF NOT charged AND a.payment_status = 'paid' THEN
         SELECT i.amount_cents INTO paid_amount FROM public.monthly_billing_charge_items i
@@ -148,6 +173,55 @@ BEGIN
     RETURN jsonb_build_object('charged', charged, 'replacement', to_jsonb(replacement));
 END;
 $$;
+
+-- Preview and confirm the exact same set of dates. Paid sessions require
+-- individual handling. A changed set or outcome rolls back the entire series.
+CREATE FUNCTION public.end_appointment_series(p_org uuid, p_series uuid, p_user uuid, p_expected jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+    series public.appointment_series%ROWTYPE;
+    slot record;
+    policy jsonb;
+    zone text;
+    at_time timestamptz := statement_timestamp();
+    decisions jsonb := '{}'::jsonb;
+    due boolean;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user AND organization_id = p_org
+        AND status = 'active' AND role IN ('admin','manager','vendedor'))
+        THEN RAISE EXCEPTION 'INVALID_CHANGE_ACTOR'; END IF;
+    SELECT * INTO series FROM public.appointment_series
+        WHERE id = p_series AND organization_id = p_org AND ends_on IS NULL FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'SERIES_UNAVAILABLE'; END IF;
+    SELECT value -> 'cancellation' INTO policy FROM public.app_settings
+        WHERE organization_id = p_org AND key = 'payment_policy' FOR SHARE;
+    SELECT value ->> 'timeZone' INTO zone FROM public.app_settings
+        WHERE organization_id = p_org AND key = 'scheduling' FOR SHARE;
+    FOR slot IN SELECT id, lead_id, starts_at, cancel_requested_at FROM public.appointments
+        WHERE organization_id = p_org AND series_id = p_series AND status = 'confirmed'
+            AND starts_at > at_time AND attendance IS NULL AND payment_status IS DISTINCT FROM 'paid'
+        ORDER BY id FOR UPDATE
+    LOOP
+        IF slot.lead_id IS DISTINCT FROM series.lead_id THEN RAISE EXCEPTION 'CHANGE_UNAVAILABLE'; END IF;
+        due := public.change_charge_due(slot.starts_at, COALESCE(slot.cancel_requested_at, at_time),
+            COALESCE((policy ->> 'freeHours')::integer, 48), COALESCE((policy ->> 'enabled')::boolean, true), false);
+        decisions := decisions || jsonb_build_object(slot.id::text, due);
+    END LOOP;
+    IF p_expected IS NULL THEN RETURN decisions; END IF;
+    IF p_expected IS DISTINCT FROM decisions THEN RAISE EXCEPTION 'CHANGE_PREVIEW_EXPIRED'; END IF;
+    FOR slot IN SELECT key::uuid AS id, value::boolean AS charged FROM jsonb_each_text(decisions)
+    LOOP
+        PERFORM public.decide_appointment_change(p_org, slot.id, series.lead_id, 'user', p_user,
+            'Horário fixo encerrado', NULL, slot.charged, NULL, NULL, NULL);
+    END LOOP;
+    UPDATE public.appointment_series SET updated_at = at_time,
+        ends_on = GREATEST(series.starts_on, (at_time AT TIME ZONE COALESCE(zone,'America/Sao_Paulo'))::date)
+        WHERE organization_id = p_org AND id = p_series;
+    RETURN decisions;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.end_appointment_series(uuid,uuid,uuid,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.end_appointment_series(uuid,uuid,uuid,jsonb) TO service_role;
 
 -- A single locked balance for settlement, manual/automatic issuance and bank requests.
 CREATE FUNCTION public.lock_monthly_balance(
@@ -189,7 +263,7 @@ BEGIN
             ORDER BY snap.revision DESC LIMIT 1
         ) price ON true
         WHERE a.organization_id = p_organization_id AND a.lead_id = p_patient_id
-            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, a.attendance, a.cancel_charged)
+            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
             AND a.payment_status IS DISTINCT FROM 'paid'
             AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
             AND (price.revision IS NULL OR price.lead_id IS DISTINCT FROM p_patient_id
@@ -208,7 +282,7 @@ BEGIN
             ORDER BY snap.revision DESC LIMIT 1
         ) price ON true
         WHERE a.organization_id = p_organization_id AND a.lead_id = p_patient_id
-            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, a.attendance, a.cancel_charged)
+            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
             AND a.payment_status IS DISTINCT FROM 'paid'
             AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
             AND price.amount_cents > 0
@@ -241,14 +315,14 @@ END;
 $$;
 CREATE TRIGGER check_request_appointments BEFORE INSERT ON public.monthly_billing_pix_requests
     FOR EACH ROW EXECUTE FUNCTION public.guard_request_appointments();
-REVOKE ALL ON FUNCTION public.appointment_chargeable(text,text,boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.appointment_chargeable(text,text,boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.appointment_chargeable(text,text,boolean,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.appointment_chargeable(text,text,boolean,text) TO service_role;
 REVOKE ALL ON FUNCTION public.change_charge_due(timestamptz,timestamptz,integer,boolean,boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.change_charge_due(timestamptz,timestamptz,integer,boolean,boolean) TO service_role;
-REVOKE ALL ON FUNCTION public.request_appointment_change(uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.request_appointment_change(uuid,uuid,uuid,text) TO service_role;
-REVOKE ALL ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,timestamptz,text,numeric,jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,timestamptz,text,numeric,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.request_appointment_change(uuid,uuid,uuid,text,text,uuid,text,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.request_appointment_change(uuid,uuid,uuid,text,text,uuid,text,timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,boolean,text,numeric,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,boolean,text,numeric,jsonb) TO service_role;
 REVOKE ALL ON FUNCTION public.guard_request_appointments() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guard_request_appointments() TO service_role;
 
@@ -272,7 +346,7 @@ BEGIN
     END IF;
     SELECT * INTO a FROM public.appointments
         WHERE id = p_appointment_id AND organization_id = p_organization_id FOR UPDATE;
-    IF NOT FOUND OR a.provider <> 'crm' OR NOT public.appointment_chargeable(a.status, a.attendance, a.cancel_charged)
+    IF NOT FOUND OR a.provider <> 'crm' OR NOT public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
         OR a.lead_id IS NULL OR a.lead_id IS DISTINCT FROM p_lead_id OR a.service_id <> p_service_id THEN
         RAISE EXCEPTION 'APPOINTMENT_NOT_ELIGIBLE';
     END IF;
@@ -319,7 +393,7 @@ BEGIN
         CASE WHEN s.lead_id = a.lead_id AND s.service_id = a.service_id THEN s.coverage_kind ELSE NULL END,
         CASE WHEN s.lead_id = a.lead_id AND s.service_id = a.service_id THEN s.plan_name ELSE NULL END,
         (s.revision IS NOT NULL AND (s.lead_id IS DISTINCT FROM a.lead_id OR s.service_id IS DISTINCT FROM a.service_id)),
-        CASE WHEN a.status = 'cancelled' THEN COALESCE(a.change_kind,'cancel') ELSE a.attendance END,
+        CASE WHEN a.status = 'cancelled' THEN a.change_kind ELSE a.attendance END,
         a.paid_resolution, a.resolution_cents, a.cancelled_at, a.cancelled_by, staff.full_name::text
     FROM public.appointments a
     LEFT JOIN public.profiles staff ON staff.id = a.cancelled_by AND staff.organization_id = a.organization_id
@@ -331,7 +405,7 @@ BEGIN
         ORDER BY snap.revision DESC LIMIT 1
     ) s ON true
     WHERE a.organization_id = p_organization_id AND a.provider = 'crm'
-        AND CASE WHEN p_resolutions THEN a.paid_resolution IS NOT NULL ELSE public.appointment_chargeable(a.status, a.attendance, a.cancel_charged) END
+        AND CASE WHEN p_resolutions THEN a.paid_resolution IS NOT NULL ELSE public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind) END
         AND (p_before_at IS NULL OR (a.starts_at, a.id) < (p_before_at, p_before_id))
     ORDER BY a.starts_at DESC, a.id DESC LIMIT p_limit;
 END;
@@ -347,7 +421,7 @@ CREATE OR REPLACE FUNCTION public.list_monthly_billing_preview(
     service_id text, service_name text, professional_name text, provider text,
     appointment_status text, attendance text, payment_status text, payment_method text,
     monthly_due_day numeric, price_revision bigint, price_lead_id uuid, price_service_id text,
-    amount_cents numeric, coverage_kind text, plan_id text, plan_name text, cancel_charged boolean
+    amount_cents numeric, coverage_kind text, plan_id text, plan_name text, cancel_charged boolean, change_kind text
 ) LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
     IF p_organization_id IS NULL OR p_from_at IS NULL OR p_before_at IS NULL
@@ -361,7 +435,7 @@ BEGIN
         a.service_id, a.service_name, a.professional_name, a.provider,
         a.status, a.attendance, a.payment_status, l.payment_method, due.monthly_due_day,
         price.revision, price.lead_id, price.service_id, price.amount_cents,
-        price.coverage_kind, price.plan_id, price.plan_name, a.cancel_charged
+        price.coverage_kind, price.plan_id, price.plan_name, a.cancel_charged, a.change_kind
     FROM public.appointments a
     LEFT JOIN public.leads l ON l.id = a.lead_id AND l.organization_id = a.organization_id
     LEFT JOIN public.patient_monthly_due_preferences due
@@ -375,7 +449,7 @@ BEGIN
     ) price ON true
     WHERE a.organization_id = p_organization_id AND a.provider = 'crm'
         AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
-        AND (public.appointment_chargeable(a.status, a.attendance, a.cancel_charged) OR (a.status = 'confirmed' AND a.attendance IS NULL))
+        AND (public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind) OR (a.status = 'confirmed' AND a.attendance IS NULL))
         AND (
             a.lead_id IS NULL OR l.id IS NULL
             OR lower(btrim(COALESCE(l.payment_method, ''))) = 'mensal'
@@ -528,7 +602,7 @@ BEGIN
     )
     SELECT a.organization_id, new_charge.id, a.id, a.starts_at, a.service_id, a.service_name,
         a.professional_name, price.coverage_kind, price.plan_id, price.plan_name, price.amount_cents,
-        CASE WHEN a.status = 'cancelled' THEN COALESCE(a.change_kind,'cancel') ELSE a.attendance END
+        CASE WHEN a.status = 'cancelled' THEN a.change_kind ELSE a.attendance END
     FROM public.appointments a
     JOIN LATERAL (
         SELECT snap.revision, snap.lead_id, snap.service_id, snap.amount_cents,
@@ -584,7 +658,7 @@ BEGIN
         LEFT JOIN public.appointments a ON a.id = i.appointment_id AND a.organization_id = i.organization_id
         WHERE i.charge_id = charge.id AND i.organization_id = p_organization_id
             AND (a.id IS NULL OR a.lead_id IS DISTINCT FROM charge.patient_id OR a.provider <> 'crm'
-                OR NOT public.appointment_chargeable(a.status, a.attendance, a.cancel_charged)
+                OR NOT public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
                 OR a.starts_at IS DISTINCT FROM i.starts_at OR a.payment_status = 'paid')
     ) THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_APPOINTMENT_CHANGED'; END IF;
     UPDATE public.appointments a

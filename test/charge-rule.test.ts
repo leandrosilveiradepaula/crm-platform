@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { changeChargeDue, appointmentChargeable } from '../src/config/payment';
 import { changePreview, emptyChange } from '../src/components/inbox/ChangeFields';
 import { PaymentService } from '../src/services/PaymentService';
-import { cancelReasonGroup, CANCEL_REASON_GROUPS } from '../src/config/agenda-insights';
+import { cancelReasonGroup, cleanCancelReason, CANCEL_REASON_GROUPS } from '../src/config/agenda-insights';
+import { SchedulingService } from '../src/services/SchedulingService';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ rpc }) }));
@@ -33,15 +34,22 @@ describe('charge decisions', () => {
         expect(changePreview(settings, requested, emptyChange, false, 'Viagem')).toMatchObject({ charge: false, valid: false });
         expect(changePreview(settings, requested, emptyChange, true)).toMatchObject({ charge: true, valid: true, resolvePaid: false });
         expect(changePreview(settings, { ...item, payment: undefined, rescheduleRequestedAt: requested.cancelRequestedAt }, { ...emptyChange, moveReason: 'Profissional desmarcou' }, true))
-            .toMatchObject({ showMoveReason: false, moveReason: null, charge: false, valid: true, confirmation: { previewAt: settings.loadedAt } });
+            .toMatchObject({ showMoveReason: false, moveReason: null, charge: false, valid: true, confirmation: { expectedCharged: false } });
+        // The reason for a lapsed advance payment belongs to the system: it is not offered to the team.
+        expect(CANCEL_REASON_GROUPS.flatMap((group) => group.reasons)).not.toContain('Pagamento não confirmado');
+        expect(CANCEL_REASON_GROUPS.find((group) => group.key === 'clinic')!.reasons).toEqual(['Profissional desmarcou', 'Clínica precisou desmarcar']);
         for (const reason of CANCEL_REASON_GROUPS.find((group) => group.key === 'clinic')!.reasons) {
             expect(cancelReasonGroup(reason)).toBe('clinic');
             expect(changePreview(settings, item, { ...emptyChange, resolution: 'refund', amount: '79,90' }, false, reason))
                 .toMatchObject({ valid: true, charge: false, confirmation: { resolution: 'refund', amountCents: 7990 } });
         }
         expect(changePreview(settings, item, { ...emptyChange, moveReason: 'Profissional desmarcou', resolution: 'credit', amount: '1,234' }, true).valid).toBe(false);
-        expect(appointmentChargeable('cancelled', 'attended', false)).toBe(false);
-        expect(appointmentChargeable('cancelled', null, true)).toBe(true);
+        expect(appointmentChargeable('cancelled', 'attended', false, 'cancel')).toBe(false);
+        expect(appointmentChargeable('cancelled', null, true, 'cancel')).toBe(true);
+        expect(appointmentChargeable('cancelled', null, true, 'reschedule')).toBe(true);
+        // Rows from before the rule have no recorded decision and are never converted.
+        expect(appointmentChargeable('cancelled', null, true, null)).toBe(false);
+        expect(appointmentChargeable('cancelled', null, true)).toBe(false);
     });
 
     it.each(['Profissional desmarcou', 'Clínica precisou desmarcar'])('records %s as a clinic move and keeps the payment', (moveReason) => {
@@ -51,13 +59,31 @@ describe('charge decisions', () => {
             .toMatchObject({ valid: true, confirmation: { resolution: 'credit', amountCents: 8000 } });
     });
 
+    it('keeps the lapsed-payment reason valid for the system and out of the staff choices', () => {
+        expect(cleanCancelReason('Pagamento não confirmado')).toBe('Pagamento não confirmado');
+        expect(cancelReasonGroup('Pagamento não confirmado')).toBe('clinic');
+        expect(CANCEL_REASON_GROUPS.flatMap((group) => group.reasons)).not.toContain('Pagamento não confirmado');
+    });
+
+    it('ends a fixed time only through the database decision, previewing first and aborting on any difference', async () => {
+        const dates = { '11111111-1111-1111-1111-111111111111': true, '22222222-2222-2222-2222-222222222222': false };
+        rpc.mockResolvedValueOnce({ data: dates, error: null });
+        expect(await SchedulingService.endSeries('org', 'series', 'staff')).toEqual({ ok: true, decisions: dates });
+        expect(rpc).toHaveBeenLastCalledWith('end_appointment_series', { p_org: 'org', p_series: 'series', p_user: 'staff', p_expected: null });
+        rpc.mockResolvedValueOnce({ data: null, error: { message: 'CHANGE_PREVIEW_EXPIRED' } });
+        expect(await SchedulingService.endSeries('org', 'series', 'staff', dates)).toMatchObject({ ok: false, message: expect.stringContaining('mudaram') });
+        expect(rpc).toHaveBeenLastCalledWith('end_appointment_series', { p_org: 'org', p_series: 'series', p_user: 'staff', p_expected: dates });
+        rpc.mockResolvedValueOnce({ data: null, error: { message: 'CHANGE_PIX_OPEN' } });
+        expect(await SchedulingService.endSeries('org', 'series', 'staff', dates)).toMatchObject({ ok: false, message: expect.stringContaining('Pix') });
+    });
+
     it('sends only trusted identities and supported decisions, and propagates failures', async () => {
-        const decision = { previewAt: settings.loadedAt, resolution: 'credit' as const, amountCents: 8000, userId: 'forged', organization_id: 'foreign', requested_at: '2020-01-01' };
+        const decision = { expectedCharged: false, resolution: 'credit' as const, amountCents: 8000, userId: 'forged', organization_id: 'foreign', requested_at: '2020-01-01' };
         rpc.mockResolvedValueOnce({ data: null, error: { message: 'CHANGE_PIX_OPEN' } });
         const result = await PaymentService.recordCancellation('org', 'id', 'lead', { type: 'user', userId: 'staff' }, 'Viagem', decision);
         expect(result).toMatchObject({ ok: false, message: expect.stringContaining('Pix aberto') });
         expect(rpc).toHaveBeenCalledWith('decide_appointment_change', { p_org: 'org', p_id: 'id', p_lead: 'lead',
-            p_actor: 'user', p_user: 'staff', p_reason: 'Viagem', p_note: null, p_preview_at: settings.loadedAt, p_resolution: 'credit',
+            p_actor: 'user', p_user: 'staff', p_reason: 'Viagem', p_note: null, p_expected_charged: false, p_resolution: 'credit',
             p_cents: 8000, p_replacement: null });
         rpc.mockResolvedValueOnce({ data: {}, error: null });
         expect((await PaymentService.recordCancellation('org', 'id', 'lead', { type: 'agent' }, 'Viagem')).ok).toBe(false);

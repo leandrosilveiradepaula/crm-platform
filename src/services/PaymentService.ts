@@ -5,7 +5,7 @@ import {
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 import { whatsappDigits } from '@/utils/whatsapp';
 
-type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
+type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; change_kind: string | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
 
 /**
  * Payment policy and the payment fields of appointments. The admin client
@@ -117,7 +117,7 @@ export class PaymentService {
     static async decorate<T extends AppointmentView>(organizationId: string, items: T[]): Promise<T[]> {
         if (!items.length) return items;
         const supabase = createAdminClient();
-        const { data, error } = await supabase.from('appointments').select('id,payment_status,payment_due_at,cancel_charged,cancel_requested_at,reschedule_requested_at')
+        const { data, error } = await supabase.from('appointments').select('id,payment_status,payment_due_at,cancel_charged,change_kind,cancel_requested_at,reschedule_requested_at')
             .eq('organization_id', organizationId).in('id', items.map((item) => item.id));
         if (error) throw new Error('Não foi possível conferir os pagamentos.');
         const rows = new Map(((data || []) as PaymentRow[]).map((row) => [row.id, row]));
@@ -125,7 +125,8 @@ export class PaymentService {
             const row = rows.get(item.id);
             if (!row) return item;
             const payment = row.payment_status === 'pending' || row.payment_status === 'paid' ? row.payment_status : null;
-            return { ...item, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, cancelCharged: row.cancel_charged,
+            return { ...item, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, changeKind: row.change_kind,
+                cancelCharged: row.change_kind != null && row.cancel_charged === true,
                 cancelRequestedAt: row.cancel_requested_at, rescheduleRequestedAt: row.reschedule_requested_at };
         });
     }
@@ -165,13 +166,15 @@ export class PaymentService {
         const { data, error } = await createAdminClient().rpc('decide_appointment_change', {
             p_org: organizationId, p_id: appointmentId, p_lead: leadId, p_actor: actor.type,
             p_user: actor.type === 'user' ? actor.userId : null, p_reason: reason, p_note: note || null,
-            p_preview_at: typeof confirmation?.previewAt === 'string' ? confirmation.previewAt : null,
+            p_expected_charged: typeof confirmation?.expectedCharged === 'boolean' ? confirmation.expectedCharged : null,
             p_resolution: confirmation?.resolution === 'credit' || confirmation?.resolution === 'refund' ? confirmation.resolution : null,
             p_cents: Number.isSafeInteger(confirmation?.amountCents) ? confirmation?.amountCents : null,
             p_replacement: replacement ?? null,
         });
         if (error || typeof data?.charged !== 'boolean' || (replacement && !data.replacement?.id)) {
-            const message = error?.message === 'CHANGE_PIX_OPEN' ? 'Há um Pix aberto. Procure o Financeiro antes de alterar a consulta.'
+            const message = replacement && error?.code === '23505' ? 'Este horário acabou de ser ocupado. Escolha outro.'
+                : error?.message === 'CHANGE_PREVIEW_EXPIRED' ? 'A cobrança mudou. Atualize a agenda e confira a nova condição.'
+                : error?.message === 'CHANGE_PIX_OPEN' ? 'Há um Pix aberto. Procure o Financeiro antes de alterar a consulta.'
                 : error?.message === 'PAID_RESOLUTION_REQUIRED' ? 'Confira o valor pago e escolha crédito ou devolução.'
                 : 'Não foi possível confirmar a alteração. Atualize a agenda e confira o prazo e o pagamento.';
             return { ok: false as const, message };

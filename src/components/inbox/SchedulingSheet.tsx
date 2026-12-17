@@ -16,7 +16,7 @@ import {
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
-import { ChangeFields, changePreview, emptyChange } from './ChangeFields';
+import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
 import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
@@ -70,6 +70,9 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const [cancelForm, setCancelForm] = useState(emptyChange);
     const [moveForm, setMoveForm] = useState(emptyChange);
     const [cancelReason, setCancelReason] = useState('');
+    /** Why a notice is registered or withdrawn: kept with the person who did it. */
+    const [noticeReason, setNoticeReason] = useState('');
+    const [withdrawing, setWithdrawing] = useState<{ id: string; kind: 'cancel' | 'reschedule'; at: string } | null>(null);
     /** Appointment being moved to another time; null books a new one. */
     const [rescheduling, setRescheduling] = useState<string | null>(rescheduleId);
     /** When the agenda was loaded; decides which appointments are still ahead. */
@@ -98,8 +101,8 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     }, [targetKey]);
 
     const professionals = useMemo(() => (data?.professionals || []).filter((item) => item.serviceIds.includes(serviceId)), [data, serviceId]);
-    const upcoming = useMemo(() => (data?.appointments || []).filter((item) => item.status === 'confirmed'
-        && (Date.parse(item.end) > loadedAt || Boolean(item.cancelRequestedAt || item.rescheduleRequestedAt)))
+    // The team can change only what has not started: after the start, presence or absence decides.
+    const upcoming = useMemo(() => (data?.appointments || []).filter((item) => item.status === 'confirmed' && Date.parse(item.start) > loadedAt)
         .sort((a, b) => a.start.localeCompare(b.start)), [data, loadedAt]);
     const past = useMemo(() => (data?.appointments || []).filter((item) => !upcoming.includes(item))
         .filter((item, index) => index < 5 || item.cancelCharged === true), [data, upcoming]);
@@ -143,6 +146,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
 
     const startRescheduling = (item: AppointmentView) => {
         setMoveForm(emptyChange);
+        setNoticeReason('');
         setRescheduling(item.id);
         const sameService = data?.services.find((service) => service.name === item.serviceName)?.id;
         if (sameService) setServiceId(sameService);
@@ -178,13 +182,14 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         onChanged({ leadMoved });
     };
 
-    const recordNotice = async (id: string, kind: 'cancel' | 'reschedule') => {
+    const recordNotice = async (id: string, kind: 'cancel' | 'reschedule', withdrawAt: string | null = null) => {
         setBusy(true);
-        const result = await registerChangeNotice(target, id, kind);
+        const result = await registerChangeNotice(target, id, kind, noticeReason, withdrawAt);
         if (result.success) {
+            setNoticeReason(''); setWithdrawing(null);
             await reload();
-            toast.success('Aviso registrado. O horário continua marcado até a confirmação da equipe.');
-        } else toast.error(result.error);
+            toast.success(withdrawAt ? 'Aviso anulado. O prazo passa a contar a partir de agora.' : 'Aviso registrado. O horário continua marcado até a confirmação da equipe.');
+        } else { toast.error(result.error); await reload(); }
         setBusy(false);
     };
 
@@ -251,6 +256,23 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                 {item.rescheduleRequestedAt && 'Aviso de remarcação registrado.'}
                                             </p>
                                         )}
+                                        {upcoming.includes(item) && (item.cancelRequestedAt || item.rescheduleRequestedAt) && (withdrawing?.id === item.id ? (
+                                            <div className="mt-1 grid gap-2">
+                                                <NoticeReasonField id={`withdraw-reason-${item.id}`} label="Por que o aviso será anulado?" value={noticeReason} onChange={setNoticeReason} />
+                                                <div className="flex flex-wrap gap-2">
+                                                    <Button type="button" size="sm" variant="outline" disabled={busy || !noticeReason.trim()}
+                                                        onClick={() => recordNotice(withdrawing.id, withdrawing.kind, withdrawing.at)}>Anular aviso</Button>
+                                                    <Button type="button" size="sm" variant="ghost" onClick={() => { setWithdrawing(null); setNoticeReason(''); }}>Manter aviso</Button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div className="-ml-2 flex flex-wrap gap-1">
+                                                {item.cancelRequestedAt && <Button type="button" size="sm" variant="ghost" disabled={busy}
+                                                    onClick={() => { setNoticeReason(''); setWithdrawing({ id: item.id, kind: 'cancel', at: item.cancelRequestedAt! }); }}>Anular aviso de cancelamento</Button>}
+                                                {item.rescheduleRequestedAt && <Button type="button" size="sm" variant="ghost" disabled={busy}
+                                                    onClick={() => { setNoticeReason(''); setWithdrawing({ id: item.id, kind: 'reschedule', at: item.rescheduleRequestedAt! }); }}>Anular aviso de remarcação</Button>}
+                                            </div>
+                                        ))}
                                         {item.status === 'confirmed' && item.payment && (
                                             <p className={`mt-1 ds-type-label font-medium ${item.payment === 'paid' ? 'text-success-readable' : 'text-warning-readable'}`}>
                                                 {item.payment === 'paid' ? 'Pago' : `Aguardando pagamento${item.paymentDueAt ? ` até ${formatSlotTime(item.paymentDueAt, data.timeZone)}` : ''}`}
@@ -269,8 +291,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                     ))}
                                                 </ThemeSelect>
                                                 <span id={`cancel-reason-hint-${item.id}`} className="sr-only">Escolha um motivo para cancelar. Se a pessoa não disse, escolha “Paciente não disse”.</span>
-                                                {!item.cancelRequestedAt && <Button type="button" size="sm" variant="outline" disabled={busy}
-                                                    onClick={() => recordNotice(item.id, 'cancel')}>Registrar aviso agora e cancelar depois</Button>}
+                                                {!item.cancelRequestedAt && <>
+                                                    <NoticeReasonField id={`notice-reason-${item.id}`} label="Como o aviso chegou (para registrar o aviso agora)" value={noticeReason} onChange={setNoticeReason} />
+                                                    <Button type="button" size="sm" variant="outline" disabled={busy || !noticeReason.trim()}
+                                                        onClick={() => recordNotice(item.id, 'cancel')}>Registrar aviso agora e cancelar depois</Button>
+                                                </>}
                                                 {cancelPreview && <ChangeFields preview={cancelPreview} data={data} form={cancelForm} update={setCancelForm} />}
                                                 <Button type="button" size="sm" variant="destructive" disabled={busy || !cancelPreview?.valid} title={cancelReason ? undefined : 'Escolha o motivo primeiro'} onClick={() => cancel(item)}>{cancelPreview?.charge ? 'Cancelar com cobrança' : 'Cancelar horário'}</Button>
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirmCancel(null); setCancelReason(''); }}>Manter</Button>
@@ -287,7 +312,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                         <BadgeCheck className="h-4 w-4" /> Marcar pago
                                                     </Button>
                                                 )}
-                                                <Button type="button" size="sm" variant="ghost" onClick={() => { setCancelReason(''); setCancelForm(emptyChange); setConfirmCancel(item.id); }}>
+                                                <Button type="button" size="sm" variant="ghost" onClick={() => { setCancelReason(''); setCancelForm(emptyChange); setNoticeReason(''); setConfirmCancel(item.id); }}>
                                                     <CalendarX className="h-4 w-4" /> Cancelar
                                                 </Button>
                                             </div>
@@ -318,8 +343,11 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                     </button>
                                 </p>
                             )}
-                            {movingItem && !movingItem.rescheduleRequestedAt && <Button type="button" size="sm" variant="outline" disabled={busy}
-                                onClick={() => recordNotice(movingItem.id, 'reschedule')}>Registrar aviso agora e remarcar depois</Button>}
+                            {movingItem && !movingItem.rescheduleRequestedAt && <div className="grid gap-2">
+                                <NoticeReasonField id={`notice-reason-${movingItem.id}`} label="Como o aviso chegou (para registrar o aviso agora)" value={noticeReason} onChange={setNoticeReason} />
+                                <Button type="button" size="sm" variant="outline" disabled={busy || !noticeReason.trim()}
+                                    onClick={() => recordNotice(movingItem.id, 'reschedule')}>Registrar aviso agora e remarcar depois</Button>
+                            </div>}
                             {movePreview && <ChangeFields preview={movePreview} data={data} form={moveForm} update={setMoveForm} />}
                             <div className="grid gap-3">
                                 <label className="space-y-1">

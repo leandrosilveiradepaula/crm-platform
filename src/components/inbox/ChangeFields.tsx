@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { cancelReasonGroup, CLINIC_CHANGE_REASONS } from '@/config/agenda-insights';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
-import { changeChargeDue, type ChangeConfirmation } from '@/config/payment';
+import { CHANGE_NOTICE_REASON_MAX, changeChargeDue, type ChangeConfirmation } from '@/config/payment';
 import type { ConversationScheduling } from '@/app/(dashboard)/atendimento/scheduling-actions';
 
 type Context = Pick<ConversationScheduling, 'cancellation' | 'timeZone' | 'loadedAt'>;
@@ -23,10 +23,17 @@ export function changePreview(data: Context, item: ChangeItem, form: ChangeForm,
     const resolvePaid = charge === false && item.payment === 'paid';
     const amountCents = /^\d{1,6}([,.]\d{1,2})?$/.test(form.amount) ? Math.round(Number(form.amount.replace(',', '.')) * 100) : 0;
     const resolution = form.resolution === 'credit' || form.resolution === 'refund' ? form.resolution : undefined;
-    const confirmation: ChangeConfirmation = { previewAt: data.loadedAt,
+    const confirmation: ChangeConfirmation = { expectedCharged: charge,
         ...(resolvePaid ? { amountCents, resolution } : {}) };
     return { requested, moving, showMoveReason, moveReason, charge, resolvePaid, confirmation,
         valid: !resolvePaid || Boolean(resolution && amountCents > 0 && amountCents <= 10000000) };
+}
+
+/** The reason kept with a registered or withdrawn notice, next to the person who did it. */
+export function NoticeReasonField({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
+    return <label htmlFor={id} className="grid w-full min-w-0 gap-1 ds-type-label text-foreground">{label}
+        <Input id={id} className="h-10" maxLength={CHANGE_NOTICE_REASON_MAX} value={value} placeholder="Ex.: paciente avisou por WhatsApp" onChange={(event) => onChange(event.target.value)} />
+    </label>;
 }
 
 export function ChangeFields({ preview, data, form, update }: {
