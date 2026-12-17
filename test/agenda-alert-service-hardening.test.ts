@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
         for (const name of ['select', 'eq', 'neq', 'in', 'lt', 'order', 'limit', 'delete']) query[name] = (...args: unknown[]) => { if (name === 'delete') db.calls.push({ name: `${table}.delete`, args }); return query; };
         query.update = (patch: unknown) => { db.calls.push({ name: `${table}.update`, args: patch }); return query; };
         query.upsert = (row: unknown) => { db.calls.push({ name: `${table}.upsert`, args: row }); return query; };
-        query.maybeSingle = async () => ({ data: db.singles[table] ?? null, error: null });
+        query.maybeSingle = async () => (db.errors[`${table}_owner`] ? { data: null, error: { message: 'down' } } : { data: db.singles[table] ?? null, error: null });
         query.then = (resolve: (value: Reply) => unknown) => resolve(db.errors[table]
             ? { data: null, error: { message: 'down' }, count: null }
             : { data: db.lists[table] ?? [], error: null, count: (db.lists[table] ?? []).length });
@@ -77,6 +77,12 @@ describe('push subscription: an address is not taken from its owner', () => {
         expect(calls('push_subscriptions.upsert')).toHaveLength(0);
     });
 
+    it('does not move the address when it cannot be told who has it', async () => {
+        db.errors.push_subscriptions_owner = true;
+        expect(await subscribe(OTHER_USER)).toBe(false);
+        expect(calls('push_subscriptions.upsert')).toHaveLength(0);
+    });
+
     it('lets the owner refresh the own subscription', async () => {
         db.singles.push_subscriptions = { organization_id: ORG, user_id: USER, p256dh: 'old', auth: 'old' };
         expect(await subscribe(USER)).toBe(true);
@@ -90,7 +96,8 @@ describe('agenda check: one at a time, all or nothing', () => {
     function arrange() {
         db.singles.app_settings = { value: { enabled: true } };
         db.lists.push_subscriptions = [{ user_id: USER, id: 'sub-1', endpoint: ENDPOINT, ...keys }];
-        db.rpc.claim_agenda_alert_check = { data: [{ out_source: 'crm', out_watched_until: new Date(NOW + 7 * 86_400_000).toISOString(), out_professional_ids: ['ana'] }], error: null };
+        db.rpc.claim_agenda_alert_check = { data: [{ out_token: 'token-1', out_source: 'crm', out_watched_until: new Date(NOW + 7 * 86_400_000).toISOString(), out_professional_ids: ['ana'] }], error: null };
+        db.rpc.replace_agenda_alert_watch = { data: true, error: null };
         vi.spyOn(SessionNoteService, 'settings').mockResolvedValue({ professionalUsers: { ana: USER } } as never);
         vi.spyOn(SchedulingService, 'settings').mockResolvedValue({ ...DEFAULT_SCHEDULING_SETTINGS, provider: 'crm', timeZone: 'America/Sao_Paulo' } as never);
         const agenda = vi.spyOn(SchedulingService, 'agendaBetween').mockResolvedValue({
@@ -126,7 +133,34 @@ describe('agenda check: one at a time, all or nothing', () => {
         expect((saved[0].args as { p_rows: unknown[] }).p_rows).toHaveLength(1);
         expect(calls('agenda_alert_watch.delete')).toHaveLength(0);
         expect(calls('agenda_alert_watch.insert')).toHaveLength(0);
-        expect(db.calls.some((call) => call.name === 'agenda_alert_state.update' && (call.args as { lock_until?: null }).lock_until === null)).toBe(true);
+        // The reading is saved, and the lease freed, with the token this check was given.
+        expect(saved[0].args).toMatchObject({ p_lock_token: 'token-1' });
+        expect(calls('rpc.release_agenda_alert_check')).toEqual([{ name: 'rpc.release_agenda_alert_check', args: { p_organization_id: ORG, p_lock_token: 'token-1' } }]);
+        expect(calls('agenda_alert_state.update')).toHaveLength(0);
+    });
+
+    it('a check that lost its lease saves nothing and sends nothing, and frees only what it owns', async () => {
+        arrange();
+        db.rpc.replace_agenda_alert_watch = { data: false, error: null };
+        const result = await AgendaAlertService.check(ORG, { now: NOW, force: true });
+        expect(result).toMatchObject({ checked: true, sent: 0 });
+        expect(db.sent).toHaveLength(0);
+        expect(calls('rpc.release_agenda_alert_check')[0].args).toMatchObject({ p_lock_token: 'token-1' });
+    });
+
+    it('with nobody to tell, the reading is forgotten without a lease of its own', async () => {
+        arrange();
+        db.lists.push_subscriptions = [];
+        await AgendaAlertService.check(ORG, { now: NOW, force: true });
+        expect(calls('rpc.replace_agenda_alert_watch')[0].args).toMatchObject({ p_lock_token: null, p_rows: [] });
+        expect(calls('rpc.claim_agenda_alert_check')).toHaveLength(0);
+    });
+
+    it('a professional id the table cannot keep is left out instead of failing every save', async () => {
+        arrange();
+        vi.spyOn(SessionNoteService, 'settings').mockResolvedValue({ professionalUsers: { ['x'.repeat(41)]: USER, ana: USER } } as never);
+        await AgendaAlertService.check(ORG, { now: NOW, force: true });
+        expect((calls('rpc.replace_agenda_alert_watch')[0].args as { p_professional_ids: string[] }).p_professional_ids).toEqual(['ana']);
     });
 
     it('a reading that could not be saved sends nothing, and the organization is freed', async () => {
@@ -135,7 +169,7 @@ describe('agenda check: one at a time, all or nothing', () => {
         const result = await AgendaAlertService.check(ORG, { now: NOW, force: true });
         expect(result).toMatchObject({ checked: true, sent: 0 });
         expect(db.sent).toHaveLength(0);
-        expect(db.calls.some((call) => call.name === 'agenda_alert_state.update' && (call.args as { lock_until?: null }).lock_until === null)).toBe(true);
+        expect(calls('rpc.release_agenda_alert_check')).toHaveLength(1);
     });
 
     it('without the last reading nothing is compared (everything would look like a new booking)', async () => {

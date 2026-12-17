@@ -131,6 +131,20 @@ describe('the public app icon: kept, and the platform icon for anyone else', () 
         expect(stats.lookups).toBe(2);
     });
 
+    it('does not remember a failed settings read as "no logo", nor cache the answer', async () => {
+        const settings = (await import('@/services/SettingsService')).SettingsService;
+        const failing = vi.spyOn(settings, 'getOrgSettings').mockRejectedValueOnce(new Error('down'));
+        const first = await call(ORG, '192');
+        expect(first.status).toBe(200);
+        expect(first.headers.get('cache-control')).toBe('no-store');
+        failing.mockRestore();
+        // The next request reads again and gets the logo of the organization.
+        stats.lookups = 0;
+        const second = await call(ORG, '512');
+        expect(second.headers.get('cache-control')).toContain('s-maxage=86400');
+        expect(stats.lookups).toBe(1);
+    });
+
     it('answers with a long cache for browsers and for the CDN, and refuses what is not an icon', async () => {
         const response = await call(ORG, '192');
         expect(response.headers.get('content-type')).toBe('image/png');
@@ -166,6 +180,7 @@ describe('agenda alerts migration: the check and the saved reading are atomic an
 
     it('keeps a lease per organization and replaces the reading in one function', () => {
         expect(sql).toContain('lock_until timestamptz');
+        expect(sql).toContain('lock_token uuid');
         expect(sql).toContain('CREATE OR REPLACE FUNCTION public.claim_agenda_alert_check(');
         expect(sql).toContain('FOR UPDATE');
         expect(sql).toContain('CREATE OR REPLACE FUNCTION public.replace_agenda_alert_watch(');
@@ -173,12 +188,12 @@ describe('agenda alerts migration: the check and the saved reading are atomic an
     });
 
     it('lets only the service role run them', () => {
-        for (const signature of ['claim_agenda_alert_check(uuid, timestamptz, integer, integer)', 'replace_agenda_alert_watch(uuid, text, timestamptz, text[], jsonb)']) {
+        for (const signature of ['claim_agenda_alert_check(uuid, timestamptz, integer, integer)', 'release_agenda_alert_check(uuid, uuid)', 'replace_agenda_alert_watch(uuid, uuid, text, timestamptz, text[], jsonb)']) {
             expect(sql).toContain(`REVOKE ALL ON FUNCTION public.${signature} FROM PUBLIC, anon, authenticated;`);
             expect(sql).toContain(`GRANT EXECUTE ON FUNCTION public.${signature} TO service_role;`);
         }
         expect(sql).not.toMatch(/SECURITY DEFINER/i);
-        expect(sql.match(/SET search_path = ''/g)).toHaveLength(2);
+        expect(sql.match(/SET search_path = ''/g)).toHaveLength(3);
     });
 
     it('the service no longer rewrites the reading statement by statement', () => {

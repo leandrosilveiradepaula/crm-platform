@@ -11,7 +11,8 @@ import { SchedulingService } from './SchedulingService';
 import { SessionNoteService } from './SessionNoteService';
 
 type Subscription = { id: string; endpoint: string; p256dh: string; auth: string; device_label: string | null; created_at: string; last_sent_at: string | null };
-type StateRow = { source: string | null; watched_until: string | null; professional_ids: string[] | null };
+/** The lease of one check (`token` is its owner) and the bookkeeping of the previous reading. */
+type StateRow = { token: string; source: string | null; watched_until: string | null; professional_ids: string[] | null };
 type WatchRow = { appointment_key: string; professional_id: string; starts_at: string; patient_name: string | null; service_name: string | null; unit: string | null };
 
 export interface PushDevice { id: string; label: string; createdAt: string; lastSentAt: string | null }
@@ -127,7 +128,9 @@ export class AgendaAlertService {
         const supabase = createAdminClient();
         // A known address moves to someone else only with the keys of that very subscription (the same phone signing in as
         // another person has them); knowing the address alone does not take a phone from its owner.
-        const { data: known } = await supabase.from('push_subscriptions').select('organization_id,user_id,p256dh,auth').eq('endpoint', raw.endpoint).maybeSingle();
+        const { data: known, error: knownError } = await supabase.from('push_subscriptions').select('organization_id,user_id,p256dh,auth').eq('endpoint', raw.endpoint).maybeSingle();
+        // Without knowing who has the address the upsert below could take it from its owner.
+        if (knownError) return false;
         const owner = known as { organization_id: string; user_id: string; p256dh: string; auth: string } | null;
         if (owner && (owner.organization_id !== organizationId || owner.user_id !== userId) && !(sameSecret(owner.p256dh, p256dh) && sameSecret(owner.auth, auth))) return false;
         const { count } = await supabase.from('push_subscriptions').select('id', { count: 'exact', head: true })
@@ -218,27 +221,32 @@ export class AgendaAlertService {
 
     /**
      * Claims the next check of the organization, one at a time: null when another check is running (even when forced)
-     * or, unless forced, when one ran a few minutes ago. Answers the previous reading's bookkeeping.
+     * or, unless forced, when one ran a few minutes ago. Answers the lease (its token is needed to save and to free it)
+     * and the previous reading's bookkeeping.
      */
     private static async claim(organizationId: string, now: number, force: boolean): Promise<StateRow | null> {
         const { data, error } = await createAdminClient().rpc('claim_agenda_alert_check', {
             p_organization_id: organizationId, p_now: new Date(now).toISOString(),
             p_throttle_seconds: force ? 0 : Math.round(AGENDA_ALERT_THROTTLE_MS / 1000), p_lock_seconds: CHECK_LOCK_SECONDS,
         });
-        const row = !error && Array.isArray(data) ? data[0] as { out_source: string | null; out_watched_until: string | null; out_professional_ids: string[] | null } | undefined : undefined;
-        return row ? { source: row.out_source, watched_until: row.out_watched_until, professional_ids: row.out_professional_ids } : null;
+        const row = !error && Array.isArray(data) ? data[0] as { out_token: string; out_source: string | null; out_watched_until: string | null; out_professional_ids: string[] | null } | undefined : undefined;
+        return row?.out_token ? { token: row.out_token, source: row.out_source, watched_until: row.out_watched_until, professional_ids: row.out_professional_ids } : null;
     }
 
-    /** Saves the reading and its bookkeeping in one transaction; false when it could not be saved (the previous one stays whole). */
-    private static async saveReading(organizationId: string, reading: { source: string | null; watchedUntil: string | null; professionalIds: string[]; items: WatchedAppointment[] }): Promise<boolean> {
-        const { error } = await createAdminClient().rpc('replace_agenda_alert_watch', {
-            p_organization_id: organizationId, p_source: reading.source, p_watched_until: reading.watchedUntil, p_professional_ids: reading.professionalIds,
+    /**
+     * Saves the reading and its bookkeeping in one transaction, only for the owner of a live lease (`token`; without one,
+     * only while no check holds the organization). False when it could not be saved or the lease was lost: the previous
+     * reading stays whole.
+     */
+    private static async saveReading(organizationId: string, token: string | null, reading: { source: string | null; watchedUntil: string | null; professionalIds: string[]; items: WatchedAppointment[] }): Promise<boolean> {
+        const { data, error } = await createAdminClient().rpc('replace_agenda_alert_watch', {
+            p_organization_id: organizationId, p_lock_token: token, p_source: reading.source, p_watched_until: reading.watchedUntil, p_professional_ids: reading.professionalIds,
             p_rows: reading.items.map((item) => ({
                 appointment_key: item.key, professional_id: item.professionalId, starts_at: item.start,
                 patient_name: item.patient, service_name: item.service, unit: item.unit,
             })),
         });
-        return !error;
+        return !error && data === true;
     }
 
     /**
@@ -257,10 +265,11 @@ export class AgendaAlertService {
         // A phone list that did not load must not look like "nobody has a phone" (that forgets the last reading).
         if (subsError) return result;
         const withPhone = new Set(((subs || []) as Array<{ user_id: string }>).map((row) => row.user_id.toLowerCase()));
-        const watched = Object.entries(links).filter(([, user]) => withPhone.has(user));
+        // A professional id longer than the table keeps would make every save fail for the whole organization.
+        const watched = Object.entries(links).filter(([professional, user]) => withPhone.has(user) && professional.length <= 40);
         if (!watched.length) {
             // Nobody to tell: forget the last reading, so the next one starts fresh instead of reporting old changes.
-            await AgendaAlertService.saveReading(organizationId, { source: null, watchedUntil: null, professionalIds: [], items: [] });
+            await AgendaAlertService.saveReading(organizationId, null, { source: null, watchedUntil: null, professionalIds: [], items: [] });
             return result;
         }
         const state = await AgendaAlertService.claim(organizationId, now, Boolean(options.force));
@@ -269,8 +278,9 @@ export class AgendaAlertService {
         try {
             return await AgendaAlertService.compareAndSend(organizationId, { now, settings, links, watched, state, result });
         } finally {
-            // Frees the organization for the next check (the lease would also expire by itself).
-            await supabase.from('agenda_alert_state').update({ lock_until: null }).eq('organization_id', organizationId);
+            // Frees the organization for the next check, but only the lease this check owns: one that outlived its lease
+            // must not free the one of the check that took over (the lease also expires by itself).
+            await supabase.rpc('release_agenda_alert_check', { p_organization_id: organizationId, p_lock_token: state.token });
         }
     }
 
@@ -313,7 +323,7 @@ export class AgendaAlertService {
         );
 
         // Saved before anything is sent, all or nothing: a reading that could not be saved sends nothing and the next check compares again.
-        const saved = await AgendaAlertService.saveReading(organizationId, { source: read.source, watchedUntil: new Date(until).toISOString(), professionalIds, items: current });
+        const saved = await AgendaAlertService.saveReading(organizationId, state.token, { source: read.source, watchedUntil: new Date(until).toISOString(), professionalIds, items: current });
         if (!saved) return result;
 
         const users = Array.from(new Set(watched.map(([, user]) => user)));

@@ -11,8 +11,8 @@
 --   push_subscriptions       each phone/browser that accepted alerts.
 --   agenda_alert_preferences what each person chose (missing = clinic default).
 --   agenda_alert_state       per organization: last reading of the agenda,
---                            how far it went, a short lease so two checks
---                            never run at once, and the hash of the token of
+--                            how far it went, a short lease (with an
+--                            owner) so two checks never run at once, and the hash of the token of
 --                            the frequent trigger (pg_cron), when created.
 --   agenda_alert_watch       the appointments seen on the last reading, to
 --                            tell what changed (works for the CRM agenda and
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS public.agenda_alert_state (
   watched_until timestamptz,
   professional_ids text[] NOT NULL DEFAULT '{}'::text[],
   lock_until timestamptz,
+  lock_token uuid,
   trigger_token_hash text,
   CONSTRAINT agenda_alert_state_source_check CHECK (source IS NULL OR source IN ('crm', 'clinica_total')),
   CONSTRAINT agenda_alert_state_professionals_check CHECK (cardinality(professional_ids) <= 200),
@@ -106,39 +107,70 @@ BEGIN
   END LOOP;
 END $$;
 
--- The check of one organization runs one at a time: the lease and the throttle
--- are decided under a row lock, so a booking and the scheduler asking together
--- do not both read the same "before" and send the same alert twice.
--- Returns the previous reading (one row) when the caller got the lease, and no
--- row when another check holds it or ran inside the throttle.
+-- The check of one organization runs one at a time. The lease has an owner (a
+-- token): only the owner may save the reading or free the lease, so a check that
+-- outlived its lease can neither free the lease of the one that took over nor
+-- overwrite its reading. The lease and the throttle are decided under a row lock,
+-- so a booking and the scheduler asking together do not both read the same
+-- "before" and send the same alert twice. The lease runs on the database clock.
+-- Returns the token and the previous reading (one row) when the caller got the
+-- lease, and no row when another check holds it or ran inside the throttle.
 CREATE OR REPLACE FUNCTION public.claim_agenda_alert_check(
   p_organization_id uuid, p_now timestamptz, p_throttle_seconds integer, p_lock_seconds integer
-) RETURNS TABLE (out_source text, out_watched_until timestamptz, out_professional_ids text[])
+) RETURNS TABLE (out_token uuid, out_source text, out_watched_until timestamptz, out_professional_ids text[])
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   state public.agenda_alert_state%ROWTYPE;
+  lease uuid := gen_random_uuid();
 BEGIN
   INSERT INTO public.agenda_alert_state (organization_id) VALUES (p_organization_id) ON CONFLICT (organization_id) DO NOTHING;
   SELECT * INTO state FROM public.agenda_alert_state WHERE organization_id = p_organization_id FOR UPDATE;
-  IF state.lock_until IS NOT NULL AND state.lock_until > p_now THEN RETURN; END IF;
+  IF state.lock_until IS NOT NULL AND state.lock_until > clock_timestamp() THEN RETURN; END IF;
   IF p_throttle_seconds > 0 AND state.checked_at IS NOT NULL AND state.checked_at >= p_now - make_interval(secs => p_throttle_seconds) THEN RETURN; END IF;
   UPDATE public.agenda_alert_state
-     SET checked_at = p_now, lock_until = p_now + make_interval(secs => GREATEST(p_lock_seconds, 1))
+     SET checked_at = p_now, lock_token = lease, lock_until = clock_timestamp() + make_interval(secs => GREATEST(p_lock_seconds, 1))
    WHERE organization_id = p_organization_id;
-  RETURN QUERY SELECT state.source, state.watched_until, state.professional_ids;
+  RETURN QUERY SELECT lease, state.source, state.watched_until, state.professional_ids;
 END $$;
 REVOKE ALL ON FUNCTION public.claim_agenda_alert_check(uuid, timestamptz, integer, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_agenda_alert_check(uuid, timestamptz, integer, integer) TO service_role;
 
+-- Frees the lease, only for its owner. Answers whether it was the owner's.
+CREATE OR REPLACE FUNCTION public.release_agenda_alert_check(p_organization_id uuid, p_lock_token uuid)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  freed integer;
+BEGIN
+  UPDATE public.agenda_alert_state SET lock_until = NULL, lock_token = NULL
+   WHERE organization_id = p_organization_id AND lock_token = p_lock_token;
+  GET DIAGNOSTICS freed = ROW_COUNT;
+  RETURN freed > 0;
+END $$;
+REVOKE ALL ON FUNCTION public.release_agenda_alert_check(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.release_agenda_alert_check(uuid, uuid) TO service_role;
+
 -- Replaces the last reading of the agenda and its bookkeeping in one
 -- transaction: a failure leaves the previous reading whole, never half of
--- the new one (which would read as new bookings on the next check).
+-- the new one (which would read as new bookings on the next check). Only the
+-- owner of a live lease saves (false otherwise, and nothing changes). With no
+-- token (nobody to tell: the reading is forgotten) it only runs while no check
+-- holds the organization.
 CREATE OR REPLACE FUNCTION public.replace_agenda_alert_watch(
-  p_organization_id uuid, p_source text, p_watched_until timestamptz, p_professional_ids text[], p_rows jsonb
-) RETURNS void
+  p_organization_id uuid, p_lock_token uuid, p_source text, p_watched_until timestamptz, p_professional_ids text[], p_rows jsonb
+) RETURNS boolean
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  state public.agenda_alert_state%ROWTYPE;
 BEGIN
   IF p_rows IS NULL OR jsonb_typeof(p_rows) <> 'array' THEN RAISE EXCEPTION 'AGENDA_ALERT_WATCH_INVALID'; END IF;
+  INSERT INTO public.agenda_alert_state (organization_id) VALUES (p_organization_id) ON CONFLICT (organization_id) DO NOTHING;
+  SELECT * INTO state FROM public.agenda_alert_state WHERE organization_id = p_organization_id FOR UPDATE;
+  IF p_lock_token IS NULL THEN
+    IF state.lock_until IS NOT NULL AND state.lock_until > clock_timestamp() THEN RETURN false; END IF;
+  ELSIF state.lock_token IS DISTINCT FROM p_lock_token OR state.lock_until IS NULL OR state.lock_until <= clock_timestamp() THEN
+    RETURN false;
+  END IF;
   DELETE FROM public.agenda_alert_watch WHERE organization_id = p_organization_id;
   INSERT INTO public.agenda_alert_watch (organization_id, appointment_key, professional_id, starts_at, patient_name, service_name, unit)
   SELECT p_organization_id, r.appointment_key, r.professional_id, r.starts_at, r.patient_name, r.service_name, r.unit
@@ -147,9 +179,10 @@ BEGIN
   UPDATE public.agenda_alert_state
      SET source = p_source, watched_until = p_watched_until, professional_ids = COALESCE(p_professional_ids, '{}'::text[])
    WHERE organization_id = p_organization_id;
+  RETURN true;
 END $$;
-REVOKE ALL ON FUNCTION public.replace_agenda_alert_watch(uuid, text, timestamptz, text[], jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.replace_agenda_alert_watch(uuid, text, timestamptz, text[], jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.replace_agenda_alert_watch(uuid, uuid, text, timestamptz, text[], jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.replace_agenda_alert_watch(uuid, uuid, text, timestamptz, text[], jsonb) TO service_role;
 
 COMMENT ON TABLE public.push_subscriptions IS 'Celulares/navegadores que aceitaram os alertas da agenda (só o servidor lê).';
 COMMENT ON TABLE public.agenda_alert_watch IS 'Última leitura da agenda dos profissionais com alertas, para saber o que mudou.';

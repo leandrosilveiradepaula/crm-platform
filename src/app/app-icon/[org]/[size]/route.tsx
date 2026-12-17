@@ -20,7 +20,8 @@ const CACHE_CONTROL = 'public, max-age=86400, s-maxage=86400, stale-while-revali
 
 // The route is public: any valid UUID reaches it. Rendered icons are kept for a while (the platform's
 // own icon once per size, an organization's logo once per size), and an organization without a logo
-// of its own is remembered, so repeated or made-up addresses do not read the database or draw again.
+// of its own is remembered, so repeated addresses do not read the database or draw again. A made-up
+// address still costs one settings read, once per cache period; it never costs a new drawing.
 const images = createTtlCache<Promise<ArrayBuffer>>({ ttlMs: 10 * 60_000, maxEntries: 200 });
 const withoutLogo = createTtlCache<true>({ ttlMs: 10 * 60_000, maxEntries: 2000 });
 
@@ -55,7 +56,7 @@ function cached(key: string, build: () => Promise<ArrayBuffer>): Promise<ArrayBu
     return pending;
 }
 
-const respond = (bytes: ArrayBuffer) => new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': CACHE_CONTROL } });
+const respond = (bytes: ArrayBuffer, cacheControl = CACHE_CONTROL) => new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': cacheControl } });
 
 /** Icon of the installed app: the organization's logo on a white square (public: a logo is not private). */
 export async function GET(_request: Request, { params }: { params: Promise<{ org: string; size: string }> }) {
@@ -67,7 +68,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ org
         if (key !== 'default' && !withoutLogo.get(key)) {
             const own = images.get(`${key}:${size}`);
             if (own) return respond(await own);
-            const settings = await SettingsService.getOrgSettings(key).catch(() => null);
+            let unreadable = false;
+            const settings = await SettingsService.getOrgSettings(key).catch(() => { unreadable = true; return null; });
+            // A read that failed says nothing about the logo: the platform's icon for now, not remembered and not cached.
+            if (unreadable) return respond(await cached(`default:${size}`, async () => render(await defaultIcon().catch(() => null), spec)), 'no-store');
             const brand = resolveOrganizationBrand(settings);
             if (!brand.usesDefaultLogo && /^data:image\/(png|jpeg|webp|gif);base64,/.test(brand.logoUrl)) {
                 const logo = brand.logoUrl;
