@@ -1,15 +1,35 @@
 {
-  "$comment": "Model and reasoning effort per role and agent. The coordinator passes these as --model/--effort to `orca orchestration worker-start`. effort requires model; null means the agent's own default. See docs/agents/TEAM.md.",
+  "$comment": "Model and reasoning effort per role and agent. The coordinator passes these as --model/--effort to `orca orchestration worker-start`. effort requires model; null means the agent's own default. See docs/agents/TEAM.md. `fallback` lists, per role, the agent that takes over when the primary agent stops on a usage limit.",
   "roles": {
     "developer": {
-      "claude": { "model": "claude-sonnet-5-5", "effort": "medium" },
-      "codex": { "model": "gpt-6.3-astra", "effort": "high" }
+      "claude": {
+        "model": "claude-sonnet-5-5",
+        "effort": "medium"
+      },
+      "codex": {
+        "model": "gpt-6.3-astra",
+        "effort": "high"
+      }
     },
     "reviewer": {
-      "claude": { "model": "claude-opus-5-5", "effort": "high" }
+      "claude": {
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      },
+      "codex": {
+        "model": "gpt-6.3-astra",
+        "effort": "high"
+      }
     },
     "qa": {
-      "claude": { "model": "claude-haiku-5-5", "effort": "low" }
+      "claude": {
+        "model": "claude-haiku-5-5",
+        "effort": "low"
+      },
+      "codex": {
+        "model": "gpt-6.3-astra",
+        "effort": "medium"
+      }
     }
   },
   "automations": {
@@ -19,6 +39,18 @@
       "agent": "claude",
       "model": "claude-sonnet-5-5",
       "effort": "medium"
+    }
+  },
+  "fallback": {
+    "developer": {
+      "claude": "codex",
+      "codex": "claude"
+    },
+    "qa": {
+      "claude": "codex"
+    },
+    "reviewer": {
+      "claude": "codex"
     }
   }
 }

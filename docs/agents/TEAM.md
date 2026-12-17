@@ -28,6 +28,19 @@ A fonte única é `docs/agents/team.json`, em `roles.<papel>.<agente>` (`develop
 - Um pedido pontual em um bloco (“neste bloco, QA com Haiku”) vale só para aquele bloco e não altera o arquivo.
 - As automações listadas em `automations` usam o `model`/`effort` da própria entrada (ou, se ausentes, os do papel indicado); ao mudar esses valores, o Coordenador reaplica com `orca automations edit <orcaId> --extra-agent-args="--model <model> --effort <effort>"` (ou `--extra-agent-args=` para voltar ao padrão).
 
+## Limite de uso e reserva
+
+Claude e Codex têm limites de uso independentes (o Claude por janela de 5 horas; o Codex por créditos). Quando um worker para por limite, o Orca avisa com `Worker hit its usage limit`, mas não troca de agente sozinho.
+
+1. **Reagir no mesmo ciclo.** Ao receber o aviso, o Coordenador lê o estado (`orca orchestration worker-read --dispatch <id>`) e confere em `git log` o que já foi commitado e enviado.
+2. **Trocar para o agente de reserva** definido em `fallback` de `docs/agents/team.json`, com o mesmo spec, na mesma worktree: pare o worker parado (`worker-stop --dispatch <id>`) e abra outro (`worker-start --agent <reserva> --model <model> --effort <effort> --worktree <mesma> --spec-file <spec>`). `worker-start --task ... --retry-of` não aceita spec novo; use o comando sem `--task`.
+3. **Informar o que já foi feito.** O spec do reserva começa com o SHA atual e a lista do que está commitado, para não repetir trabalho.
+4. **Independência.** Se o reserva do Revisor ou do Verificador for o mesmo agente que desenvolveu o bloco, o Coordenador registra isso na PR; para bloco crítico, prefere esperar o limite do Claude a usar revisão não independente, salvo decisão do proprietário.
+5. **Os dois no limite.** O Coordenador não repete tentativas: relata ao proprietário o horário de retorno informado pelo Orca (`resetsAt`/`continuesAt`) e o que fica parado. Recarregar créditos é decisão do proprietário.
+6. **Registrar.** A troca vai em `docs/codex/CURRENT_TASK.md` (campo `Dev:` e nota da troca) e na descrição da PR.
+
+Para reduzir a pressão no Claude, desenvolvimento e verificação podem usar o Codex como padrão quando o proprietário pedir; a revisão crítica continua no Claude Opus.
+
 ## Fluxo de um bloco
 
 Antes de começar, o Coordenador classifica o trabalho:
