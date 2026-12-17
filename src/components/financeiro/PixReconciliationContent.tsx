@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatPrice } from '@/config/scheduling';
 import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
+import type { PixOfxSnapshot } from '@/services/PixBankStatementService';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
 import { PixOfxStatementAssistant } from './PixOfxStatementAssistant';
@@ -91,7 +92,12 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
     </>;
 }
 
-export function PixReconciliationContent({ report, error }: { report: PixReconciliationReport | null; error: string | null }) {
+export function PixReconciliationContent({ report, error, ofx, ofxError }: {
+    report: PixReconciliationReport | null;
+    error: string | null;
+    ofx: PixOfxSnapshot | null;
+    ofxError: string | null;
+}) {
     const { can } = usePermissions();
     const filters = report?.filters;
     const download = report ? csvHref(report) : null;
@@ -155,7 +161,7 @@ export function PixReconciliationContent({ report, error }: { report: PixReconci
                     </div>
                 </dl>
             </section>
-            {can('billing:confirm') && <PixOfxStatementAssistant report={report} />}
+            {can('billing:confirm') && <PixOfxStatementAssistant report={report} ofx={ofx} loadError={ofxError} />}
             {report.rows.length
                 ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} />
                 : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix mensal encontrada para esta seleção.</p>}
