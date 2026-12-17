@@ -24,9 +24,9 @@ beforeEach(() => {
 
 it('rejects unauthorized actions, unrelated appointments and missing confirmations', async () => {
     auth.mockRejectedValueOnce(new Error('Forbidden'));
-    await expect(cancelAppointment({ leadId }, appointmentId, 'Viagem', { charge: true })).rejects.toThrow('Forbidden');
+    await expect(cancelAppointment({ leadId }, appointmentId, 'Viagem', { previewAt: '2026-12-17T12:00Z' })).rejects.toThrow('Forbidden');
     expect(auth).toHaveBeenCalledWith('leads:edit');
-    expect((await cancelAppointment({ leadId }, leadId, 'Viagem', { charge: true })).success).toBe(false);
+    expect((await cancelAppointment({ leadId }, leadId, 'Viagem', { previewAt: '2026-12-17T12:00Z' })).success).toBe(false);
     expect((await cancelAppointment({ leadId }, appointmentId, 'Viagem')).success).toBe(false);
     expect(cancel).not.toHaveBeenCalled();
 });
@@ -35,13 +35,15 @@ it('scopes the notice, cancellation and move and surfaces database conflicts', a
     await registerChangeNotice({ leadId }, appointmentId, 'cancel');
     expect(notice).toHaveBeenCalledWith('organization', { id: appointmentId, leadId }, 'cancel');
     cancel.mockResolvedValueOnce({ ok: false, message: 'Pix aberto' });
-    const decision = { charge: false, resolution: 'credit' as const, amountCents: 6300 };
+    const decision = { previewAt: '2026-12-17T12:00Z', resolution: 'credit' as const, amountCents: 6300 };
     expect(await cancelAppointment({ leadId }, appointmentId, 'Profissional desmarcou', decision))
         .toEqual({ success: false, error: 'Pix aberto' });
     const actor = { type: 'user', userId: 'operator' };
     expect(cancel).toHaveBeenCalledWith('organization', appointmentId, 'Profissional desmarcou', { by: actor, leadId, decision });
     move.mockResolvedValueOnce({ ok: false, message: 'Atualize' });
-    const input = { serviceId: 'svc', slotRef: 'slot', notifyContact: false, actor: { type: 'agent' }, decision };
+    const input = { serviceId: 'svc', slotRef: 'slot', notifyContact: false, actor: { type: 'agent' }, confirmation: decision, reason: 'Profissional desmarcou' };
+    expect((await rescheduleSlot({ leadId }, appointmentId, { ...input, reason: 'Pagamento não confirmado' })).success).toBe(false);
+    expect(move).not.toHaveBeenCalled();
     expect(await rescheduleSlot({ leadId }, appointmentId, input)).toEqual({ success: false, error: 'Atualize' });
-    expect(move).toHaveBeenCalledWith('organization', appointmentId, { serviceId: 'svc', slotRef: 'slot', actor, leadId, decision });
+    expect(move).toHaveBeenCalledWith('organization', appointmentId, { serviceId: 'svc', slotRef: 'slot', actor, leadId, confirmation: decision, reason: 'Profissional desmarcou' });
 });

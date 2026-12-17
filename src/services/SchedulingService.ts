@@ -3,7 +3,7 @@ import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
-import type { ChargeDecision } from '@/config/payment';
+import type { ChangeConfirmation } from '@/config/payment';
 import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
@@ -176,7 +176,7 @@ export class SchedulingService {
      * is still in an open stage.
      */
     static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null },
-        move?: { originalId: string; decision?: ChargeDecision }): Promise<BookingResult> {
+        move?: { originalId: string; reason: string | null; confirmation?: ChangeConfirmation }): Promise<BookingResult> {
         const parsed = parseSlotRef(input.slotRef);
         if (!parsed) return { ok: false, message: 'Horário inválido.' };
         const supabase = createAdminClient();
@@ -215,7 +215,7 @@ export class SchedulingService {
         let row: AppointmentRow;
         if (move) {
             const result = await PaymentService.recordCancellation(organizationId, move.originalId, input.leadId,
-                input.actor, null, move.decision, null, booking);
+                input.actor, move.reason, move.confirmation, null, booking);
             if (!result.ok) return result;
             row = result.replacement as AppointmentRow;
         } else {
@@ -337,7 +337,7 @@ export class SchedulingService {
      * by administrators).
      */
     static async cancel(organizationId: string, appointmentId: string, reason: string,
-        options: { by: CancelActor; leadId: string | null; decision?: ChargeDecision; note?: string | null }): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
+        options: { by: CancelActor; leadId: string | null; decision?: ChangeConfirmation; note?: string | null }): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
@@ -536,7 +536,7 @@ export class SchedulingService {
      * booked first (so the person never ends up without a time), linked to
      * the old one, and the old one is cancelled.
      */
-    static async reschedule(organizationId: string, appointmentId: string, input: { serviceId: string; slotRef: string; actor: BookingActor; leadId: string; decision?: ChargeDecision }):
+    static async reschedule(organizationId: string, appointmentId: string, input: { serviceId: string; slotRef: string; actor: BookingActor; leadId: string; reason?: string | null; confirmation?: ChangeConfirmation }):
         Promise<BookingResult> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
@@ -546,7 +546,7 @@ export class SchedulingService {
         if (old.status !== 'confirmed') return { ok: false, message: 'Este horário já foi cancelado.' };
         return SchedulingService.book(organizationId, {
             serviceId: input.serviceId, slotRef: input.slotRef, leadId: old.lead_id, conversationId: old.conversation_id, actor: input.actor,
-        }, { originalId: old.id, decision: input.decision });
+        }, { originalId: old.id, reason: input.reason ?? null, confirmation: input.confirmation });
     }
 
     /**

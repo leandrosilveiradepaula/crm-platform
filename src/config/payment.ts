@@ -176,8 +176,9 @@ export function isPixRecipientReady(value: PaymentSettings['monthlyBilling']['pi
     return Boolean(value.key.trim() && value.name.trim() && value.city.trim());
 }
 
-export type ChargeDecision = {
-    charge: boolean | null;
+export type ChangeConfirmation = {
+    /** Only for detecting a stale screen. Never the effective time of notice. */
+    previewAt: string;
     resolution?: 'credit' | 'refund';
     amountCents?: number;
 };
@@ -188,11 +189,10 @@ export function insideNoticePeriod(startsAt: string, freeHours: number, now = Da
     return !Number.isFinite(start) || !Number.isFinite(now) || start - now < freeHours * 3_600_000;
 }
 
-/** A null result means staff must choose whether to charge the old slot. */
+/** Cancellation and rescheduling have the same consequence for the original slot. */
 export function changeChargeDue(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string,
-    noticeAt: number, clinic: boolean, moving: boolean, choice: boolean | null = null): boolean | null {
-    if (clinic || !settings.cancellation.enabled || !insideNoticePeriod(startsAt, settings.cancellation.freeHours, noticeAt)) return false;
-    return moving ? choice : true;
+    noticeAt: number, clinic: boolean): boolean {
+    return settings.cancellation.enabled && !clinic && insideNoticePeriod(startsAt, settings.cancellation.freeHours, noticeAt);
 }
 
 /** Only the frozen decision counts for a cancellation, whatever today's policy. */
@@ -203,14 +203,14 @@ export function appointmentChargeable(status: string, attendance: string | null,
 
 /** A cancellation made now is charged: the rule is on and the notice is shorter than the free period. */
 export function cancellationCharged(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string, now = Date.now()): boolean {
-    return Number.isFinite(Date.parse(startsAt)) && changeChargeDue(settings, startsAt, now, false, false) === true;
+    return Number.isFinite(Date.parse(startsAt)) && changeChargeDue(settings, startsAt, now, false);
 }
 
 /** The cancellation rule in the clinic's words, for the team and for the assistant. */
 export function cancellationRuleText(settings: Pick<PaymentSettings, 'cancellation'>): string | null {
     if (!settings.cancellation.enabled) return null;
     const hours = settings.cancellation.freeHours;
-    return `Cancelamentos com pelo menos ${hours} horas de antecedência não são cobrados; com menos de ${hours} horas, a consulta é cobrada.`;
+    return `Cancelamentos e remarcações do paciente com menos de ${hours} horas de antecedência geram cobrança do horário original. A nova sessão é cobrada separadamente.`;
 }
 
 /**

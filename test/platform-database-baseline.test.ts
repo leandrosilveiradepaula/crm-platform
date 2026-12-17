@@ -19,7 +19,7 @@ const originAlignment = [
     '20261029000100_platform_restore_origin_routines.sql',
 ];
 // Product changes made in the destination, after the origin alignment.
-const platformProduct = [
+const initialProductMigrations = [
     '20261129000000_platform_lead_journey.sql',
     '20261129000100_platform_service_inbox.sql',
     '20261129000200_platform_service_agent_documents.sql',
@@ -57,8 +57,9 @@ const platformProduct = [
     '20261230000000_platform_monthly_pix_receipts.sql',
     '20261231000000_platform_monthly_pix_whatsapp_delivery.sql',
     '20270101000000_platform_monthly_pix_requests.sql',
-    '20270108000000_platform_charge_rule.sql',
 ];
+
+const platformProduct = [...initialProductMigrations, '20270108000000_platform_charge_rule.sql'];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
     '20261026204000_platform_untracked_email_templates.sql',

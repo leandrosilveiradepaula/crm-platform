@@ -56,10 +56,13 @@ try {
     await page.getByText(/Falta sem aviso/).waitFor();
     await page.getByRole('button', { name: 'Remarcar' }).click();
     const confirm = page.getByRole('button', { name: 'Confirmar remarcação' });
-    assert.equal(await confirm.isDisabled(), true);
-    await page.getByLabel(/Remarcação com menos/).selectOption('charge');
+    await page.getByText(/O horário perdido será cobrado, e a nova sessão também/).waitFor();
     assert.equal(await confirm.isEnabled(), true);
-    await page.getByLabel(/Remarcação com menos/).selectOption('waive');
+    assert.equal(await page.locator('option').filter({ hasText: /cobrar|abonar|isentar/i }).count(), 0);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.screenshot({ path: resolve(tmpdir(), 'crm-change-patient-dark.png'), fullPage: true });
+    await page.getByLabel(/Origem da remarcação/).selectOption('Profissional desmarcou');
+    await page.getByText(/Sem cobrança pelo horário original/).waitFor();
     assert.equal(await confirm.isDisabled(), true);
     await page.getByLabel(/Esta consulta já foi paga/).selectOption('refund');
     await page.getByLabel(/Valor pago/).fill('90,00');

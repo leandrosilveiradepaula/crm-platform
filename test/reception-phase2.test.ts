@@ -50,7 +50,7 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): rules', () => {
         const approve = appointmentChangeAgentNote('approve', false, 48)!;
         expect(approve).toContain(APPOINTMENT_CHANGE_TOOLS.request);
         expect(approve).not.toContain(APPOINTMENT_CHANGE_TOOLS.reschedule);
-        expect(approve).toContain('Nunca fale em cobrança ou isenção');
+        expect(approve).toContain('Nunca fale em cobrança ou isenção. A regra é automática.');
         const auto = appointmentChangeAgentNote('auto', true, 24)!;
         expect(auto).toContain('confirmado=true depois do "sim"');
         expect(auto).toContain('menos de 24 horas');

@@ -155,7 +155,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         const notifyContact = notify && canNotify;
         const weeklyChosen = weekly && !movingItem && Boolean(data?.weeklyAllowed);
         const result = movingItem
-            ? await rescheduleSlot(target, movingItem.id, { decision: movePreview?.decision, serviceId, slotRef: selected.ref, notifyContact })
+            ? await rescheduleSlot(target, movingItem.id, { confirmation: movePreview?.confirmation, reason: movePreview?.moveReason, serviceId, slotRef: selected.ref, notifyContact })
             : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null });
         setBusy(false);
         if (!result.success) {
@@ -190,7 +190,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
 
     const cancel = async (appointment: AppointmentView) => {
         setBusy(true);
-        const result = await cancelAppointment(target, appointment.id, cancelReason || null, cancelPreview?.decision);
+        const result = await cancelAppointment(target, appointment.id, cancelReason || null, cancelPreview?.confirmation);
         setBusy(false);
         setConfirmCancel(null);
         setCancelReason('');

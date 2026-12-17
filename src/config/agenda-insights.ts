@@ -13,9 +13,13 @@ import { zonedParts, type SchedulingSettings } from './scheduling';
  * The group says whose side the cancellation is on: a time the clinic or
  * the professional called off never counts against the patient.
  */
+export const CLINIC_CHANGE_REASONS = ['Profissional desmarcou', 'Clínica precisou desmarcar'] as const;
+export function isClinicChangeReason(reason: unknown): reason is typeof CLINIC_CHANGE_REASONS[number] {
+    return CLINIC_CHANGE_REASONS.some((item) => item === reason);
+}
 export const CANCEL_REASON_GROUPS = [
     { key: 'patient', label: 'Do paciente', reasons: ['Trabalho ou horário', 'Viagem', 'Saúde ou imprevisto', 'Dinheiro', 'Distância ou transporte', 'Esqueceu'] },
-    { key: 'clinic', label: 'Da clínica ou do profissional', reasons: ['Profissional desmarcou', 'Clínica precisou desmarcar', 'Pagamento não confirmado'] },
+    { key: 'clinic', label: 'Da clínica ou do profissional', reasons: [...CLINIC_CHANGE_REASONS, 'Pagamento não confirmado'] },
     { key: 'dissatisfaction', label: 'Insatisfação ou desistência', reasons: ['Não se adaptou ao profissional', 'Pediu troca de profissional', 'Não viu resultado', 'Desistiu do atendimento', 'Vai procurar outro lugar'] },
     { key: 'other', label: 'Outro', reasons: ['Paciente não disse', 'Outro'] },
 ] as const;

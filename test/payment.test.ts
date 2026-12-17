@@ -97,7 +97,7 @@ describe('Pagamento', () => {
         // Reschedules require a server decision. The system can only release overdue pending payments.
         const scheduling = readFileSync('src/services/SchedulingService.ts', 'utf8');
         expect(scheduling).not.toContain('skipCharge');
-        expect(scheduling).toContain('originalId: old.id, decision: input.decision');
+        expect(scheduling).toContain('originalId: old.id, reason: input.reason ?? null, confirmation: input.confirmation');
         expect(service).toContain("rpc('decide_appointment_change'");
         expect(readFileSync('supabase/migrations/20270108000000_platform_charge_rule.sql', 'utf8')).toContain("a.payment_status IS DISTINCT FROM 'pending'");
         expect(scheduling).toContain("'Pagamento não confirmado', { by: { type: 'system' }, leadId: row.lead_id }");

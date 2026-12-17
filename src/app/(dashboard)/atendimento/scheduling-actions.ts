@@ -1,6 +1,6 @@
 'use server';
 
-import { cleanCancelReason } from '@/config/agenda-insights';
+import { cleanCancelReason, isClinicChangeReason } from '@/config/agenda-insights';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { WaitlistOfferService } from '@/services/WaitlistOfferService';
@@ -10,7 +10,7 @@ import { WaitlistService } from '@/services/WaitlistService';
 import { AppointmentChangeService } from '@/services/AppointmentChangeService';
 import { PaymentService } from '@/services/PaymentService';
 import { ServiceFlowService } from '@/services/ServiceFlowService';
-import type { ChargeDecision, PaymentSettings } from '../../../config/payment';
+import type { ChangeConfirmation, PaymentSettings } from '../../../config/payment';
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
@@ -189,7 +189,7 @@ export async function registerChangeNotice(target: SchedulingTarget, appointment
 }
 
 /** Cancels one of the target's appointments and says how many people on the waiting list fit the time that opened. */
-export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null, decision?: ChargeDecision): Promise<Result<{ waitlistFits: number; charged: boolean }>> {
+export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null, decision?: ChangeConfirmation): Promise<Result<{ waitlistFits: number; charged: boolean }>> {
     const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
     const own = await SchedulingService.forLead(ready.organizationId, ready.conversation.leadId).catch(() => []);
@@ -197,7 +197,7 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     if (!appointment) return { success: false, error: 'Agendamento não encontrado.' };
     // A time the clinic or the professional called off is never charged to the patient.
     const clean = cleanCancelReason(reason);
-    if (!clean || typeof decision?.charge !== 'boolean') return { success: false, error: 'Informe o motivo e confirme a consequência do cancelamento.' };
+    if (!clean || !decision?.previewAt) return { success: false, error: 'Informe o motivo e confirme a consequência do cancelamento.' };
     const result = await SchedulingService.cancel(ready.organizationId, appointmentId, clean, {
         by: { type: 'user', userId: ready.userId }, leadId: ready.conversation.leadId, decision,
     });
@@ -236,7 +236,7 @@ export async function leaveWaitlist(target: SchedulingTarget): Promise<Result> {
 }
 
 /** Moves one of the target's confirmed appointments to another free slot. */
-export async function rescheduleSlot(target: SchedulingTarget, appointmentId: string, input: { serviceId: string; slotRef: string; notifyContact: boolean; decision?: ChargeDecision }):
+export async function rescheduleSlot(target: SchedulingTarget, appointmentId: string, input: { serviceId: string; slotRef: string; notifyContact: boolean; reason?: string | null; confirmation?: ChangeConfirmation }):
     Promise<Result<{ appointment: AppointmentView; notified: boolean; notifyError: string | null; waitlistFits: number }>> {
     const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
@@ -245,10 +245,13 @@ export async function rescheduleSlot(target: SchedulingTarget, appointmentId: st
     if (!own.some((item) => item.id === appointmentId && item.status === 'confirmed')) return { success: false, error: 'Agendamento não encontrado.' };
     const blocked = SchedulingService.blockedReason(settings, conversation);
     if (blocked) return { success: false, error: blocked };
+    if (!input?.confirmation?.previewAt || (input.reason != null && !isClinicChangeReason(input.reason))) {
+        return { success: false, error: 'Confira a origem da remarcação e atualize a agenda.' };
+    }
     const result = await SchedulingService.reschedule(organizationId, appointmentId, {
         serviceId: typeof input?.serviceId === 'string' ? input.serviceId : '',
         slotRef: typeof input?.slotRef === 'string' ? input.slotRef : '',
-        actor: { type: 'user', userId }, leadId: conversation.leadId!, decision: input.decision,
+        actor: { type: 'user', userId }, leadId: conversation.leadId!, reason: input.reason ?? null, confirmation: input.confirmation,
     });
     if (!result.ok) return { success: false, error: result.message };
     let notified = false;

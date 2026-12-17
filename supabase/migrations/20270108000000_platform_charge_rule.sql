@@ -29,11 +29,9 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS 
 $$;
 
 CREATE FUNCTION public.change_charge_due(p_start timestamptz, p_notice timestamptz, p_hours integer,
-    p_enabled boolean, p_clinic boolean, p_move boolean, p_choice boolean)
-RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
-    -- NULL requires a decision; it must never be persisted as a waiver.
-    SELECT CASE WHEN NOT p_enabled OR p_clinic OR p_start - p_notice >= make_interval(hours => p_hours)
-        THEN false WHEN p_move THEN p_choice ELSE true END
+    p_enabled boolean, p_clinic boolean)
+RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SECURITY INVOKER SET search_path = '' AS $$
+    SELECT p_enabled AND NOT p_clinic AND p_start - p_notice < make_interval(hours => p_hours)
 $$;
 
 CREATE FUNCTION public.request_appointment_change(p_org uuid, p_id uuid, p_lead uuid, p_kind text)
@@ -53,7 +51,7 @@ $$;
 
 CREATE FUNCTION public.decide_appointment_change(
     p_org uuid, p_id uuid, p_lead uuid, p_actor text, p_user uuid, p_reason text, p_note text,
-    p_expected_charge boolean, p_resolution text, p_cents numeric, p_replacement jsonb
+    p_preview_at timestamptz, p_resolution text, p_cents numeric, p_replacement jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
     a public.appointments%ROWTYPE;
@@ -74,7 +72,9 @@ BEGIN
         OR (p_actor = 'user' AND NOT EXISTS (
             SELECT 1 FROM public.profiles WHERE id = p_user AND organization_id = p_org
                 AND status = 'active' AND role IN ('admin','manager','vendedor')
-        )) OR (moving AND p_reason IS NOT NULL) OR (NOT moving AND p_reason IS NULL)
+        )) OR (moving AND p_reason IS NOT NULL AND (p_actor <> 'user'
+            OR p_reason NOT IN ('Profissional desmarcou','Clínica precisou desmarcar')))
+        OR (NOT moving AND p_reason IS NULL)
         OR (p_actor = 'agent' AND clinic) THEN RAISE EXCEPTION 'INVALID_CHANGE_ACTOR'; END IF;
 
     SELECT value -> 'cancellation' INTO policy FROM public.app_settings
@@ -101,11 +101,14 @@ BEGIN
         AND r.patient_id = a.lead_id AND r.status = 'awaiting_code' AND a.id = ANY(r.appointment_ids))
         THEN RAISE EXCEPTION 'CHANGE_PIX_OPEN'; END IF;
     notice_at := COALESCE(CASE WHEN moving THEN a.reschedule_requested_at ELSE a.cancel_requested_at END, action_at);
-    charged := public.change_charge_due(a.starts_at, notice_at, hours, enabled, clinic, moving, p_expected_charge);
-    IF charged IS NULL OR (p_actor = 'user' AND NOT moving AND charged IS DISTINCT FROM p_expected_charge)
-        OR (moving AND p_expected_charge IS NOT NULL AND public.change_charge_due(
-            a.starts_at, notice_at, hours, enabled, clinic, true, NULL) IS NOT NULL)
-        OR (p_actor <> 'user' AND charged) THEN RAISE EXCEPTION 'CHANGE_DECISION_REQUIRED'; END IF;
+    -- A move only changes which request timestamp applies. No caller can
+    -- override the charge. A stale preview can only abort the transaction.
+    charged := public.change_charge_due(a.starts_at, notice_at, hours, enabled, clinic);
+    IF charged IS NULL OR (p_actor <> 'user' AND charged) THEN RAISE EXCEPTION 'CHANGE_UNAVAILABLE'; END IF;
+    IF p_actor = 'user' AND (p_preview_at IS NULL OR NOT isfinite(p_preview_at)
+        OR charged IS DISTINCT FROM public.change_charge_due(a.starts_at,
+            COALESCE(CASE WHEN moving THEN a.reschedule_requested_at ELSE a.cancel_requested_at END, p_preview_at),
+            hours, enabled, clinic)) THEN RAISE EXCEPTION 'CHANGE_PREVIEW_EXPIRED'; END IF;
 
     IF NOT charged AND a.payment_status = 'paid' THEN
         SELECT i.amount_cents INTO paid_amount FROM public.monthly_billing_charge_items i
@@ -240,12 +243,12 @@ CREATE TRIGGER check_request_appointments BEFORE INSERT ON public.monthly_billin
     FOR EACH ROW EXECUTE FUNCTION public.guard_request_appointments();
 REVOKE ALL ON FUNCTION public.appointment_chargeable(text,text,boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.appointment_chargeable(text,text,boolean) TO service_role;
-REVOKE ALL ON FUNCTION public.change_charge_due(timestamptz,timestamptz,integer,boolean,boolean,boolean,boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.change_charge_due(timestamptz,timestamptz,integer,boolean,boolean,boolean,boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.change_charge_due(timestamptz,timestamptz,integer,boolean,boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.change_charge_due(timestamptz,timestamptz,integer,boolean,boolean) TO service_role;
 REVOKE ALL ON FUNCTION public.request_appointment_change(uuid,uuid,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.request_appointment_change(uuid,uuid,uuid,text) TO service_role;
-REVOKE ALL ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,boolean,text,numeric,jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,boolean,text,numeric,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,timestamptz,text,numeric,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.decide_appointment_change(uuid,uuid,uuid,text,uuid,text,text,timestamptz,text,numeric,jsonb) TO service_role;
 REVOKE ALL ON FUNCTION public.guard_request_appointments() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guard_request_appointments() TO service_role;
 
@@ -557,6 +560,8 @@ BEGIN
     IF p_organization_id IS NULL OR p_charge_id IS NULL OR p_confirmed_by IS NULL THEN
         RAISE EXCEPTION 'INVALID_MONTHLY_PIX_CONFIRMATION';
     END IF;
+    -- Keep the organization lock introduced by the 20270102 OFX confirmation path.
+    PERFORM pg_advisory_xact_lock(hashtextextended('pix_ofx:' || p_organization_id::text, 0));
     SELECT * INTO charge FROM public.monthly_billing_charges c
     WHERE c.id = p_charge_id AND c.organization_id = p_organization_id AND c.status = 'open'
     FOR UPDATE;

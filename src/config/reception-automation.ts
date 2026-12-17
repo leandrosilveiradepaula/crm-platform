@@ -74,7 +74,7 @@ export function appointmentChangeAgentNote(mode: AppointmentChangeMode, canChang
     const lines = [
         `Remarcar ou cancelar uma consulta já marcada: esta regra substitui a de só coletar o pedido. Primeiro use ${T.list} para ver os agendamentos deste telefone.`,
         'Se houver mais de um paciente ou mais de um horário, pergunte qual é. Nunca escolha sozinho.',
-        `Com menos de ${freeHours} horas para a consulta, não remarque nem cancele: use ${T.request} e diga que a recepção vai responder. Nunca fale em cobrança ou isenção: quem decide é a recepção.`,
+        `Com menos de ${freeHours} horas para a consulta, não remarque nem cancele: use ${T.request} e diga que a recepção vai responder. Nunca fale em cobrança ou isenção. A regra é automática.`,
     ];
     if (mode === 'auto' && canChange) {
         lines.push(

@@ -67,7 +67,7 @@ describe('Rescheduling', () => {
         expect(move).toContain("old.status !== 'confirmed'");
         const book = move.indexOf('SchedulingService.book(');
         expect(book).toBeGreaterThan(-1);
-        expect(move).toContain('originalId: old.id, decision: input.decision');
+        expect(move).toContain('originalId: old.id, reason: input.reason ?? null, confirmation: input.confirmation');
         const sql = read('supabase/migrations/20270108000000_platform_charge_rule.sql');
         const link = sql.indexOf('INSERT INTO public.appointments');
         expect(link).toBeGreaterThan(sql.indexOf('CREATE FUNCTION public.decide_appointment_change'));

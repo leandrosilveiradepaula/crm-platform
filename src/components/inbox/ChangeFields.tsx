@@ -2,28 +2,31 @@
 
 import { Input } from '@/components/ui/input';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
-import { cancelReasonGroup } from '@/config/agenda-insights';
+import { cancelReasonGroup, CLINIC_CHANGE_REASONS } from '@/config/agenda-insights';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
-import { changeChargeDue, type ChargeDecision } from '@/config/payment';
+import { changeChargeDue, type ChangeConfirmation } from '@/config/payment';
 import type { ConversationScheduling } from '@/app/(dashboard)/atendimento/scheduling-actions';
 
 type Context = Pick<ConversationScheduling, 'cancellation' | 'timeZone' | 'loadedAt'>;
-export type ChangeForm = { choice: string; resolution: string; amount: string };
-export const emptyChange: ChangeForm = { choice: '', resolution: '', amount: '' };
+export type ChangeForm = { moveReason: string; resolution: string; amount: string };
+export const emptyChange: ChangeForm = { moveReason: '', resolution: '', amount: '' };
 
 type ChangeItem = Pick<AppointmentView, 'start' | 'payment' | 'cancelRequestedAt' | 'rescheduleRequestedAt'>;
 
 export function changePreview(data: Context, item: ChangeItem, form: ChangeForm, moving: boolean, reason = '') {
     const requested = moving ? item.rescheduleRequestedAt : item.cancelRequestedAt;
-    const rule = changeChargeDue(data, item.start, Date.parse(requested || data.loadedAt), cancelReasonGroup(reason) === 'clinic', moving);
-    const charge = rule ?? (form.choice === 'charge' ? true : form.choice === 'waive' ? false : null);
+    const noticeAt = Date.parse(requested || data.loadedAt);
+    const showMoveReason = moving && changeChargeDue(data, item.start, noticeAt, false);
+    const moveReason = showMoveReason && form.moveReason ? form.moveReason : null;
+    const clinic = cancelReasonGroup(moving ? moveReason : reason) === 'clinic';
+    const charge = changeChargeDue(data, item.start, noticeAt, clinic);
     const resolvePaid = charge === false && item.payment === 'paid';
     const amountCents = /^\d{1,6}([,.]\d{1,2})?$/.test(form.amount) ? Math.round(Number(form.amount.replace(',', '.')) * 100) : 0;
     const resolution = form.resolution === 'credit' || form.resolution === 'refund' ? form.resolution : undefined;
-    const decision: ChargeDecision = { charge: moving && rule !== null ? null : charge,
+    const confirmation: ChangeConfirmation = { previewAt: data.loadedAt,
         ...(resolvePaid ? { amountCents, resolution } : {}) };
-    return { requested, choose: rule === null, charge, resolvePaid, decision,
-        valid: charge !== null && (!resolvePaid || Boolean(resolution && amountCents > 0 && amountCents <= 10000000)) };
+    return { requested, moving, showMoveReason, moveReason, charge, resolvePaid, confirmation,
+        valid: !resolvePaid || Boolean(resolution && amountCents > 0 && amountCents <= 10000000) };
 }
 
 export function ChangeFields({ preview, data, form, update }: {
@@ -31,16 +34,19 @@ export function ChangeFields({ preview, data, form, update }: {
 }) {
     return <div className="grid w-full min-w-0 gap-2 ds-type-label text-foreground">
         {preview.requested && <p>Aviso registrado em {formatSlotTime(preview.requested, data.timeZone)}.</p>}
-        {preview.choose && <label>Remarcação com menos de {data.cancellation.freeHours} horas de antecedência
-            <ThemeSelect className="mt-1 h-10 w-full min-w-0" value={form.choice} onChange={(e) => update({ ...emptyChange, choice: e.target.value })}>
-                <option value="">Decida sobre o horário anterior</option>
-                <option value="charge">Cobrar o horário perdido</option>
-                <option value="waive">Não cobrar o horário perdido</option>
+        {preview.showMoveReason && <label>Origem da remarcação
+            <ThemeSelect className="mt-1 h-10 w-full min-w-0" value={form.moveReason} onChange={(e) => update({ ...emptyChange, moveReason: e.target.value })}>
+                <option value="">Pedido do paciente</option>
+                {CLINIC_CHANGE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
             </ThemeSelect>
         </label>}
-        <p role="status">{preview.charge === null ? 'A equipe precisa escolher antes de confirmar.'
-            : preview.charge ? 'O horário original será cobrado conforme o valor registrado e a cobertura.'
-                : 'Sem cobrança pelo horário original.'}</p>
+        <p role="status" className={preview.charge ? 'font-medium text-warning-readable' : undefined}>
+            {preview.charge
+                ? preview.moving
+                    ? `Aviso com menos de ${data.cancellation.freeHours} horas. O horário perdido será cobrado, e a nova sessão também. Pagamentos já registrados serão mantidos.`
+                    : 'O horário original será cobrado conforme o valor registrado e a cobertura.'
+                : preview.moving ? 'Sem cobrança pelo horário original. A nova sessão segue a cobrança normal.' : 'Sem cobrança pelo horário original.'}
+        </p>
         {preview.resolvePaid && <>
             <label>Esta consulta já foi paga. O pagamento será mantido.
                 <ThemeSelect className="mt-1 h-10 w-full min-w-0" value={form.resolution} onChange={(e) => update({ ...form, resolution: e.target.value })}>

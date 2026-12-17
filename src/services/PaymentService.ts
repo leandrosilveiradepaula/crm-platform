@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, type ChargeDecision, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
+    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, type ChangeConfirmation, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
 } from '@/config/payment';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 import { whatsappDigits } from '@/utils/whatsapp';
@@ -161,13 +161,13 @@ export class PaymentService {
     /** One transaction owns both the old slot and the optional, server-built replacement. */
     static async recordCancellation(organizationId: string, appointmentId: string, leadId: string | null,
         actor: { type: 'user'; userId: string } | { type: 'agent' | 'system' }, reason: string | null,
-        decision?: ChargeDecision, note?: string | null, replacement?: Record<string, unknown>) {
+        confirmation?: ChangeConfirmation, note?: string | null, replacement?: Record<string, unknown>) {
         const { data, error } = await createAdminClient().rpc('decide_appointment_change', {
             p_org: organizationId, p_id: appointmentId, p_lead: leadId, p_actor: actor.type,
             p_user: actor.type === 'user' ? actor.userId : null, p_reason: reason, p_note: note || null,
-            p_expected_charge: typeof decision?.charge === 'boolean' ? decision.charge : null,
-            p_resolution: decision?.resolution === 'credit' || decision?.resolution === 'refund' ? decision.resolution : null,
-            p_cents: Number.isSafeInteger(decision?.amountCents) ? decision?.amountCents : null,
+            p_preview_at: typeof confirmation?.previewAt === 'string' ? confirmation.previewAt : null,
+            p_resolution: confirmation?.resolution === 'credit' || confirmation?.resolution === 'refund' ? confirmation.resolution : null,
+            p_cents: Number.isSafeInteger(confirmation?.amountCents) ? confirmation?.amountCents : null,
             p_replacement: replacement ?? null,
         });
         if (error || typeof data?.charged !== 'boolean' || (replacement && !data.replacement?.id)) {
