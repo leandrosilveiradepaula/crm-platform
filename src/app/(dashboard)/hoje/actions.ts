@@ -8,6 +8,7 @@ import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SettingsService } from '@/services/SettingsService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
+import { SessionNoteService } from '@/services/SessionNoteService';
 import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import { ATTENDANCE_RULES, patientAlerts, type PatientAlert } from '../../../config/attendance-insights';
@@ -42,7 +43,7 @@ export interface TodayOverview {
     /** "Paciente em risco" and "Sumiu"; null when unavailable. */
     alerts: { risk: PatientAlert[]; gone: PatientAlert[] } | null;
     /** "Mudou para online": came in person, now sessions in a row online; `sessions` 0 when turned off, null when unavailable. */
-    onlineSwitch: { sessions: number; reasons: string[]; items: OnlineSwitchAlert[] } | null;
+    onlineSwitch: { sessions: number; reasons: string[]; items: OnlineSwitchAlert[]; canNote: boolean } | null;
     /** Pending tasks due today or earlier, for "Fazer agora"; null when unavailable. */
     tasks: TodayTask[] | null;
     /** Today in the clinic's time zone (YYYY-MM-DD). */
@@ -124,11 +125,13 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         alerts.risk.sort((a, b) => b.weight - a.weight || a.leadName.localeCompare(b.leadName, 'pt-BR'));
     }
 
+    // The free-text note may carry health information: only who may read clinical notes writes or reads it.
+    const canNote = switchRule.sessions > 0 && await SessionNoteService.access(organizationId, userId).then((access) => access.kind !== 'none', () => false);
     const onlineSwitch = switchRule.sessions === 0
-        ? { sessions: 0, reasons: switchRule.reasons, items: [] }
+        ? { sessions: 0, reasons: switchRule.reasons, items: [], canNote: false }
         : modality && journey
         ? {
-            sessions: switchRule.sessions, reasons: switchRule.reasons,
+            sessions: switchRule.sessions, reasons: switchRule.reasons, canNote,
             items: onlineSwitchAlerts(modality, now, switchRule.sessions, timeZone, (leadId) => {
                 const lead = people.get(leadId);
                 return lead ? { name: lead.contact_name?.trim() || lead.company?.trim() || 'Paciente', kind: leadStageKind(funnel, lead.status) } : null;
@@ -190,9 +193,11 @@ export async function sendTomorrowReminders(): Promise<{ success: true; sent: nu
 export async function setOnlineSwitchReason(appointmentId: string, reason: string | null, note?: string | null): Promise<{ success: true } | { success: false; error: string }> {
     if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Sessão não encontrada.' };
     const { organizationId, userId } = await requirePermission('leads:edit');
+    // The note may carry health information: it is kept only when the user may read clinical notes.
+    const canWriteNote = await SessionNoteService.access(organizationId, userId).then((access) => access.kind !== 'none', () => false);
     const result = await SchedulingService.setModalityChangeReason(organizationId, appointmentId, {
         reason: typeof reason === 'string' && reason ? reason : null, note: typeof note === 'string' ? note : null,
-    }, userId);
+    }, userId, { canWriteNote });
     if (!result.ok) return { success: false, error: result.message };
     revalidatePath('/hoje');
     return { success: true };

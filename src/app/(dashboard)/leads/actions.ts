@@ -454,7 +454,7 @@ export interface LeadAttendanceSummary {
 /** Frequency of the person in the last 12 months, for the line on the record; null without an agenda or sessions. */
 export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceSummary | null> {
     if (!isId(leadId)) return null;
-    const { organizationId } = await requirePermission('leads:edit');
+    const { organizationId, userId } = await requirePermission('leads:edit');
     const settings = await SchedulingService.settings(organizationId);
     if (settings.provider === 'none') return null;
     const now = Date.now();
@@ -466,8 +466,10 @@ export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceS
     const streak = settings.onlineSwitch.sessions === 0 ? null : await SchedulingService.modalityRows(
         organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
     ).then((list) => currentOnlineStreak(list, now)).catch(() => null);
+    // The note may carry health information: only who may read clinical notes sees it.
+    const noteVisible = Boolean(streak?.note) && await SessionNoteService.access(organizationId, userId).then((access) => access.kind !== 'none', () => false);
     const online = streak && streak.sessions >= settings.onlineSwitch.sessions
-        ? { line: onlineStreakLine(streak, settings.timeZone), reason: streak.reason, note: streak.note }
+        ? { line: onlineStreakLine(streak, settings.timeZone), reason: streak.reason, note: noteVisible ? streak.note : null }
         : null;
     return { line: frequencyLine(frequency), frequency, risk: isAtRisk(recent), online };
 }

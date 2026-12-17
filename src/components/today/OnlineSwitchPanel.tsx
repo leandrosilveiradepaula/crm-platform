@@ -12,7 +12,7 @@ import { setOnlineSwitchReason, type TodayOverview } from '@/app/(dashboard)/hoj
 import type { OnlineSwitchAlert } from '@/config/online-switch';
 
 /** One patient who switched to online, with a ready message and the reason to record. */
-function OnlineSwitchRow({ item, reasons, onSaved }: { item: OnlineSwitchAlert; reasons: string[]; onSaved: () => void }) {
+function OnlineSwitchRow({ item, reasons, canNote, onSaved }: { item: OnlineSwitchAlert; reasons: string[]; canNote: boolean; onSaved: () => void }) {
     const [reason, setReason] = useState('');
     const [note, setNote] = useState('');
     const [saving, setSaving] = useState(false);
@@ -20,7 +20,7 @@ function OnlineSwitchRow({ item, reasons, onSaved }: { item: OnlineSwitchAlert; 
         if (!reason) return;
         setSaving(true);
         try {
-            const result = await setOnlineSwitchReason(item.appointmentId, reason, note);
+            const result = await setOnlineSwitchReason(item.appointmentId, reason, canNote ? note : null);
             if (!result.success) { toast.error(result.error); return; }
             toast.success('Motivo registrado.');
             onSaved();
@@ -53,8 +53,8 @@ function OnlineSwitchRow({ item, reasons, onSaved }: { item: OnlineSwitchAlert; 
                 </ThemeSelect>
                 {reason && (
                     <>
-                        <Input id={`${id}-note`} aria-label="Observação (opcional)" placeholder="Observação (opcional)" value={note} maxLength={300} disabled={saving}
-                            onChange={(event) => setNote(event.target.value)} className="h-8 min-w-[10rem] flex-1" />
+                        {canNote && <Input id={`${id}-note`} aria-label="Observação (opcional)" placeholder="Observação (opcional)" value={note} maxLength={300} disabled={saving}
+                            onChange={(event) => setNote(event.target.value)} className="h-8 min-w-[10rem] flex-1" />}
                         <Button type="button" size="sm" onClick={() => void save()} disabled={saving}>
                             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar
                         </Button>
@@ -86,7 +86,7 @@ export function OnlineSwitchPanel({ data }: { data: TodayOverview['onlineSwitch'
                 : (
                     <ul>
                         {items.map((item) => (
-                            <OnlineSwitchRow key={item.appointmentId} item={item} reasons={data.reasons}
+                            <OnlineSwitchRow key={item.appointmentId} item={item} reasons={data.reasons} canNote={data.canNote}
                                 onSaved={() => { setHidden((current) => new Set(current).add(item.appointmentId)); router.refresh(); }} />
                         ))}
                     </ul>
