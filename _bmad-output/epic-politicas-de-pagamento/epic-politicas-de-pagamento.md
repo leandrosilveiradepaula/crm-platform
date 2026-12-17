@@ -98,7 +98,7 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 
 ## Notes
 
-- Decision (2026-12-17): divisão em 3 histórias aprovada: (1) políticas e vínculo, (2) cobrança mensal e semanal com seleção e substituição, (3) gatilhos após a sessão e no agendamento. A ordem prova primeiro o caminho de maior risco (história 2), logo após a base.
+- Decision (2026-12-17): divisão em 3 histórias aprovada, e as três histórias aprovadas pelo proprietário na mesma data: (1) políticas e vínculo, (2) cobrança mensal e semanal com seleção e substituição, (3) gatilhos após a sessão e no agendamento. A ordem prova primeiro o caminho de maior risco (história 2), logo após a base.
 - Source conflict: a emissão atual exige todas as consultas em aberto e permite um único Pix aberto por paciente, o que contradiz REQ-14 e REQ-16; a história 2 muda essas regras.
 - Waits on o bloco A1 (PR #77) e o bloco A2 (crédito) porque INV-2 usa a regra do A1 e o crédito altera o total.
 - Decision (2026-12-17): o épico cobre três gatilhos além do mensal e fica no mesmo bloco; A1 e A2 vêm antes ou junto.
