@@ -1,0 +1,106 @@
+---
+tracker_id: ""
+type: epic
+title: "A clínica cobra cada paciente conforme a política de pagamento, com tudo o que está em aberto"
+okrs: [OKR-1, OKR-2]
+invariants: [INV-1, INV-2, INV-3, INV-4, INV-5]
+sources:
+  - docs/verticals/BILLING_REVIEW.md
+  - docs/verticals/CLINIC_PIX_OFX.md
+companions: []
+refined: true
+risk: high
+---
+
+# A clínica cobra cada paciente conforme a política de pagamento, com tudo o que está em aberto
+
+## Description
+
+Hoje só a política "Mensal" gera cobrança, e o cadastro de política é texto livre. Este épico faz a clínica criar e editar políticas de pagamento; cada política decide quando a cobrança nasce e o que ela inclui. Depende do bloco A1 (regra única de consulta cobrável, PR #77) e do A2 (aplicação de crédito).
+
+## Outcome
+
+A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com todas as consultas realizadas e não pagas, e escolhe quais cobrar quando o paciente não pode pagar tudo.
+
+## OKRs
+
+| ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OKR-1 | Consultas cobráveis em aberto incluídas na cobrança do dia da política | Só pacientes "Mensal" são cobrados | 100% das consultas cobráveis em aberto do paciente, por ciclo | 100% | 100% | Comparar, por ciclo, consultas cobráveis em aberto com as cobradas; qualquer diferença sem exclusão registrada pela equipe é falha | A definir ao fatiar |
+| OKR-2 | Cobranças em dobro do mesmo atendimento | Não medido; um Pix aberto por paciente impede o caso | 0 | 0 | 0 | Contar atendimentos presentes em mais de uma cobrança ativa, por ciclo | A definir ao fatiar |
+
+## Invariants
+
+- **INV-1 — Só a equipe escolhe:** The system shall never let a patient choose which appointments are charged.
+- **INV-2 — Regra única:** The system shall decide whether an appointment is chargeable only through the single chargeable-appointment rule of block A1.
+- **INV-3 — Sem cobrança em dobro:** The system shall never include one appointment in two active charges.
+- **INV-4 — Sem total parcial:** IF any selected appointment lacks a verified price, THEN the system shall issue no charge for that patient.
+- **INV-5 — Histórico preservado:** The system shall never delete a replaced charge or its Pix code.
+
+## Requirements
+
+- **REQ-01 — Cadastro de políticas:** The system shall let an administrator create, edit and deactivate payment policies.
+- **REQ-02 — Quando cobrar:** Each payment policy shall define one trigger: after each session, at booking, weekly, or monthly.
+- **REQ-03 — O que cobrar:** Each payment policy shall define its scope: all open chargeable appointments up to the charge date, or only the triggering appointment.
+- **REQ-04 — Dia de pagamento configurável:** WHERE a policy is weekly or monthly, the system shall let the clinic configure the payment weekday or day of month.
+- **REQ-05 — Dia por paciente:** WHERE a policy is monthly, the system shall let the team set a different payment day for one patient.
+- **REQ-06 — Políticas iniciais:** The system shall provide the policies "Após a sessão" (all open), "Mensal" (all open, day 5) and "No agendamento" (triggering appointment only).
+- **REQ-07 — Uma política por paciente:** The system shall assign each patient exactly one payment policy.
+- **REQ-08 — Migração do texto livre:** WHEN the feature is enabled, the system shall map existing free-text payment methods to the matching initial policies.
+- **REQ-09 — Paciente sem política:** IF a patient has no valid payment policy, THEN the system shall alert the team to set one.
+- **REQ-09b — Sem política, sem cobrança:** WHILE a patient has no valid payment policy, the system shall issue no charge for that patient.
+- **REQ-10 — Após a sessão:** WHEN the team marks an appointment attended or no-show for an after-session patient, the system shall prepare a charge.
+- **REQ-11 — No agendamento:** WHEN an appointment is booked for an at-booking patient, the system shall prepare a charge for that appointment only.
+- **REQ-12 — Semanal e mensal:** WHEN the configured payment weekday or day arrives, the system shall prepare a charge for the weekly or monthly patient.
+- **REQ-13 — Tudo em aberto:** WHERE the scope is all open, the charge shall include every chargeable, unpaid appointment up to the charge date.
+- **REQ-14 — Seleção pela equipe:** Before issuing a charge, the system shall let authorized staff deselect appointments.
+- **REQ-14b — Total recalculado:** WHEN staff deselect an appointment, the system shall recalculate the charge total.
+- **REQ-15 — O restante fica aberto:** Appointments deselected by staff shall remain open and eligible for the next charge.
+- **REQ-16 — Cobrança substitui a anterior:** WHEN a new charge includes appointments of an open charge, the system shall mark the earlier charge replaced.
+- **REQ-17 — Pix antigo pago:** IF a payment is confirmed against a replaced charge, THEN the system shall let finance settle that charge's appointments and recalculate the open balance.
+- **REQ-18 — Sem repetição:** IF a trigger runs twice for the same appointments, THEN the system shall issue only one charge.
+- **REQ-19 — Mudança de política:** WHEN a patient's policy changes, the system shall keep open appointments open and apply the new policy from the next trigger.
+- **REQ-20 — Medição (OKR-1, OKR-2):** WHEN a charge cycle finishes, the system shall record chargeable-open and charged counts and any appointment in two active charges.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
+| --- | --- | --- | --- | --- |
+| A definir ao fatiar | — | — | — | — |
+
+## Done when
+
+- Para cada política inicial, em organização de teste, uma consulta cobrável gera a cobrança no gatilho da política (OKR-1).
+- Um relatório de ciclo mostra consultas cobráveis em aberto e cobradas sem diferença não justificada (OKR-1).
+- Dois disparos do mesmo gatilho e uma cobrança que substitui outra deixam zero atendimentos em duas cobranças ativas (OKR-2, INV-3).
+- A equipe desmarca sessões antes da emissão; as desmarcadas voltam na cobrança seguinte (REQ-14, REQ-15).
+- Pacientes sem política aparecem em alerta e não recebem cobrança (REQ-09).
+- A verificação independente e o QA autenticado no mesmo SHA aprovam o épico, sem confundir CI verde com aceite.
+
+## Boundaries
+
+- Non-goal: o paciente nunca escolhe as sessões; não há tela nem página pública para isso.
+- Non-goal: integração bancária, Pix dinâmico e baixa automática; o Pix continua estático e a baixa é manual.
+- Non-goal: consultas da agenda oficial do Clínica Total; só a agenda do CRM é cobrada.
+- Non-goal: pagamento de valor parcial de uma sessão; a escolha é por sessão inteira.
+- Touch point: regra de consulta cobrável (falta, cancelamento tardio, remarcação) — usada, não alterada aqui; owner: bloco A1 (PR #77).
+- Touch point: aplicação automática de crédito e devolução — owner: bloco A2.
+- Touch point: conciliação por OFX — mais cobranças abertas de mesmo valor aumentam sugestões ambíguas; owner: PR #76.
+
+## References
+
+- sources — docs/verticals/BILLING_REVIEW.md, seções de Saldos mensais e Pix
+- sources — docs/verticals/CLINIC_PIX_OFX.md
+- code — src/config/payment.ts (`methods`, `monthlyBilling`) e src/services/MonthlyBillingPreviewService.ts
+- code — supabase/migrations/20261227000000_platform_monthly_pix_charges.sql (um Pix aberto por paciente)
+
+## Notes
+
+- Decision (2026-12-17): o épico cobre três gatilhos além do mensal e fica no mesmo bloco; A1 e A2 vêm antes ou junto.
+- Decision (2026-12-17): consulta desmarcada ou remarcada com menos de 48 h (prazo configurado) nunca tem a cobrança abonada; remarcar dentro do prazo gera outra sessão cobrada. A regra mora no A1.
+- Decision (2026-12-17): falta sem aviso é cobrada; cancelamento dentro do prazo é cobrado; convênio segue a mesma regra.
+- Assumption: só administrador cria e edita políticas; a equipe com permissão financeira seleciona sessões.
+- Assumption: cancelamento por motivo da clínica ou do profissional continua nunca cobrado.
+- Open question: qual é o dia da semana padrão da política semanal? Dono: proprietário.
+- Open question: onde aparece o alerta de paciente sem política (Hoje, Pacientes, Financeiro)? Dono: proprietário.
+- Open question: quem recebe a cobrança em dobro paga por um código antigo: o Financeiro só dá baixa, ou há devolução? Dono: proprietário.
