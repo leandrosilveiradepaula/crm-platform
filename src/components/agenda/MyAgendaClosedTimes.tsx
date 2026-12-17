@@ -63,6 +63,7 @@ export function MyAgendaClosedTimes({ professionalId, date, isOwn }: { professio
         toast.success(result.conflicts
             ? `Horário fechado. ${result.conflicts === 1 ? '1 paciente já estava marcado' : `${result.conflicts} pacientes já estavam marcados`}: a recepção foi avisada para remarcar.`
             : 'Horário fechado. Ninguém vai marcar nele.');
+        if (result.incomplete) toast.warning('Período longo: a lista de pacientes já marcados pode estar incompleta. Confira a agenda desses dias.');
         reset();
         load();
         router.refresh();

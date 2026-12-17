@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { cleanConflicts, type AgendaBlockConflict, type AgendaBlockView } from '@/config/agenda-blocks';
+import { AGENDA_BLOCK_LIMITS, cleanConflicts, type AgendaBlockConflict, type AgendaBlockView } from '@/config/agenda-blocks';
 
 type Row = {
     id: string; professional_id: string; professional_name: string; starts_at: string; ends_at: string; all_day: boolean;
@@ -12,6 +12,16 @@ const MAX_UPCOMING_PER_PROFESSIONAL = 100;
 
 /** Before the migration is applied the table does not exist: there is nothing closed yet. */
 const missingTable = (error: { code?: string } | null) => error?.code === '42P01' || error?.code === 'PGRST205';
+
+const conflictKey = (item: AgendaBlockConflict) => item.appointmentId ?? `${item.start}|${item.leadId ?? ''}|${item.name}`;
+
+/** Both lists without repeats, soonest first, within the limit kept per period. */
+export function mergeConflicts(current: AgendaBlockConflict[], found: AgendaBlockConflict[]): AgendaBlockConflict[] {
+    const seen = new Set(current.map(conflictKey));
+    const added = found.filter((item) => !seen.has(conflictKey(item)) && seen.add(conflictKey(item)));
+    if (!added.length) return current;
+    return [...current, ...added].sort((a, b) => a.start.localeCompare(b.start)).slice(0, AGENDA_BLOCK_LIMITS.conflicts);
+}
 
 const view = (row: Row, withNote: (professionalId: string) => boolean): AgendaBlockView => ({
     id: row.id,
@@ -76,7 +86,17 @@ export class AgendaBlockService {
         const { data: same } = await supabase.from('agenda_blocks').select(COLUMNS)
             .eq('organization_id', organizationId).eq('professional_id', input.professionalId)
             .eq('starts_at', input.start).eq('ends_at', input.end).limit(1);
-        if (same?.length) return view(same[0] as Row, () => true);
+        if (same?.length) {
+            // The period is already closed: patients found now (booked since, e.g. straight in the official agenda) join its warning.
+            const existing = same[0] as Row;
+            const merged = mergeConflicts(cleanConflicts(existing.conflicts), input.conflicts);
+            if (merged.length === cleanConflicts(existing.conflicts).length) return view(existing, () => true);
+            const { data: updated, error: updateError } = await supabase.from('agenda_blocks')
+                .update({ conflicts: merged, conflicts_resolved_at: null, conflicts_resolved_by: null })
+                .eq('id', existing.id).eq('organization_id', organizationId).select(COLUMNS).single();
+            if (updateError || !updated) throw new Error('Não foi possível fechar o horário.');
+            return view(updated as Row, () => true);
+        }
         const { count } = await supabase.from('agenda_blocks').select('id', { count: 'exact', head: true })
             .eq('organization_id', organizationId).eq('professional_id', input.professionalId).gt('ends_at', new Date().toISOString());
         if ((count ?? 0) >= MAX_UPCOMING_PER_PROFESSIONAL) throw new Error('Esse profissional já tem muitos períodos fechados. Abra alguns antes de fechar outro.');

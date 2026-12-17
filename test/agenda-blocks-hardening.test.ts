@@ -5,12 +5,14 @@ const fixture = vi.hoisted(() => ({
     result: { data: [], error: null } as { data: unknown; error: { code?: string; message?: string } | null; count?: number | null },
     insertResult: { data: null, error: null } as { data: unknown; error: { code?: string; message?: string } | null },
     inserts: [] as unknown[],
+    updates: [] as unknown[],
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     from: () => {
         let inserting = false;
         const query: Record<string, unknown> = {};
-        for (const name of ['select', 'eq', 'lt', 'gt', 'in', 'is', 'neq', 'order', 'limit', 'update', 'delete']) query[name] = () => query;
+        for (const name of ['select', 'eq', 'lt', 'gt', 'in', 'is', 'neq', 'order', 'limit', 'delete']) query[name] = () => query;
+        query.update = (patch: unknown) => { fixture.updates.push(patch); return query; };
         query.insert = (rows: unknown) => { inserting = true; fixture.inserts.push(rows); return query; };
         query.single = async () => fixture.insertResult;
         query.maybeSingle = async () => fixture.result;
@@ -19,7 +21,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     },
 }) }));
 
-import { AgendaBlockService } from '../src/services/AgendaBlockService';
+import { AgendaBlockService, mergeConflicts } from '../src/services/AgendaBlockService';
 
 const row = (id: string) => ({
     id, professional_id: 'ana', professional_name: 'Dra. Ana', starts_at: '2026-12-01T12:00:00.000Z', ends_at: '2026-12-01T14:00:00.000Z',
@@ -35,6 +37,7 @@ beforeEach(() => {
     fixture.result = { data: [], error: null };
     fixture.insertResult = { data: null, error: null };
     fixture.inserts = [];
+    fixture.updates = [];
 });
 
 describe('closed periods before the migration is applied', () => {
@@ -68,6 +71,33 @@ describe('closing a period: duplicates and quantity', () => {
         const block = await AgendaBlockService.create('org-a', input);
         expect(block.id).toBe('existing');
         expect(fixture.inserts).toHaveLength(0);
+    });
+
+    it('adds the patients found now to the period already closed, and answers what is really saved', async () => {
+        const found = { appointmentId: '11111111-1111-1111-1111-111111111111', start: '2026-12-01T13:00:00.000Z', name: 'Maria', leadId: 'l1' };
+        fixture.result = { data: [row('existing')], error: null };
+        fixture.insertResult = { data: { ...row('existing'), conflicts: [found] }, error: null };
+        const block = await AgendaBlockService.create('org-a', { ...input, conflicts: [found] });
+        expect(fixture.inserts).toHaveLength(0);
+        expect(fixture.updates).toEqual([{ conflicts: [found], conflicts_resolved_at: null, conflicts_resolved_by: null }]);
+        expect(block.conflicts).toEqual([found]);
+    });
+
+    it('keeps the period as it is when the patients found are already in its warning', async () => {
+        const known = { appointmentId: '11111111-1111-1111-1111-111111111111', start: '2026-12-01T13:00:00.000Z', name: 'Maria', leadId: 'l1' };
+        fixture.result = { data: [{ ...row('existing'), conflicts: [known], conflicts_resolved_at: '2026-12-02T00:00:00.000Z' }], error: null };
+        const block = await AgendaBlockService.create('org-a', { ...input, conflicts: [known] });
+        expect(fixture.updates).toHaveLength(0);
+        expect(block.conflicts).toEqual([known]);
+        expect(block.conflictsResolved).toBe(true);
+    });
+
+    it('merges without repeats, soonest first, within the limit', () => {
+        const at = (n: number, id: string | null = null) => ({ appointmentId: id, start: `2026-12-01T${String(10 + n).padStart(2, '0')}:00:00.000Z`, name: `P${n}`, leadId: null });
+        expect(mergeConflicts([at(3)], [at(1), at(3), at(2)]).map((item) => item.name)).toEqual(['P1', 'P2', 'P3']);
+        expect(mergeConflicts([at(1)], [at(1)])).toEqual([at(1)]);
+        const many = Array.from({ length: 12 }, (_, i) => at(i % 12, `${i}`.padStart(8, '0') + '-0000-0000-0000-000000000000'));
+        expect(mergeConflicts(many.slice(0, 6), many).length).toBeLessThanOrEqual(50);
     });
 
     it('refuses a new period when the professional already keeps the most that can be listed and reopened', async () => {

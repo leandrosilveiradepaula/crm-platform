@@ -8,7 +8,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { AgendaBlockService } from '@/services/AgendaBlockService';
 import { myAgendaProfessionals } from '../../../config/my-agenda';
-import { conflictsOf, parseBlockInput, type AgendaBlockView } from '../../../config/agenda-blocks';
+import { AGENDA_BLOCK_LIMITS, conflictsOf, parseBlockInput, type AgendaBlockView } from '../../../config/agenda-blocks';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -58,7 +58,7 @@ export async function getMyAgendaBlocks(professionalId: string): Promise<MyAgend
  * cancelled: they go to a warning for the reception, on "Hoje".
  */
 export async function closeMyAgenda(professionalId: string, input: unknown):
-    Promise<{ success: true; conflicts: number } | { success: false; error: string }> {
+    Promise<{ success: true; conflicts: number; incomplete: boolean } | { success: false; error: string }> {
     const { organizationId, userId, scheduling, allowed } = await access();
     const professional = typeof professionalId === 'string' ? allowed.visible.find((item) => item.id === professionalId) : null;
     if (!professional) return { success: false, error: 'Profissional não encontrado.' };
@@ -75,8 +75,11 @@ export async function closeMyAgenda(professionalId: string, input: unknown):
     const conflicts = conflictsOf(read.appointments.map((item) => ({ ...item, professionalId: item.professionalId ?? professional.id })), {
         professionalId: professional.id, start: from, end: parsed.end,
     });
+    // A long period can have more patients than the reading or the warning holds: the person is told, not left to believe the list is whole.
+    const incomplete = ('truncated' in read && read.truncated === true) || conflicts.length >= AGENDA_BLOCK_LIMITS.conflicts;
+    let saved: AgendaBlockView;
     try {
-        await AgendaBlockService.create(organizationId, {
+        saved = await AgendaBlockService.create(organizationId, {
             professionalId: professional.id, professionalName: professional.name, start: parsed.start, end: parsed.end,
             allDay: parsed.allDay, reason: parsed.reason, note, conflicts, userId,
         });
@@ -86,7 +89,8 @@ export async function closeMyAgenda(professionalId: string, input: unknown):
     revalidatePath('/minha-agenda');
     revalidatePath('/agenda');
     revalidatePath('/hoje');
-    return { success: true, conflicts: conflicts.length };
+    // The count is what the saved period really warns about (a period closed again keeps its earlier patients too).
+    return { success: true, conflicts: saved.conflicts.length, incomplete };
 }
 
 /** Opens a closed period again (of a professional the user may open). */
