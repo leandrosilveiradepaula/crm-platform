@@ -2,6 +2,10 @@
 
 Resumo em 16/12/2026, conferido contra o GitHub nessa data. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
+## Bloco em andamento: ofx-persistencia (crítico)
+
+Dev: claude. Branch `claude/ofx-persistence`, migration `20270102000000`. Decisão do proprietário em 16/12/2026: guardar somente os créditos, sem o arquivo OFX. A #74 foi fechada. As migrations das #66, #67 e #68 passaram a `20270105`, `20270106` e `20270107` (conflitos com o `main` a resolver antes do merge).
+
 ## Entregue no `main`
 
 - P0: importação limpa e certificação da base (PR #1).
