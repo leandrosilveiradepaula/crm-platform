@@ -6,6 +6,8 @@ import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
+import { AgendaBlockService } from './AgendaBlockService';
+import { blocksAsBusy, withoutBlocked, type AgendaBlockView } from '@/config/agenda-blocks';
 import type { FreeWindow } from '@/config/agenda';
 import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
@@ -159,11 +161,15 @@ export class SchedulingService {
         if (!settings.services.some((service) => service.id === query.serviceId)) return { ok: false, message: 'Serviço não encontrado.' };
         const now = Date.now();
         try {
-            const [busy, series] = await Promise.all([
-                provider.busy(organizationId, new Date(now).toISOString(), new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString()),
+            const from = new Date(now).toISOString();
+            const to = new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString();
+            const [busy, series, blocks] = await Promise.all([
+                provider.busy(organizationId, from, to),
                 SchedulingService.activeSeries(organizationId, settings.timeZone, now),
+                // A period the professional closed is never offered, by the team or by the assistant.
+                AgendaBlockService.between(organizationId, from, to),
             ]);
-            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy, series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
+            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy: [...busy, ...blocksAsBusy(blocks)], series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
         } catch {
             return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' };
         }
@@ -312,12 +318,17 @@ export class SchedulingService {
      */
     static async agendaBetween(organizationId: string, settings: SchedulingSettings, from: string, to: string,
         options: { professionalIds?: string[]; free?: boolean; now?: number } = {}):
-        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total'; truncated?: boolean }> {
+        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total'; truncated?: boolean; blocks: AgendaBlockView[] }> {
+        // Periods closed by the professionals live in the CRM, whatever the official agenda.
+        // Like the search, a read that fails is not hidden: closed time must not show as free.
+        const blocks = options.free
+            ? await AgendaBlockService.between(organizationId, from, to, { professionalIds: options.professionalIds })
+            : [];
         if (settings.provider === 'clinica_total' && await ClinicaTotalService.connected(organizationId)) {
             const read = await ClinicaTotalService.agenda(organizationId, settings, from, to, options);
-            return { appointments: read.appointments, free: options.free ? read.free : null, source: 'clinica_total', truncated: read.truncated };
+            return { appointments: read.appointments, free: options.free ? withoutBlocked(read.free, blocks) : null, source: 'clinica_total', truncated: read.truncated, blocks };
         }
-        return { appointments: await SchedulingService.between(organizationId, from, to, options.professionalIds), free: null, source: 'crm' };
+        return { appointments: await SchedulingService.between(organizationId, from, to, options.professionalIds), free: null, source: 'crm', blocks };
     }
 
     /**
@@ -718,6 +729,17 @@ export class SchedulingService {
             const end = start + series.duration_minutes * 60_000;
             const busy = await localBusy(organizationId, new Date(start).toISOString(), new Date(end).toISOString()).catch(() => null);
             if (!busy || busy.some((item) => item.professionalId === series.professional_id)) { skipped.push(date); continue; }
+            // The professional closed this time: not booked, and the reception is told in the period's warning.
+            const closed = await AgendaBlockService.between(organizationId, new Date(start).toISOString(), new Date(end).toISOString(), { professionalIds: [series.professional_id] }).catch(() => null);
+            if (!closed) { skipped.push(date); continue; }
+            if (closed.length) {
+                skipped.push(date);
+                const name = series.lead_id ? await SchedulingService.leadName(organizationId, series.lead_id) : null;
+                await AgendaBlockService.addConflict(organizationId, closed[0].id, {
+                    appointmentId: null, start: new Date(start).toISOString(), name: name ? `${name} (horário fixo, não marcado)` : 'Horário fixo, não marcado', leadId: series.lead_id,
+                }).catch(() => undefined);
+                continue;
+            }
             const { error } = await supabase.from('appointments').insert([{
                 organization_id: organizationId, lead_id: series.lead_id, provider: series.provider,
                 external_id: `${series.provider === 'simulated' ? 'sim' : 'crm'}-${randomUUID()}`,
@@ -733,6 +755,13 @@ export class SchedulingService {
                 .eq('id', series.id).eq('organization_id', organizationId);
         }
         return { booked, skipped };
+    }
+
+    private static async leadName(organizationId: string, leadId: string): Promise<string | null> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('leads').select('contact_name,company').eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        const row = data as { contact_name: string | null; company: string | null } | null;
+        return row?.contact_name?.trim() || row?.company?.trim() || null;
     }
 
     /** Daily: every running series of every organization keeps its weeks booked ahead. */
