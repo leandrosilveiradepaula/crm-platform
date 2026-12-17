@@ -54,5 +54,5 @@ Verify: ao marcar presença de um paciente após a sessão, a cobrança inclui t
 
 ## Notes
 
-- Open question: se a presença for desfeita depois de a cobrança ter sido emitida, a cobrança é cancelada, mantida ou vai para revisão? Dono: proprietário.
-- Open question: a cobrança no agendamento é emitida ao agendar, ou ao confirmar o agendamento? Dono: proprietário.
+- Decision (2026-12-17): presença desfeita depois da cobrança segue REQ-25 e REQ-26 (história 2).
+- Decision (2026-12-17): a cobrança no agendamento sai ao agendar (REQ-11).

@@ -47,7 +47,7 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 - **REQ-06 — Políticas iniciais:** The system shall provide the policies "Após a sessão" (all open), "Mensal" (all open, day 5) and "No agendamento" (triggering appointment only).
 - **REQ-07 — Uma política por paciente:** The system shall assign each patient exactly one payment policy.
 - **REQ-08 — Migração do texto livre:** WHEN the feature is enabled, the system shall map existing free-text payment methods to the matching initial policies.
-- **REQ-09 — Paciente sem política:** IF a patient has no valid payment policy, THEN the system shall alert the team to set one.
+- **REQ-09 — Paciente sem política:** IF a patient has no valid payment policy, THEN the system shall list that patient in the finance alert.
 - **REQ-21 — Sem política, sem cobrança:** WHILE a patient has no valid payment policy, the system shall issue no charge for that patient.
 - **REQ-10 — Após a sessão:** WHEN the team marks an appointment attended or no-show for an after-session patient, the system shall prepare a charge.
 - **REQ-11 — No agendamento:** WHEN an appointment is booked for an at-booking patient, the system shall prepare a charge for that appointment only.
@@ -55,6 +55,10 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 - **REQ-13 — Tudo em aberto:** WHERE the scope is all open, the charge shall include every chargeable, unpaid appointment up to the charge date.
 - **REQ-14 — Seleção pela equipe:** Before issuing a charge, the system shall let authorized staff deselect appointments.
 - **REQ-22 — Total recalculado:** WHEN staff deselect an appointment, the system shall recalculate the charge total.
+- **REQ-23 — Dia semanal padrão:** WHEN an administrator creates a weekly policy, the system shall preselect Monday as the payment weekday.
+- **REQ-24 — Desativar em uso:** IF an administrator deactivates a policy that has patients, THEN the system shall refuse the change.
+- **REQ-25 — Presença desfeita:** WHEN staff undo an attendance already charged, the system shall cancel the unpaid charge and rebuild it without that appointment.
+- **REQ-26 — Presença desfeita e paga:** IF staff undo an attendance in a paid charge, THEN the system shall send that charge to finance review.
 - **REQ-15 — O restante fica aberto:** Appointments deselected by staff shall remain open and eligible for the next charge.
 - **REQ-16 — Cobrança substitui a anterior:** WHEN a new charge includes appointments of an open charge, the system shall mark the earlier charge replaced.
 - **REQ-17 — Pix antigo pago:** IF a payment is confirmed against a replaced charge, THEN the system shall let finance settle that charge's appointments and recalculate the open balance.
@@ -66,8 +70,8 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
-| **1** Políticas e vínculo | A clínica define políticas e cada paciente tem uma | REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08, REQ-09, REQ-19, REQ-21 | — | — |
-| **2** Cobrança mensal e semanal | Tudo em aberto, seleção pela equipe, substituição e relatório de ciclo | REQ-12, REQ-13, REQ-14, REQ-22, REQ-15, REQ-16, REQ-17, REQ-18, REQ-20 | INV-1, INV-2, INV-3, INV-4, INV-5 | OKR-1, OKR-2 |
+| **1** Políticas e vínculo | A clínica define políticas e cada paciente tem uma | REQ-01, REQ-02, REQ-03, REQ-04, REQ-05, REQ-06, REQ-07, REQ-08, REQ-09, REQ-19, REQ-21, REQ-23, REQ-24 | — | — |
+| **2** Cobrança mensal e semanal | Tudo em aberto, seleção pela equipe, substituição e relatório de ciclo | REQ-12, REQ-13, REQ-14, REQ-22, REQ-15, REQ-16, REQ-17, REQ-18, REQ-20, REQ-25, REQ-26 | INV-1, INV-2, INV-3, INV-4, INV-5 | OKR-1, OKR-2 |
 | **3** Após a sessão e no agendamento | Gatilhos por presença e por agendamento | REQ-10, REQ-11 | INV-1, INV-2, INV-3, INV-4 | OKR-1 |
 
 ## Done when
@@ -106,6 +110,6 @@ A equipe da clínica emite, no dia certo de cada paciente, uma cobrança Pix com
 - Decision (2026-12-17): falta sem aviso é cobrada; cancelamento dentro do prazo é cobrado; convênio segue a mesma regra.
 - Assumption: só administrador cria e edita políticas; a equipe com permissão financeira seleciona sessões.
 - Assumption: cancelamento por motivo da clínica ou do profissional continua nunca cobrado.
-- Open question: qual é o dia da semana padrão da política semanal? Dono: proprietário.
-- Open question: onde aparece o alerta de paciente sem política (Hoje, Pacientes, Financeiro)? Dono: proprietário.
-- Open question: quem recebe a cobrança em dobro paga por um código antigo: o Financeiro só dá baixa, ou há devolução? Dono: proprietário.
+- Decision (2026-12-17): dia semanal padrão é segunda-feira (REQ-23); o alerta de paciente sem política fica no Financeiro (REQ-09); política com pacientes não pode ser desativada (REQ-24).
+- Decision (2026-12-17): presença desfeita depois da cobrança cancela a cobrança não paga e a refaz sem a consulta; se já paga, vai para revisão do Financeiro (REQ-25, REQ-26).
+- Decision (2026-12-17): a cobrança "No agendamento" sai ao agendar; pagar por um Pix antigo já substituído só gera baixa nas sessões daquele código, e a nova cobrança é recalculada (REQ-16, REQ-17).

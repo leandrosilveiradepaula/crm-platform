@@ -4,7 +4,7 @@ id: 2
 type: story
 title: "A equipe emite a cobrança mensal e semanal com tudo em aberto, escolhendo as sessões"
 parent: epic-politicas-de-pagamento
-covers: [REQ-12, REQ-13, REQ-14, REQ-22, REQ-15, REQ-16, REQ-17, REQ-18, REQ-20]
+covers: [REQ-12, REQ-13, REQ-14, REQ-22, REQ-15, REQ-16, REQ-17, REQ-18, REQ-20, REQ-25, REQ-26]
 okrs: [OKR-1, OKR-2]
 invariants: [INV-1, INV-2, INV-3, INV-4, INV-5]
 context:
@@ -37,6 +37,8 @@ No dia da política semanal ou mensal, o sistema prepara a cobrança com todas a
 - **REQ-17 — Pix antigo pago:** IF a payment is confirmed against a replaced charge, THEN the system shall let finance settle that charge's appointments.
 - **REQ-17 — Saldo recalculado:** WHEN finance settles a replaced charge, the system shall recalculate the open balance of that patient.
 - **REQ-18 — Sem repetição:** IF a trigger runs twice for the same appointments, THEN the system shall issue only one charge.
+- **REQ-25 — Presença desfeita:** WHEN staff undo an attendance already charged, the system shall cancel the unpaid charge and rebuild it without that appointment.
+- **REQ-26 — Presença desfeita e paga:** IF staff undo an attendance in a paid charge, THEN the system shall send that charge to finance review.
 - **REQ-20 (OKR-1, OKR-2) — Relatório de ciclo:** WHEN a charge cycle finishes, the system shall record chargeable-open and charged counts.
 - **REQ-20 (OKR-2) — Dupla:** WHEN a charge cycle finishes, the system shall record every appointment found in two active charges.
 
@@ -55,6 +57,7 @@ No dia da política semanal ou mensal, o sistema prepara a cobrança com todas a
 | REQ-14, REQ-22, REQ-15 | Equipe desmarca 2 das 5 | Total recalculado; as 2 continuam abertas e entram na cobrança seguinte | Teste de ação e de interface |
 | REQ-16, INV-5 | Segunda cobrança para o mesmo paciente | A primeira fica substituída e continua gravada com seu código | Teste de banco |
 | REQ-17 | Pagamento confirmado no código antigo | O Financeiro baixa as sessões daquele código; o saldo é recalculado | Teste de banco e de ação |
+| REQ-25, REQ-26 | Presença desfeita em consulta já cobrada, sem pagamento e com pagamento | Sem pagamento: cobrança cancelada e refeita sem a consulta; paga: vai para revisão | Teste de serviço |
 | REQ-18, INV-3 | Gatilho executado duas vezes, e em paralelo | Uma única cobrança; nenhum atendimento em duas cobranças ativas | Teste de concorrência em PostgreSQL descartável |
 | INV-4 | Uma consulta selecionada sem preço registrado | Nenhuma cobrança para o paciente; ele vai para revisão | Teste de serviço |
 | REQ-20 | Ciclo com consulta excluída pela equipe | O relatório mostra a diferença como exclusão registrada | Teste de serviço |
@@ -72,7 +75,6 @@ Verify: com duas cobranças em sequência para o mesmo paciente, a segunda subst
 
 - Source conflict: a função de emissão atual exige que a cobrança contenha exatamente todas as consultas em aberto e a tabela permite um único Pix aberto por paciente; isso contradiz REQ-14 e REQ-16. Esta história muda essas regras (nova migration, bloco crítico).
 - Waits on o bloco A1 (regra de consulta cobrável, PR #77) porque INV-2 usa a regra dele, e no A2 (aplicação automática de crédito), porque o crédito altera o total.
-- Open question: se o paciente pagar por um código antigo já substituído, o Financeiro só dá baixa ou pode haver devolução? Dono: proprietário.
-- Open question: qual é o dia da semana padrão da política semanal? Dono: proprietário.
+- Decision (2026-12-17): pagar por um código antigo substituído só gera baixa nas sessões daquele código; a nova cobrança é recalculada (REQ-17).
 - Risk high: dinheiro e migration. Verificação além dos critérios: replay completo de migrations com concorrência real e uma emissão sintética completa em ambiente descartável, antes de ligar a emissão automática (hoje desligada por padrão).
 - Sem desenho de interface para a tela de seleção de sessões: Sally recomendada em chat novo, decisão do proprietário pendente. Desenho técnico (Winston) também recomendado, pela migration e pela mudança do contrato de emissão.
