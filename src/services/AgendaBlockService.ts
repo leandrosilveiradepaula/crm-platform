@@ -7,6 +7,11 @@ type Row = {
 };
 const COLUMNS = 'id,professional_id,professional_name,starts_at,ends_at,all_day,reason,note,conflicts,conflicts_resolved_at';
 const LIMIT = 2000;
+/** Periods one professional may keep ahead: the same number "Minha agenda" lists, so none is out of reach. */
+const MAX_UPCOMING_PER_PROFESSIONAL = 100;
+
+/** Before the migration is applied the table does not exist: there is nothing closed yet. */
+const missingTable = (error: { code?: string } | null) => error?.code === '42P01' || error?.code === 'PGRST205';
 
 const view = (row: Row, withNote: (professionalId: string) => boolean): AgendaBlockView => ({
     id: row.id,
@@ -29,15 +34,23 @@ const view = (row: Row, withNote: (professionalId: string) => boolean): AgendaBl
  * caller says the reader is linked to that professional.
  */
 export class AgendaBlockService {
-    /** Closed periods that touch [from, to), optionally of some professionals only. Throws when unavailable. */
+    /**
+     * Closed periods that touch [from, to), optionally of some professionals only.
+     * No table yet (migration pending) means nothing is closed; any other failure,
+     * or more periods than can be read, throws so the time is never offered by mistake.
+     */
     static async between(organizationId: string, from: string, to: string,
         options: { professionalIds?: string[]; withNote?: (professionalId: string) => boolean } = {}): Promise<AgendaBlockView[]> {
         const supabase = createAdminClient();
         let query = supabase.from('agenda_blocks').select(COLUMNS)
             .eq('organization_id', organizationId).lt('starts_at', to).gt('ends_at', from);
         if (options.professionalIds) query = query.in('professional_id', options.professionalIds);
-        const { data, error } = await query.order('starts_at', { ascending: true }).limit(LIMIT);
-        if (error) throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
+        const { data, error } = await query.order('starts_at', { ascending: true }).limit(LIMIT + 1);
+        if (error) {
+            if (missingTable(error)) return [];
+            throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
+        }
+        if ((data || []).length > LIMIT) throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
         return ((data || []) as Row[]).map((row) => view(row, options.withNote ?? (() => false)));
     }
 
@@ -46,8 +59,11 @@ export class AgendaBlockService {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('agenda_blocks').select(COLUMNS)
             .eq('organization_id', organizationId).eq('professional_id', professionalId).gt('ends_at', new Date(now).toISOString())
-            .order('starts_at', { ascending: true }).limit(100);
-        if (error) throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
+            .order('starts_at', { ascending: true }).limit(MAX_UPCOMING_PER_PROFESSIONAL);
+        if (error) {
+            if (missingTable(error)) return [];
+            throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
+        }
         return ((data || []) as Row[]).map((row) => view(row, () => withNote));
     }
 
@@ -56,6 +72,14 @@ export class AgendaBlockService {
         reason: string | null; note: string | null; conflicts: AgendaBlockConflict[]; userId: string;
     }): Promise<AgendaBlockView> {
         const supabase = createAdminClient();
+        // The same period closed twice is kept once, and one professional keeps a bounded number ahead.
+        const { data: same } = await supabase.from('agenda_blocks').select(COLUMNS)
+            .eq('organization_id', organizationId).eq('professional_id', input.professionalId)
+            .eq('starts_at', input.start).eq('ends_at', input.end).limit(1);
+        if (same?.length) return view(same[0] as Row, () => true);
+        const { count } = await supabase.from('agenda_blocks').select('id', { count: 'exact', head: true })
+            .eq('organization_id', organizationId).eq('professional_id', input.professionalId).gt('ends_at', new Date().toISOString());
+        if ((count ?? 0) >= MAX_UPCOMING_PER_PROFESSIONAL) throw new Error('Esse profissional já tem muitos períodos fechados. Abra alguns antes de fechar outro.');
         const { data, error } = await supabase.from('agenda_blocks').insert([{
             organization_id: organizationId, professional_id: input.professionalId, professional_name: input.professionalName.slice(0, 80),
             starts_at: input.start, ends_at: input.end, all_day: input.allDay, reason: input.reason, note: input.note,
@@ -86,7 +110,10 @@ export class AgendaBlockService {
         const { data, error } = await supabase.from('agenda_blocks').select(COLUMNS)
             .eq('organization_id', organizationId).is('conflicts_resolved_at', null).neq('conflicts', '[]')
             .gt('ends_at', new Date(now).toISOString()).order('starts_at', { ascending: true }).limit(50);
-        if (error) throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
+        if (error) {
+            if (missingTable(error)) return [];
+            throw new Error('AGENDA_BLOCKS_UNAVAILABLE');
+        }
         return ((data || []) as Row[]).map((row) => view(row, () => false)).filter((block) => block.conflicts.length > 0);
     }
 

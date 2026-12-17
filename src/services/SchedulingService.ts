@@ -318,8 +318,9 @@ export class SchedulingService {
         options: { professionalIds?: string[]; free?: boolean; now?: number } = {}):
         Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total'; truncated?: boolean; blocks: AgendaBlockView[] }> {
         // Periods closed by the professionals live in the CRM, whatever the official agenda.
+        // Like the search, a read that fails is not hidden: closed time must not show as free.
         const blocks = options.free
-            ? await AgendaBlockService.between(organizationId, from, to, { professionalIds: options.professionalIds }).catch(() => [])
+            ? await AgendaBlockService.between(organizationId, from, to, { professionalIds: options.professionalIds })
             : [];
         if (settings.provider === 'clinica_total' && await ClinicaTotalService.connected(organizationId)) {
             const read = await ClinicaTotalService.agenda(organizationId, settings, from, to, options);
