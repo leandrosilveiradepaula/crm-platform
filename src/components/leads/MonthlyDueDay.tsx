@@ -6,7 +6,7 @@ import { DEFAULT_MONTHLY_DUE_DAY } from '@/config/payment';
 import { Button } from '@/components/ui/button';
 
 /** The same independent patient preference in both the drawer and conversation. */
-export function MonthlyDueDay({ leadId }: { leadId: string }) {
+export function MonthlyDueDay({ leadId, defaultDay = DEFAULT_MONTHLY_DUE_DAY }: { leadId: string; defaultDay?: number }) {
     const id = useId();
     const [saved, setSaved] = useState<number | null | undefined>(undefined);
     const [draft, setDraft] = useState('');
@@ -50,10 +50,10 @@ export function MonthlyDueDay({ leadId }: { leadId: string }) {
                 <Button type="button" variant="outline" size="sm" onClick={() => { setLoading(true); setVersion((n) => n + 1); }}>Tentar novamente</Button>
             ) : (
                 <>
-                    <p>Salvo: {saved === null ? `dia ${DEFAULT_MONTHLY_DUE_DAY} (padrão)` : `dia ${saved}`}</p>
+                    <p>Salvo: {saved === null ? `dia ${defaultDay} (padrão)` : `dia ${saved}`}</p>
                     <select id={id} value={draft} disabled={saving} onChange={(event) => setDraft(event.target.value)}
                         className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 text-foreground">
-                        <option value="">Usar padrão (dia {DEFAULT_MONTHLY_DUE_DAY})</option>
+                        <option value="">Usar padrão (dia {defaultDay})</option>
                         {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => <option key={day} value={day}>Dia {day}</option>)}
                     </select>
                     <Button type="button" variant="outline" size="sm" disabled={saving || draft === (saved === null ? '' : String(saved))} onClick={() => void save()}>

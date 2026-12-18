@@ -130,6 +130,30 @@ try:
 
     from psycopg.types.json import Jsonb
 
+    # Full replay above includes the policy migration. Convert synthetic patients
+    # only after replay, and compare every bucket and the total before/after.
+    policy_org, policy_admin, policy_manager = [uuid4() for _ in range(3)]
+    c.execute('insert into auth.users(id) values (%s),(%s)', (policy_admin, policy_manager))
+    c.execute("insert into profiles(id,organization_id,role,status) values (%s,%s,'admin','active'),(%s,%s,'manager','active')",
+              (policy_admin, policy_org, policy_manager, policy_org))
+    policy_patients = [uuid4() for _ in range(4)]
+    for patient, method in zip(policy_patients, ['Mensal', 'Ao final de cada consulta', 'No agendamento', 'outro texto']):
+        c.execute("insert into leads(id,organization_id,company,contact_name,payment_method) values (%s,%s,'Synthetic','Synthetic',%s)", (patient, policy_org, method))
+    expected = {'monthly': 1, 'after_session': 1, 'booking': 1, 'unmatched': 1}
+    preview = dict(c.execute('select * from preview_payment_policy_conversion(%s,%s)', (policy_org, policy_admin)).fetchall())
+    assert preview == expected and sum(preview.values()) == len(policy_patients)
+    assert c.execute('select count(*) from patient_payment_policies where organization_id=%s', (policy_org,)).fetchone()[0] == 0
+    c.execute('select activate_payment_policies(%s,%s,%s)', (policy_org, policy_admin, Jsonb(expected)))
+    c.execute('select activate_payment_policies(%s,%s,%s)', (policy_org, policy_admin, Jsonb(expected)))
+    after = dict(c.execute("""select coalesce(p.initial_key,'unmatched'),count(*) from leads l
+        left join patient_payment_policies a on a.organization_id=l.organization_id and a.lead_id=l.id
+        left join payment_policies p on p.organization_id=a.organization_id and p.id=a.policy_id
+        where l.organization_id=%s group by 1""", (policy_org,)).fetchall())
+    assert after == expected and sum(after.values()) == len(policy_patients)
+    assert c.execute('select count(*) from payment_policies where organization_id=%s', (policy_org,)).fetchone()[0] == 3
+    assert c.execute('select payment_method from leads where id=%s', (policy_patients[3],)).fetchone()[0] == 'outro texto'
+    assert not c.execute("select has_function_privilege('authenticated','public.activate_payment_policies(uuid,uuid,jsonb)','execute')").fetchone()[0]
+
     # Run actual TS functions against the same inputs as the migrated SQL helpers.
     cases = list(
         itertools.product(

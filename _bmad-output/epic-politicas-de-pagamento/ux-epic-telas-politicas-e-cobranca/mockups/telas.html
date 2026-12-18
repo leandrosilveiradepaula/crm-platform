@@ -1,0 +1,1284 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposta: políticas de pagamento e cobrança</title>
+<style>/* CRM Platform Design System core v1.
+ * Edit ONLY these shared primitive values to change all consuming modules.
+ * Semantic aliases --background, --primary, --success etc stay backward compatible.
+ * Future branding config must override vetted --ds-base-* values, not inject arbitrary CSS.
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--ds-font-family-body);
+  --font-mono: var(--ds-font-family-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-person-1: var(--person-1);
+  --color-person-2: var(--person-2);
+  --color-person-3: var(--person-3);
+  --color-person-4: var(--person-4);
+  --color-person-5: var(--person-5);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-destructive-readable: var(--destructive-readable);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-readable: var(--warning-readable);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-stage-qualification: var(--stage-qualification);
+  --color-stage-proposal: var(--stage-proposal);
+  --color-stage-negotiation: var(--stage-negotiation);
+  --color-stage-won: var(--stage-won);
+  --color-stage-lost: var(--stage-lost);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-success-readable: var(--success-readable);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-info-subtle: var(--info-subtle);
+  --color-destructive-subtle: var(--destructive-subtle);
+  /* Legacy Tailwind radius utilities also inherit configurable control/panel tokens.
+     This is a migration bridge, not a substitute for semantic component roles. */
+  --radius-sm: calc(var(--ds-base-radius-control) - 2px);
+  --radius-md: var(--ds-base-radius-control);
+  --radius-lg: var(--ds-base-radius-panel);
+  --radius-xl: var(--ds-base-radius-panel);
+  --radius-2xl: calc(var(--ds-base-radius-panel) + 2px);
+  --radius-3xl: calc(var(--ds-base-radius-panel) + 4px);
+  --radius-4xl: calc(var(--ds-base-radius-panel) + 6px);
+
+  /* Legacy typography/shadow classes now follow the same central values
+     so pre-migration routes also respond when a single DS value changes. */
+  --text-xs: var(--ds-type-metadata-size);
+  --text-xs--line-height: var(--ds-type-metadata-leading);
+  --text-sm: var(--ds-type-body-size);
+  --text-sm--line-height: var(--ds-type-body-leading);
+  --text-base: var(--ds-type-legacy-base-size);
+  --text-base--line-height: var(--ds-type-body-leading);
+  --text-lg: var(--ds-type-section-title-size);
+  --text-lg--line-height: var(--ds-type-section-title-leading);
+  --text-xl: var(--ds-type-legacy-prominent-size);
+  --text-xl--line-height: var(--ds-type-section-title-leading);
+  --text-2xl: var(--ds-type-page-title-size);
+  --text-2xl--line-height: var(--ds-type-page-title-leading);
+  --text-3xl: var(--ds-type-legacy-display-size);
+  --text-3xl--line-height: var(--ds-type-metric-leading);
+  --text-4xl: var(--ds-type-legacy-hero-size);
+  --text-4xl--line-height: var(--ds-type-metric-leading);
+  --shadow-sm: var(--ds-shadow-control);
+  --shadow-md: var(--ds-shadow-card);
+  --shadow-lg: var(--ds-shadow-overlay);
+  --shadow-xl: var(--ds-shadow-overlay);
+  --shadow-2xl: var(--ds-shadow-overlay);
+
+  /* Legacy Tailwind font weights and tracking are centrally configurable too.
+     Their starting values preserve Tailwind's existing visual behavior. */
+  --font-weight-normal: var(--ds-type-body-weight);
+  --font-weight-medium: var(--ds-type-label-weight);
+  --font-weight-semibold: var(--ds-type-control-weight);
+  --font-weight-bold: var(--ds-type-metric-weight);
+  --font-weight-extrabold: var(--ds-type-strong-weight);
+  --font-weight-black: var(--ds-type-heavy-weight);
+  --tracking-tighter: var(--ds-tracking-tighter);
+  --tracking-tight: var(--ds-tracking-tight);
+  --tracking-normal: var(--ds-tracking-normal);
+  --tracking-wide: var(--ds-tracking-wide);
+  --tracking-wider: var(--ds-tracking-wider);
+  --tracking-widest: var(--ds-tracking-widest);
+
+  /* Dynamic semantic typography and component variants (Tailwind v4). */
+  --font-ui: var(--ds-font-family-body);
+  --font-display: var(--ds-font-family-heading);
+  --text-page-title: var(--ds-type-page-title-size);
+  --text-page-title--line-height: var(--ds-type-page-title-leading);
+  --text-page-title--font-weight: var(--ds-type-page-title-weight);
+  --text-section-title: var(--ds-type-section-title-size);
+  --text-section-title--line-height: var(--ds-type-section-title-leading);
+  --text-section-title--font-weight: var(--ds-type-section-title-weight);
+  --text-body-ui: var(--ds-type-body-size);
+  --text-body-ui--line-height: var(--ds-type-body-leading);
+  --text-body-ui--font-weight: var(--ds-type-body-weight);
+  --text-label-ui: var(--ds-type-label-size);
+  --text-label-ui--line-height: var(--ds-type-label-leading);
+  --text-label-ui--font-weight: var(--ds-type-label-weight);
+  --text-table-ui: var(--ds-type-table-size);
+  --text-table-ui--line-height: var(--ds-type-table-leading);
+  --text-table-ui--font-weight: var(--ds-type-table-weight);
+  --text-metadata-ui: var(--ds-type-metadata-size);
+  --text-metadata-ui--line-height: var(--ds-type-metadata-leading);
+  --text-metadata-ui--font-weight: var(--ds-type-metadata-weight);
+  --text-control-ui: var(--ds-type-control-size);
+  --text-control-ui--line-height: var(--ds-type-control-leading);
+  --text-control-ui--font-weight: var(--ds-type-control-weight);
+  --text-metric-ui: var(--ds-type-metric-size);
+  --text-metric-ui--line-height: var(--ds-type-metric-leading);
+  --text-metric-ui--font-weight: var(--ds-type-metric-weight);
+  --shadow-card-ui: var(--ds-shadow-card);
+  --shadow-control-ui: var(--ds-shadow-control);
+  --shadow-overlay-ui: var(--ds-shadow-overlay);
+  --color-surface-highlight: var(--ds-surface-highlight);
+  --color-surface-financial: var(--ds-surface-financial);
+}
+
+:root {
+  /* Platform interface foundation: semantic values, never product-specific hex values. */
+  --ds-spacing-unit: 0.25rem;
+  --spacing: var(--ds-spacing-unit);
+  --ds-base-radius: 0.75rem;
+  --radius: var(--ds-base-radius);
+  --ds-base-radius-control: 0.625rem;
+  --radius-control: var(--ds-base-radius-control);
+  --ds-base-radius-panel: 0.875rem;
+  --radius-panel: var(--ds-base-radius-panel);
+  --ds-base-shadow-panel: 0 1px 2px oklch(0.145 0.02 260 / 5%), 0 1px 3px oklch(0.145 0.02 260 / 4%);
+  --shadow-panel: var(--ds-base-shadow-panel);
+  --ds-base-shadow-float: 0 12px 32px oklch(0.145 0.02 260 / 12%);
+  --shadow-float: var(--ds-base-shadow-float);
+  --ds-base-content-max-width: 110rem;
+  --content-max-width: var(--ds-base-content-max-width);
+  --ds-base-background: oklch(0.985 0.002 250);
+  --background: var(--ds-base-background);
+  /* Neutral with a slight green bias toward the default brand color */
+  --ds-base-foreground: oklch(0.255 0.02 255);
+  --foreground: var(--ds-base-foreground);
+  --ds-base-card: oklch(1 0 0);
+  --card: var(--ds-base-card);
+  --ds-base-surface: oklch(1 0 0);
+  --surface: var(--ds-base-surface);
+  --ds-base-surface-raised: oklch(1 0 0);
+  --surface-raised: var(--ds-base-surface-raised);
+  --ds-base-surface-subtle: oklch(0.965 0.005 250);
+  --surface-subtle: var(--ds-base-surface-subtle);
+  --ds-base-card-foreground: oklch(0.255 0.02 255);
+  --card-foreground: var(--ds-base-card-foreground);
+  --ds-base-popover: oklch(1 0 0);
+  --popover: var(--ds-base-popover);
+  --ds-base-popover-foreground: oklch(0.255 0.02 255);
+  --popover-foreground: var(--ds-base-popover-foreground);
+  --ds-base-primary: oklch(0.47 0.075 175);
+  --primary: var(--ds-base-primary);
+  /* Brand color: preset per organization, see [data-brand-color] below */
+  --ds-base-primary-foreground: oklch(0.985 0 0);
+  --primary-foreground: var(--ds-base-primary-foreground);
+  --ds-base-secondary: oklch(0.955 0.007 250);
+  --secondary: var(--ds-base-secondary);
+  --ds-base-secondary-foreground: oklch(0.28 0.02 255);
+  --secondary-foreground: var(--ds-base-secondary-foreground);
+  --ds-base-muted: oklch(0.955 0.007 250);
+  --muted: var(--ds-base-muted);
+  --ds-base-muted-foreground: oklch(0.5 0.02 255);
+  --muted-foreground: var(--ds-base-muted-foreground);
+  --ds-base-accent: oklch(0.955 0.007 250);
+  --accent: var(--ds-base-accent);
+  --ds-base-accent-foreground: oklch(0.28 0.02 255);
+  --accent-foreground: var(--ds-base-accent-foreground);
+  --ds-base-destructive: oklch(0.577 0.245 27.325);
+  --destructive: var(--ds-base-destructive);
+  --ds-base-destructive-readable: oklch(0.44 0.17 27.325);
+  --destructive-readable: var(--ds-base-destructive-readable);
+  --ds-base-destructive-foreground: oklch(0.985 0 0);
+  --destructive-foreground: var(--ds-base-destructive-foreground);
+  --ds-base-success: oklch(0.52 0.16 149.214);
+  --success: var(--ds-base-success);
+  --ds-base-success-readable: oklch(0.37 0.13 149.214);
+  --success-readable: var(--ds-base-success-readable);
+  --ds-base-success-subtle: oklch(0.95 0.04 149.214);
+  --success-subtle: var(--ds-base-success-subtle);
+  --ds-base-success-foreground: oklch(0.985 0 0);
+  --success-foreground: var(--ds-base-success-foreground);
+  --ds-base-warning: oklch(0.53 0.12 70.08);
+  --warning: var(--ds-base-warning);
+  --ds-base-warning-readable: oklch(0.40 0.11 70.08);
+  --warning-readable: var(--ds-base-warning-readable);
+  --ds-base-warning-subtle: oklch(0.97 0.04 85);
+  --warning-subtle: var(--ds-base-warning-subtle);
+  --ds-base-warning-foreground: oklch(0.985 0 0);
+  --warning-foreground: var(--ds-base-warning-foreground);
+  --ds-base-info: oklch(0.48 0.12 180);
+  --info: var(--ds-base-info);
+  --ds-base-info-subtle: oklch(0.95 0.03 210);
+  --info-subtle: var(--ds-base-info-subtle);
+  --ds-base-destructive-subtle: oklch(0.96 0.025 27.325);
+  --destructive-subtle: var(--ds-base-destructive-subtle);
+  --ds-base-info-foreground: oklch(0.985 0 0);
+  --info-foreground: var(--ds-base-info-foreground);
+  --ds-base-border: oklch(0.918 0.007 250);
+  --border: var(--ds-base-border);
+  --ds-base-input: oklch(0.885 0.01 250);
+  --input: var(--ds-base-input);
+  --ds-base-ring: oklch(0.47 0.075 175);
+  --ring: var(--ds-base-ring);
+  --ds-base-chart-1: oklch(0.47 0.075 175);
+  --chart-1: var(--ds-base-chart-1);
+  --ds-base-chart-2: oklch(0.6 0.118 184.704);
+  --chart-2: var(--ds-base-chart-2);
+  --ds-base-chart-3: oklch(0.398 0.07 227.392);
+  --chart-3: var(--ds-base-chart-3);
+  --ds-base-chart-4: oklch(0.828 0.189 84.429);
+  --chart-4: var(--ds-base-chart-4);
+  --ds-base-chart-5: oklch(0.769 0.188 70.08);
+  --chart-5: var(--ds-base-chart-5);
+  /* One colour per professional in the Agenda: same hue in both themes, none reads as an alert. */
+  --person-1: var(--chart-1);
+  --ds-base-person-2: oklch(0.66 0.15 62);
+  --person-2: var(--ds-base-person-2);
+  --ds-base-person-3: oklch(0.5 0.12 250);
+  --person-3: var(--ds-base-person-3);
+  --ds-base-person-4: oklch(0.52 0.15 310);
+  --person-4: var(--ds-base-person-4);
+  --ds-base-person-5: oklch(0.56 0.12 135);
+  --person-5: var(--ds-base-person-5);
+  --ds-base-sidebar: oklch(0.31 0.045 175);
+  --sidebar: var(--ds-base-sidebar);
+  --ds-base-sidebar-foreground: oklch(0.96 0.012 170);
+  --sidebar-foreground: var(--ds-base-sidebar-foreground);
+  --ds-base-sidebar-primary: oklch(0.86 0.07 170);
+  --sidebar-primary: var(--ds-base-sidebar-primary);
+  --ds-base-sidebar-primary-foreground: oklch(0.22 0.04 175);
+  --sidebar-primary-foreground: var(--ds-base-sidebar-primary-foreground);
+  --ds-base-sidebar-accent: oklch(0.385 0.05 175);
+  --sidebar-accent: var(--ds-base-sidebar-accent);
+  --ds-base-sidebar-accent-foreground: oklch(0.985 0.005 170);
+  --sidebar-accent-foreground: var(--ds-base-sidebar-accent-foreground);
+  --ds-base-sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-border: var(--ds-base-sidebar-border);
+  --ds-base-sidebar-ring: oklch(0.86 0.07 170);
+  --sidebar-ring: var(--ds-base-sidebar-ring);
+  --ds-base-stage-qualification: oklch(0.6 0.18 190); /* Teal 600-ish */
+  --stage-qualification: var(--ds-base-stage-qualification);
+  --ds-base-stage-proposal: oklch(0.7 0.15 170); /* Light Teal/Cyan */
+  --stage-proposal: var(--ds-base-stage-proposal);
+  --ds-base-stage-negotiation: oklch(0.704 0.140 70.08); /* Orange 500 */
+  --stage-negotiation: var(--ds-base-stage-negotiation);
+  --ds-base-stage-won: oklch(0.627 0.194 149.214); /* Emerald 500 */
+  --stage-won: var(--ds-base-stage-won);
+  --ds-base-stage-lost: oklch(0.577 0.245 27.325); /* Red 500 */
+  --stage-lost: var(--ds-base-stage-lost);
+
+  /* Single-source configurable typography. Font files are loaded by Next.js; names below are editable. */
+  --ds-font-family-body: var(--ds-font-inter, Inter), ui-sans-serif, system-ui, sans-serif;
+  --ds-font-family-heading: var(--ds-font-family-body);
+  --ds-font-family-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ds-root-font-size: 16px;
+  /* Shared shell and operating workspace geometry. */
+  --ds-nav-rail-width: 4.5rem;
+  /* Service layout: narrow light rail, canvas behind one rounded content sheet. */
+  --ds-care-rail-width: 6.25rem; /* fits "Configurações" under the icon */
+  --ds-care-sheet-radius: 1rem;
+  --ds-care-canvas: var(--surface-subtle);
+  --ds-nav-expanded-width: 15.5rem;
+  --ds-nav-target-size: 2.5rem;
+  --ds-nav-icon-size: 1.25rem;
+  --ds-header-height: 4rem;
+  --ds-header-padding-y: 0.75rem;
+  --ds-toggle-icon-padding: 0.375rem;
+  --ds-toggle-container-padding: 0.25rem;
+  --ds-filter-gap: 0.75rem;
+  --ds-filter-padding: 0.75rem;
+  /* Opportunity inspector: responsive layout configured only in the DS. */
+  --ds-deal-dialog-width: 78rem;
+  --ds-deal-dialog-responsive-width: min(96vw, var(--ds-deal-dialog-width));
+  --ds-deal-dialog-height: 94dvh;
+  --ds-deal-dialog-radius: var(--radius-panel);
+  --ds-deal-header-padding-inline: 1.5rem;
+  --ds-deal-header-padding-block: 0.75rem;
+  --ds-deal-header-gap: 1rem;
+  --ds-deal-header-icon-padding: 0.75rem;
+  --ds-deal-title-edit-width: 22rem;
+  --ds-deal-account-select-width: 16rem;
+  --ds-deal-stage-select-width: 10.5rem;
+  /* Shared opportunity board geometry, configured here for every rendered stage. */
+  --ds-kanban-column-width: 18rem;
+  --ds-journey-column-width: 14.5rem;
+  --ds-kanban-column-min-width: 12.5rem;
+  --ds-kanban-board-min-height: 34rem;
+  --ds-kanban-column-min-height: 12.5rem;
+  /* Stacked journey stages (phone, tablet): room to drop a card, no tall empty box. */
+  --ds-journey-column-min-height-compact: 3.5rem;
+  /* Service inbox (central de atendimento): filters, list and open conversation. */
+  --ds-inbox-filters-width: 13.5rem;
+  --ds-inbox-list-width: 21rem;
+  --ds-inbox-panel-width: 18.5rem;
+  --ds-inbox-height: calc(100dvh - 11rem);
+  --ds-inbox-min-height: 34rem;
+  --ds-inbox-bubble-max-width: 36rem;
+  --ds-deal-inspector-width: 21rem;
+  --ds-deal-content-padding: 1.5rem;
+  --ds-deal-section-gap: 1rem;
+  --ds-deal-tabs-gap: 0.375rem;
+  --ds-deal-tabs-padding: 0.625rem;
+  --ds-deal-tabs-columns: 3;
+  --ds-deal-more-width: 9.25rem;
+  --ds-deal-overview-section-padding: 1rem;
+  --ds-deal-overview-fact-gap: 0.875rem;
+  --ds-deal-overview-grid-columns: 2;
+  --ds-deal-primary-facts-columns: 3;
+  --ds-deal-facts-columns: 2;
+  --ds-deal-tab-padding-block: 0.625rem;
+  --ds-deal-tab-padding-inline: 0.75rem;
+  --ds-deal-inspector-padding: 1rem;
+
+  --ds-progress-primary-start: var(--primary);
+  --ds-progress-primary-end: color-mix(in oklab, var(--primary) 60%, transparent);
+  --ds-progress-success-start: var(--success);
+  --ds-progress-success-end: color-mix(in oklab, var(--success) 80%, transparent);
+  --ds-gradient-progress-primary: linear-gradient(90deg, var(--ds-progress-primary-start), var(--ds-progress-primary-end));
+  --ds-gradient-progress-success: linear-gradient(90deg, var(--ds-progress-success-start), var(--ds-progress-success-end));
+
+  --ds-space-unit: 0.25rem;
+  --ds-card-gap: 1rem;
+  --ds-stat-gap: 0.75rem;
+  --ds-stat-padding: 1rem;
+  --ds-stat-compact-padding: 0.625rem;
+  --ds-directory-table-min-width: 48rem;
+  --ds-stat-min-height: 7rem;
+  --ds-stat-icon-size: 2.25rem;
+  --ds-card-padding-block: 1.25rem;
+  --ds-card-padding-inline: 1.25rem;
+  --ds-card-header-gap: 0.375rem;
+  --ds-table-header-height: 2.5rem;
+  --ds-table-cell-inline: 0.75rem;
+  --ds-table-cell-padding: 0.75rem;
+  --ds-control-height-default: 2.25rem;
+  --ds-command-overlay: rgb(0 0 0 / 0.5);
+  --ds-command-max-width: 40rem;
+  --ds-command-list-max-height: 25rem;
+  --ds-document-preview-scale: 0.55;
+  --ds-public-document-preview-scale: 0.6;
+  --ds-command-input-size: 1rem;
+  --ds-command-input-padding: 20px 24px;
+  --ds-command-list-padding: 8px;
+  --ds-command-empty-padding: 64px 24px;
+  --ds-command-group-gap: 8px;
+  --ds-command-group-heading-padding: 8px 12px 4px;
+  --ds-command-item-gap: 12px;
+  --ds-command-item-padding: 12px 16px;
+  --ds-command-icon-size: 16px;
+  --ds-command-kbd-padding: 2px 6px;
+  --ds-command-kbd-small-padding: 2px 4px;
+  --ds-command-footer-padding: 12px 16px;
+  --ds-command-scrollbar-width: 6px;
+  --ds-form-dialog-max-height: 90dvh;
+  --ds-form-dialog-gutter: 1.5rem;
+  --ds-control-height-small: 2rem;
+  --ds-control-height-large: 2.5rem;
+  --ds-control-height-xs: 1.5rem;
+  --ds-control-padding-default: 1rem;
+  --ds-control-padding-small: 0.75rem;
+  --ds-control-padding-large: 1.5rem;
+  --ds-control-padding-field: 0.75rem;
+  --ds-control-padding-y: 0.25rem;
+  --ds-page-header-inline: 0.75rem;
+  --ds-page-header-block: 0.75rem;
+  --ds-page-header-gap: 0.75rem;
+  --ds-page-header-bottom: 0.5rem;
+
+  --ds-type-legacy-base-size: 1rem;
+  --ds-type-legacy-prominent-size: 1.25rem;
+  --ds-type-legacy-display-size: 1.875rem;
+  --ds-type-legacy-hero-size: 2.25rem;
+  --ds-type-page-title-size: 1.5rem;
+  --ds-type-page-title-leading: 1.25;
+  --ds-type-page-title-weight: 600;
+  --ds-type-section-title-size: 1.0625rem;
+  --ds-type-section-title-leading: 1.4;
+  --ds-type-section-title-weight: 600;
+  --ds-type-body-size: 0.875rem;
+  --ds-type-body-leading: 1.5;
+  --ds-type-body-weight: 400;
+  --ds-type-label-size: 0.8125rem;
+  --ds-type-label-leading: 1.4;
+  --ds-type-label-weight: 500;
+  --ds-type-table-size: 0.875rem;
+  --ds-type-table-leading: 1.45;
+  --ds-type-table-weight: 400;
+  --ds-type-metadata-size: 0.75rem;
+  --ds-type-metadata-leading: 1.4;
+  --ds-type-metadata-weight: 500;
+  --ds-type-control-size: 0.875rem;
+  --ds-type-control-leading: 1.25;
+  --ds-type-control-weight: 600;
+  --ds-type-metric-size: 1.5rem;
+  --ds-type-metric-weight: 700;
+  --ds-type-strong-weight: 700;
+  --ds-type-heavy-weight: 700;
+  --ds-tracking-tighter: -0.02em;
+  --ds-tracking-tight: -0.01em;
+  --ds-tracking-normal: 0em;
+  --ds-tracking-wide: 0.025em;
+  --ds-tracking-wider: 0.03em;
+  --ds-tracking-widest: 0.05em;
+  --ds-type-metric-leading: 1.25;
+  --ds-type-table-heading-transform: uppercase;
+  --ds-type-table-heading-letter-spacing: 0.04em;
+
+  /* Configurable global geometry and elevation; aliases preserve legacy components. */
+  --ds-shadow-control: 0 1px 2px oklch(0.145 0.02 260 / 6%);
+  --ds-shadow-card: var(--shadow-panel);
+  --ds-shadow-overlay: var(--shadow-float);
+  --shadow-card: var(--ds-shadow-card);
+  --ds-surface-highlight: var(--surface-subtle);
+  --ds-surface-financial: var(--info-subtle);
+
+  /* Gradients are semantic values. No feature component should declare a gradient. */
+  --ds-highlight-start: var(--surface-subtle);
+  --ds-highlight-end: var(--surface-raised);
+  --ds-financial-start: var(--info-subtle);
+  --ds-financial-end: var(--surface-raised);
+  --ds-gradient-highlight: linear-gradient(135deg, var(--ds-highlight-start), var(--ds-highlight-end));
+  --ds-gradient-financial: linear-gradient(135deg, var(--ds-financial-start), var(--ds-financial-end));
+  --ds-gradient-context: linear-gradient(90deg, var(--ds-highlight-start), var(--ds-highlight-end));
+  --ds-overlay-backdrop: oklch(0 0 0 / 50%);
+}
+
+.dark {
+  --ds-base-background: oklch(0.17 0.008 255);
+  --background: var(--ds-base-background);
+  --ds-base-foreground: oklch(0.95 0.006 255);
+  --foreground: var(--ds-base-foreground);
+  --ds-base-card: oklch(0.205 0.01 255);
+  --card: var(--ds-base-card);
+  --ds-base-surface: oklch(0.205 0.01 255);
+  --surface: var(--ds-base-surface);
+  --ds-base-surface-raised: oklch(0.235 0.012 255);
+  --surface-raised: var(--ds-base-surface-raised);
+  --ds-base-surface-subtle: oklch(0.19 0.009 255);
+  --surface-subtle: var(--ds-base-surface-subtle);
+  --ds-base-card-foreground: oklch(0.95 0.006 255);
+  --card-foreground: var(--ds-base-card-foreground);
+  --ds-base-popover: oklch(0.205 0.01 255);
+  --popover: var(--ds-base-popover);
+  --ds-base-popover-foreground: oklch(0.95 0.006 255);
+  --popover-foreground: var(--ds-base-popover-foreground);
+  --ds-base-primary: oklch(0.76 0.1 172);
+  --primary: var(--ds-base-primary);
+  --ds-base-primary-foreground: oklch(0.2 0.03 175);
+  --primary-foreground: var(--ds-base-primary-foreground);
+  --ds-base-secondary: oklch(0.265 0.012 255);
+  --secondary: var(--ds-base-secondary);
+  --ds-base-secondary-foreground: oklch(0.985 0 0);
+  --secondary-foreground: var(--ds-base-secondary-foreground);
+  --ds-base-muted: oklch(0.265 0.012 255);
+  --muted: var(--ds-base-muted);
+  --ds-base-muted-foreground: oklch(0.72 0.015 255);
+  --muted-foreground: var(--ds-base-muted-foreground);
+  --ds-base-accent: oklch(0.265 0.012 255);
+  --accent: var(--ds-base-accent);
+  --ds-base-accent-foreground: oklch(0.985 0 0);
+  --accent-foreground: var(--ds-base-accent-foreground);
+  --ds-base-destructive: oklch(0.704 0.191 22.216);
+  --destructive: var(--ds-base-destructive);
+  --ds-base-destructive-readable: oklch(0.82 0.12 22.216);
+  --destructive-readable: var(--ds-base-destructive-readable);
+  --ds-base-destructive-foreground: oklch(0.985 0 0);
+  --destructive-foreground: var(--ds-base-destructive-foreground);
+  --ds-base-success: oklch(0.52 0.16 149.214);
+  --success: var(--ds-base-success);
+  --ds-base-success-readable: oklch(0.82 0.115 149.214);
+  --success-readable: var(--ds-base-success-readable);
+  --ds-base-success-subtle: oklch(0.26 0.045 149.214);
+  --success-subtle: var(--ds-base-success-subtle);
+  --ds-base-success-foreground: oklch(0.985 0 0);
+  --success-foreground: var(--ds-base-success-foreground);
+  --ds-base-warning: oklch(0.53 0.12 70.08);
+  --warning: var(--ds-base-warning);
+  --ds-base-warning-readable: oklch(0.84 0.09 75);
+  --warning-readable: var(--ds-base-warning-readable);
+  --ds-base-warning-subtle: oklch(0.27 0.04 85);
+  --warning-subtle: var(--ds-base-warning-subtle);
+  --ds-base-warning-foreground: oklch(0.985 0 0);
+  --warning-foreground: var(--ds-base-warning-foreground);
+  --ds-base-info: oklch(0.48 0.12 180);
+  --info: var(--ds-base-info);
+  --ds-base-info-subtle: oklch(0.25 0.035 210);
+  --info-subtle: var(--ds-base-info-subtle);
+  --ds-base-destructive-subtle: oklch(0.26 0.04 27.325);
+  --destructive-subtle: var(--ds-base-destructive-subtle);
+  --ds-base-info-foreground: oklch(0.985 0 0);
+  --info-foreground: var(--ds-base-info-foreground);
+  --ds-base-border: oklch(1 0 0 / 10%);
+  --border: var(--ds-base-border);
+  --ds-base-input: oklch(1 0 0 / 15%);
+  --input: var(--ds-base-input);
+  --ds-base-ring: oklch(0.7 0.09 172);
+  --ring: var(--ds-base-ring);
+  --ds-base-chart-1: oklch(0.76 0.1 172);
+  --chart-1: var(--ds-base-chart-1);
+  --ds-base-chart-2: oklch(0.696 0.17 162.48);
+  --chart-2: var(--ds-base-chart-2);
+  --ds-base-chart-3: oklch(0.769 0.188 70.08);
+  --chart-3: var(--ds-base-chart-3);
+  --ds-base-chart-4: oklch(0.627 0.265 303.9);
+  --chart-4: var(--ds-base-chart-4);
+  --ds-base-chart-5: oklch(0.645 0.246 16.439);
+  --chart-5: var(--ds-base-chart-5);
+  --person-1: var(--chart-1);
+  --ds-base-person-2: oklch(0.8 0.14 70);
+  --person-2: var(--ds-base-person-2);
+  --ds-base-person-3: oklch(0.74 0.11 245);
+  --person-3: var(--ds-base-person-3);
+  --ds-base-person-4: oklch(0.74 0.13 310);
+  --person-4: var(--ds-base-person-4);
+  --ds-base-person-5: oklch(0.78 0.13 135);
+  --person-5: var(--ds-base-person-5);
+  --ds-base-sidebar: oklch(0.14 0.02 175);
+  --sidebar: var(--ds-base-sidebar);
+  --ds-base-sidebar-foreground: oklch(0.95 0.01 170);
+  --sidebar-foreground: var(--ds-base-sidebar-foreground);
+  --ds-base-sidebar-primary: oklch(0.76 0.1 172);
+  --sidebar-primary: var(--ds-base-sidebar-primary);
+  --ds-base-sidebar-primary-foreground: oklch(0.2 0.03 175);
+  --sidebar-primary-foreground: var(--ds-base-sidebar-primary-foreground);
+  --ds-base-sidebar-accent: oklch(0.25 0.035 175);
+  --sidebar-accent: var(--ds-base-sidebar-accent);
+  --ds-base-sidebar-accent-foreground: oklch(0.985 0.005 170);
+  --sidebar-accent-foreground: var(--ds-base-sidebar-accent-foreground);
+  --ds-base-sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-border: var(--ds-base-sidebar-border);
+  --ds-base-sidebar-ring: oklch(0.76 0.1 172);
+  --sidebar-ring: var(--ds-base-sidebar-ring);
+  --ds-base-stage-qualification: oklch(0.6 0.18 190);
+  --stage-qualification: var(--ds-base-stage-qualification);
+  --ds-base-stage-proposal: oklch(0.65 0.15 170);
+  --stage-proposal: var(--ds-base-stage-proposal);
+  --ds-base-stage-negotiation: oklch(0.704 0.140 70.08);
+  --stage-negotiation: var(--ds-base-stage-negotiation);
+  --ds-base-stage-won: oklch(0.627 0.194 149.214);
+  --stage-won: var(--ds-base-stage-won);
+  --ds-base-stage-lost: oklch(0.704 0.191 22.216);
+  --stage-lost: var(--ds-base-stage-lost);
+}
+
+/* Applied from one source to every theme and route. Only the variables above may be overridden. */
+@media (max-width: 1550px) {
+  :root { --ds-root-font-size: 14.5px; }
+}
+@media (max-width: 1366px) {
+  :root { --ds-root-font-size: 13.5px; }
+}
+@media (min-width: 640px) {
+  :root { --ds-type-page-title-size: 1.75rem; --ds-page-header-inline: 1rem; }
+}
+
+@media (min-width: 1024px) {
+  :root { --ds-page-header-inline: 1.5rem; --ds-page-header-bottom: 0.75rem; }
+}
+
+@layer components {
+  .ds-page-header {
+    padding-block: var(--ds-page-header-block);
+    padding-inline: var(--ds-page-header-inline);
+    margin-bottom: var(--ds-page-header-bottom);
+  }
+
+  .ds-type-page-title {
+    font-family: var(--ds-font-family-heading);
+    font-size: var(--ds-type-page-title-size);
+    font-weight: var(--ds-type-page-title-weight);
+    line-height: var(--ds-type-page-title-leading);
+    letter-spacing: -0.02em;
+  }
+  .ds-type-section-title {
+    font-family: var(--ds-font-family-heading);
+    font-size: var(--ds-type-section-title-size);
+    font-weight: var(--ds-type-section-title-weight);
+    line-height: var(--ds-type-section-title-leading);
+  }
+  .ds-type-body {
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-body-size);
+    font-weight: var(--ds-type-body-weight);
+    line-height: var(--ds-type-body-leading);
+  }
+  .ds-type-label {
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-label-size);
+    font-weight: var(--ds-type-label-weight);
+    line-height: var(--ds-type-label-leading);
+  }
+  .ds-type-table {
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-table-size);
+    font-weight: var(--ds-type-table-weight);
+    line-height: var(--ds-type-table-leading);
+  }
+  .ds-type-metadata {
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-metadata-size);
+    font-weight: var(--ds-type-metadata-weight);
+    line-height: var(--ds-type-metadata-leading);
+  }
+  .ds-type-control {
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-control-size);
+    font-weight: var(--ds-type-control-weight);
+    line-height: var(--ds-type-control-leading);
+  }
+  .ds-type-table-heading {
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-label-size);
+    font-weight: var(--ds-type-label-weight);
+    line-height: var(--ds-type-label-leading);
+    text-transform: var(--ds-type-table-heading-transform);
+    letter-spacing: var(--ds-type-table-heading-letter-spacing);
+  }
+  .ds-type-metric {
+    font-family: var(--ds-font-family-heading);
+    font-size: var(--ds-type-metric-size);
+    font-weight: var(--ds-type-metric-weight);
+    line-height: var(--ds-type-metric-leading);
+  }
+  .ds-overlay-backdrop {
+    background-color: var(--ds-overlay-backdrop);
+  }
+  .ds-panel-highlight {
+    background-color: var(--ds-surface-highlight);
+    background-image: none;
+    color: var(--foreground);
+    border-color: var(--border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+  .ds-progress-primary { background-image: var(--ds-gradient-progress-primary); }
+  .ds-progress-success { background-image: var(--ds-gradient-progress-success); }
+  .ds-panel-financial {
+    background-color: var(--ds-surface-financial);
+    background-image: none;
+    color: var(--foreground);
+    border-color: var(--border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-panel);
+  }
+  .ds-gradient-context {
+    background-image: var(--ds-gradient-context);
+  }
+}
+
+/* Opportunity detail family: geometry, responsive behavior and semantic
+   surfaces are shared values; JSX owns actions and data, not visual constants. */
+@layer components {
+  .ds-deal-header {
+    /* Never let the modal body collapse the identity/actions row. */
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ds-deal-header-gap);
+    padding: var(--ds-deal-header-padding-block) var(--ds-deal-header-padding-inline);
+    min-height: 0;
+  }
+  .ds-deal-header-actions {
+    margin-inline-start: auto;
+  }
+  .ds-deal-body {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr) var(--ds-deal-inspector-width);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ds-deal-main {
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ds-deal-tabbar {
+    position: relative;
+    z-index: 1;
+    padding: var(--ds-deal-tabs-padding);
+    flex: 0 0 auto;
+  }
+  .ds-deal-tabs-row {
+    display: flex;
+    align-items: stretch;
+    gap: var(--ds-deal-tabs-gap);
+    width: 100%;
+    min-width: 0;
+  }
+  .ds-deal-tablist {
+    flex: 1 1 auto;
+    min-width: 0;
+    grid-template-columns: repeat(var(--ds-deal-tabs-columns), minmax(0, 1fr));
+  }
+  .ds-deal-more-trigger {
+    flex: 0 0 var(--ds-deal-more-width);
+    width: var(--ds-deal-more-width);
+    max-width: var(--ds-deal-more-width);
+    overflow: hidden;
+    border-radius: var(--radius-control);
+  }
+  .ds-deal-tablist [data-slot="tabs-trigger"] {
+    min-width: 0;
+    padding: var(--ds-deal-tab-padding-block) var(--ds-deal-tab-padding-inline);
+    border-radius: var(--radius-control);
+    font-family: var(--ds-font-family-body);
+    font-size: var(--ds-type-label-size);
+    line-height: var(--ds-type-label-leading);
+    letter-spacing: normal;
+    text-transform: none;
+    white-space: nowrap;
+  }
+  .ds-deal-content-scroll {
+    padding: var(--ds-deal-content-padding);
+  }
+  .ds-deal-overview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-deal-section-gap);
+    min-width: 0;
+  }
+  .ds-deal-overview-section {
+    padding: var(--ds-deal-overview-section-padding);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background-color: var(--card);
+  }
+  .ds-deal-section-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ds-deal-fact-gap, 0.5rem);
+    margin-bottom: var(--ds-deal-overview-fact-gap);
+  }
+  .ds-deal-primary-facts {
+    display: grid;
+    grid-template-columns: repeat(var(--ds-deal-primary-facts-columns), minmax(0, 1fr));
+    gap: var(--ds-deal-overview-fact-gap);
+    padding-bottom: var(--ds-deal-overview-section-padding);
+    margin-bottom: var(--ds-deal-overview-section-padding);
+    border-bottom: 1px solid var(--border);
+  }
+  .ds-deal-primary-facts dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin-top: var(--ds-deal-tabs-gap);
+  }
+  .ds-deal-facts,
+  .ds-deal-note-list {
+    display: grid;
+    grid-template-columns: repeat(var(--ds-deal-overview-grid-columns), minmax(0, 1fr));
+    column-gap: var(--ds-deal-overview-section-padding);
+    row-gap: var(--ds-deal-overview-fact-gap);
+  }
+  /* Keep recorded facts scannable in two columns on narrow screens; only
+     large narrative/contact panels collapse to a single column. */
+  .ds-deal-facts {
+    grid-template-columns: repeat(var(--ds-deal-facts-columns), minmax(0, 1fr));
+  }
+  .ds-deal-fact {
+    min-width: 0;
+    padding-bottom: var(--ds-deal-overview-fact-gap);
+    border-bottom: 1px solid var(--border);
+  }
+  .ds-deal-fact dd,
+  .ds-deal-note-list dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin-top: var(--ds-deal-tabs-gap);
+  }
+  .ds-deal-next-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ds-deal-section-gap);
+    padding: var(--ds-deal-overview-section-padding);
+  }
+  .ds-deal-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--ds-deal-overview-grid-columns), minmax(0, 1fr));
+    gap: var(--ds-deal-section-gap);
+  }
+  .ds-deal-detail-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ds-deal-overview-fact-gap);
+    padding-block: var(--ds-deal-overview-fact-gap);
+  }
+  .ds-deal-inspector {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ds-deal-inspector-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ds-deal-section-gap);
+    padding: var(--ds-deal-inspector-padding);
+  }
+  .ds-deal-financial,
+  .ds-deal-inspector-section {
+    padding: var(--ds-deal-inspector-padding);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background-color: var(--card);
+  }
+  .ds-deal-inspector-footer {
+    padding: var(--ds-deal-inspector-padding);
+  }
+}
+@media (min-width: 1600px) {
+  :root { --ds-deal-more-width: 10.5rem; }
+}
+@media (max-width: 1050px) {
+  :root {
+    --ds-deal-inspector-width: 100%;
+    --ds-deal-content-padding: 1rem;
+  }
+  .ds-deal-body {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .ds-deal-main {
+    height: min(60dvh, 40rem);
+    min-height: 25rem;
+    flex: none;
+  }
+  .ds-deal-inspector {
+    height: auto;
+    overflow: visible;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .ds-deal-inspector-content {
+    overflow: visible;
+  }
+}
+@media (max-width: 640px) {
+  :root {
+    --ds-deal-dialog-responsive-width: 100vw;
+    --ds-deal-dialog-height: 100dvh;
+    --ds-deal-dialog-radius: 0;
+    --ds-deal-header-padding-inline: 0.75rem;
+    --ds-deal-header-padding-block: 0.625rem;
+    --ds-deal-header-gap: 0.5rem;
+    --ds-deal-tabs-columns: 3;
+    --ds-deal-more-width: 7.5rem;
+    --ds-deal-overview-grid-columns: 1;
+    --ds-deal-primary-facts-columns: 2;
+    --ds-deal-overview-section-padding: 0.75rem;
+    --ds-deal-tab-padding-inline: 0.5rem;
+    --ds-deal-tab-padding-block: 0.5rem;
+    --ds-deal-content-padding: 0.75rem;
+    --ds-deal-inspector-padding: 0.75rem;
+  }
+  .ds-deal-primary-facts > :first-child {
+    grid-column: 1 / -1;
+  }
+  .ds-deal-header-actions {
+    width: 100%;
+    justify-content: space-between;
+    margin-inline-start: 0;
+  }
+  .ds-deal-main {
+    height: min(66dvh, 38rem);
+    min-height: 24rem;
+  }
+}
+
+/* Organization brand color presets (src/config/workspace.ts BRAND_COLORS).
+ * The default "verde" lives in :root/.dark above. Each preset only swaps the
+ * brand-bearing primitives; both themes are declared so a light preset never
+ * leaks into dark mode. Values were picked for >= 4.5:1 text contrast on the
+ * matching surfaces. */
+:root[data-brand-color="petroleo"] {
+  --ds-base-primary: oklch(0.45 0.09 240); --ds-base-ring: oklch(0.45 0.09 240); --ds-base-chart-1: oklch(0.45 0.09 240);
+  --ds-base-sidebar: oklch(0.29 0.05 240); --ds-base-sidebar-accent: oklch(0.37 0.06 240);
+  --ds-base-sidebar-primary: oklch(0.86 0.06 235); --ds-base-sidebar-ring: oklch(0.86 0.06 235);
+}
+:root.dark[data-brand-color="petroleo"] {
+  --ds-base-primary: oklch(0.75 0.09 235); --ds-base-ring: oklch(0.68 0.09 235); --ds-base-chart-1: oklch(0.75 0.09 235);
+  --ds-base-primary-foreground: oklch(0.2 0.03 240);
+  --ds-base-sidebar: oklch(0.15 0.025 240); --ds-base-sidebar-accent: oklch(0.26 0.04 240);
+  --ds-base-sidebar-primary: oklch(0.75 0.09 235); --ds-base-sidebar-ring: oklch(0.75 0.09 235);
+}
+:root[data-brand-color="ameixa"] {
+  --ds-base-primary: oklch(0.43 0.09 330); --ds-base-ring: oklch(0.43 0.09 330); --ds-base-chart-1: oklch(0.43 0.09 330);
+  --ds-base-sidebar: oklch(0.28 0.05 330); --ds-base-sidebar-accent: oklch(0.37 0.06 330);
+  --ds-base-sidebar-primary: oklch(0.86 0.06 330); --ds-base-sidebar-ring: oklch(0.86 0.06 330);
+}
+:root.dark[data-brand-color="ameixa"] {
+  --ds-base-primary: oklch(0.77 0.09 330); --ds-base-ring: oklch(0.68 0.09 330); --ds-base-chart-1: oklch(0.77 0.09 330);
+  --ds-base-primary-foreground: oklch(0.2 0.03 330);
+  --ds-base-sidebar: oklch(0.15 0.025 330); --ds-base-sidebar-accent: oklch(0.26 0.04 330);
+  --ds-base-sidebar-primary: oklch(0.77 0.09 330); --ds-base-sidebar-ring: oklch(0.77 0.09 330);
+}
+:root[data-brand-color="azul"] {
+  --ds-base-primary: oklch(0.488 0.2 264); --ds-base-ring: oklch(0.488 0.2 264); --ds-base-chart-1: oklch(0.488 0.2 264);
+  --ds-base-sidebar: oklch(0.27 0.07 264); --ds-base-sidebar-accent: oklch(0.36 0.09 264);
+  --ds-base-sidebar-primary: oklch(0.85 0.07 264); --ds-base-sidebar-ring: oklch(0.85 0.07 264);
+}
+:root.dark[data-brand-color="azul"] {
+  --ds-base-primary: oklch(0.74 0.12 264); --ds-base-ring: oklch(0.66 0.12 264); --ds-base-chart-1: oklch(0.74 0.12 264);
+  --ds-base-primary-foreground: oklch(0.2 0.04 264);
+  --ds-base-sidebar: oklch(0.15 0.03 264); --ds-base-sidebar-accent: oklch(0.26 0.05 264);
+  --ds-base-sidebar-primary: oklch(0.74 0.12 264); --ds-base-sidebar-ring: oklch(0.74 0.12 264);
+}
+
+/* Service layout content sheet: everything that paints the page background
+ * (sticky page headers, toolbars) becomes the sheet color, so the content
+ * reads as one surface over the canvas in both themes. */
+.ds-care-sheet {
+  --background: var(--card);
+  background-color: var(--card);
+}
+.dark [data-slot="crm-dashboard-shell"][data-layout="care"] { --ds-care-canvas: oklch(0.15 0.008 255); }
+/* Service layout page titles are quieter: the icon tile carries the weight. */
+.ds-care-page-title {
+  font-size: var(--ds-type-care-page-title-size, 1.25rem);
+  line-height: 1.3;
+}
+/* Names under the rail icons: small, but at least 11px. */
+@media (min-width: 1024px) {
+  .ds-care-nav-label { font-size: var(--ds-type-care-nav-label-size, max(11px, 0.72rem)); line-height: 1.25; }
+}
+/* Service rail list: no visible scrollbar (it squeezed the names and looked like
+   the footer buttons were on top of the last items). When the list is taller
+   than the screen it still scrolls, and a soft fade marks the side with more. */
+@media (min-width: 1024px) {
+  [data-slot="crm-care-nav-list"] { scrollbar-width: none; }
+  [data-slot="crm-care-nav-list"]::-webkit-scrollbar { display: none; }
+  [data-slot="crm-care-nav-list"][data-more-below] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+  }
+  [data-slot="crm-care-nav-list"][data-more-above] {
+    mask-image: linear-gradient(to top, #000 calc(100% - 2rem), transparent);
+  }
+  [data-slot="crm-care-nav-list"][data-more-above][data-more-below] {
+    mask-image: linear-gradient(to bottom, transparent, #000 2rem, #000 calc(100% - 2rem), transparent);
+  }
+}
+/* Very short computer screens (browser window under ~740px tall): tighter rows so the full menu fits. */
+@media (min-width: 1024px) and (max-height: 740px) {
+  [data-slot="crm-care-nav-item"] { padding-block: 0.125rem; }
+  [data-slot="crm-care-nav-icon"] { height: 1.5rem; }
+  #crm-sidebar[data-layout="care"] [data-slot="crm-brand-logo"] { height: 2.5rem; }
+}
+/* Care layout has no top bar on a computer: the inbox fills the sheet. */
+@media (min-width: 1024px) {
+  [data-slot="crm-dashboard-shell"][data-layout="care"] { --ds-inbox-height: calc(100dvh - 8rem); }
+}
+
+/*
+ * Agenda colours. Each situation of an appointment ("Minha agenda") has its
+ * own colour, readable in both themes. Professionals use the person palette.
+ * Pairs: a soft background and a readable ink of the same hue.
+ */
+:root {
+  --ds-agenda-booked-bg: oklch(0.94 0.04 255);
+  --ds-agenda-booked-ink: oklch(0.42 0.15 260);
+  --ds-agenda-confirmed-bg: oklch(0.94 0.045 300);
+  --ds-agenda-confirmed-ink: oklch(0.42 0.16 300);
+  --ds-agenda-attended-bg: oklch(0.94 0.06 150);
+  --ds-agenda-attended-ink: oklch(0.38 0.12 150);
+  --ds-agenda-no_show-bg: oklch(0.94 0.04 25);
+  --ds-agenda-no_show-ink: oklch(0.45 0.17 27);
+  --ds-agenda-cancelled-bg: oklch(0.94 0.005 250);
+  --ds-agenda-cancelled-ink: oklch(0.45 0.015 250);
+}
+.dark {
+  --ds-agenda-booked-bg: oklch(0.29 0.06 260);
+  --ds-agenda-booked-ink: oklch(0.86 0.08 255);
+  --ds-agenda-confirmed-bg: oklch(0.29 0.06 300);
+  --ds-agenda-confirmed-ink: oklch(0.86 0.09 300);
+  --ds-agenda-attended-bg: oklch(0.29 0.06 150);
+  --ds-agenda-attended-ink: oklch(0.86 0.1 150);
+  --ds-agenda-no_show-bg: oklch(0.3 0.07 27);
+  --ds-agenda-no_show-ink: oklch(0.86 0.09 25);
+  --ds-agenda-cancelled-bg: oklch(0.27 0.008 255);
+  --ds-agenda-cancelled-ink: oklch(0.78 0.015 250);
+}
+.ds-situation-booked { background: var(--ds-agenda-booked-bg); color: var(--ds-agenda-booked-ink); }
+.ds-situation-confirmed { background: var(--ds-agenda-confirmed-bg); color: var(--ds-agenda-confirmed-ink); }
+.ds-situation-attended { background: var(--ds-agenda-attended-bg); color: var(--ds-agenda-attended-ink); }
+.ds-situation-no_show { background: var(--ds-agenda-no_show-bg); color: var(--ds-agenda-no_show-ink); }
+.ds-situation-cancelled { background: var(--ds-agenda-cancelled-bg); color: var(--ds-agenda-cancelled-ink); }
+.ds-situation-solid-attended { background: var(--ds-agenda-attended-ink); color: var(--ds-agenda-attended-bg); }
+.ds-situation-solid-no_show { background: var(--ds-agenda-no_show-ink); color: var(--ds-agenda-no_show-bg); }
+</style>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--foreground);font:var(--ds-type-body-size)/var(--ds-type-body-leading) var(--ds-font-family-body)}
+header.top{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem;background:var(--card);border-bottom:1px solid var(--border)}
+main{max-width:52rem;margin:0 auto;padding:1rem}
+h1{font-size:var(--ds-type-page-title-size);margin:.5rem 0}
+h2{font-size:var(--ds-type-section-title-size);margin:0}
+h3{font-size:var(--ds-type-body-size);margin:0}
+p{margin:.25rem 0}
+.muted{color:var(--muted-foreground);font-size:var(--ds-type-label-size)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-panel);padding:1rem;margin:.75rem 0;box-shadow:var(--shadow-panel)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}
+.list{list-style:none;padding:0;margin:.5rem 0;border:1px solid var(--border);border-radius:var(--radius-control)}
+.list>li{padding:.6rem .75rem;border-top:1px solid var(--border)}
+.list>li:first-child{border-top:0}
+button,select,input[type=text],input[type=number]{font:inherit;min-height:var(--ds-control-height-default);border-radius:var(--radius-control);border:1px solid var(--input);background:var(--card);color:var(--foreground);padding:0 var(--ds-control-padding-small)}
+button{cursor:pointer;font-weight:var(--ds-type-control-weight)}
+button.primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+button[aria-pressed=true]{border-color:var(--primary);color:var(--primary)}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+input[type=checkbox],input[type=radio]{accent-color:var(--primary);width:1.1rem;height:1.1rem;flex:none}
+.badge{font-size:var(--ds-type-metadata-size);font-weight:600;border-radius:99px;padding:.1rem .6rem;background:var(--muted);color:var(--muted-foreground)}
+.badge.ok{background:var(--success-subtle);color:var(--success-readable)}
+.badge.warn{background:var(--warning-subtle);color:var(--warning-readable)}
+.badge.info{background:var(--info-subtle);color:var(--foreground)}
+.note{border:1px solid var(--border);background:var(--surface-subtle);border-radius:var(--radius-control);padding:.75rem;margin:.5rem 0}
+.note.warn{background:var(--warning-subtle);border-color:var(--warning)}
+.err{color:var(--destructive-readable);font-size:var(--ds-type-label-size)}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.5rem}
+.choice{display:flex;gap:.6rem;border:1px solid var(--border);border-radius:var(--radius-control);padding:.75rem;cursor:pointer}
+.choice:has(input:checked){border-color:var(--primary);background:color-mix(in oklab,var(--primary) 7%,transparent)}
+.choice:has(input:disabled){opacity:.5;cursor:not-allowed}
+label.item{display:flex;gap:.6rem;align-items:center;cursor:pointer}
+label.item span:nth-child(2){flex:1;min-width:0}
+.off span{text-decoration:line-through;color:var(--muted-foreground)}
+.total{background:var(--card);border-top:1px solid var(--border);padding:.75rem 0 0}
+@media (min-width:640px){.total{position:sticky;bottom:0}}
+.big{font-size:var(--ds-type-metric-size);font-weight:700}
+dialog{background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius-panel);box-shadow:var(--shadow-float);width:min(34rem,94vw);padding:1.25rem}
+dialog::backdrop{background:var(--ds-overlay-backdrop)}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.75rem 0}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:.5rem;border-bottom:1px solid var(--border)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="top">
+ <button data-go="s1" aria-pressed="true">1. Políticas</button>
+ <button data-go="s2">2. Conferir conversão</button>
+ <button data-go="s3">3. Ficha do paciente</button>
+ <button data-go="s4">4. Alerta no Financeiro</button>
+ <button data-go="s5">5. Escolher sessões</button>
+ <button data-go="s6">6. Substituir cobrança</button>
+ <button id="theme" style="margin-left:auto">Tema escuro</button>
+</header>
+<main>
+
+<section id="s1">
+ <p class="muted">Configurações → Agenda → Pagamento · só Administrador edita</p>
+ <div class="row"><h1>Políticas de pagamento</h1><button class="primary" data-open="dPol" data-new>Nova política</button></div>
+ <p class="muted">Cada paciente tem uma política. Ela decide quando a cobrança nasce e o que entra nela.</p>
+ <ul class="list card" style="padding:0">
+  <li class="row"><div><h3>Após a sessão</h3><p class="muted">Ao marcar presença ou falta · tudo em aberto · 12 pacientes</p></div><div class="row"><span class="badge ok">Ativa</span><button data-open="dPol">Editar</button></div></li>
+  <li class="row"><div><h3>Mensal</h3><p class="muted">Todo dia 5 · tudo em aberto · 38 pacientes</p></div><div class="row"><span class="badge ok">Ativa</span><button data-open="dPol">Editar</button></div></li>
+  <li class="row"><div><h3>No agendamento</h3><p class="muted">Ao agendar · só aquela consulta · 4 pacientes</p></div><div class="row"><span class="badge ok">Ativa</span><button data-open="dPol">Editar</button></div></li>
+  <li class="row"><div><h3>Semanal de segunda</h3><p class="muted">Toda segunda-feira · tudo em aberto · nenhum paciente</p></div><div class="row"><span class="badge">Inativa</span><button data-open="dPol">Editar</button></div></li>
+ </ul>
+</section>
+
+<section id="s2" hidden>
+ <p class="muted">Aparece uma vez, para o proprietário, antes de ligar o recurso</p>
+ <h1>Conferir conversão dos pacientes</h1>
+ <div class="card">
+  <table>
+   <tr><th>Texto atual na ficha</th><th>Vira a política</th><th>Pacientes</th></tr>
+   <tr><td>Mensal</td><td>Mensal</td><td>38</td></tr>
+   <tr><td>Ao final de cada consulta</td><td>Após a sessão</td><td>12</td></tr>
+   <tr><td>No agendamento</td><td>No agendamento</td><td>4</td></tr>
+   <tr><td>“quinzenal”, “pix depois”</td><td><span class="badge warn">Sem política</span></td><td>3</td></tr>
+   <tr><td>(vazio)</td><td><span class="badge warn">Sem política</span></td><td>2</td></tr>
+   <tr><th>Total</th><th>54 com política · 5 sem</th><th>59 de 59</th></tr>
+  </table>
+  <p class="muted">Quem ficar sem política não recebe cobrança e aparece no Financeiro.</p>
+  <div class="row" style="justify-content:flex-end"><button>Agora não</button><button class="primary">Ativar políticas</button></div>
+ </div>
+</section>
+
+<section id="s3" hidden>
+ <p class="muted">Ficha do paciente → substitui o campo livre “Forma de pagamento”</p>
+ <h1>Paciente Teste A</h1>
+ <div class="card">
+  <label for="pp"><h3>Política de pagamento</h3></label>
+  <select id="pp"><option>Mensal</option><option>Após a sessão</option><option>No agendamento</option></select>
+  <div id="ppDay" style="margin-top:.75rem"><label for="pd"><h3>Dia de pagamento deste paciente</h3></label><input id="pd" type="number" min="1" max="31" placeholder="5"> <span class="muted">Vazio usa o dia 5 da política.</span></div>
+  <p class="note muted">A troca vale a partir da próxima cobrança. As consultas em aberto continuam em aberto.</p>
+  <button class="primary">Salvar</button>
+ </div>
+</section>
+
+<section id="s4" hidden>
+ <p class="muted">Financeiro → Cobranças (hoje “Saldos mensais”)</p>
+ <h1>Cobranças</h1>
+ <div class="note warn" role="alert">
+  <div class="row"><div><h2>5 pacientes sem política de pagamento</h2><p>Eles não recebem cobrança até alguém escolher a política.</p></div><button id="seeMissing" aria-expanded="true">Ocultar lista</button></div>
+  <ul class="list" id="missing" style="background:var(--card)">
+   <li class="row"><div><h3>Paciente Teste F</h3><p class="muted">Antes: “quinzenal” · 3 sessões em aberto · R$ 540,00</p></div><div class="row"><select aria-label="Política de Paciente Teste F"><option>Escolher…</option><option>Mensal</option><option>Após a sessão</option><option>No agendamento</option></select><button>Salvar</button></div></li>
+   <li class="row"><div><h3>Paciente Teste G</h3><p class="muted">Sem texto anterior · 1 sessão em aberto · R$ 180,00</p></div><div class="row"><select aria-label="Política de Paciente Teste G"><option>Escolher…</option><option>Mensal</option></select><button>Salvar</button></div></li>
+   <li class="muted">mais 3 pacientes</li>
+  </ul>
+ </div>
+ <div class="row" style="justify-content:flex-start"><button aria-pressed="true">Para emitir (8)</button><button>Aguardando pagamento (5)</button><button>Precisa de revisão (1)</button></div>
+</section>
+
+<section id="s5" hidden>
+ <p class="muted">Financeiro → Cobranças → Para emitir · exige permissão financeira</p>
+ <h1>Escolher sessões</h1>
+ <div class="row" style="justify-content:flex-start"><span class="muted">Ver estado:</span><button data-price="0" aria-pressed="true">Normal</button><button data-price="1">Sessão sem preço</button></div>
+ <div class="card">
+  <div class="row"><h2>Paciente Teste A</h2><span class="badge info">Mensal · vence dia 5</span></div>
+  <label class="item" style="margin-top:.75rem"><input type="checkbox" id="all" checked><span>Todas as sessões em aberto</span></label>
+  <ul class="list" id="sel">
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>02/11 · Sessão · Particular</span><b>R$ 180,00</b></label></li>
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>09/11 · Sessão · Particular</span><b>R$ 180,00</b></label></li>
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>16/11 · Falta sem aviso · Particular</span><b>R$ 180,00</b></label></li>
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>23/11 · Cancelada em cima da hora</span><b>R$ 180,00</b></label></li>
+   <li id="last"><label class="item"><input type="checkbox" checked data-v="18000"><span>30/11 · Sessão · Particular</span><b id="lastV">R$ 180,00</b></label></li>
+  </ul>
+  <p class="err" id="priceErr" role="alert" hidden>A sessão de 30/11 está sem preço confirmado. Nenhuma cobrança sai com ela marcada. <a href="#">Abrir na revisão financeira</a></p>
+  <div class="total">
+   <div class="row" aria-live="polite"><div><div class="big" id="sum"></div><p class="muted" id="count"></p></div><p class="muted" id="rest"></p></div>
+   <div class="row" style="justify-content:flex-end;margin-top:.5rem"><button>Registrar Pix já recebido</button><button>Pedir código ao banco</button><button class="primary" id="gen"></button></div>
+  </div>
+ </div>
+</section>
+
+<section id="s6" hidden>
+ <p class="muted">Financeiro → Cobranças → Aguardando pagamento</p>
+ <h1>Substituir cobrança</h1>
+ <div class="row" style="justify-content:flex-start"><span class="muted">Ver estado:</span><button data-st="a" aria-pressed="true">Sessões novas</button><button data-st="b">Substituída</button><button data-st="c">Código antigo pago</button></div>
+ <div class="card">
+  <div class="row"><h2>Paciente Teste B</h2><span class="badge warn" id="bdg">Aguardando pagamento</span></div>
+  <div data-s="a">
+   <p><b class="big">R$ 360,00</b> · 2 sessões (02/11 e 09/11) · enviado em 05/11</p>
+   <div class="note warn"><b>2 sessões novas fora deste Pix</b> (16/11 e 23/11, R$ 360,00).</div>
+   <div class="row" style="justify-content:flex-end"><button>Confirmar Pix recebido</button><button class="primary" data-open="dRep">Refazer cobrança</button></div>
+  </div>
+  <div data-s="b" hidden>
+   <p><b class="big">R$ 720,00</b> · 4 sessões · Pix novo</p>
+   <div class="note">O código mudou. Envie o novo Pix ao paciente.</div>
+   <div class="row" style="justify-content:flex-end"><button>Copiar código</button><button class="primary">Enviar pelo WhatsApp</button></div>
+   <details open><summary>Cobranças substituídas (1)</summary>
+    <ul class="list"><li class="row"><div><h3>R$ 360,00 · 05/11 <span class="badge">Substituída</span></h3><p class="muted">02/11 e 09/11 · código guardado</p></div><div class="row"><button>Ver código</button><button data-open="dOld">Pagaram este código</button></div></li></ul>
+   </details>
+  </div>
+  <div data-s="c" hidden>
+   <p><span class="badge ok">R$ 360,00 baixados</span> pelo código de 05/11 (02/11 e 09/11).</p>
+   <p><b class="big">R$ 360,00</b> em aberto · 16/11 e 23/11</p>
+   <div class="note warn">O Pix de R$ 720,00 cobrava sessões já pagas e foi substituído. Envie o Pix novo.</div>
+   <div class="row" style="justify-content:flex-end"><button class="primary">Ver o Pix novo de R$ 360,00</button></div>
+  </div>
+ </div>
+ <h2>Presença desfeita na Agenda</h2>
+ <div class="card"><h3>Sem pagamento</h3><p class="muted">“Esta consulta está numa cobrança em aberto. Vamos cancelar a cobrança e refazer sem ela.”</p><div class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary">Desfazer e refazer cobrança</button></div></div>
+ <div class="card"><h3>Já paga</h3><p class="muted">“Esta consulta já foi paga. A cobrança vai para a revisão do Financeiro.”</p><div class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary">Desfazer e enviar para revisão</button></div></div>
+</section>
+</main>
+
+<dialog id="dPol" aria-labelledby="tPol">
+ <h2 id="tPol">Editar política</h2>
+ <p><label for="nm">Nome</label><br><input type="text" id="nm" value="Mensal" style="width:100%"></p>
+ <p><b>Quando cobrar</b></p>
+ <div class="choices">
+  <label class="choice"><input type="radio" name="w" value="after"><span>Após cada sessão<br><span class="muted">Ao marcar presença ou falta</span></span></label>
+  <label class="choice"><input type="radio" name="w" value="book"><span>No agendamento<br><span class="muted">Ao marcar o horário</span></span></label>
+  <label class="choice"><input type="radio" name="w" value="week"><span>Toda semana<br><span class="muted">Num dia fixo</span></span></label>
+  <label class="choice"><input type="radio" name="w" value="month" checked><span>Todo mês<br><span class="muted">Num dia fixo</span></span></label>
+ </div>
+ <p id="fWeek" hidden><label for="wd">Dia da semana</label> <select id="wd"><option>Segunda-feira</option><option>Terça-feira</option><option>Quarta-feira</option><option>Quinta-feira</option><option>Sexta-feira</option><option>Sábado</option><option>Domingo</option></select></p>
+ <p id="fMonth"><label for="md">Dia do mês</label> <input type="number" id="md" min="1" max="31" value="5"> <span class="muted">Em mês mais curto, vale o último dia.</span></p>
+ <p><b>O que cobrar</b></p>
+ <div class="choices">
+  <label class="choice"><input type="radio" name="o" value="all" checked><span>Tudo em aberto<br><span class="muted">Todas as sessões cobráveis não pagas</span></span></label>
+  <label class="choice"><input type="radio" name="o" value="one" id="one" disabled><span>Só aquela consulta<br><span class="muted">Vale após a sessão ou no agendamento</span></span></label>
+ </div>
+ <div class="note warn" id="inUse">38 pacientes usam esta política. Mudanças valem a partir da próxima cobrança. Para desativar, mude antes esses pacientes de política.</div>
+ <div class="row"><button id="deact" disabled>Desativar</button><div class="row"><form method="dialog"><button>Cancelar</button> <button class="primary">Salvar</button></form></div></div>
+</dialog>
+
+<dialog id="dRep" aria-labelledby="tRep">
+ <h2 id="tRep">Refazer cobrança</h2>
+ <ul class="list" id="rep">
+  <li><label class="item"><input type="checkbox" checked data-old><span>02/11 · no Pix atual</span><b>R$ 180,00</b></label></li>
+  <li><label class="item"><input type="checkbox" checked data-old><span>09/11 · no Pix atual</span><b>R$ 180,00</b></label></li>
+  <li><label class="item"><input type="checkbox" checked><span>16/11 · nova</span><b>R$ 180,00</b></label></li>
+  <li><label class="item"><input type="checkbox" checked><span>23/11 · nova</span><b>R$ 180,00</b></label></li>
+ </ul>
+ <div class="compare"><div class="note"><p class="muted">Pix atual</p><b>R$ 360,00</b></div><div class="note"><p class="muted">Pix novo</p><b id="newSum">R$ 720,00</b></div></div>
+ <p class="note warn" id="repNote"></p>
+ <form method="dialog" class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary" id="doRep" value="ok">Gerar novo Pix</button></form>
+</dialog>
+
+<dialog id="dOld" aria-labelledby="tOld">
+ <h2 id="tOld">Pagamento no código antigo</h2>
+ <p>R$ 360,00 · dá baixa só em 02/11 e 09/11.</p>
+ <p class="note muted">Confira o crédito no extrato. O Pix atual será refeito sem essas sessões.</p>
+ <form method="dialog" class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary" value="paid">Conferi o crédito integral</button></form>
+</dialog>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const press=(sel,el)=>$$(sel).forEach(b=>b.setAttribute('aria-pressed',b===el));
+$$('[data-go]').forEach(b=>b.onclick=()=>{press('[data-go]',b);$$('main>section').forEach(s=>s.hidden=s.id!==b.dataset.go)});
+$('#theme').onclick=e=>{const d=document.documentElement.classList.toggle('dark');e.target.textContent=d?'Tema claro':'Tema escuro'};
+$$('[data-open]').forEach(b=>b.onclick=()=>{
+ const d=$('#'+b.dataset.open);
+ if(d.id==='dPol'){const n=b.hasAttribute('data-new');$('#tPol').textContent=n?'Nova política':'Editar política';$('#nm').value=n?'':'Mensal';$('#inUse').hidden=$('#deact').hidden=n;}
+ d.showModal()});
+$$('[name=w]').forEach(r=>r.onchange=()=>{$('#fWeek').hidden=r.value!=='week';$('#fMonth').hidden=r.value!=='month';
+ const fixed=r.value==='week'||r.value==='month';$('#one').disabled=fixed;$('[name=o][value='+(r.value==='book'?'one':'all')+']').checked=true});
+$('#pp').onchange=e=>$('#ppDay').hidden=e.target.value!=='Mensal';
+$('#seeMissing').onclick=e=>{const l=$('#missing');l.hidden=!l.hidden;e.target.textContent=l.hidden?'Ver lista':'Ocultar lista';e.target.setAttribute('aria-expanded',!l.hidden)};
+let noPrice=false;
+function calc(){const boxes=$$('#sel input'),on=boxes.filter(b=>b.checked),blocked=noPrice&&boxes[4].checked;
+ const sum=a=>a.reduce((t,b)=>t+(noPrice&&b===boxes[4]?0:+b.dataset.v),0),off=boxes.filter(b=>!b.checked);
+ boxes.forEach(b=>b.closest('li').classList.toggle('off',!b.checked));
+ $('#all').checked=on.length===boxes.length;$('#all').indeterminate=on.length>0&&on.length<boxes.length;
+ $('#sum').textContent=blocked?'Sem total':brl(sum(on));
+ $('#count').textContent=on.length+' de '+boxes.length+' sessões';
+ $('#rest').textContent=off.length?off.length+(off.length>1?' ficam':' fica')+' em aberto para a próxima cobrança'+(noPrice&&!boxes[4].checked?' (uma sem preço)':' · '+brl(sum(off))):'';
+ $('#gen').textContent=blocked||!on.length?'Gerar Pix':'Gerar Pix · '+brl(sum(on));
+ $('#gen').disabled=blocked||!on.length;$('#priceErr').hidden=!blocked}
+$$('#sel input').forEach(b=>b.onchange=calc);
+$('#all').onchange=e=>{$$('#sel input').forEach(b=>b.checked=e.target.checked);calc()};
+$$('[data-price]').forEach(b=>b.onclick=()=>{press('[data-price]',b);noPrice=b.dataset.price==='1';$('#lastV').textContent=noPrice?'Sem preço':'R$ 180,00';calc()});
+function rep(){const all=$$('#rep input'),on=all.filter(b=>b.checked),old=on.filter(b=>b.hasAttribute('data-old')).length;
+ $('#newSum').textContent=brl(on.length*18000);$('#doRep').disabled=!on.length;
+ $('#repNote').textContent=old?'O Pix atual fica como “Substituído”, mas o código dele ainda funciona no banco. Se o paciente pagar por ele, a baixa vale só para as sessões daquele código.':'Nenhuma sessão do Pix atual entrou. Os dois Pix ficam em aberto.'}
+$$('#rep input').forEach(b=>b.onchange=rep);
+const show=s=>{$$('[data-s]').forEach(d=>d.hidden=d.dataset.s!==s);press('[data-st]',$('[data-st='+s+']'));
+ const b=$('#bdg');b.textContent=s==='c'?'Saldo recalculado':'Aguardando pagamento'};
+$$('[data-st]').forEach(b=>b.onclick=()=>show(b.dataset.st));
+$('#dRep').onclose=e=>{if(e.target.returnValue==='ok')show('b');e.target.returnValue=''};
+$('#dOld').onclose=e=>{if(e.target.returnValue==='paid')show('c');e.target.returnValue=''};
+calc();rep();
+</script>
+</body>
+</html>

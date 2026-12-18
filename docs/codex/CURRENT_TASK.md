@@ -2,6 +2,10 @@
 
 Resumo atualizado em 18/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
+## Bloco em andamento: politicas-pagamento (crítico)
+
+Dev: codex. História 1 do épico `epic-politicas-de-pagamento`, branch `codex/payment-policies`, migration `20270109000000`. Telas aprovadas e emissão automática desligada no início (18/12/2026).
+
 ## Estado em 18/12/2026
 
 Resumo conferido contra o GitHub nesta data.
@@ -12,7 +16,7 @@ Resumo conferido contra o GitHub nesta data.
 - **Pendências do A1:** o banco aceita administrador e Financeiro para crédito/devolução; a tela só mostra ao administrador (decisão: somente administrador). Aviso de remarcação sem expiração automática nem tela de histórico; motivo da clínica sem lista no Financeiro. A2 (aplicar crédito automaticamente) não iniciado.
 - **Reservadas:** `20270103` (privacidade de IA clínica, precisa de aceite do proprietário) e `20270104` (recibo/lembrete).
 - **OFX:** decisão de LGPD sobre o nome do pagador em `bank_reference` pendente; menores R1 e R2 para uma PR futura.
-- **Épico `epic-politicas-de-pagamento`** (em `_bmad-output/`, PR #78): 3 histórias aprovadas e decisões de produto fechadas. Faltam desenho de interface (Sally) e desenho técnico (Winston) antes de implementar, depois de A1 e A2.
+- **Épico `epic-politicas-de-pagamento`** (em `_bmad-output/`, PR #78): 3 histórias aprovadas e decisões de produto fechadas. Telas das histórias 1 e 2 aprovadas em 18/12/2026 (`ux-epic-telas-politicas-e-cobranca/`). Falta o desenho técnico (Winston). A história 1 não depende de outra; a história 2 espera a 1 e o A2.
 - **Revisão diária automática:** pausada em 17/12/2026 por custo.
 
 ## Regras de cobrança confirmadas pelo proprietário

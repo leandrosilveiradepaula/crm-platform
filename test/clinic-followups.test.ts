@@ -126,7 +126,7 @@ describe('Interest, unit and payment method from the conversation', () => {
         expect(update).toContain("Object.prototype.hasOwnProperty.call(details, key)");
         expect(update).toContain("if (has('interest')) updates.interest");
         expect(update).toContain("if (has('unit')) updates.unit");
-        expect(update).toContain('PaymentService.setLeadMethod(organizationId, leadId, details.payment_method)');
+        expect(update).toContain('PaymentService.setLeadMethod(organizationId, leadId, details.payment_method, userId)');
         expect(update).not.toContain('status');
         const panel = read('src/components/inbox/ContactPanel.tsx');
         expect(panel).toContain("updateInboxLeadDetails(leadId, { [field === 'paymentMethod' ? 'payment_method' : field]: value })");

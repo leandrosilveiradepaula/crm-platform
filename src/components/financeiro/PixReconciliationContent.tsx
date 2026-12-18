@@ -105,7 +105,7 @@ export function PixReconciliationContent({ report, error, ofx, ofxError }: {
     return <div className="flex-1 space-y-4 pb-10">
         <PageHeader title="Conciliação Pix" description="Cobranças Pix mensais para conferir com o extrato bancário.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Saldos mensais</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Cobranças</Link></Button>
             {can('billing:confirm') && <Button asChild variant="outline" size="sm"><Link href="/financeiro/comprovantes">Comprovantes Pix</Link></Button>}
             {download && <Button asChild size="sm"><a href={download}>Baixar CSV</a></Button>}
         </PageHeader>

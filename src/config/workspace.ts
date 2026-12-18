@@ -179,7 +179,7 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
     home: '/financeiro/revisao',
     sections: [{ items: [
         { href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet' as const },
-        { href: '/financeiro/saldos', label: 'Saldos mensais', icon: 'receipt' as const },
+        { href: '/financeiro/saldos', label: 'Cobranças', icon: 'receipt' as const },
         { href: '/financeiro/conciliacao', label: 'Conciliação Pix', icon: 'reports' as const },
         { href: '/financeiro/comprovantes', label: 'Comprovantes Pix', icon: 'receipt' as const },
     ] }],

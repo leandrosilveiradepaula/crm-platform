@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { PaymentPolicies } from './PaymentPolicies';
 import { getPaymentSettings, savePaymentSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
     CANCELLATION_FREE_HOURS, FIRST_VISIT_PAYMENT_LABELS, FIRST_VISIT_PAYMENT_MODES, PAYMENT_HOLD_HOURS, PAYMENT_LIMITS,
@@ -28,6 +29,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
     const [failed, setFailed] = useState(false);
     const [saving, setSaving] = useState(false);
     const [newMethod, setNewMethod] = useState('');
+    const [policiesActive, setPoliciesActive] = useState<boolean | null>(null);
 
     useEffect(() => {
         if (!canManage || initial) return;
@@ -91,7 +93,8 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                 </div>
             </div>
 
-            <fieldset className="space-y-2">
+            <PaymentPolicies onActivationChange={setPoliciesActive} />
+            <fieldset hidden={policiesActive !== false} className="space-y-2">
                 <legend className="ds-type-body font-medium text-foreground">Formas de pagamento do paciente</legend>
                 <p className="text-metadata-ui text-muted-foreground">Opções do campo “Forma de pagamento” na ficha.</p>
                 <ul className="space-y-2">
