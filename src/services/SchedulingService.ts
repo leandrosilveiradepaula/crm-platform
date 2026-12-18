@@ -7,9 +7,13 @@ import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import { PaymentService } from './PaymentService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
+import { AgendaBlockService } from './AgendaBlockService';
+import { blocksAsBusy, withoutBlocked, type AgendaBlockView } from '@/config/agenda-blocks';
 import type { FreeWindow } from '@/config/agenda';
 import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
+import { ONLINE_SWITCH_RULES, currentOnlineStreak, type ModalityRow } from '@/config/online-switch';
+import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/session-notes';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -158,11 +162,15 @@ export class SchedulingService {
         if (!settings.services.some((service) => service.id === query.serviceId)) return { ok: false, message: 'Serviço não encontrado.' };
         const now = Date.now();
         try {
-            const [busy, series] = await Promise.all([
-                provider.busy(organizationId, new Date(now).toISOString(), new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString()),
+            const from = new Date(now).toISOString();
+            const to = new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString();
+            const [busy, series, blocks] = await Promise.all([
+                provider.busy(organizationId, from, to),
                 SchedulingService.activeSeries(organizationId, settings.timeZone, now),
+                // A period the professional closed is never offered, by the team or by the assistant.
+                AgendaBlockService.between(organizationId, from, to),
             ]);
-            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy, series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
+            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy: [...busy, ...blocksAsBusy(blocks)], series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
         } catch {
             return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' };
         }
@@ -313,12 +321,17 @@ export class SchedulingService {
      */
     static async agendaBetween(organizationId: string, settings: SchedulingSettings, from: string, to: string,
         options: { professionalIds?: string[]; free?: boolean; now?: number } = {}):
-        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total'; truncated?: boolean }> {
+        Promise<{ appointments: Array<AppointmentView & { leadId: string | null; leadName: string | null }>; free: FreeWindow[] | null; source: 'crm' | 'clinica_total'; truncated?: boolean; blocks: AgendaBlockView[] }> {
+        // Periods closed by the professionals live in the CRM, whatever the official agenda.
+        // Like the search, a read that fails is not hidden: closed time must not show as free.
+        const blocks = options.free
+            ? await AgendaBlockService.between(organizationId, from, to, { professionalIds: options.professionalIds })
+            : [];
         if (settings.provider === 'clinica_total' && await ClinicaTotalService.connected(organizationId)) {
             const read = await ClinicaTotalService.agenda(organizationId, settings, from, to, options);
-            return { appointments: read.appointments, free: options.free ? read.free : null, source: 'clinica_total', truncated: read.truncated };
+            return { appointments: read.appointments, free: options.free ? withoutBlocked(read.free, blocks) : null, source: 'clinica_total', truncated: read.truncated, blocks };
         }
-        return { appointments: await SchedulingService.between(organizationId, from, to, options.professionalIds), free: null, source: 'crm' };
+        return { appointments: await SchedulingService.between(organizationId, from, to, options.professionalIds), free: null, source: 'crm', blocks };
     }
 
     /**
@@ -721,6 +734,17 @@ export class SchedulingService {
             const end = start + series.duration_minutes * 60_000;
             const busy = await localBusy(organizationId, new Date(start).toISOString(), new Date(end).toISOString()).catch(() => null);
             if (!busy || busy.some((item) => item.professionalId === series.professional_id)) { skipped.push(date); continue; }
+            // The professional closed this time: not booked, and the reception is told in the period's warning.
+            const closed = await AgendaBlockService.between(organizationId, new Date(start).toISOString(), new Date(end).toISOString(), { professionalIds: [series.professional_id] }).catch(() => null);
+            if (!closed) { skipped.push(date); continue; }
+            if (closed.length) {
+                skipped.push(date);
+                const name = series.lead_id ? await SchedulingService.leadName(organizationId, series.lead_id) : null;
+                await AgendaBlockService.addConflict(organizationId, closed[0].id, {
+                    appointmentId: null, start: new Date(start).toISOString(), name: name ? `${name} (horário fixo, não marcado)` : 'Horário fixo, não marcado', leadId: series.lead_id,
+                }).catch(() => undefined);
+                continue;
+            }
             const { error } = await supabase.from('appointments').insert([{
                 organization_id: organizationId, lead_id: series.lead_id, provider: series.provider,
                 external_id: `${series.provider === 'simulated' ? 'sim' : 'crm'}-${randomUUID()}`,
@@ -736,6 +760,13 @@ export class SchedulingService {
                 .eq('id', series.id).eq('organization_id', organizationId);
         }
         return { booked, skipped };
+    }
+
+    private static async leadName(organizationId: string, leadId: string): Promise<string | null> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('leads').select('contact_name,company').eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
+        const row = data as { contact_name: string | null; company: string | null } | null;
+        return row?.contact_name?.trim() || row?.company?.trim() || null;
     }
 
     /** Daily: every running series of every organization keeps its weeks booked ahead. */
@@ -816,6 +847,69 @@ export class SchedulingService {
             if (!data || data.length < page) break;
         }
         return rows;
+    }
+
+    /** Appointments with their modality, for "Mudou para online"; loaded apart so the other alerts never depend on it. */
+    static async modalityRows(organizationId: string, from: string, until: string, options: { leadIds?: string[] } = {}): Promise<ModalityRow[]> {
+        const supabase = createAdminClient();
+        if (options.leadIds && !options.leadIds.length) return [];
+        const fields = 'id,lead_id,professional_id,professional_name,starts_at,status,attendance,cancel_reason,rescheduled_from,modality,modality_change_reason,modality_change_note,modality_change_at';
+        const rows: ModalityRow[] = [];
+        const page = 1000;
+        let complete = false;
+        for (let offset = 0; offset < 20_000; offset += page) {
+            let query = supabase.from('appointments').select(fields).eq('organization_id', organizationId).gte('starts_at', from).lte('starts_at', until).not('lead_id', 'is', null);
+            if (options.leadIds) query = query.in('lead_id', options.leadIds.slice(0, 200));
+            const { data, error } = await query.order('starts_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + page - 1);
+            if (error) throw new Error('Não foi possível carregar os agendamentos.');
+            rows.push(...((data || []) as unknown as ModalityRow[]));
+            if (!data || data.length < page) { complete = true; break; }
+        }
+        // Rows come oldest first: cutting at the limit would drop the newest sessions and misjudge the streak.
+        if (!complete) throw new Error('Não foi possível carregar os agendamentos.');
+        return rows;
+    }
+
+    /**
+     * Why a patient who comes in person switched to online, kept on the first online session of the streak (or cleared).
+     * The free-text note may carry health information: it is only written when `noteAccess` reaches the clinical notes of
+     * the professional of that session (all, or the own professionals); for anyone else a saved note stays as it is.
+     */
+    static async setModalityChangeReason(organizationId: string, appointmentId: string, input: { reason: string | null; note?: string | null }, userId: string | null,
+        options: { noteAccess?: SessionNoteAccess } = {}):
+        Promise<{ ok: true } | { ok: false; message: string }> {
+        const settings = await SchedulingService.settings(organizationId);
+        const reason = input.reason === null ? null : settings.onlineSwitch.reasons.find((item) => item === input.reason) ?? null;
+        if (input.reason !== null && !reason) return { ok: false, message: 'Motivo inválido.' };
+        let note = reason && typeof input.note === 'string' ? input.note.replace(/\r\n?/g, '\n').trim().slice(0, 300) || null : null;
+        let mayWriteNote = false;
+        const supabase = createAdminClient();
+        if (reason) {
+            // A reason belongs to the first session of the patient's current online streak, not to any online session.
+            const { data: target } = await supabase.from('appointments').select('lead_id')
+                .eq('id', appointmentId).eq('organization_id', organizationId).eq('modality', 'online').maybeSingle();
+            const leadId = (target as { lead_id: string | null } | null)?.lead_id;
+            if (!leadId) return { ok: false, message: 'Sessão não encontrada.' };
+            const now = Date.now();
+            const rows = await SchedulingService.modalityRows(
+                organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
+            ).catch(() => null);
+            if (!rows) return { ok: false, message: 'Não foi possível salvar o motivo.' };
+            const streak = currentOnlineStreak(rows, now);
+            if (streak?.appointmentId !== appointmentId) return { ok: false, message: 'A sequência de sessões online mudou. Atualize a tela e tente de novo.' };
+            mayWriteNote = sessionNoteAccessCovers(options.noteAccess ?? { kind: 'none' }, streak.professionalId);
+            if (!mayWriteNote) note = null;
+        }
+        const patch: Record<string, unknown> = {
+            modality_change_reason: reason,
+            modality_change_at: reason ? new Date().toISOString() : null, modality_change_by: reason ? userId : null,
+            updated_at: new Date().toISOString(),
+        };
+        if (mayWriteNote || !reason) patch.modality_change_note = note;
+        const { data, error } = await supabase.from('appointments').update(patch).eq('id', appointmentId).eq('organization_id', organizationId).eq('modality', 'online').select('id');
+        if (error) return { ok: false, message: 'Não foi possível salvar o motivo.' };
+        if (!data?.length) return { ok: false, message: 'Sessão não encontrada.' };
+        return { ok: true };
     }
 
     /** Reason of a miss, chosen by the team after talking to the person (or cleared). */

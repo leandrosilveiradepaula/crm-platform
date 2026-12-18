@@ -157,7 +157,7 @@ describe('Who sees what', () => {
         expect(actions).toMatch(/getAttendanceReport[\s\S]*?requirePermission\('settings:manage_organization'\)/);
         expect(actions).toContain("{ withNotes: true }");
         expect(actions).toMatch(/getLeadAttendance[\s\S]*?requirePermission\('leads:edit'\)[\s\S]*?\{ leadIds: \[leadId\] \}\)/);
-        expect(actions).toContain("professionalLoad(scheduling, upcoming, period, now).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null })");
+        expect(actions).toContain("professionalLoad(scheduling, upcoming, period, now, blocks).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null })");
         const rows = service.slice(service.indexOf('static async attendanceRows'), service.indexOf('static async setNoShowReason'));
         expect(rows).toContain("(options.withNotes ? ',cancel_note' : '')");
         expect(rows).toContain(".eq('organization_id', organizationId)");

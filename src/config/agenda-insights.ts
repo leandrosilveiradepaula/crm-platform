@@ -4,6 +4,7 @@
  * created when someone misses. Pure: the server loads the rows of one
  * organization.
  */
+import type { BlockPeriod } from './agenda-blocks';
 import { agendaDays, agendaWeekStart, freeWindows, professionalKeyOf, shiftAgendaWeek, type AgendaAppointment } from './agenda';
 import { zonedParts, type SchedulingSettings } from './scheduling';
 
@@ -106,6 +107,7 @@ const rate = (part: number, total: number) => (total > 0 ? Math.round((part / to
  */
 export function professionalLoad(
     settings: SchedulingSettings, upcoming: readonly AgendaAppointment[], period: readonly AgendaReportAppointment[], now: number,
+    blocks: readonly BlockPeriod[] = [],
 ): ProfessionalLoadRow[] {
     const until = now + LOAD_DAYS * 86_400_000;
     const week = agendaWeekStart(now, settings.timeZone);
@@ -119,7 +121,7 @@ export function professionalLoad(
     };
     for (const professional of settings.professionals) row(professional.id, professional.name);
     for (const day of days) {
-        for (const window of freeWindows(settings, day, upcoming, now)) {
+        for (const window of freeWindows(settings, day, upcoming, now, blocks)) {
             const start = Date.parse(window.start);
             const end = Math.min(Date.parse(window.end), until);
             if (end > start) row(window.professionalId, window.professionalName).freeMinutes += Math.round((end - start) / 60_000);

@@ -8,6 +8,7 @@ import { Building2, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2, Repe
 import { Button } from '@/components/ui/button';
 import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
 import { markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
 import {
     MY_AGENDA_SITUATION_HELP, MY_AGENDA_SITUATION_LABELS, daySummary, longDayLabel, shiftDay, shortDayLabel, situationOf,
@@ -197,6 +198,8 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                     </ul>
                 </>
             )}
+
+            {day.professionalId && <MyAgendaClosedTimes professionalId={day.professionalId} date={day.date} isOwn={day.isOwn} />}
 
             <section aria-labelledby="my-agenda-legend" className="space-y-2 pt-2">
                 <h2 id="my-agenda-legend" className="text-metadata-ui font-semibold text-muted-foreground">O que cada cor quer dizer</h2>

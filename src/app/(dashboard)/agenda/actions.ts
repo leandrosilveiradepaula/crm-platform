@@ -9,6 +9,7 @@ import type { WaitlistEntry } from '../../../config/waitlist';
 import { agendaDays, agendaMonthDays, agendaMonthEntries, agendaMonthStart, agendaWeekRange, agendaWeekStart, type AgendaAppointment, type AgendaDay, type AgendaMonthEntry, type FreeWindow } from '../../../config/agenda';
 import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings, type WeeklySeries } from '../../../config/scheduling';
 import { revalidatePath } from 'next/cache';
+import type { AgendaBlockView } from '../../../config/agenda-blocks';
 
 export interface AgendaWeek {
     weekStart: string;
@@ -26,6 +27,8 @@ export interface AgendaWeek {
     free: FreeWindow[] | null;
     /** Where the appointments came from: the CRM records or the Clínica Total (read-only). */
     source: 'crm' | 'clinica_total';
+    /** Periods the professionals closed (never free); the private note is left out. */
+    blocks: AgendaBlockView[];
 }
 
 /**
@@ -41,9 +44,9 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
     const weekStart = agendaWeekStart(now, settings.timeZone, requested);
     const range = agendaWeekRange(agendaDays(weekStart, settings, now));
     const read = settings.provider === 'none' || !range
-        ? { appointments: [], free: null, source: 'crm' as const }
+        ? { appointments: [], free: null, source: 'crm' as const, blocks: [] }
         : await SchedulingService.agendaBetween(organizationId, settings, range.from, range.to, { free: true, now })
-            .catch(() => ({ appointments: null, free: null, source: settings.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const }));
+            .catch(() => ({ appointments: null, free: null, source: settings.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const, blocks: [] }));
     const appointments = read.appointments;
     const waitlist = settings.provider === 'none' ? [] : await WaitlistService.list(organizationId).catch(() => null);
     const series = settings.provider === 'none' ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
@@ -57,6 +60,7 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         series,
         free: read.free,
         source: read.source,
+        blocks: read.blocks,
     };
 }
 
@@ -88,9 +92,9 @@ export async function getAgendaMonth(requested?: string | null): Promise<AgendaM
     const range = agendaWeekRange(days);
     const fallbackSource = settings.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const;
     const read = settings.provider === 'none' || !range
-        ? { appointments: [], free: null, source: 'crm' as const }
+        ? { appointments: [], free: null, source: 'crm' as const, blocks: [] }
         : await SchedulingService.agendaBetween(organizationId, settings, range.from, range.to, { free: true, now })
-            .catch(() => ({ appointments: null, free: null, source: fallbackSource }));
+            .catch(() => ({ appointments: null, free: null, source: fallbackSource, blocks: [] }));
     const series = settings.provider === 'none' || !read.appointments ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
     return {
         month,
@@ -98,7 +102,7 @@ export async function getAgendaMonth(requested?: string | null): Promise<AgendaM
         settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units },
         truncated: 'truncated' in read && read.truncated === true,
         days,
-        entries: read.appointments ? agendaMonthEntries(settings, days, read.appointments, { now, free: read.free, series }) : null,
+        entries: read.appointments ? agendaMonthEntries(settings, days, read.appointments, { now, free: read.free, series, blocks: read.blocks }) : null,
         source: read.source,
     };
 }

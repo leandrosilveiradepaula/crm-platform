@@ -17,8 +17,11 @@ import { AppointmentPriceService } from '@/services/AppointmentPriceService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
+import { AgendaBlockService } from '@/services/AgendaBlockService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { LOAD_DAYS, cancelReasonCounts, professionalLoad } from '../../../config/agenda-insights';
+import { ONLINE_SWITCH_RULES, currentOnlineStreak, onlineStreakLine } from '../../../config/online-switch';
+import { sessionNoteAccessCovers } from '../../../config/session-notes';
 import {
     ATTENDANCE_HISTORY_DAYS, ATTENDANCE_RULES, attendancePeriodDays, computeAttendanceReport, frequencyLine, frequencyOf, isAtRisk, isAttendanceReportPeriod,
     type AttendanceReport, type AttendanceReportPeriod, type Frequency,
@@ -390,12 +393,14 @@ export async function getLeadJourneyReport(period: LeadReportPeriod = '90'): Pro
             SchedulingService.agendaBetween(organizationId, scheduling, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString(), { now })
                 .then((read) => read.appointments).catch(() => null),
         ]);
+        // Time the professionals closed is neither booked nor free.
+        const blocks = await AgendaBlockService.between(organizationId, new Date(now).toISOString(), new Date(now + LOAD_DAYS * 86_400_000).toISOString()).catch(() => []);
         // Comparing professionals (who came, who missed) and the reasons stay with administrators.
         const detailed = await isOrganizationAdmin();
         report.agenda = period && upcoming
             ? {
                 cancelReasons: detailed ? cancelReasonCounts(period, cutoff) : [],
-                professionals: professionalLoad(scheduling, upcoming, period, now).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null }),
+                professionals: professionalLoad(scheduling, upcoming, period, now, blocks).map((row) => detailed ? row : { ...row, attended: 0, noShow: 0, noShowRate: null }),
                 detailed,
             }
             : null;
@@ -446,12 +451,14 @@ export interface LeadAttendanceSummary {
     line: string;
     frequency: Frequency;
     risk: boolean;
+    /** "Mudou para online": came in person, now online in a row (with the reason when recorded); null otherwise. */
+    online: { line: string; reason: string | null; note: string | null } | null;
 }
 
 /** Frequency of the person in the last 12 months, for the line on the record; null without an agenda or sessions. */
 export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceSummary | null> {
     if (!isId(leadId)) return null;
-    const { organizationId } = await requirePermission('leads:edit');
+    const { organizationId, userId } = await requirePermission('leads:edit');
     const settings = await SchedulingService.settings(organizationId);
     if (settings.provider === 'none') return null;
     const now = Date.now();
@@ -459,7 +466,16 @@ export async function getLeadAttendance(leadId: string): Promise<LeadAttendanceS
     const frequency = frequencyOf(rows, now);
     if (frequency.sessions === 0 && frequency.clinicCancelled === 0) return null;
     const recent = frequencyOf(rows, now, now - ATTENDANCE_RULES.riskDays * 86_400_000);
-    return { line: frequencyLine(frequency), frequency, risk: isAtRisk(recent) };
+    // Loaded apart: without the modality columns the rest of the summary still shows.
+    const streak = settings.onlineSwitch.sessions === 0 ? null : await SchedulingService.modalityRows(
+        organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
+    ).then((list) => currentOnlineStreak(list, now)).catch(() => null);
+    // The note may carry health information: only who may read the clinical notes of that session's professional sees it.
+    const noteVisible = Boolean(streak?.note) && await SessionNoteService.access(organizationId, userId).then((access) => sessionNoteAccessCovers(access, streak?.noteProfessionalId), () => false);
+    const online = streak && streak.sessions >= settings.onlineSwitch.sessions
+        ? { line: onlineStreakLine(streak, settings.timeZone), reason: streak.reason, note: noteVisible ? streak.note : null }
+        : null;
+    return { line: frequencyLine(frequency), frequency, risk: isAtRisk(recent), online };
 }
 
 /**

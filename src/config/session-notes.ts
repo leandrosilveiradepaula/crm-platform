@@ -68,6 +68,15 @@ export function sessionNoteAccess(input: { role: string | null; userId: string; 
     return own.length ? { kind: 'own', professionalIds: own } : { kind: 'none' };
 }
 
+/**
+ * Whether this access reaches what is kept on a session of this professional: everything for administrators and
+ * listed viewers, only the own professionals' sessions for a linked professional, nothing otherwise.
+ */
+export function sessionNoteAccessCovers(access: SessionNoteAccess, professionalId: string | null | undefined): boolean {
+    if (access.kind === 'all') return true;
+    return access.kind === 'own' && typeof professionalId === 'string' && access.professionalIds.includes(professionalId);
+}
+
 /** A note as the record shows it: never the storage path. */
 export interface SessionNoteView {
     id: string;

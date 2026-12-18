@@ -9,9 +9,12 @@ import { LeadService } from '@/services/LeadService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { SettingsService } from '@/services/SettingsService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
+import { SessionNoteService } from '@/services/SessionNoteService';
 import { leadStageKind, resolveLeadFunnel } from '../../../config/lead-funnel';
 import { zonedParts } from '../../../config/scheduling';
 import { ATTENDANCE_RULES, patientAlerts, type PatientAlert } from '../../../config/attendance-insights';
+import { ONLINE_SWITCH_RULES, onlineSwitchAlerts, type OnlineSwitchAlert } from '../../../config/online-switch';
+import { sessionNoteAccessCovers, type SessionNoteAccess } from '../../../config/session-notes';
 import {
     TODAY_LIMITS, dayRange, greetingFor, pendingNoShows, returningLeads, sourceCounts, tomorrowReminders, stalledStages, summarizeConversations, todaysAppointments,
     type ConversationSummary, type TodayTask, type PendingNoShow, type ReturningLead, type StalledStage, type TomorrowAppointment, type TodayAppointment,
@@ -41,6 +44,8 @@ export interface TodayOverview {
     newLeads: number;
     /** "Paciente em risco" and "Sumiu"; null when unavailable. */
     alerts: { risk: PatientAlert[]; gone: PatientAlert[] } | null;
+    /** "Mudou para online": came in person, now sessions in a row online; `sessions` 0 when turned off, null when unavailable. */
+    onlineSwitch: { sessions: number; reasons: string[]; items: Array<OnlineSwitchAlert & { canNote: boolean }> } | null;
     /** Pending tasks due today or earlier, for "Fazer agora"; null when unavailable. */
     tasks: TodayTask[] | null;
     /** Today in the clinic's time zone (YYYY-MM-DD). */
@@ -71,7 +76,8 @@ export async function getTodayOverview(): Promise<TodayOverview> {
     const parts = zonedParts(now, timeZone);
     const today = `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
     const alertsFrom = new Date(now - ATTENDANCE_RULES.goneLookbackDays * 86_400_000).toISOString();
-    const [inbox, appointments, journey, recent, tomorrow, tasks, history] = await Promise.all([
+    const switchRule = scheduling.onlineSwitch;
+    const [inbox, appointments, journey, recent, tomorrow, tasks, history, modality] = await Promise.all([
         Promise.all([InboxService.listConversations(organizationId), InboxService.slaSettings(organizationId)]).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve(null) : SchedulingService.agendaBetween(organizationId, scheduling, range.from, range.to, { now }).catch(() => null),
         LeadService.getTodayJourneyRows(organizationId).catch(() => null),
@@ -79,6 +85,9 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         scheduling.provider === 'none' ? Promise.resolve(null) : SchedulingService.agendaBetween(organizationId, scheduling, tomorrowRange.from, tomorrowRange.to, { now }).catch(() => null),
         ActivityService.dueTasks(organizationId, today).catch(() => null),
         scheduling.provider === 'none' ? Promise.resolve([]) : SchedulingService.attendanceRows(organizationId, alertsFrom).catch(() => null),
+        scheduling.provider === 'none' || switchRule.sessions === 0 ? Promise.resolve(null) : SchedulingService.modalityRows(
+            organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(),
+        ).catch(() => null),
     ]);
     const statusOf = new Map((journey?.leads ?? []).map((lead) => [lead.id, lead.status]));
     const noShows = recent
@@ -120,6 +129,22 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         alerts.risk.sort((a, b) => b.weight - a.weight || a.leadName.localeCompare(b.leadName, 'pt-BR'));
     }
 
+    // The free-text note may carry health information: only who may read the clinical notes of that professional writes it.
+    const noteAccess: SessionNoteAccess = switchRule.sessions > 0
+        ? await SessionNoteService.access(organizationId, userId).catch((): SessionNoteAccess => ({ kind: 'none' }))
+        : { kind: 'none' };
+    const onlineSwitch = switchRule.sessions === 0
+        ? { sessions: 0, reasons: switchRule.reasons, items: [] }
+        : modality && journey
+        ? {
+            sessions: switchRule.sessions, reasons: switchRule.reasons,
+            items: onlineSwitchAlerts(modality, now, switchRule.sessions, timeZone, (leadId) => {
+                const lead = people.get(leadId);
+                return lead ? { name: lead.contact_name?.trim() || lead.company?.trim() || 'Paciente', kind: leadStageKind(funnel, lead.status) } : null;
+            }).slice(0, ONLINE_SWITCH_RULES.todayRows).map((item) => ({ ...item, canNote: sessionNoteAccessCovers(noteAccess, item.professionalId) })),
+        }
+        : null;
+
     const slaMinutes = inbox ? inbox[1].responseMinutes : 15;
     const sourceSince = new Date(now - TODAY_LIMITS.sourceDays * 86_400_000).toISOString();
     const sources = journey ? sourceCounts(journey.leads, sourceSince) : [];
@@ -141,6 +166,7 @@ export async function getTodayOverview(): Promise<TodayOverview> {
         sources,
         newLeads: sources.reduce((sum, item) => sum + item.count, 0),
         alerts: alerts ? { risk: alerts.risk.slice(0, ATTENDANCE_RULES.todayRows), gone: alerts.gone.slice(0, ATTENDANCE_RULES.todayRows) } : null,
+        onlineSwitch,
         tasks,
         today,
     };
@@ -167,6 +193,20 @@ export async function sendTomorrowReminders(): Promise<{ success: true; sent: nu
     } catch {
         return { success: false, error: 'Não foi possível enviar os lembretes agora.' };
     }
+}
+
+/** Why a patient who comes in person is now online ("Mudou para online"), after the team asked; null clears it. */
+export async function setOnlineSwitchReason(appointmentId: string, reason: string | null, note?: string | null): Promise<{ success: true } | { success: false; error: string }> {
+    if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Sessão não encontrada.' };
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    // The note may carry health information: it is kept only when the user may read the clinical notes of that session's professional.
+    const noteAccess = await SessionNoteService.access(organizationId, userId).catch((): SessionNoteAccess => ({ kind: 'none' }));
+    const result = await SchedulingService.setModalityChangeReason(organizationId, appointmentId, {
+        reason: typeof reason === 'string' && reason ? reason : null, note: typeof note === 'string' ? note : null,
+    }, userId, { noteAccess });
+    if (!result.ok) return { success: false, error: result.message };
+    revalidatePath('/hoje');
+    return { success: true };
 }
 
 /** "Motivo da falta" in the list of people who missed, after the team talked to them. */

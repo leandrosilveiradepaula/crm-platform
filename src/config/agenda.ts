@@ -5,6 +5,7 @@
  * the appointments the server loaded for the caller's organization.
  */
 
+import { withoutBlocked, type BlockPeriod } from './agenda-blocks';
 import { professionalHours, seriesHolesIn, zonedParts, zonedTimeToUtc, type AppointmentView, type SchedulingSettings, type SlotKind, type WeeklySeries } from './scheduling';
 
 export interface AgendaDay {
@@ -99,7 +100,7 @@ export const professionalKeyOf = (item: { professionalId?: string | null; profes
  * `now` on, without booked appointments, and long enough for their shortest
  * service. Consecutive free time is one window, not one slot per service.
  */
-export function freeWindows(settings: SchedulingSettings, day: AgendaDay, appointments: readonly AgendaAppointment[], now: number): FreeWindow[] {
+export function freeWindows(settings: SchedulingSettings, day: AgendaDay, appointments: readonly AgendaAppointment[], now: number, blocks: readonly BlockPeriod[] = []): FreeWindow[] {
     const parsed = parseAgendaDate(day.date);
     if (!parsed) return [];
     const windows: FreeWindow[] = [];
@@ -110,6 +111,8 @@ export function freeWindows(settings: SchedulingSettings, day: AgendaDay, appoin
         const taken = appointments
             .filter((item) => item.status === 'confirmed' && professionalKeyOf(item, settings) === professional.id)
             .map((item) => ({ start: Date.parse(item.start), end: Date.parse(item.end) }))
+            // A period the professional closed is never free.
+            .concat(blocks.filter((block) => block.professionalId === professional.id).map((block) => ({ start: Date.parse(block.start), end: Date.parse(block.end) })))
             .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end))
             .sort((a, b) => a.start - b.start);
         for (const interval of professionalHours(settings, professional)[day.weekday] || []) {
@@ -131,7 +134,7 @@ export function freeWindows(settings: SchedulingSettings, day: AgendaDay, appoin
 }
 
 /** Everything of one day, in start order: confirmed appointments and, when asked, free windows. */
-export function agendaItems(settings: SchedulingSettings, day: AgendaDay, appointments: readonly AgendaAppointment[], options: { now: number; showFree: boolean; professionals?: ReadonlySet<string> | null; free?: readonly FreeWindow[] | null }): AgendaItem[] {
+export function agendaItems(settings: SchedulingSettings, day: AgendaDay, appointments: readonly AgendaAppointment[], options: { now: number; showFree: boolean; professionals?: ReadonlySet<string> | null; free?: readonly FreeWindow[] | null; blocks?: readonly BlockPeriod[] }): AgendaItem[] {
     const inDay = appointments.filter((item) => {
         const at = Date.parse(item.start);
         return item.status === 'confirmed' && at >= day.from && at < day.to;
@@ -143,8 +146,8 @@ export function agendaItems(settings: SchedulingSettings, day: AgendaDay, appoin
     if (options.showFree) {
         // Free slots read from an external agenda replace the ones computed from the opening hours.
         const windows = options.free
-            ? options.free.filter((window) => { const at = Date.parse(window.start); return at >= day.from && at < day.to; })
-            : freeWindows(settings, day, inDay, options.now);
+            ? withoutBlocked(options.free.filter((window) => { const at = Date.parse(window.start); return at >= day.from && at < day.to; }), options.blocks ?? [])
+            : freeWindows(settings, day, inDay, options.now, options.blocks ?? []);
         for (const window of windows) {
             if (keep(window.professionalId)) items.push({ kind: 'free', start: window.start, end: window.end, professionalKey: window.professionalId, window });
         }
@@ -380,10 +383,10 @@ export interface AgendaMonthEntry {
  * opening hours, "only this date" when a fixed weekly patient skipped it.
  */
 export function agendaMonthEntries(settings: SchedulingSettings, days: readonly AgendaDay[], appointments: readonly AgendaAppointment[],
-    options: { now: number; free: readonly FreeWindow[] | null; series: readonly WeeklySeries[] }): AgendaMonthEntry[] {
+    options: { now: number; free: readonly FreeWindow[] | null; series: readonly WeeklySeries[]; blocks?: readonly BlockPeriod[] }): AgendaMonthEntry[] {
     const entries: AgendaMonthEntry[] = [];
     for (const day of days) {
-        for (const item of agendaItems(settings, day, appointments, { now: options.now, showFree: true, free: options.free })) {
+        for (const item of agendaItems(settings, day, appointments, { now: options.now, showFree: true, free: options.free, blocks: options.blocks })) {
             entries.push(item.kind === 'appointment'
                 ? { date: day.date, professionalKey: item.professionalKey, kind: 'booked', unit: item.appointment.unit ?? null, service: item.appointment.serviceName || null }
                 : { date: day.date, professionalKey: item.professionalKey, kind: freeKindOf(item, options.series, settings.timeZone, options.free !== null) ?? 'free', unit: item.window.unit ?? null, service: null });

@@ -239,8 +239,42 @@ export interface SchedulingSettings {
     units: ClinicUnit[];
     /** Units the assistant never offers to the general public: always the restricted ones of `units`. */
     restrictedUnits: RestrictedUnit[];
+    /** Reasons a professional picks when closing a period of the agenda (editable in Configurações → Agenda). */
+    blockReasons: string[];
     /** Health plans (convênios) the clinic accepts; each service says which cover it and the value. */
     healthPlans: HealthPlan[];
+    /** "Mudou para online": alert when a patient who comes in person has this many sessions in a row online. */
+    onlineSwitch: OnlineSwitchSettings;
+}
+
+/**
+ * Alert for a patient who comes in person and switched to online for
+ * `sessions` sessions in a row (0 turns it off), so the clinic asks why.
+ * `reasons` is the list the team picks from when recording the answer.
+ */
+export interface OnlineSwitchSettings { sessions: number; reasons: string[] }
+export const ONLINE_SWITCH_LIMITS = Object.freeze({ minSessions: 2, maxSessions: 8, reasons: 20, reason: 60 });
+export const DEFAULT_ONLINE_SWITCH_REASONS: readonly string[] = Object.freeze([
+    'Viagem', 'Doença ou recuperação', 'Lesão ou dificuldade para se locomover', 'Trabalho ou horário',
+    'Distância ou transporte', 'Clima ou trânsito', 'Prefere online agora', 'Outro',
+]);
+export function sanitizeOnlineSwitch(input: unknown): OnlineSwitchSettings {
+    const raw = record(input);
+    const value = Number(raw.sessions);
+    const sessions = raw.sessions === undefined ? 2
+        : value === 0 ? 0
+        : Number.isInteger(value) ? Math.max(ONLINE_SWITCH_LIMITS.minSessions, Math.min(ONLINE_SWITCH_LIMITS.maxSessions, value)) : 2;
+    const reasons: string[] = [];
+    const seen = new Set<string>();
+    for (const item of Array.isArray(raw.reasons) ? raw.reasons : DEFAULT_ONLINE_SWITCH_REASONS) {
+        if (typeof item !== 'string') continue;
+        const label = item.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, ONLINE_SWITCH_LIMITS.reason);
+        const key = label.toLocaleLowerCase('pt-BR');
+        if (!label || seen.has(key) || reasons.length >= ONLINE_SWITCH_LIMITS.reasons) continue;
+        seen.add(key);
+        reasons.push(label);
+    }
+    return { sessions, reasons: reasons.length ? reasons : [...DEFAULT_ONLINE_SWITCH_REASONS] };
 }
 
 export const REMINDER_HOURS = [2, 12, 24, 48] as const;
@@ -265,6 +299,28 @@ export interface ReminderSettings {
     templateLanguage: string;
 }
 
+/** Reasons offered for closing a period of the agenda when nothing was saved. */
+export const DEFAULT_BLOCK_REASONS: readonly string[] = Object.freeze([
+    'Motivo pessoal', 'Férias', 'Saúde', 'Curso ou evento', 'Feriado', 'Outro',
+]);
+export const BLOCK_REASON_LIMITS = Object.freeze({ reasons: 20, reason: 60 });
+
+/** The reasons list for closing a period: trimmed, unique, at most 20; the defaults when never saved. */
+export function sanitizeBlockReasons(input: unknown): string[] {
+    if (!Array.isArray(input)) return [...DEFAULT_BLOCK_REASONS];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const value of input) {
+        if (typeof value !== 'string') continue;
+        const reason = value.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, BLOCK_REASON_LIMITS.reason);
+        const key = reason.toLocaleLowerCase('pt-BR');
+        if (!reason || seen.has(key) || result.length >= BLOCK_REASON_LIMITS.reasons) continue;
+        seen.add(key);
+        result.push(reason);
+    }
+    return result;
+}
+
 const WORKDAY: TimeInterval[] = [{ start: '08:00', end: '12:00' }, { start: '13:00', end: '18:00' }];
 export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     provider: 'none',
@@ -278,7 +334,9 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
     units: [],
     restrictedUnits: [],
+    blockReasons: [...DEFAULT_BLOCK_REASONS],
     healthPlans: [],
+    onlineSwitch: { sessions: 2, reasons: [...DEFAULT_ONLINE_SWITCH_REASONS] },
 }) as SchedulingSettings;
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -409,7 +467,9 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         reminder: sanitizeReminder(raw.reminder),
         units,
         restrictedUnits: units.filter((unit) => unit.restricted).map((unit) => ({ name: unit.name, rule: unit.rule })),
+        blockReasons: sanitizeBlockReasons(raw.blockReasons),
         healthPlans,
+        onlineSwitch: sanitizeOnlineSwitch(raw.onlineSwitch),
     };
 }
 
