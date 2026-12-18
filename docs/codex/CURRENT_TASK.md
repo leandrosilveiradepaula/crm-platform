@@ -1,39 +1,19 @@
 # Tarefa atual
 
-Resumo em 16/12/2026, conferido contra o GitHub nessa data. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
+Resumo atualizado em 18/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Bloco em andamento: ofx-persistencia (crítico)
+## Estado em 18/12/2026
 
-Dev: claude. Branch `claude/ofx-persistence`, migration `20270102000000`. Decisão do proprietário em 16/12/2026: guardar somente os créditos, sem o arquivo OFX. A #74 foi fechada. As migrations das #66, #67 e #68 passaram a `20270105`, `20270106` e `20270107` (conflitos com o `main` a resolver antes do merge).
+Resumo conferido contra o GitHub nesta data.
 
-## Entregue no `main`
-
-- P0: importação limpa e certificação da base (PR #1).
-- UX1: nova interface, etapas 1 a 3 (PRs #8 a #10).
-- P1: vocabulário do negócio por organização (`docs/handoff/VOCABULARY.md`).
-- P2: cobrança Pix mensal, relatório e conciliação, envio manual e automático (desligado) por WhatsApp e recepção de comprovantes (PRs #62, #64, #65, #69, #70, #71).
-- P3: solicitação financeira e QR Pix bancário (PR #73). A migration `20270101000000` foi aplicada no Supabase real pelo proprietário.
-
-## PRs abertas (escopo não verificado neste resumo)
-
-- #72: apoio local à conciliação com extrato OFX (processado no navegador, BRL, sugestão por TxID/valor, confirmação manual). Pronta para revisão e merge humano.
-- #74: conciliação Pix por OFX e ciclo de cobrança. Não fazer merge como está (ver decisão abaixo).
-- #68: agenda no celular e alertas. #67: aviso de paciente que passou para online. #66: profissional fecha horários da agenda.
-
-## Decisão sobre OFX (#72 x #74), 16/12/2026
-
-Fazer o merge da #72 e dividir a #74: fechá-la e reabrir em três PRs, sobre a #72.
-
-1. Persistência do OFX (`20270102`), mantendo os testes da #72 que a #74 descartou.
-2. Política de IA para clínicas (`20270103`), que depende de aceite do proprietário.
-3. Recibo e lembrete de Pix (`20270104`).
-
-Corrigir antes de reabrir:
-
-- Bloqueante: o recibo por WhatsApp não verifica `automaticPixWhatsAppEnabled` (conferido no código).
-- Bloqueante: as três migrations não estão registradas em `test/platform-database-baseline.test.ts` (CI falha).
-- Apontado pela revisão, não conferido: extratos sobrepostos podem quitar duas cobranças com o mesmo crédito; o lembrete D+1 não é enviado; guardar o OFX por 5 anos pede decisão de LGPD.
-- Versões de migration repetidas: #66 (`20261230`) e #67 (`20261231`) colidem com o `main`; #68 (`20270102`) colide com a #74. Renumerar antes do merge.
+- **No `main`:** #76 (OFX, migration `20270102`), #66, #67 e #68 (migrations `20270105` a `20270107`), #77 (regra de consulta cobrável A1, migration `20270108`), #79 e #80 (time de agentes enxuto, regra de reserva por limite de uso, Codex em `gpt-6.1-terra`).
+- **Banco hospedado:** as migrations `20270102` e `20270105` a `20270108` ainda NÃO foram aplicadas. Aplicar na ordem, só a pedido do proprietário, e conferir com consultas de leitura.
+- **Aberta:** #78 (BMAD e épico de políticas de pagamento, só documentação).
+- **Pendências do A1:** o banco aceita administrador e Financeiro para crédito/devolução; a tela só mostra ao administrador (decisão: somente administrador). Aviso de remarcação sem expiração automática nem tela de histórico; motivo da clínica sem lista no Financeiro. A2 (aplicar crédito automaticamente) não iniciado.
+- **Reservadas:** `20270103` (privacidade de IA clínica, precisa de aceite do proprietário) e `20270104` (recibo/lembrete).
+- **OFX:** decisão de LGPD sobre o nome do pagador em `bank_reference` pendente; menores R1 e R2 para uma PR futura.
+- **Épico `epic-politicas-de-pagamento`** (em `_bmad-output/`, PR #78): 3 histórias aprovadas e decisões de produto fechadas. Faltam desenho de interface (Sally) e desenho técnico (Winston) antes de implementar, depois de A1 e A2.
+- **Revisão diária automática:** pausada em 17/12/2026 por custo.
 
 ## Regras de cobrança confirmadas pelo proprietário
 

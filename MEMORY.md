@@ -40,7 +40,7 @@ Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências d
 
 ## Time de agentes (16/12/2026)
 
-Claude coordena; Claude ou Codex desenvolve; Claude Opus revisa; Claude Haiku verifica apenas blocos críticos. Fluxo em `docs/agents/TEAM.md`, modelos e esforço em `docs/agents/team.json`. Merge, deploy e escrita no Supabase hospedado exigem o proprietário.
+Claude coordena; Codex desenvolve por padrão (Claude como reserva por limite de uso); Claude Opus revisa uma vez por bloco; QA só se o bloco criar migration. Fluxo em `docs/agents/TEAM.md`, modelos e esforço em `docs/agents/team.json`. Merge, deploy e escrita no banco hospedado são sempre do proprietário.
 
 ## Próxima ação
 
