@@ -14,7 +14,7 @@ Este documento define como Claude e Codex trabalham juntos neste repositório, c
 ### Alternância do desenvolvedor
 
 - O coordenador escolhe o desenvolvedor no início de cada bloco e registra a escolha em `docs/codex/CURRENT_TASK.md`, na seção do bloco (`Dev: codex` ou `Dev: claude`).
-- Padrão: alternar a cada bloco. Exceção: correções de um bloco ainda aberto ficam com o mesmo desenvolvedor.
+- Padrão: Codex desenvolve (poupa o limite do Claude). O Claude desenvolve só quando o proprietário pedir ou como reserva por limite de uso. Exceção: correções de um bloco ainda aberto ficam com o mesmo desenvolvedor.
 - Revisor e Verificador são sempre sessões Claude separadas do desenvolvedor. Assim quem verifica ou revisa nunca é a sessão que implementou.
 - Branches seguem o prefixo do desenvolvedor: `codex/<bloco>` ou `claude/<bloco>`.
 
@@ -27,6 +27,14 @@ A fonte única é `docs/agents/team.json`, em `roles.<papel>.<agente>` (`develop
 - Para mudar, edite o arquivo ou peça ao Coordenador, por exemplo: “use `gpt-6.2-sol` com esforço `xhigh` para o Codex desenvolvedor”. A mudança vale para os próximos despachos e é registrada por commit.
 - Um pedido pontual em um bloco (“neste bloco, QA com Haiku”) vale só para aquele bloco e não altera o arquivo.
 - As automações listadas em `automations` usam o `model`/`effort` da própria entrada (ou, se ausentes, os do papel indicado); ao mudar esses valores, o Coordenador reaplica com `orca automations edit <orcaId> --extra-agent-args="--model <model> --effort <effort>"` (ou `--extra-agent-args=` para voltar ao padrão).
+
+## Enxuto por padrão
+
+- Esforço padrão `medium`; `high` só em migration, RLS/RBAC/RPC ou cálculo financeiro.
+- Uma revisão por bloco, com o Opus; sem segunda rodada completa de revisão ou de QA.
+- O Coordenador não revisa nem repete gates do CI; só coordena, consolida e relata em poucas linhas.
+- Specs curtas: objetivo, SHA, critérios, limites. Sem repetir `CLAUDE.md` e `AGENTS.md`.
+- Ao trocar de agente por limite, continuar da mesma worktree, sem recomeçar.
 
 ## Limite de uso e reserva
 
@@ -49,14 +57,14 @@ Antes de começar, o Coordenador classifica o trabalho:
 |---|---|---|
 | Ajuste pequeno | Texto, estilo pontual, correção localizada | Só uma sessão, sem time |
 | Bloco normal | Funcionalidade sem os critérios abaixo | Coordenador, Desenvolvedor e Revisor |
-| Bloco crítico | Toca migrations, RLS/RBAC/RPC ou cálculos financeiros | Os três acima e o Verificador; Desenvolvedor com esforço `high` |
+| Bloco crítico | Toca migrations, RLS/RBAC/RPC ou cálculos financeiros | Coordenador, Desenvolvedor (esforço `high`) e Revisor; o Verificador só se o bloco criar migration nova |
 
 1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir escopo, tipo, critérios de aceite e o desenvolvedor. Não ler `docs/history/` sem necessidade.
 2. **Desenvolver** (Dev): worker Orca em worktree nova (`--worktree new-child`), spec de `docs/agents/specs/dev.md`. Roda lint, lint do Design System, tipos e testes.
 3. **Abrir PR draft** (Coordenador): o CI roda tipos, testes, build, Postgres e E2E.
-4. **Verificar** (só bloco crítico): spec de `docs/agents/specs/qa.md`, cobrindo o que o CI não cobre (critérios de aceite, replay de migrations, RLS e grants).
+4. **Verificar** (só se o bloco criar ou alterar migration; nos demais o CI basta): spec de `docs/agents/specs/qa.md`, cobrindo o que o CI não cobre (critérios de aceite, replay de migrations, RLS e grants).
 5. **Revisar** (Revisor): depois do CI verde, spec de `docs/agents/specs/review.md`, somente leitura.
-6. **Corrigir** (Dev): o Coordenador repassa ao mesmo worker apenas as constatações confirmadas no código. O CI roda de novo. Máximo de 3 ciclos; depois disso, escalar ao proprietário.
+6. **Corrigir** (Dev): o Coordenador repassa ao mesmo worker apenas as constatações confirmadas no código. O CI roda de novo. Um ciclo de correção por bloco: o Coordenador confere as correções confirmadas contra o código e o CI, sem nova revisão completa. Se restar bloqueante, escalar ao proprietário.
 7. **Entregar** (Coordenador): atualizar a PR com SHA, evidências, riscos e pendências; atualizar `CURRENT_TASK.md` e `MEMORY.md` de forma resumida.
 8. **Merge**: sempre humano.
 
