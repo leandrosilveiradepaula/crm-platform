@@ -15,6 +15,8 @@
  *   asks which appointment it is.
  */
 
+import { insideNoticePeriod } from './payment';
+
 export const APPOINTMENT_CHANGE_MODES = ['off', 'approve', 'auto'] as const;
 export type AppointmentChangeMode = typeof APPOINTMENT_CHANGE_MODES[number];
 
@@ -51,10 +53,7 @@ export interface UpcomingAppointment {
 }
 
 /** The change is inside the free-cancellation period: only the team decides. */
-export function insideNoticePeriod(startsAt: string, freeHours: number, now = Date.now()): boolean {
-    const start = Date.parse(startsAt);
-    return !Number.isFinite(start) || start - now < freeHours * 3_600_000;
-}
+export { insideNoticePeriod };
 
 export function appointmentsForAgent(items: readonly UpcomingAppointment[], format: (iso: string) => string, freeHours: number, now = Date.now()): string {
     if (!items.length) return 'Nenhum agendamento futuro encontrado para este telefone.';
@@ -75,7 +74,7 @@ export function appointmentChangeAgentNote(mode: AppointmentChangeMode, canChang
     const lines = [
         `Remarcar ou cancelar uma consulta já marcada: esta regra substitui a de só coletar o pedido. Primeiro use ${T.list} para ver os agendamentos deste telefone.`,
         'Se houver mais de um paciente ou mais de um horário, pergunte qual é. Nunca escolha sozinho.',
-        `Com menos de ${freeHours} horas para a consulta, não remarque nem cancele: use ${T.request} e diga que a recepção vai responder. Nunca fale em cobrança ou isenção: quem decide é a recepção.`,
+        `Com menos de ${freeHours} horas para a consulta, não remarque nem cancele: use ${T.request} e diga que a recepção vai responder. Nunca fale em cobrança ou isenção. A regra é automática.`,
     ];
     if (mode === 'auto' && canChange) {
         lines.push(

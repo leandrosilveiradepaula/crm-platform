@@ -72,8 +72,8 @@ describe('Why appointments were cancelled', () => {
         expect(read('supabase/migrations/20261207000000_platform_appointment_cancel_reason.sql')).toContain('ADD COLUMN IF NOT EXISTS cancel_reason text');
         const actions = read('src/app/(dashboard)/atendimento/scheduling-actions.ts');
         expect(actions).toContain('const clean = cleanCancelReason(reason);');
-        expect(actions).toContain("by: { type: 'user', userId: ready.userId }, skipCharge: cancelReasonGroup(clean) === 'clinic'");
-        expect(read('src/services/SchedulingService.ts')).toContain('cancel_reason: cleanCancelReason(reason)');
+        expect(actions).toContain("by: { type: 'user', userId: ready.userId }, leadId: ready.conversation.leadId, decision");
+        expect(read('src/services/SchedulingService.ts')).toContain('cleanCancelReason(reason), options.decision');
         expect(read('src/components/inbox/SchedulingSheet.tsx')).toContain('Por que vai cancelar?');
         expect(read('src/components/leads/LeadJourneyReport.tsx')).toContain('Por que cancelaram');
     });

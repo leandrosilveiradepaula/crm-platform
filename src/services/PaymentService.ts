@@ -1,17 +1,16 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, cancellationCharged, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
+    PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, type ChangeConfirmation, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
 } from '@/config/payment';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 import { whatsappDigits } from '@/utils/whatsapp';
 
-type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null };
+type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; no_show_chargeable: boolean | null; change_kind: string | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
 
 /**
  * Payment policy and the payment fields of appointments. The admin client
- * bypasses RLS, so every statement is keyed by organization. Before the
- * payment migration the reads return nothing and the writes are skipped, so
- * the agenda keeps working.
+ * bypasses RLS, so every decision is scoped by organization. Financial
+ * reads fail closed when the policy or payment data are unavailable.
  */
 export class PaymentService {
     /** Explicit errors are essential: an unavailable record is not an unset preference. */
@@ -85,7 +84,8 @@ export class PaymentService {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('app_settings').select('value')
             .eq('key', PAYMENT_SETTINGS_KEY).eq('organization_id', organizationId).maybeSingle();
-        return sanitizePaymentSettings(error || !data ? null : (data as { value: unknown }).value);
+        if (error) throw new Error('Não foi possível carregar a regra de pagamento.');
+        return sanitizePaymentSettings(!data ? null : (data as { value: unknown }).value);
     }
 
     static async saveSettings(organizationId: string, input: unknown): Promise<{ success: true; value: PaymentSettings } | { success: false; error: string }> {
@@ -117,15 +117,17 @@ export class PaymentService {
     static async decorate<T extends AppointmentView>(organizationId: string, items: T[]): Promise<T[]> {
         if (!items.length) return items;
         const supabase = createAdminClient();
-        const { data, error } = await supabase.from('appointments').select('id,payment_status,payment_due_at,cancel_charged')
+        const { data, error } = await supabase.from('appointments').select('id,payment_status,payment_due_at,cancel_charged,no_show_chargeable,change_kind,cancel_requested_at,reschedule_requested_at')
             .eq('organization_id', organizationId).in('id', items.map((item) => item.id));
-        if (error) return items;
+        if (error) throw new Error('Não foi possível conferir os pagamentos.');
         const rows = new Map(((data || []) as PaymentRow[]).map((row) => [row.id, row]));
         return items.map((item) => {
             const row = rows.get(item.id);
             if (!row) return item;
             const payment = row.payment_status === 'pending' || row.payment_status === 'paid' ? row.payment_status : null;
-            return { ...item, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, cancelCharged: row.cancel_charged };
+            return { ...item, noShowChargeable: row.no_show_chargeable === true, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, changeKind: row.change_kind,
+                cancelCharged: row.change_kind != null && row.cancel_charged === true,
+                cancelRequestedAt: row.cancel_requested_at, rescheduleRequestedAt: row.reschedule_requested_at };
         });
     }
 
@@ -148,23 +150,41 @@ export class PaymentService {
         return `Pagamento antecipado da primeira consulta: ${settings.firstVisit.instructions} O horário fica reservado até ${formatSlotTime(due, timeZone)}; sem o pagamento, ele é liberado.`;
     }
 
-    /** The team confirms the payment of an appointment waiting for it. */
-    static async markPaid(organizationId: string, appointmentId: string, userId: string): Promise<boolean> {
-        const supabase = createAdminClient();
-        const now = new Date().toISOString();
-        const { data, error } = await supabase.from('appointments').update({ payment_status: 'paid', paid_at: now, paid_by: userId, payment_due_at: null, updated_at: now })
-            .eq('id', appointmentId).eq('organization_id', organizationId).eq('payment_status', 'pending').select('id');
-        return !error && Boolean(data?.length);
+    /**
+     * The team confirms the payment of an appointment waiting for it. The
+     * database keeps the recorded price; without one it asks for the amount.
+     */
+    static async markPaid(organizationId: string, appointmentId: string, userId: string,
+        amountCents: number | null = null): Promise<'paid' | 'amount_required' | 'unavailable'> {
+        const { data, error } = await createAdminClient().rpc('mark_appointment_paid', {
+            p_org: organizationId, p_id: appointmentId, p_user: userId, p_amount_cents: amountCents,
+        });
+        if (error?.message === 'PAID_AMOUNT_REQUIRED') return 'amount_required';
+        return !error && data === true ? 'paid' : 'unavailable';
     }
 
-    /** Records whether a cancellation made now is charged by the clinic's rule; returns it. */
-    static async recordCancellation(organizationId: string, appointmentId: string, startsAt: string, now = Date.now()): Promise<boolean> {
-        const settings = await PaymentService.settings(organizationId);
-        const charged = cancellationCharged(settings, startsAt, now);
-        const supabase = createAdminClient();
-        await supabase.from('appointments').update({ cancel_charged: charged, ...(charged ? {} : { payment_status: null, payment_due_at: null }) })
-            .eq('id', appointmentId).eq('organization_id', organizationId);
-        return charged;
+    /** One transaction owns both the old slot and the optional, server-built replacement. */
+    static async recordCancellation(organizationId: string, appointmentId: string, leadId: string | null,
+        actor: { type: 'user'; userId: string } | { type: 'agent' | 'system' }, reason: string | null,
+        confirmation?: ChangeConfirmation, note?: string | null, replacement?: Record<string, unknown>) {
+        const { data, error } = await createAdminClient().rpc('decide_appointment_change', {
+            p_org: organizationId, p_id: appointmentId, p_lead: leadId, p_actor: actor.type,
+            p_user: actor.type === 'user' ? actor.userId : null, p_reason: reason, p_note: note || null,
+            p_expected_charged: typeof confirmation?.expectedCharged === 'boolean' ? confirmation.expectedCharged : null,
+            p_resolution: confirmation?.resolution === 'credit' || confirmation?.resolution === 'refund' ? confirmation.resolution : null,
+            p_cents: Number.isSafeInteger(confirmation?.amountCents) ? confirmation?.amountCents : null,
+            p_replacement: replacement ?? null,
+        });
+        if (error || typeof data?.charged !== 'boolean' || (replacement && !data.replacement?.id)) {
+            const message = replacement && error?.code === '23505' ? 'Este horário acabou de ser ocupado. Escolha outro.'
+                : error?.message === 'CHANGE_PREVIEW_EXPIRED' ? 'A cobrança mudou. Atualize a agenda e confira a nova condição.'
+                : error?.message === 'CHANGE_PIX_OPEN' ? 'Há um Pix aberto. Procure o Financeiro antes de alterar a consulta.'
+                : error?.message === 'PAID_RESOLUTION_REQUIRED' ? 'Escolha crédito ou devolução, até o valor pago. Só o Financeiro ou um administrador registra.'
+                : error?.message === 'PAID_AMOUNT_UNKNOWN' ? 'O valor deste pagamento não foi registrado no CRM. Trate o crédito ou a devolução com o Financeiro antes de alterar a consulta.'
+                : 'Não foi possível confirmar a alteração. Atualize a agenda e confira o prazo e o pagamento.';
+            return { ok: false as const, message };
+        }
+        return { ok: true as const, charged: data.charged as boolean, replacement: data.replacement as unknown };
     }
 
     /** The patient's payment method (field on the record); null before the migration or when unset. */

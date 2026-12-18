@@ -176,18 +176,50 @@ export function isPixRecipientReady(value: PaymentSettings['monthlyBilling']['pi
     return Boolean(value.key.trim() && value.name.trim() && value.city.trim());
 }
 
+/** Typed reais ("79,90") in cents; 0 when empty, malformed or out of range. */
+export function parseAmountCents(value: string): number {
+    const cents = /^\d{1,6}([,.]\d{1,2})?$/.test(value) ? Math.round(Number(value.replace(',', '.')) * 100) : 0;
+    return cents <= 10_000_000 ? cents : 0;
+}
+
+/** Longest reason kept with a registered or withdrawn notice. */
+export const CHANGE_NOTICE_REASON_MAX = 100;
+
+export type ChangeConfirmation = {
+    /** The outcome the screen showed. The database aborts when it records another one: a guard, never a choice. */
+    expectedCharged: boolean;
+    resolution?: 'credit' | 'refund';
+    amountCents?: number;
+};
+
+/** Elapsed hours between instants, including across offset changes. Invalid dates block automation. */
+export function insideNoticePeriod(startsAt: string, freeHours: number, now = Date.now()): boolean {
+    const start = Date.parse(startsAt);
+    return !Number.isFinite(start) || !Number.isFinite(now) || start - now < freeHours * 3_600_000;
+}
+
+/** Cancellation and rescheduling have the same consequence for the original slot. */
+export function changeChargeDue(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string,
+    noticeAt: number, clinic: boolean): boolean {
+    return settings.cancellation.enabled && !clinic && insideNoticePeriod(startsAt, settings.cancellation.freeHours, noticeAt);
+}
+
+/** Only the frozen decision counts for a cancellation, whatever today's policy. */
+export function appointmentChargeable(status: string, attendance: string | null, cancelCharged?: boolean | null, changeKind?: string | null): boolean {
+    return status === 'cancelled' ? cancelCharged === true && changeKind != null
+        : status === 'confirmed' && (attendance === 'attended' || attendance === 'no_show');
+}
+
 /** A cancellation made now is charged: the rule is on and the notice is shorter than the free period. */
 export function cancellationCharged(settings: Pick<PaymentSettings, 'cancellation'>, startsAt: string, now = Date.now()): boolean {
-    if (!settings.cancellation.enabled) return false;
-    const start = Date.parse(startsAt);
-    return Number.isFinite(start) && start - now < settings.cancellation.freeHours * 3_600_000;
+    return Number.isFinite(Date.parse(startsAt)) && changeChargeDue(settings, startsAt, now, false);
 }
 
 /** The cancellation rule in the clinic's words, for the team and for the assistant. */
 export function cancellationRuleText(settings: Pick<PaymentSettings, 'cancellation'>): string | null {
     if (!settings.cancellation.enabled) return null;
     const hours = settings.cancellation.freeHours;
-    return `Cancelamentos com pelo menos ${hours} horas de antecedência não são cobrados; com menos de ${hours} horas, a consulta é cobrada.`;
+    return `Cancelamentos e remarcações do paciente com menos de ${hours} horas de antecedência geram cobrança do horário original. A nova sessão é cobrada separadamente.`;
 }
 
 /**
@@ -207,8 +239,7 @@ export function paymentAgentNote(settings: PaymentSettings): string {
     if (settings.firstVisit.mode === 'advance') lines.push('- A primeira consulta é paga antecipadamente. Quando agendar, o sistema devolve as instruções de pagamento: envie-as com o prazo.');
     if (settings.firstVisit.mode === 'on_day') lines.push('- A primeira consulta é paga no dia.');
     if (settings.firstVisit.mode === 'free') lines.push('- A primeira consulta não é cobrada.');
-    const rule = cancellationRuleText(settings);
-    if (rule) lines.push(`- Regra de cancelamento: ${rule} Informe a regra sempre que a pessoa pedir para cancelar ou remarcar.`);
+    if (settings.cancellation.enabled) lines.push('- Regra de cancelamento e remarcação: nunca fale de cobrança ou isenção. Encaminhe dúvidas à recepção.');
     return lines.join('\n');
 }
 

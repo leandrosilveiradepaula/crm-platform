@@ -14,14 +14,23 @@ import { zonedParts, type SchedulingSettings } from './scheduling';
  * The group says whose side the cancellation is on: a time the clinic or
  * the professional called off never counts against the patient.
  */
+export const CLINIC_CHANGE_REASONS = ['Profissional desmarcou', 'Clínica precisou desmarcar'] as const;
+export function isClinicChangeReason(reason: unknown): reason is typeof CLINIC_CHANGE_REASONS[number] {
+    return CLINIC_CHANGE_REASONS.some((item) => item === reason);
+}
 export const CANCEL_REASON_GROUPS = [
     { key: 'patient', label: 'Do paciente', reasons: ['Trabalho ou horário', 'Viagem', 'Saúde ou imprevisto', 'Dinheiro', 'Distância ou transporte', 'Esqueceu'] },
-    { key: 'clinic', label: 'Da clínica ou do profissional', reasons: ['Profissional desmarcou', 'Clínica precisou desmarcar', 'Pagamento não confirmado'] },
+    { key: 'clinic', label: 'Da clínica ou do profissional', reasons: CLINIC_CHANGE_REASONS },
     { key: 'dissatisfaction', label: 'Insatisfação ou desistência', reasons: ['Não se adaptou ao profissional', 'Pediu troca de profissional', 'Não viu resultado', 'Desistiu do atendimento', 'Vai procurar outro lugar'] },
     { key: 'other', label: 'Outro', reasons: ['Paciente não disse', 'Outro'] },
 ] as const;
 export type CancelReasonGroup = typeof CANCEL_REASON_GROUPS[number]['key'];
-export const CANCEL_REASONS: readonly string[] = CANCEL_REASON_GROUPS.flatMap((group) => group.reasons);
+/**
+ * Written only by the system when an advance payment lapses. It is not in the
+ * groups the team picks from, and the database accepts it for no other actor.
+ */
+export const CANCEL_REASON_UNPAID = 'Pagamento não confirmado';
+export const CANCEL_REASONS: readonly string[] = [...CANCEL_REASON_GROUPS.flatMap((group) => group.reasons), CANCEL_REASON_UNPAID];
 export const CANCEL_REASON_UNKNOWN = 'Sem motivo informado';
 /** Future dates cancelled when a fixed weekly time ends: not a cancelled session. */
 export const CANCEL_REASON_FIXED_END = 'Horário fixo encerrado';
@@ -43,6 +52,7 @@ export function cleanCancelReason(value: unknown): string | null {
 export function cancelReasonGroup(reason: string | null | undefined): CancelReasonGroup | null {
     const name = cleanCancelReason(reason);
     if (!name) return null;
+    if (name === CANCEL_REASON_UNPAID) return 'clinic';
     return CANCEL_REASON_GROUPS.find((group) => (group.reasons as readonly string[]).includes(name))?.key ?? null;
 }
 

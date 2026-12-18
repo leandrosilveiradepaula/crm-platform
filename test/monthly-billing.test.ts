@@ -41,16 +41,28 @@ describe('price of an individual consultation', () => {
 });
 
 describe('monthly balance preparation', () => {
-    it('sums unpaid consultations across months and excludes paid, absent, future and old manual consultations', () => {
+    it('sums unpaid consultations across months including absences and late cancellations, excluding paid, future and old manual consultations', () => {
         const actual = prepareMonthlyBalance({ ...input, appointments: [
             row('older', { startsAtMs: 200 }), row('newer', { startsAtMs: 400 }), row('paid', { payment: 'paid' }),
             row('absent', { attendance: 'no_show' }), row('cancelled', { status: 'cancelled' }),
+            row('late', { status: 'cancelled', attendance: null, cancelCharged: true, changeKind: 'cancel' }),
+            // Stored before the rule, with no recorded decision: never converted into a charge.
+            row('legacy', { status: 'cancelled', attendance: null, cancelCharged: true }),
             row('manual-before-activation', { startsAtMs: 99 }), row('after-cutoff', { startsAtMs: 500 }),
             row('simulated', { source: 'simulated' }),
         ] });
-        expect(actual).toEqual({ status: 'ready', totalCents: 13000, items: [
+        expect(actual).toEqual({ status: 'ready', totalCents: 26000, items: [
             { appointmentId: 'older', amountCents: 6500 }, { appointmentId: 'newer', amountCents: 6500 },
+            { appointmentId: 'absent', amountCents: 6500 }, { appointmentId: 'late', amountCents: 6500 },
         ] });
+    });
+
+    it('blocks the whole balance on missing prices for missed slots and honors zero copay', () => {
+        const late = row('late', { attendance: null, status: 'cancelled', cancelCharged: true, changeKind: 'reschedule', snapshot: null });
+        expect(prepareMonthlyBalance({ ...input, appointments: [row('good'), late, row('miss', { attendance: 'no_show', snapshot: null })] }))
+            .toEqual({ status: 'review', issues: [{ appointmentId: 'late', reason: 'missing_price' }, { appointmentId: 'miss', reason: 'missing_price' }] });
+        expect(prepareMonthlyBalance({ ...input, appointments: [{ ...late, snapshot: { ...price.snapshot, patientId: 'patient', amountCents: 0 } }] }))
+            .toEqual({ status: 'empty', items: [] });
     });
 
     it('refuses a partial total when an eligible appointment has an unresolved state', () => {
@@ -67,7 +79,8 @@ describe('monthly balance preparation', () => {
     });
 
     it('does not prepare a zero-value charge when everything is paid, excluded or free', () => {
-        expect(prepareMonthlyBalance({ ...input, appointments: [row('paid', { payment: 'paid' }), row('absent', { attendance: 'no_show' }),
+        expect(prepareMonthlyBalance({ ...input, appointments: [row('paid', { payment: 'paid' }), row('absent', { attendance: 'no_show', payment: 'paid' }),
+            row('waived', { status: 'cancelled', cancelCharged: false, changeKind: 'cancel' }),
             row('free', { snapshot: { ...price.snapshot, patientId: 'patient', amountCents: 0 } })] }))
             .toEqual({ status: 'empty', items: [] });
     });

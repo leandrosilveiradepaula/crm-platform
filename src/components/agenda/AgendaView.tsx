@@ -7,13 +7,16 @@ import Link from 'next/link';
 import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { appointmentChargeable } from '@/config/payment';
 import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 import { usePermissions } from '@/hooks/usePermissions';
+import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
+import { parseAmountCents } from '@/config/payment';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -328,6 +331,10 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
+    /** Set when the database asked how much was received. */
+    const [received, setReceived] = useState<string | null>(null);
+    // What ending the fixed time would do, read from the database; sent back unchanged so any difference aborts.
+    const [endPlan, setEndPlan] = useState<{ decisions: Record<string, boolean>; free: number; charged: number } | null>(null);
     const { can } = usePermissions();
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
@@ -379,14 +386,29 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
             toast.error('Não foi possível registrar agora.');
         } finally { setSaving(false); }
     };
-    const endSeries = async () => {
+    const planEnd = async () => {
         if (!appointment.seriesId) return;
         setSaving(true);
         try {
-            const result = await endWeeklySeries(appointment.seriesId);
+            const result = await previewEndWeeklySeries(appointment.seriesId);
             if (!result.success) { toast.error(result.error); return; }
-            toast.success(result.cancelled ? `Horário fixo encerrado. ${result.cancelled} ${result.cancelled === 1 ? 'data cancelada' : 'datas canceladas'}.` : 'Horário fixo encerrado.');
-            setConfirmEnd(false);
+            setEndPlan({ decisions: result.decisions, free: result.free, charged: result.charged });
+            setConfirmEnd(true);
+        } catch {
+            toast.error('Não foi possível conferir agora.');
+        } finally { setSaving(false); }
+    };
+    const endSeries = async () => {
+        if (!appointment.seriesId || !endPlan) return;
+        setSaving(true);
+        try {
+            const result = await endWeeklySeries(appointment.seriesId, endPlan.decisions);
+            if (!result.success) { toast.error(result.error); setConfirmEnd(false); setEndPlan(null); return; }
+            const total = result.free + result.charged;
+            toast.success(total
+                ? `Horário fixo encerrado. ${total} ${total === 1 ? 'data cancelada' : 'datas canceladas'}${result.charged ? `, ${result.charged} com cobrança` : ''}.`
+                : 'Horário fixo encerrado.');
+            setConfirmEnd(false); setEndPlan(null);
             onChanged();
         } catch {
             toast.error('Não foi possível encerrar agora.');
@@ -395,8 +417,12 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
     const confirmPayment = async () => {
         setSaving(true);
         try {
-            const result = await markAppointmentPaid(appointment.id);
-            if (!result.success) { toast.error(result.error); return; }
+            const result = await markAppointmentPaid(appointment.id, received === null ? undefined : parseAmountCents(received));
+            if (!result.success) {
+                if (result.amountRequired) setReceived((current) => current ?? '');
+                toast.error(result.error);
+                return;
+            }
             toast.success('Pagamento confirmado.');
             onChanged();
         } catch {
@@ -443,6 +469,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     <span className="font-medium text-warning-readable">
                         {`Aguardando pagamento${appointment.paymentDueAt ? ` até ${formatSlotTime(appointment.paymentDueAt, timeZone)}` : ''}`}
                     </span>
+                    {can('billing:confirm') && received !== null && <ReceivedAmountField id={appointment.id} value={received} onChange={setReceived} />}
                     {can('billing:confirm') && <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
                         <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
                     </Button>}
@@ -452,7 +479,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 <p className="mt-1 ds-type-label font-medium text-success-readable">Pago</p>
             )}
             {appointment.status === 'cancelled' && appointment.cancelCharged && (
-                <p className="mt-1 ds-type-label font-medium text-destructive">Cancelado em cima da hora: cobrado</p>
+                <p className="mt-1 ds-type-label font-medium text-destructive">Horário cancelado com cobrança</p>
             )}
             {markable && !appointment.attendance && (
                 <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Presença de ${person}`}>
@@ -460,7 +487,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         <Check className="h-3.5 w-3.5" /> Veio
                     </Button>
                     <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('no_show')}>
-                        <UserX className="h-3.5 w-3.5" /> Faltou
+                        <UserX className="h-3.5 w-3.5" /> Faltou{appointment.noShowChargeable && !appointment.isSimulated && ' (cobrável)'}
                     </Button>
                 </div>
             )}
@@ -469,7 +496,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     Desfazer marcação
                 </button>
             )}
-            {appointment.attendance === 'attended' && appointment.status === 'confirmed' && !external && !appointment.isSimulated && appointment.leadId && (
+            {appointmentChargeable(appointment.status, appointment.attendance === 'no_show' && !appointment.noShowChargeable ? null : appointment.attendance, appointment.cancelCharged, appointment.changeKind) && !external && !appointment.isSimulated && appointment.leadId && (
                 <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
@@ -478,16 +505,26 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 </Button>
             )}
             {appointment.seriesId && !external && appointment.status === 'confirmed' && !past && (
-                confirmEnd ? (
+                confirmEnd && endPlan ? (
                     <div className="mt-1 space-y-1 rounded-[var(--radius-control)] bg-muted/60 p-2 ds-type-label">
-                        <p className="text-foreground">Encerrar o horário fixo? As próximas datas serão canceladas e o horário fica livre toda semana.</p>
+                        <p className="text-foreground">
+                            Encerrar o horário fixo? {endPlan.free + endPlan.charged
+                                ? `${endPlan.free} ${endPlan.free === 1 ? 'data sai' : 'datas saem'} sem cobrança.`
+                                : 'Nenhuma data futura sem pagamento.'}
+                        </p>
+                        {endPlan.charged > 0 && (
+                            <p role="status" className="font-medium text-warning-readable">
+                                {`${endPlan.charged} ${endPlan.charged === 1 ? 'data está' : 'datas estão'} dentro do prazo e ${endPlan.charged === 1 ? 'será cobrada' : 'serão cobradas'} conforme a regra da clínica.`}
+                            </p>
+                        )}
+                        <p className="text-muted-foreground">As datas já pagas não são canceladas aqui: cancele cada uma para registrar crédito ou devolução.</p>
                         <div className="flex gap-1">
                             <Button type="button" size="sm" variant="destructive" className="h-7 px-2" disabled={saving} onClick={() => void endSeries()}>Encerrar</Button>
-                            <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => setConfirmEnd(false)}>Voltar</Button>
+                            <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={() => { setConfirmEnd(false); setEndPlan(null); }}>Voltar</Button>
                         </div>
                     </div>
                 ) : (
-                    <button type="button" className="focus-ring mt-1 block rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" onClick={() => setConfirmEnd(true)}>
+                    <button type="button" className="focus-ring mt-1 block rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline disabled:opacity-60" disabled={saving} onClick={() => void planEnd()}>
                         Encerrar horário fixo
                     </button>
                 )

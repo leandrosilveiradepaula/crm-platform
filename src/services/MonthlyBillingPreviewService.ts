@@ -14,7 +14,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type RawRow = {
     appointment_id: unknown; starts_at: unknown; lead_id: unknown; patient_name: unknown;
     service_id: unknown; service_name: unknown; professional_name: unknown; provider: unknown;
-    appointment_status: unknown; attendance: unknown; payment_status: unknown; payment_method: unknown;
+    appointment_status: unknown; cancel_charged: unknown; change_kind: unknown; attendance: unknown; payment_status: unknown; payment_method: unknown;
     monthly_due_day: unknown; price_revision: unknown; price_lead_id: unknown; price_service_id: unknown;
     amount_cents: unknown; coverage_kind: unknown; plan_id: unknown; plan_name: unknown;
 };
@@ -24,6 +24,7 @@ type RawCharge = {
     whatsapp_notification_status: unknown; whatsapp_notification_detail: unknown; whatsapp_notification_sent_at: unknown;
 };
 type RawChargeItem = {
+    outcome: unknown;
     charge_id: unknown; appointment_id: unknown; starts_at: unknown; service_name: unknown;
     professional_name: unknown; amount_cents: unknown; coverage_kind: unknown; plan_name: unknown;
 };
@@ -34,6 +35,7 @@ type RawPixRequest = {
 };
 
 export type MonthlyBillingPreviewItem = {
+    outcome?: string;
     appointmentId: string;
     startsAt: string;
     serviceName: string;
@@ -43,6 +45,7 @@ export type MonthlyBillingPreviewItem = {
 };
 export type MonthlyBillingPreviewIssue = { reason: BillingIssue['reason']; appointment: string };
 export type MonthlyBillingPixChargeItem = {
+    outcome?: string;
     appointmentId: string; startsAt: string; serviceName: string; professionalName: string;
     amountCents: number; coverageLabel: string;
 };
@@ -97,6 +100,7 @@ function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingIte
         || typeof row.starts_at !== 'string' || !Number.isFinite(Date.parse(row.starts_at))
         || typeof row.service_name !== 'string' || typeof row.professional_name !== 'string'
         || !['confirmed', 'cancelled'].includes(row.appointment_status as string)
+        || (row.appointment_status === 'cancelled' && (typeof row.cancel_charged !== 'boolean' || !['cancel', 'reschedule'].includes(row.change_kind as string)))
         || !['attended', 'no_show', null].includes(row.attendance as string | null)
         || row.provider !== 'crm') return null;
 
@@ -117,7 +121,8 @@ function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingIte
         appointmentId: row.appointment_id, organizationId, patientId: row.lead_id,
         serviceId: typeof row.service_id === 'string' ? row.service_id : null,
         source: 'crm', startsAtMs: Date.parse(row.starts_at),
-        status: row.appointment_status as MonthlyBillingItem['status'],
+        status: row.appointment_status as MonthlyBillingItem['status'], cancelCharged: row.cancel_charged === true,
+        changeKind: typeof row.change_kind === 'string' ? row.change_kind : null,
         attendance: row.attendance as MonthlyBillingItem['attendance'], payment,
         paidCents: payment === 'open' ? 0 : null,
         snapshot: snapshot as MonthlyBillingItem['snapshot'],
@@ -193,7 +198,7 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
     }
 
     const [itemsResult, patientsResult] = await Promise.all([
-        db.from('monthly_billing_charge_items').select('charge_id,appointment_id,starts_at,service_name,professional_name,amount_cents,coverage_kind,plan_name')
+        db.from('monthly_billing_charge_items').select('charge_id,appointment_id,starts_at,service_name,professional_name,amount_cents,coverage_kind,plan_name,outcome')
             .eq('organization_id', organizationId).in('charge_id', chargeIds),
         db.from('leads').select('id,contact_name,company').eq('organization_id', organizationId).in('id', [...patientIds]),
     ]);
@@ -212,6 +217,8 @@ async function loadOpenPixCharges(organizationId: string): Promise<Map<string, {
         if (!amountCents) throw new Error('MONTHLY_BILLING_CHARGE_INVALID');
         const item: MonthlyBillingPixChargeItem = {
             appointmentId: value.appointment_id, startsAt: value.starts_at,
+            outcome: value.outcome === 'cancel' ? 'Cancelamento' : value.outcome === 'reschedule' ? 'Remarcação'
+                : value.outcome === 'no_show' ? 'Falta sem aviso' : value.outcome === 'attended' ? 'Presença' : undefined,
             serviceName: value.service_name, professionalName: value.professional_name,
             amountCents,
             coverageLabel: value.coverage_kind === 'particular'
@@ -448,6 +455,7 @@ export class MonthlyBillingPreviewService {
                         const row = rowById.get(item.appointmentId)!;
                         return {
                             appointmentId: item.appointmentId, startsAt: row.starts_at as string,
+                            outcome: row.appointment_status === 'cancelled' ? (row.change_kind === 'reschedule' ? 'Remarcação' : 'Cancelamento') : row.attendance === 'no_show' ? 'Falta sem aviso' : 'Presença',
                             serviceName: row.service_name as string, professionalName: row.professional_name as string,
                             amountCents: item.amountCents,
                             coverageLabel: row.coverage_kind === 'particular' ? 'Particular' : typeof row.plan_name === 'string' ? row.plan_name : 'Plano não identificado',
@@ -659,7 +667,7 @@ export class MonthlyBillingPreviewService {
             return { chargesCreated: 0, skipped: 1, failed: 0 };
         }
         const duePatients = preview.patients.flatMap((patient) => {
-            if (patient.status !== 'ready' || patient.charge || patient.totalCents === null || !patient.items.length) return [];
+            if (patient.status !== 'ready' || patient.charge || patient.pixRequest || patient.totalCents === null || !patient.items.length) return [];
             const dueOn = currentDueDate(patient.dueDay, preview.timeZone, now);
             return dueOn ? [{ patient, dueOn }] : [];
         });

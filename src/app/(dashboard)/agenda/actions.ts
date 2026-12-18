@@ -107,18 +107,42 @@ export async function getAgendaMonth(requested?: string | null): Promise<AgendaM
     };
 }
 
+export type SeriesEndDecisions = { success: true; decisions: Record<string, boolean>; free: number; charged: number } | { success: false; error: string };
+
+const isUuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const countDecisions = (decisions: Record<string, boolean>) => {
+    const charged = Object.values(decisions).filter(Boolean).length;
+    return { decisions, charged, free: Object.keys(decisions).length - charged };
+};
+
 /**
- * Ends a fixed weekly time from today on: the next dates are cancelled
- * (no charge) and the time is free every week again. Needs `leads:edit`.
+ * What ending a fixed weekly time would do today, without changing anything:
+ * the future dates inside the free period are charged, the others leave free.
+ * Needs `leads:edit`.
  */
-export async function endWeeklySeries(seriesId: string): Promise<{ success: true; cancelled: number } | { success: false; error: string }> {
-    const { organizationId } = await requirePermission('leads:edit');
-    if (typeof seriesId !== 'string' || !/^[0-9a-f-]{36}$/i.test(seriesId)) return { success: false, error: 'Horário fixo não encontrado.' };
-    const result = await SchedulingService.endSeries(organizationId, seriesId);
+export async function previewEndWeeklySeries(seriesId: string): Promise<SeriesEndDecisions> {
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    if (!isUuid(seriesId)) return { success: false, error: 'Horário fixo não encontrado.' };
+    const result = await SchedulingService.endSeries(organizationId, seriesId, userId);
+    return result.ok ? { success: true, ...countDecisions(result.decisions) } : { success: false, error: result.message };
+}
+
+/**
+ * Ends a fixed weekly time from today on, with exactly the decisions that
+ * were previewed (any difference cancels the whole operation). The time is
+ * free every week again. Needs `leads:edit`.
+ */
+export async function endWeeklySeries(seriesId: string, expected: Record<string, boolean>): Promise<SeriesEndDecisions> {
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    const entries = expected && typeof expected === 'object' && !Array.isArray(expected) ? Object.entries(expected) : null;
+    if (!isUuid(seriesId) || !entries || entries.length > 400 || entries.some(([id, due]) => !isUuid(id) || typeof due !== 'boolean')) {
+        return { success: false, error: 'Horário fixo não encontrado.' };
+    }
+    const result = await SchedulingService.endSeries(organizationId, seriesId, userId, Object.fromEntries(entries));
     if (!result.ok) return { success: false, error: result.message };
     revalidatePath('/agenda');
     revalidatePath('/minha-agenda');
-    return { success: true, cancelled: result.cancelled };
+    return { success: true, ...countDecisions(result.decisions) };
 }
 
 /** Takes someone off the waiting list from the Agenda. */
@@ -149,10 +173,16 @@ export async function markAppointmentAttendance(appointmentId: string, attendanc
 }
 
 /** Finance or an administrator confirms a payment already checked against the bank. */
-export async function markAppointmentPaid(appointmentId: string): Promise<{ success: true } | { success: false; error: string }> {
+export async function markAppointmentPaid(appointmentId: string, amountCents?: number):
+    Promise<{ success: true } | { success: false; error: string; amountRequired?: true }> {
     const { organizationId, userId } = await requirePermission('billing:confirm');
     if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
-    if (!(await PaymentService.markPaid(organizationId, appointmentId, userId))) return { success: false, error: 'Este agendamento não está aguardando pagamento.' };
+    if (amountCents !== undefined && (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 10_000_000)) {
+        return { success: false, error: 'Informe um valor recebido válido.', amountRequired: true };
+    }
+    const result = await PaymentService.markPaid(organizationId, appointmentId, userId, amountCents ?? null);
+    if (result === 'amount_required') return { success: false, error: 'Informe o valor recebido, conferido no extrato.', amountRequired: true };
+    if (result !== 'paid') return { success: false, error: 'Este agendamento não está aguardando pagamento.' };
     revalidatePath('/agenda');
     revalidatePath('/atendimento');
     revalidatePath('/financeiro/revisao');

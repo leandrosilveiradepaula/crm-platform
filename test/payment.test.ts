@@ -74,6 +74,8 @@ describe('Pagamento', () => {
         expect(note).toContain('Mensal');
         expect(note).toContain('antecipadamente');
         expect(note).toContain('Regra de cancelamento');
+        expect(note).toContain('nunca fale de cobrança ou isenção');
+        expect(note).not.toContain('Informe a regra');
         expect(paymentAgentNote(sanitizePaymentSettings({ firstVisit: { mode: 'free' }, cancellation: { enabled: false } }))).not.toContain('cancelamento');
     });
 
@@ -89,13 +91,16 @@ describe('Pagamento', () => {
         const agenda = readFileSync('src/app/(dashboard)/agenda/actions.ts', 'utf8');
         const paid = agenda.slice(agenda.indexOf('export async function markAppointmentPaid'));
         expect(paid).toContain("requirePermission('billing:confirm')");
-        expect(paid).toContain('PaymentService.markPaid(organizationId, appointmentId, userId)');
+        expect(paid).toContain('PaymentService.markPaid(organizationId, appointmentId, userId, amountCents ?? null)');
         expect(readFileSync('src/components/agenda/AgendaView.tsx', 'utf8')).toContain("can('billing:confirm') && <Button");
         expect(readFileSync('src/components/inbox/SchedulingSheet.tsx', 'utf8')).toContain("item.payment === 'pending' && can('billing:confirm')");
-        // A reschedule and a release for missing payment are never charged.
+        // Reschedules require a server decision. The system can only release overdue pending payments.
         const scheduling = readFileSync('src/services/SchedulingService.ts', 'utf8');
-        expect(scheduling).toContain("SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true })");
-        expect(scheduling).toContain("'Pagamento não confirmado', { skipCharge: true, by: { type: 'system' } }");
+        expect(scheduling).not.toContain('skipCharge');
+        expect(scheduling).toContain('originalId: old.id, reason: input.reason ?? null, confirmation: input.confirmation');
+        expect(service).toContain("rpc('decide_appointment_change'");
+        expect(readFileSync('supabase/migrations/20270108000000_platform_charge_rule.sql', 'utf8')).toContain("a.payment_status IS DISTINCT FROM 'pending'");
+        expect(scheduling).toContain("'Pagamento não confirmado', { by: { type: 'system' }, leadId: row.lead_id }");
     });
 
     it('adds the payment columns in a migration', () => {

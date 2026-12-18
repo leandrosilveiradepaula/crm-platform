@@ -66,12 +66,13 @@ describe('Rescheduling', () => {
         const move = service.slice(service.indexOf('static async reschedule'), service.indexOf('static agentTools'));
         expect(move).toContain("old.status !== 'confirmed'");
         const book = move.indexOf('SchedulingService.book(');
-        const link = move.indexOf('rescheduled_from: old.id');
-        // The old time is cancelled without the late-cancellation charge: a reschedule is not a cancellation.
-        const cancel = move.indexOf('SchedulingService.cancel(organizationId, old.id, null, { skipCharge: true })');
         expect(book).toBeGreaterThan(-1);
-        expect(link).toBeGreaterThan(book);
-        expect(cancel).toBeGreaterThan(link);
+        expect(move).toContain('originalId: old.id, reason: input.reason ?? null, confirmation: input.confirmation');
+        const sql = read('supabase/migrations/20270108000000_platform_charge_rule.sql');
+        const link = sql.indexOf('INSERT INTO public.appointments');
+        expect(link).toBeGreaterThan(sql.indexOf('CREATE FUNCTION public.decide_appointment_change'));
+        expect(sql.slice(link)).toContain('rescheduled_from');
+        expect(sql.indexOf("UPDATE public.appointments SET status = 'cancelled'")).toBeGreaterThan(link);
         expect(move).toContain('leadId: old.lead_id, conversationId: old.conversation_id');
     });
 

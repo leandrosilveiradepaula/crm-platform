@@ -147,7 +147,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone, request = 
         </p>}
         <ul aria-label="Consultas incluídas no Pix" className="mt-2 divide-y divide-border rounded-[var(--radius-control)] border border-border bg-background/70 px-3">
             {charge.items.map((item) => <li key={item.appointmentId} className="flex flex-wrap justify-between gap-2 py-2 ds-type-label">
-                <span>{item.serviceName} · {item.coverageLabel} · {itemDate.format(new Date(item.startsAt))}</span>
+                <span>{item.serviceName} · {item.outcome && `${item.outcome} · `}{item.coverageLabel} · {itemDate.format(new Date(item.startsAt))}</span>
                 <span className="font-medium text-foreground">{formatPrice(item.amountCents / 100)}</span>
             </li>)}
         </ul>

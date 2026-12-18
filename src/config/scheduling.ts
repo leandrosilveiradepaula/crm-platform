@@ -903,8 +903,13 @@ export interface AppointmentView {
     /** First appointment paid in advance: waiting or paid (Configurações → Pagamento). */
     payment?: 'pending' | 'paid' | null;
     paymentDueAt?: string | null;
+    /** What decided a cancelled slot: only a recorded decision (cancel or reschedule) can be charged. */
+    changeKind?: string | null;
     /** A cancellation made with less notice than the free period. */
     cancelCharged?: boolean | null;
+    noShowChargeable?: boolean;
+    cancelRequestedAt?: string | null;
+    rescheduleRequestedAt?: string | null;
     /** Why it was cancelled (one of the known reasons), when cancelled. */
     cancelReason?: string | null;
     /** Why the person missed, registered by the team. */
