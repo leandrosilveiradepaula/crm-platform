@@ -1,5 +1,5 @@
 {
-  "$comment": "Model and reasoning effort per role and agent. The coordinator passes these as --model/--effort to `orca orchestration worker-start`. effort requires model; null means the agent's own default. See docs/agents/TEAM.md. `fallback` lists, per role, the agent that takes over when the primary agent stops on a usage limit. Default developer is codex; qa runs only when the block adds a migration. See docs/agents/TEAM.md.",
+  "$comment": "Model and reasoning effort per role and agent. The coordinator passes these as --model/--effort to `orca orchestration worker-start`. effort requires model; null means the agent's own default. See docs/agents/TEAM.md. `fallback` lists, per role, the agent that takes over when the primary agent stops on a usage limit. Default developer is codex; qa runs only when the block adds a migration. See docs/agents/TEAM.md. effortCritical is the developer effort for critical blocks (migrations, RLS/RBAC/RPC, financial calculations).",
   "roles": {
     "developer": {
       "claude": {
@@ -7,8 +7,9 @@
         "effort": "medium"
       },
       "codex": {
-        "model": "gpt-6.3-astra",
-        "effort": "high"
+        "model": "gpt-6.1-terra",
+        "effort": "medium",
+        "effortCritical": "high"
       }
     },
     "reviewer": {
@@ -17,7 +18,7 @@
         "effort": "high"
       },
       "codex": {
-        "model": "gpt-6.3-astra",
+        "model": "gpt-6.1-terra",
         "effort": "high"
       }
     },
@@ -27,7 +28,7 @@
         "effort": "low"
       },
       "codex": {
-        "model": "gpt-6.3-astra",
+        "model": "gpt-6.1-terra",
         "effort": "medium"
       }
     }
