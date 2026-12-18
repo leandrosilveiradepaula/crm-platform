@@ -60,6 +60,7 @@ const platformProduct = [
     '20270102000000_platform_pix_ofx_reconciliation.sql',
     '20270105000000_platform_agenda_blocks.sql',
     '20270106000000_platform_online_switch_reason.sql',
+    '20270107000000_platform_agenda_alerts.sql',
 ];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',

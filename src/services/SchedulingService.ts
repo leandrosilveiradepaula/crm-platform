@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -237,6 +238,8 @@ export class SchedulingService {
                     + (paymentNote ? ' Aguardando pagamento antecipado.' : ''),
             }]);
         }
+        // The professional's phone hears about it now, not on the next scheduled check.
+        queueAgendaAlertCheck(organizationId, { soon: true });
         return { ok: true, appointment, slot, timeZone: found.settings.timeZone, leadMoved, paymentNote };
     }
 
@@ -366,6 +369,8 @@ export class SchedulingService {
                 content: appointmentLine('cancelled', view(row), settings.timeZone, row.provider === 'simulated') + (charged ? ' Cancelado com pouca antecedência: a consulta é cobrada pela regra da clínica.' : ''),
             }]);
         }
+        // The professional's phone hears about it now, not on the next scheduled check.
+        queueAgendaAlertCheck(organizationId, { soon: true });
         return { ok: true, charged };
     }
 
@@ -808,6 +813,8 @@ export class SchedulingService {
         const { data: cancelled } = await supabase.from('appointments')
             .update({ status: 'cancelled', cancelled_at: at, updated_at: at, cancel_reason: CANCEL_REASON_FIXED_END, cancelled_by_type: 'system' })
             .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', at).select('id');
+        // The professional's phone hears about it now, not on the next scheduled check.
+        queueAgendaAlertCheck(organizationId, { soon: true });
         return { ok: true, cancelled: cancelled?.length ?? 0 };
     }
 

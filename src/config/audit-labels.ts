@@ -32,6 +32,8 @@ const ADMIN_EVENT_LABELS: Record<string, string> = {
     'owner_dashboard.tv_link.remove': 'Apagou o link do Painel da TV',
     'session_notes.save': 'Salvou as regras das anotações por áudio',
     'patient_survey.save': 'Salvou a pesquisa de satisfação',
+    'agenda_alerts.save': 'Salvou os alertas da agenda no celular',
+    'agenda_alerts.trigger': 'Criou o código do disparo frequente dos alertas',
     'patient_survey.summary': 'Pediu o resumo da pesquisa de satisfação',
     'service_inbox.save': 'Salvou o prazo de resposta das conversas',
     'scheduling.reminders.run': 'Enviou os lembretes de amanhã',

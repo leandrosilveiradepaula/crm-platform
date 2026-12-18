@@ -4,6 +4,7 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { ProfessionalProfileService } from '@/services/ProfessionalProfileService';
+import { AgendaAlertService } from '@/services/AgendaAlertService';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,9 @@ export async function GET(request: Request) {
         const surveys = await PatientSurveyService.runAll().catch(() => null);
         // The professionals' records follow the Clínica Total while it is the official agenda (read-only there).
         const professionals = await ProfessionalProfileService.syncAll().catch(() => 0);
-        return NextResponse.json({ ...reminders, released, staleNotes, weekly, professionals, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
+        // Phone alerts of the professionals: changes in the agenda and the summary of the day (at the latest on this run).
+        const agendaAlerts = await AgendaAlertService.runAll({ force: true }).catch(() => null);
+        return NextResponse.json({ ...reminders, released, staleNotes, weekly, professionals, agendaAlerts: agendaAlerts?.sent ?? null, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }
