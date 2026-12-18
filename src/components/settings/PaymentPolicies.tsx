@@ -41,7 +41,7 @@ export function PaymentPolicies({ onActivationChange }: { onActivationChange: (a
                     <h6 className="font-semibold">Conferir conversão</h6>
                     <ul>{['after_session', 'monthly', 'booking', 'unmatched'].map((key) => <li key={key}>{names[key]}: {preview.find((row) => row.policy_key === key)?.patient_count ?? 0}</li>)}</ul>
                     <p className="ds-type-label text-muted-foreground">Pacientes sem correspondência ficarão sem política e não receberão cobrança.</p>
-                    <Button type="button" disabled={busy} onClick={() => void run(async () => { await activatePaymentPolicies(); await reload(); setPreview(null); })}>Ativar políticas</Button>
+                    <Button type="button" disabled={busy} onClick={() => void run(async () => { await activatePaymentPolicies(Object.fromEntries(['after_session', 'monthly', 'booking', 'unmatched'].map((key) => [key, preview.find((row) => row.policy_key === key)?.patient_count ?? 0]))); await reload(); setPreview(null); })}>Ativar políticas</Button>
                 </div>}
         </>}
         {state?.active && <>

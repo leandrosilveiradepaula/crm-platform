@@ -51,9 +51,9 @@ export class PaymentPolicyService {
         return (data ?? []) as { policy_key: string; patient_count: number }[];
     }
 
-    static async activate(organizationId: string, userId: string) {
-        const { error } = await createAdminClient().rpc('activate_payment_policies', { p_org: organizationId, p_user: userId });
-        if (error) throw new Error('Não foi possível ativar as políticas.');
+    static async activate(organizationId: string, userId: string, expected: Record<string, number>) {
+        const { error } = await createAdminClient().rpc('activate_payment_policies', { p_org: organizationId, p_user: userId, p_expected: expected });
+        if (error) throw new Error(error.message.includes('PAYMENT_POLICY_PREVIEW_CHANGED') ? 'Os pacientes mudaram. Confira a conversão novamente.' : 'Não foi possível ativar as políticas.');
     }
 
     static async save(organizationId: string, userId: string, value: PaymentPolicyInput) {

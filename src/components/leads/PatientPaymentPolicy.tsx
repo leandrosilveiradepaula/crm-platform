@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { assignPaymentPolicy, getPatientPaymentPolicy } from '@/app/(dashboard)/settings/payment-policy-actions';
 
-export function PatientPaymentPolicy({ leadId }: { leadId: string }) {
+export function PatientPaymentPolicy({ leadId, legacy }: { leadId: string; legacy?: string | null }) {
     const router = useRouter();
     const [state, setState] = useState<Awaited<ReturnType<typeof getPatientPaymentPolicy>> | null>(null);
     const [failed, setFailed] = useState(false);
@@ -13,7 +13,7 @@ export function PatientPaymentPolicy({ leadId }: { leadId: string }) {
     useEffect(() => { let alive = true; getPatientPaymentPolicy(leadId).then((value) => { if (alive) setState(value); }).catch(() => { if (alive) setFailed(true); }); return () => { alive = false; }; }, [leadId]);
     if (failed) return <p role="alert">Não foi possível carregar a política de pagamento.</p>;
     if (!state) return <p role="status">Carregando política…</p>;
-    if (!state.active) return null;
+    if (!state.active) return legacy ? <p className="border-b border-border py-2.5 ds-type-body text-muted-foreground">Forma de pagamento: {legacy}</p> : null;
     return <div className="flex flex-wrap items-center gap-2 border-b border-border py-2.5">
         <label htmlFor={`patient-policy-${leadId}`} className="w-32 shrink-0 ds-type-body text-muted-foreground">Política de pagamento</label>
         <select id={`patient-policy-${leadId}`} disabled={busy} value={state.policyId ?? ''} className="focus-ring min-w-0 flex-1 rounded-[var(--radius-control)] border border-border bg-background p-2 ds-type-body"

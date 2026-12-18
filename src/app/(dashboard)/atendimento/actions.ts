@@ -159,6 +159,7 @@ export interface InboxLeadProfile {
     /** Forma de pagamento of the patient and the clinic's options (Configurações → Agenda → Pagamento). */
     paymentMethod: string | null;
     paymentOptions: string[];
+    paymentPoliciesActive: boolean;
 }
 
 /** The side panel of a conversation: where the person came from, who owns them and what is booked. */
@@ -166,13 +167,14 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
     const { organizationId } = await requirePermission('leads:edit');
     if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
     try {
-        const [lead, members, scheduling, agent, payment, paymentMethod] = await Promise.all([
+        const [lead, members, scheduling, agent, payment, paymentMethod, policyNames] = await Promise.all([
             LeadService.getLeadProfile(organizationId, leadId),
             LeadService.getMembers(organizationId).catch(() => []),
             SchedulingService.settings(organizationId).catch(() => null),
             SettingsService.getServiceAgentSettings(organizationId).catch(() => null),
             PaymentService.settings(organizationId).catch(() => null),
             PaymentService.leadMethod(organizationId, leadId).catch(() => null),
+            PaymentService.policyNames(organizationId),
         ]);
         if (!lead) return { success: false, error: 'Ficha não encontrada.' };
         const appointments = scheduling && scheduling.provider !== 'none'
@@ -191,7 +193,8 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
                 interestOptions: leadInterestOptions(scheduling?.services ?? [], agent?.services ?? []),
                 unitOptions: leadInterestOptions(agent?.units ?? []),
                 paymentMethod,
-                paymentOptions: payment?.methods ?? [],
+                paymentOptions: policyNames ?? payment?.methods ?? [],
+                paymentPoliciesActive: policyNames !== null,
             },
         };
     } catch {
@@ -223,7 +226,7 @@ export async function updateInboxLeadDetails(leadId: string, details: { interest
         const lead = await LeadService.getLeadProfile(organizationId, leadId);
         if (!lead) return { success: false, error: 'Ficha não encontrada.' };
         if (Object.keys(updates).length) await LeadService.updateLead(userId, leadId, organizationId, updates as Partial<Lead>);
-        if (has('payment_method') && !(await PaymentService.setLeadMethod(organizationId, leadId, details.payment_method))) {
+        if (has('payment_method') && !(await PaymentService.setLeadMethod(organizationId, leadId, details.payment_method, userId))) {
             return { success: false, error: 'Não foi possível salvar a forma de pagamento.' };
         }
         return { success: true };

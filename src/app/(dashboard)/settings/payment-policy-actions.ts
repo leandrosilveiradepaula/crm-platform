@@ -16,9 +16,9 @@ export async function previewPaymentPolicyConversion() {
     return PaymentPolicyService.preview(organizationId, userId);
 }
 
-export async function activatePaymentPolicies() {
+export async function activatePaymentPolicies(expected: Record<string, number>) {
     const { organizationId, userId } = await requireAuditedAdminAction('payment.save');
-    await PaymentPolicyService.activate(organizationId, userId);
+    await PaymentPolicyService.activate(organizationId, userId, expected);
     revalidatePath('/settings'); revalidatePath('/financeiro/saldos');
 }
 

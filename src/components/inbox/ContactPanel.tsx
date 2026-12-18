@@ -143,7 +143,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                         {(['unit', 'interest', 'paymentMethod'] as const).map((field) => (
                             <EditableFact
                                 key={`${leadId}-${field}-${data?.[field] ?? ''}`}
-                                label={FACT_LABELS[field]}
+                                label={field === 'paymentMethod' && data?.paymentPoliciesActive ? 'Política de pagamento' : FACT_LABELS[field]}
                                 value={data?.[field] ?? null}
                                 options={(field === 'unit' ? data?.unitOptions : field === 'interest' ? data?.interestOptions : data?.paymentOptions) ?? []}
                                 disabled={loading || !data}

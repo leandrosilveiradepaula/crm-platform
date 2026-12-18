@@ -980,12 +980,13 @@ export class WhatsAppService {
         if (!history) return 'skipped';
 
         const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
-        const [settings, org, documents, scheduling, payment] = await Promise.all([
+        const [settings, org, documents, scheduling, payment, policyNames] = await Promise.all([
             SettingsService.getServiceAgentSettings(organizationId, funnel.preset === 'psychology_clinic'),
             SettingsService.getOrgSettings(organizationId).catch(() => null),
             ServiceAgentDocumentService.enabledContents(organizationId),
             SchedulingService.settings(organizationId),
             PaymentService.settings(organizationId).catch(() => null),
+            PaymentService.policyNames(organizationId).catch(() => []),
         ]);
         const schedulingTools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
         // The organization's Fluxo de atendimento, when one is on for this person: it adds the current step and its recording tool.
@@ -998,7 +999,7 @@ export class WhatsAppService {
         const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
             + '\n\n' + whatsappAgentNote(schedulingTools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) })
             + (flow ? `\n${flow.note}` : '')
-            + (payment ? `\n${paymentAgentNote(payment)}` : '')
+            + (payment ? `\n${paymentAgentNote(payment, policyNames)}` : '')
             + (changes?.note ? `\n${changes.note}` : '');
         const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {

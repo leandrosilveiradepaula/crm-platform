@@ -52,12 +52,20 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.payment_policy_authorize(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE FUNCTION public.activate_payment_policies(p_org uuid, p_user uuid)
+CREATE FUNCTION public.activate_payment_policies(p_org uuid, p_user uuid, p_expected jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE actual jsonb;
 BEGIN
     PERFORM public.payment_policy_authorize(p_org, p_user, true);
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_org::text, 98123));
     IF EXISTS (SELECT 1 FROM public.payment_policy_activation WHERE organization_id = p_org) THEN RETURN; END IF;
+    LOCK TABLE public.leads IN SHARE ROW EXCLUSIVE MODE;
+    SELECT jsonb_build_object('monthly', count(*) FILTER (WHERE lower(btrim(payment_method)) = 'mensal'),
+        'after_session', count(*) FILTER (WHERE lower(btrim(payment_method)) = 'ao final de cada consulta'),
+        'booking', count(*) FILTER (WHERE lower(btrim(payment_method)) = 'no agendamento'),
+        'unmatched', count(*) FILTER (WHERE lower(btrim(COALESCE(payment_method, ''))) NOT IN ('mensal', 'ao final de cada consulta', 'no agendamento')))
+    INTO actual FROM public.leads WHERE organization_id = p_org;
+    IF actual IS DISTINCT FROM p_expected THEN RAISE EXCEPTION 'PAYMENT_POLICY_PREVIEW_CHANGED'; END IF;
     INSERT INTO public.payment_policies (organization_id, name, trigger_kind, scope, monthly_day, initial_key)
     VALUES (p_org, 'Após a sessão', 'after_session', 'all_open', NULL, 'after_session'),
            (p_org, 'Mensal', 'monthly', 'all_open', 5, 'monthly'),
@@ -70,8 +78,8 @@ BEGIN
     INSERT INTO public.payment_policy_activation (organization_id, activated_by) VALUES (p_org, p_user);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.activate_payment_policies(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.activate_payment_policies(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.activate_payment_policies(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.activate_payment_policies(uuid, uuid, jsonb) TO service_role;
 
 CREATE FUNCTION public.save_payment_policy(p_org uuid, p_user uuid, p_id uuid, p_name text, p_trigger text,
     p_scope text, p_weekday integer, p_monthly_day integer, p_active boolean)
@@ -80,6 +88,7 @@ DECLARE result uuid;
 BEGIN
     PERFORM public.payment_policy_authorize(p_org, p_user, true);
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_org::text, 98123));
+    IF NOT EXISTS (SELECT 1 FROM public.payment_policy_activation WHERE organization_id = p_org) THEN RAISE EXCEPTION 'PAYMENT_POLICIES_NOT_ACTIVE'; END IF;
     IF p_active IS NULL THEN RAISE EXCEPTION 'PAYMENT_POLICY_INVALID'; END IF;
     IF p_id IS NULL THEN
         INSERT INTO public.payment_policies (organization_id, name, trigger_kind, scope, weekday, monthly_day, active)

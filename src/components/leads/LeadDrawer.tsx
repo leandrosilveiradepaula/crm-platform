@@ -305,8 +305,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         )}
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
-                        <DetailRow icon={Wallet} label="Forma de pagamento" value={lead.payment_method} />
-                        {can('leads:edit') && <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} />}
+                        {can('leads:edit') ? <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} legacy={lead.payment_method} /> : <DetailRow icon={Wallet} label="Forma de pagamento" value={lead.payment_method} />}
                         {can('leads:edit') && <MonthlyDueDay key={lead.id} leadId={lead.id} />}
                         {can('leads:edit') && can('billing:confirm') && <MonthlyWhatsAppConsent key={`whatsapp-${lead.id}`} leadId={lead.id} />}
                     </DetailSection>
