@@ -102,7 +102,7 @@ export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { 
                         </section>}
                     </>}
                 {preview.patients.length > 0
-                    ? <ul aria-label="Saldos mensais por paciente" className="space-y-3">
+                    ? <ul aria-label="Cobranças por paciente" className="space-y-3">
                         {preview.patients.map((patient) => <PatientBalanceCard key={patient.patientId} patient={patient} preview={preview} canManageWhatsApp={canManageWhatsApp} />)}
                     </ul>
                     : preview.startsOn && preview.complete

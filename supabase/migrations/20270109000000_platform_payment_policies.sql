@@ -135,7 +135,7 @@ BEGIN
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.organization_id::text, 98123));
     IF EXISTS (SELECT 1 FROM public.payment_policy_activation WHERE organization_id = NEW.organization_id)
        AND NOT EXISTS (SELECT 1 FROM public.patient_payment_policies a JOIN public.payment_policies p
-           ON p.id = a.policy_id AND p.organization_id = a.organization_id AND p.active
+           ON p.id = a.policy_id AND p.organization_id = a.organization_id AND p.active AND p.trigger_kind = 'monthly'
            WHERE a.organization_id = NEW.organization_id AND a.lead_id = NEW.patient_id) THEN
         RAISE EXCEPTION 'PAYMENT_POLICY_REQUIRED';
     END IF;

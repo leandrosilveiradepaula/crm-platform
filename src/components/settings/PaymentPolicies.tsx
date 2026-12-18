@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { activatePaymentPolicies, getPaymentPolicies, previewPaymentPolicyConversion, savePaymentPolicy } from '@/app/(dashboard)/settings/payment-policy-actions';
 import type { PaymentPolicy, PaymentPolicyInput } from '@/services/PaymentPolicyService';
 
@@ -42,6 +43,7 @@ export function PaymentPolicies({ onActivationChange }: { onActivationChange: (a
                     <ul>{['after_session', 'monthly', 'booking', 'unmatched'].map((key) => <li key={key}>{names[key]}: {preview.find((row) => row.policy_key === key)?.patient_count ?? 0}</li>)}</ul>
                     <p className="ds-type-label text-muted-foreground">Pacientes sem correspondência ficarão sem política e não receberão cobrança.</p>
                     <Button type="button" disabled={busy} onClick={() => void run(async () => { await activatePaymentPolicies(Object.fromEntries(['after_session', 'monthly', 'booking', 'unmatched'].map((key) => [key, preview.find((row) => row.policy_key === key)?.patient_count ?? 0]))); await reload(); setPreview(null); })}>Ativar políticas</Button>
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => void run(async () => setPreview(await previewPaymentPolicyConversion()))}>Atualizar conferência</Button>
                 </div>}
         </>}
         {state?.active && <>
@@ -55,8 +57,11 @@ export function PaymentPolicies({ onActivationChange }: { onActivationChange: (a
             })}</ul>
             <Button type="button" variant="outline" onClick={() => setEditing(blank())}>Nova política</Button>
         </>}
-        {editing && <div role="dialog" aria-modal="true" aria-labelledby="edit-policy-title" className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-surface-raised p-4">
-            <h6 id="edit-policy-title" className="font-semibold">{editing.id ? 'Editar política' : 'Nova política'}</h6>
+        <Dialog open={Boolean(editing)} onOpenChange={(open) => { if (!open) setEditing(null); }}>
+        {editing && <DialogContent className="max-h-[90vh] overflow-y-auto">
+            <DialogTitle>{editing.id ? 'Editar política' : 'Nova política'}</DialogTitle>
+            <DialogDescription>Defina quando e quais consultas serão cobradas.</DialogDescription>
+            {error && <p role="alert" className="text-warning-readable">{error}</p>}
             <Label htmlFor="policy-name">Nome</Label><Input id="policy-name" maxLength={60} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
             <Label htmlFor="policy-trigger">Quando cobrar</Label><select id="policy-trigger" className={selectClass} value={editing.trigger_kind} onChange={(e) => {
                 const trigger = e.target.value as PaymentPolicy['trigger_kind'];
@@ -66,6 +71,7 @@ export function PaymentPolicies({ onActivationChange }: { onActivationChange: (a
             {editing.trigger_kind === 'monthly' && <><Label htmlFor="policy-day">Dia do mês</Label><Input id="policy-day" type="number" min={1} max={31} value={editing.monthly_day ?? ''} onChange={(e) => setEditing({ ...editing, monthly_day: Number(e.target.value) })} /><p className="ds-type-label text-muted-foreground">Em mês mais curto, vence no último dia.</p></>}
             <Label htmlFor="policy-scope">O que cobrar</Label><select id="policy-scope" className={selectClass} value={editing.scope} onChange={(e) => setEditing({ ...editing, scope: e.target.value as PaymentPolicy['scope'] })}><option value="all_open">Todas as consultas em aberto</option><option value="triggering_appointment" disabled={editing.trigger_kind === 'weekly' || editing.trigger_kind === 'monthly'}>Só a consulta que disparou</option></select>
             <div className="flex flex-wrap gap-2"><Button type="button" disabled={busy || !editing.name.trim()} onClick={() => void save(editing)}>Salvar</Button><Button type="button" variant="outline" onClick={() => setEditing(null)}>Cancelar</Button></div>
-        </div>}
+        </DialogContent>}
+        </Dialog>
     </section>;
 }

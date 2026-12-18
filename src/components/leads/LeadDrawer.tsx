@@ -13,7 +13,6 @@ import { SessionNotes } from './SessionNotes';
 import { PatientSurveys } from './PatientSurveys';
 import { LeadNextStep } from './LeadNextStep';
 import { LeadFrequency } from './LeadFrequency';
-import { MonthlyDueDay } from './MonthlyDueDay';
 import { MonthlyWhatsAppConsent } from './MonthlyWhatsAppConsent';
 import { PatientPaymentPolicy } from './PatientPaymentPolicy';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
@@ -305,8 +304,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         )}
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
-                        {can('leads:edit') ? <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} legacy={lead.payment_method} /> : <DetailRow icon={Wallet} label="Forma de pagamento" value={lead.payment_method} />}
-                        {can('leads:edit') && <MonthlyDueDay key={lead.id} leadId={lead.id} />}
+                        {can('leads:edit') ? <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} legacy={lead.payment_method} showDueDay /> : <DetailRow icon={Wallet} label="Forma de pagamento" value={lead.payment_method} />}
                         {can('leads:edit') && can('billing:confirm') && <MonthlyWhatsAppConsent key={`whatsapp-${lead.id}`} leadId={lead.id} />}
                     </DetailSection>
 

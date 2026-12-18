@@ -173,7 +173,7 @@ export async function getInboxLeadProfile(leadId: string): Promise<Result<InboxL
             SchedulingService.settings(organizationId).catch(() => null),
             SettingsService.getServiceAgentSettings(organizationId).catch(() => null),
             PaymentService.settings(organizationId).catch(() => null),
-            PaymentService.leadMethod(organizationId, leadId).catch(() => null),
+            PaymentService.leadMethod(organizationId, leadId),
             PaymentService.policyNames(organizationId),
         ]);
         if (!lead) return { success: false, error: 'Ficha não encontrada.' };
