@@ -2,7 +2,7 @@ import { MonthlyBalanceContent } from '@/components/financeiro/MonthlyBalanceCon
 import { requirePermission } from '@/lib/server-authorization';
 import { getMonthlyBillingPreview } from './actions';
 
-export const metadata = { title: 'Saldos mensais' };
+export const metadata = { title: 'Cobranças' };
 
 export default async function MonthlyBalancesPage() {
     const [preview, canManageWhatsApp] = await Promise.all([
