@@ -487,7 +487,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     Desfazer marcação
                 </button>
             )}
-            {appointmentChargeable(appointment.status, appointment.attendance, appointment.cancelCharged, appointment.changeKind) && !external && !appointment.isSimulated && appointment.leadId && (
+            {appointmentChargeable(appointment.status, appointment.attendance === 'no_show' && !appointment.noShowChargeable ? null : appointment.attendance, appointment.cancelCharged, appointment.changeKind) && !external && !appointment.isSimulated && appointment.leadId && (
                 <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (

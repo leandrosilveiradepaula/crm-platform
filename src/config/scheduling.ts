@@ -907,6 +907,7 @@ export interface AppointmentView {
     changeKind?: string | null;
     /** A cancellation made with less notice than the free period. */
     cancelCharged?: boolean | null;
+    noShowChargeable?: boolean;
     cancelRequestedAt?: string | null;
     rescheduleRequestedAt?: string | null;
     /** Why it was cancelled (one of the known reasons), when cancelled. */

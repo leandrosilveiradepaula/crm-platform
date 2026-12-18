@@ -193,6 +193,8 @@ try:
                 series,
             ),
         )
+        if attendance is not None:
+            c.execute("update appointments set attendance_at=clock_timestamp() where id=%s", (key,))
         return key
 
     def elapse(*keys):
@@ -293,6 +295,10 @@ try:
     fails(lambda: notice(kept(hours=-1)), "INVALID_CHANGE_REQUEST")
     fails(lambda: notice(kept(attendance="no_show", hours=2)), "INVALID_CHANGE_REQUEST")
     c.execute("delete from appointments where id = any(%s)", (scratch,))
+    old_miss = appointment("no_show", hours=-2)
+    c.execute("update appointments set attendance_at=charge_rule_activated_at-interval '1 second' where id=%s", (old_miss,))
+    fails(lambda: price(old_miss), "APPOINTMENT_NOT_ELIGIBLE")
+    assert old_miss not in {r[0] for r in c.execute("select appointment_id from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (org,))}
     price(miss)
     cutoff = "date '2020-01-01',timestamptz '2020-01-01 03:00Z',clock_timestamp()"
 
@@ -366,6 +372,14 @@ try:
         (paid,),
     )
     fails(lambda: decide(paid, expect=False), "PAID_RESOLUTION_REQUIRED")
+    c.execute("""insert into appointment_price_snapshots(organization_id,appointment_id,lead_id,service_id,service_name,coverage_kind,amount_cents,recorded_by)
+        values (%s,%s,%s,'s','Test','particular',8000,%s)""", (org, paid, lead, user))
+    fails(lambda: decide(paid, resolution="credit", cents=8001, expect=False), "PAID_RESOLUTION_REQUIRED")
+    c.execute("update profiles set role='manager' where id=%s", (user,))
+    fails(lambda: decide(paid, resolution="credit", cents=8000, expect=False), "PAID_RESOLUTION_REQUIRED")
+    c.execute("update profiles set role='vendedor' where id=%s", (user,))
+    fails(lambda: decide(paid, resolution="credit", cents=8000, expect=False), "PAID_RESOLUTION_REQUIRED")
+    c.execute("update profiles set role='admin' where id=%s", (user,))
     assert not decide(paid, resolution="credit", cents=8000, expect=False)["charged"]
     assert value(
         """select payment_status='paid' and paid_by=%s and paid_at is not null and change_free_hours=24
@@ -448,6 +462,13 @@ try:
         "select change_notice_at=reschedule_requested_at and cancel_charged is false from appointments where id=%s",
         (early,),
     )
+
+    # A timely cancellation notice also protects a later reschedule.
+    early_cancel = appointment(hours=2)
+    notice(early_cancel, "cancel")
+    c.execute("update appointments set cancel_requested_at=now()-interval '26 hours' where id=%s", (early_cancel,))
+    assert not decide(early_cancel, None, move={**move, "external_id": "early-cancel", "professional_id": "early-cancel-prof"}, expect=False)["charged"]
+    assert value("select change_notice_at=cancel_requested_at and cancel_charged is false from appointments where id=%s", (early_cancel,))
 
     prepaid = appointment(hours=2, paid=True)
     result = decide(prepaid, None, move={**move, "external_id": "prepaid", "professional_id": "t"}, expect=True)

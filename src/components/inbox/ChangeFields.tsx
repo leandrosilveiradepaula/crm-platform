@@ -14,7 +14,7 @@ export const emptyChange: ChangeForm = { moveReason: '', resolution: '', amount:
 type ChangeItem = Pick<AppointmentView, 'start' | 'payment' | 'cancelRequestedAt' | 'rescheduleRequestedAt'>;
 
 export function changePreview(data: Context, item: ChangeItem, form: ChangeForm, moving: boolean, reason = '') {
-    const requested = moving ? item.rescheduleRequestedAt : item.cancelRequestedAt;
+    const requested = moving ? [item.rescheduleRequestedAt, item.cancelRequestedAt].filter((at): at is string => Boolean(at)).sort()[0] : item.cancelRequestedAt;
     const noticeAt = Date.parse(requested || data.loadedAt);
     const showMoveReason = moving && changeChargeDue(data, item.start, noticeAt, false);
     const moveReason = showMoveReason && form.moveReason ? form.moveReason : null;

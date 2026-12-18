@@ -1,6 +1,8 @@
 -- Decisions are frozen on the original, server-only appointment. A request is
 -- timestamped by Postgres, once per kind, never by the browser or the model.
 ALTER TABLE public.appointments
+    ADD COLUMN charge_rule_activated_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    ADD COLUMN no_show_chargeable boolean GENERATED ALWAYS AS (attendance_at >= charge_rule_activated_at) STORED,
     ADD COLUMN change_notice_history jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN cancel_requested_at timestamptz,
     ADD COLUMN reschedule_requested_at timestamptz,
@@ -90,6 +92,7 @@ DECLARE
     notice_at timestamptz;
     charged boolean;
     paid_amount numeric;
+    snapshot_amount numeric;
 BEGIN
     IF p_actor IS NULL OR p_actor NOT IN ('user','agent','system')
         OR (p_actor = 'user') <> (p_user IS NOT NULL)
@@ -127,7 +130,7 @@ BEGIN
         THEN RAISE EXCEPTION 'CHANGE_PIX_OPEN'; END IF;
     IF p_actor IN ('agent','user') AND (a.attendance IS NOT NULL OR a.starts_at <= clock_timestamp())
         THEN RAISE EXCEPTION 'CHANGE_UNAVAILABLE'; END IF;
-    notice_at := COALESCE(CASE WHEN moving THEN a.reschedule_requested_at ELSE a.cancel_requested_at END, action_at);
+    notice_at := COALESCE(CASE WHEN moving THEN LEAST(a.reschedule_requested_at, a.cancel_requested_at) ELSE a.cancel_requested_at END, action_at);
     -- A move only changes which request timestamp applies. No caller can
     -- override the charge. A stale preview can only abort the transaction.
     charged := public.change_charge_due(a.starts_at, notice_at, hours, enabled, clinic);
@@ -139,8 +142,13 @@ BEGIN
         SELECT i.amount_cents INTO paid_amount FROM public.monthly_billing_charge_items i
             JOIN public.monthly_billing_charges c ON c.id = i.charge_id AND c.organization_id = i.organization_id
             WHERE i.organization_id = p_org AND i.appointment_id = a.id AND c.status = 'paid';
-        IF p_actor <> 'user' OR p_resolution IS NULL OR p_cents IS NULL
-            OR (paid_amount IS NOT NULL AND p_cents <> paid_amount)
+        SELECT snap.amount_cents INTO snapshot_amount FROM public.appointment_price_snapshots snap
+            WHERE snap.organization_id = p_org AND snap.appointment_id = a.id
+            ORDER BY snap.revision DESC LIMIT 1;
+        IF p_actor <> 'user' OR NOT EXISTS (SELECT 1 FROM public.profiles
+                WHERE id = p_user AND organization_id = p_org AND status = 'active' AND role IN ('admin','finance'))
+            OR p_resolution IS NULL OR p_cents IS NULL
+            OR (COALESCE(paid_amount, snapshot_amount) IS NOT NULL AND p_cents > COALESCE(paid_amount, snapshot_amount))
             THEN RAISE EXCEPTION 'PAID_RESOLUTION_REQUIRED'; END IF;
     ELSIF p_resolution IS NOT NULL OR p_cents IS NOT NULL THEN RAISE EXCEPTION 'INVALID_PAID_RESOLUTION';
     END IF;
@@ -263,7 +271,7 @@ BEGIN
             ORDER BY snap.revision DESC LIMIT 1
         ) price ON true
         WHERE a.organization_id = p_organization_id AND a.lead_id = p_patient_id
-            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
+            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END, a.cancel_charged, a.change_kind)
             AND a.payment_status IS DISTINCT FROM 'paid'
             AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
             AND (price.revision IS NULL OR price.lead_id IS DISTINCT FROM p_patient_id
@@ -282,7 +290,7 @@ BEGIN
             ORDER BY snap.revision DESC LIMIT 1
         ) price ON true
         WHERE a.organization_id = p_organization_id AND a.lead_id = p_patient_id
-            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
+            AND a.provider = 'crm' AND public.appointment_chargeable(a.status, CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END, a.cancel_charged, a.change_kind)
             AND a.payment_status IS DISTINCT FROM 'paid'
             AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
             AND price.amount_cents > 0
@@ -346,7 +354,7 @@ BEGIN
     END IF;
     SELECT * INTO a FROM public.appointments
         WHERE id = p_appointment_id AND organization_id = p_organization_id FOR UPDATE;
-    IF NOT FOUND OR a.provider <> 'crm' OR NOT public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
+    IF NOT FOUND OR a.provider <> 'crm' OR NOT public.appointment_chargeable(a.status, CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END, a.cancel_charged, a.change_kind)
         OR a.lead_id IS NULL OR a.lead_id IS DISTINCT FROM p_lead_id OR a.service_id <> p_service_id THEN
         RAISE EXCEPTION 'APPOINTMENT_NOT_ELIGIBLE';
     END IF;
@@ -405,7 +413,7 @@ BEGIN
         ORDER BY snap.revision DESC LIMIT 1
     ) s ON true
     WHERE a.organization_id = p_organization_id AND a.provider = 'crm'
-        AND CASE WHEN p_resolutions THEN a.paid_resolution IS NOT NULL ELSE public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind) END
+        AND CASE WHEN p_resolutions THEN a.paid_resolution IS NOT NULL ELSE public.appointment_chargeable(a.status, CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END, a.cancel_charged, a.change_kind) END
         AND (p_before_at IS NULL OR (a.starts_at, a.id) < (p_before_at, p_before_id))
     ORDER BY a.starts_at DESC, a.id DESC LIMIT p_limit;
 END;
@@ -449,7 +457,7 @@ BEGIN
     ) price ON true
     WHERE a.organization_id = p_organization_id AND a.provider = 'crm'
         AND a.starts_at >= p_from_at AND a.starts_at < p_before_at
-        AND (public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind) OR (a.status = 'confirmed' AND a.attendance IS NULL))
+        AND (public.appointment_chargeable(a.status, CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END, a.cancel_charged, a.change_kind) OR (a.status = 'confirmed' AND a.attendance IS NULL))
         AND (
             a.lead_id IS NULL OR l.id IS NULL
             OR lower(btrim(COALESCE(l.payment_method, ''))) = 'mensal'
@@ -658,7 +666,7 @@ BEGIN
         LEFT JOIN public.appointments a ON a.id = i.appointment_id AND a.organization_id = i.organization_id
         WHERE i.charge_id = charge.id AND i.organization_id = p_organization_id
             AND (a.id IS NULL OR a.lead_id IS DISTINCT FROM charge.patient_id OR a.provider <> 'crm'
-                OR NOT public.appointment_chargeable(a.status, a.attendance, a.cancel_charged, a.change_kind)
+                OR NOT public.appointment_chargeable(a.status, CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END, a.cancel_charged, a.change_kind)
                 OR a.starts_at IS DISTINCT FROM i.starts_at OR a.payment_status = 'paid')
     ) THEN RAISE EXCEPTION 'MONTHLY_BILLING_PIX_APPOINTMENT_CHANGED'; END IF;
     UPDATE public.appointments a

@@ -29,10 +29,10 @@ describe('charge decisions', () => {
         }
     });
 
-    it('uses the recorded request for the matching operation and requires a paid disposition', () => {
+    it('uses a timely cancellation request for rescheduling and requires a paid disposition', () => {
         const requested = { ...item, cancelRequestedAt: '2026-12-17T11:00Z' };
         expect(changePreview(settings, requested, emptyChange, false, 'Viagem')).toMatchObject({ charge: false, valid: false });
-        expect(changePreview(settings, requested, emptyChange, true)).toMatchObject({ charge: true, valid: true, resolvePaid: false });
+        expect(changePreview(settings, requested, emptyChange, true)).toMatchObject({ charge: false, valid: false, resolvePaid: true });
         expect(changePreview(settings, { ...item, payment: undefined, rescheduleRequestedAt: requested.cancelRequestedAt }, { ...emptyChange, moveReason: 'Profissional desmarcou' }, true))
             .toMatchObject({ showMoveReason: false, moveReason: null, charge: false, valid: true, confirmation: { expectedCharged: false } });
         // The reason for a lapsed advance payment belongs to the system: it is not offered to the team.
