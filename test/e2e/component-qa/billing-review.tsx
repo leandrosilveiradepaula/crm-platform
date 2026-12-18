@@ -27,7 +27,7 @@ function App() {
         <div data-qa-controls><button onClick={() => setMode('items')}>Itens</button><button onClick={() => setMode('empty')}>Vazio</button><button onClick={() => setMode('error')}>Erro</button>
             <button onClick={() => setMode('move')}>Remarcar</button><button onClick={() => setMode('credits')}>Pendências</button></div>
         {mode === 'move' ? <section className="mx-auto max-w-md rounded-[var(--radius-panel)] border border-border bg-card p-4">
-            <ChangeFields data={context} preview={preview} form={form} update={setForm} />
+            <ChangeFields data={context} preview={preview} form={form} update={setForm} canResolve />
             <button disabled={!preview.valid}>Confirmar remarcação</button>
         </section> : mode === 'credits' ? <BillingReviewContent page={credits} resolutions /> :
         <BillingReviewContent page={mode === 'error' ? null : mode === 'empty' ? { ...data, items: [], next: null } : data} />}

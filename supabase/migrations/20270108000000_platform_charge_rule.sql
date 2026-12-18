@@ -1,8 +1,12 @@
 -- Decisions are frozen on the original, server-only appointment. A request is
 -- timestamped by Postgres, once per kind, never by the browser or the model.
 ALTER TABLE public.appointments
+    -- Existing rows keep the instant this migration ran; see the default below.
     ADD COLUMN charge_rule_activated_at timestamptz NOT NULL DEFAULT statement_timestamp(),
-    ADD COLUMN no_show_chargeable boolean GENERATED ALWAYS AS (attendance_at >= charge_rule_activated_at) STORED,
+    -- Decided by when the appointment was, never by when someone marked it.
+    ADD COLUMN no_show_chargeable boolean GENERATED ALWAYS AS (starts_at >= charge_rule_activated_at) STORED,
+    -- What was received when the team confirmed the payment; NULL when unknown.
+    ADD COLUMN paid_amount_cents integer CHECK (paid_amount_cents BETWEEN 1 AND 10000000),
     ADD COLUMN change_notice_history jsonb NOT NULL DEFAULT '[]'::jsonb,
     ADD COLUMN cancel_requested_at timestamptz,
     ADD COLUMN reschedule_requested_at timestamptz,
@@ -20,6 +24,39 @@ ALTER TABLE public.appointments
          AND status = 'cancelled' AND payment_status IS NOT DISTINCT FROM 'paid'
          AND cancel_charged IS FALSE AND cancelled_by_type = 'user' AND cancelled_at IS NOT NULL)
     );
+-- Rows created from now on are entirely under the rule, whatever their date.
+ALTER TABLE public.appointments ALTER COLUMN charge_rule_activated_at SET DEFAULT '-infinity';
+
+-- The team confirms a pending payment. The recorded price wins; without one the
+-- amount checked in the bank statement must be informed.
+CREATE FUNCTION public.mark_appointment_paid(p_org uuid, p_id uuid, p_user uuid, p_amount_cents numeric)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+    a public.appointments%ROWTYPE;
+    amount numeric;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user AND organization_id = p_org
+        AND status = 'active' AND role IN ('admin','finance'))
+        THEN RAISE EXCEPTION 'INVALID_PAYMENT_ACTOR'; END IF;
+    SELECT * INTO a FROM public.appointments
+        WHERE organization_id = p_org AND id = p_id AND payment_status = 'pending' FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+    -- Only the latest revision counts, and only while it matches patient and service.
+    SELECT CASE WHEN snap.lead_id = a.lead_id AND snap.service_id = a.service_id THEN NULLIF(snap.amount_cents, 0) END
+        INTO amount FROM public.appointment_price_snapshots snap
+        WHERE snap.organization_id = p_org AND snap.appointment_id = a.id
+        ORDER BY snap.revision DESC LIMIT 1;
+    amount := COALESCE(amount, p_amount_cents);
+    IF amount IS NULL OR amount NOT BETWEEN 1 AND 10000000 OR amount <> trunc(amount)
+        THEN RAISE EXCEPTION 'PAID_AMOUNT_REQUIRED'; END IF;
+    UPDATE public.appointments SET payment_status = 'paid', paid_amount_cents = amount,
+        paid_at = statement_timestamp(), paid_by = p_user, payment_due_at = NULL, updated_at = statement_timestamp()
+    WHERE organization_id = p_org AND id = a.id;
+    RETURN true;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.mark_appointment_paid(uuid,uuid,uuid,numeric) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_appointment_paid(uuid,uuid,uuid,numeric) TO service_role;
 
 -- Historical items predate the charge rule and have no inferred label.
 ALTER TABLE public.monthly_billing_charge_items ADD COLUMN outcome text
@@ -91,14 +128,14 @@ DECLARE
     action_at timestamptz := statement_timestamp();
     notice_at timestamptz;
     charged boolean;
-    paid_amount numeric;
-    snapshot_amount numeric;
 BEGIN
     IF p_actor IS NULL OR p_actor NOT IN ('user','agent','system')
         OR (p_actor = 'user') <> (p_user IS NOT NULL)
         OR (p_actor = 'user' AND NOT EXISTS (
             SELECT 1 FROM public.profiles WHERE id = p_user AND organization_id = p_org
-                AND status = 'active' AND role IN ('admin','manager','vendedor')
+                -- Finance only takes part to record a credit or refund.
+                AND status = 'active' AND (role IN ('admin','manager','vendedor')
+                    OR (role = 'finance' AND p_resolution IS NOT NULL))
         )) OR (moving AND p_reason IS NOT NULL AND (p_actor <> 'user'
             OR p_reason NOT IN ('Profissional desmarcou','Clínica precisou desmarcar')))
         OR (NOT moving AND p_reason IS NULL)
@@ -139,16 +176,13 @@ BEGIN
         THEN RAISE EXCEPTION 'CHANGE_PREVIEW_EXPIRED'; END IF;
 
     IF NOT charged AND a.payment_status = 'paid' THEN
-        SELECT i.amount_cents INTO paid_amount FROM public.monthly_billing_charge_items i
-            JOIN public.monthly_billing_charges c ON c.id = i.charge_id AND c.organization_id = i.organization_id
-            WHERE i.organization_id = p_org AND i.appointment_id = a.id AND c.status = 'paid';
-        SELECT snap.amount_cents INTO snapshot_amount FROM public.appointment_price_snapshots snap
-            WHERE snap.organization_id = p_org AND snap.appointment_id = a.id
-            ORDER BY snap.revision DESC LIMIT 1;
+        -- Same roles as the billing:confirm permission.
         IF p_actor <> 'user' OR NOT EXISTS (SELECT 1 FROM public.profiles
                 WHERE id = p_user AND organization_id = p_org AND status = 'active' AND role IN ('admin','finance'))
-            OR p_resolution IS NULL OR p_cents IS NULL
-            OR (COALESCE(paid_amount, snapshot_amount) IS NOT NULL AND p_cents > COALESCE(paid_amount, snapshot_amount))
+            THEN RAISE EXCEPTION 'PAID_RESOLUTION_REQUIRED'; END IF;
+        -- Fail closed: never credit or refund against an unknown payment.
+        IF a.paid_amount_cents IS NULL THEN RAISE EXCEPTION 'PAID_AMOUNT_UNKNOWN'; END IF;
+        IF p_resolution IS NULL OR p_cents IS NULL OR p_cents > a.paid_amount_cents
             THEN RAISE EXCEPTION 'PAID_RESOLUTION_REQUIRED'; END IF;
     ELSIF p_resolution IS NOT NULL OR p_cents IS NOT NULL THEN RAISE EXCEPTION 'INVALID_PAID_RESOLUTION';
     END IF;

@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
+import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
 import { Button } from '@/components/ui/button';
+import { parseAmountCents } from '@/config/payment';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -16,6 +18,8 @@ export function ConfirmAppointmentPaymentButton({ appointmentId, appointment, am
     const [open, setOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    /** Set when the database asked how much was received. */
+    const [received, setReceived] = useState<string | null>(null);
 
     if (!can('billing:confirm')) return null;
 
@@ -23,8 +27,9 @@ export function ConfirmAppointmentPaymentButton({ appointmentId, appointment, am
         setSaving(true);
         setError(null);
         try {
-            const result = await markAppointmentPaid(appointmentId);
+            const result = await markAppointmentPaid(appointmentId, received === null ? undefined : parseAmountCents(received));
             if (!result.success) {
+                if (result.amountRequired) setReceived((current) => current ?? '');
                 setError(result.error);
                 return;
             }
@@ -53,6 +58,7 @@ export function ConfirmAppointmentPaymentButton({ appointmentId, appointment, am
                     <div><dt className="text-muted-foreground">Consulta</dt><dd className="font-medium text-foreground">{appointment}</dd></div>
                     <div><dt className="text-muted-foreground">Valor de referência</dt><dd className="font-medium text-foreground">{amount}</dd></div>
                 </dl>
+                {received !== null && <ReceivedAmountField id={appointmentId} value={received} onChange={setReceived} />}
                 {error && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{error}</p>}
                 <DialogFooter>
                     <Button type="button" variant="outline" disabled={saving} onClick={() => setOpen(false)}>Voltar</Button>

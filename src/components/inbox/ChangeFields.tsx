@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { cancelReasonGroup, CLINIC_CHANGE_REASONS } from '@/config/agenda-insights';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
-import { CHANGE_NOTICE_REASON_MAX, changeChargeDue, type ChangeConfirmation } from '@/config/payment';
+import { CHANGE_NOTICE_REASON_MAX, changeChargeDue, parseAmountCents, type ChangeConfirmation } from '@/config/payment';
 import type { ConversationScheduling } from '@/app/(dashboard)/atendimento/scheduling-actions';
 
 type Context = Pick<ConversationScheduling, 'cancellation' | 'timeZone' | 'loadedAt'>;
@@ -21,12 +21,12 @@ export function changePreview(data: Context, item: ChangeItem, form: ChangeForm,
     const clinic = cancelReasonGroup(moving ? moveReason : reason) === 'clinic';
     const charge = changeChargeDue(data, item.start, noticeAt, clinic);
     const resolvePaid = charge === false && item.payment === 'paid';
-    const amountCents = /^\d{1,6}([,.]\d{1,2})?$/.test(form.amount) ? Math.round(Number(form.amount.replace(',', '.')) * 100) : 0;
+    const amountCents = parseAmountCents(form.amount);
     const resolution = form.resolution === 'credit' || form.resolution === 'refund' ? form.resolution : undefined;
     const confirmation: ChangeConfirmation = { expectedCharged: charge,
         ...(resolvePaid ? { amountCents, resolution } : {}) };
     return { requested, moving, showMoveReason, moveReason, charge, resolvePaid, confirmation,
-        valid: !resolvePaid || Boolean(resolution && amountCents > 0 && amountCents <= 10000000) };
+        valid: !resolvePaid || Boolean(resolution && amountCents > 0) };
 }
 
 /** The reason kept with a registered or withdrawn notice, next to the person who did it. */
@@ -36,8 +36,10 @@ export function NoticeReasonField({ id, label, value, onChange }: { id: string; 
     </label>;
 }
 
-export function ChangeFields({ preview, data, form, update }: {
+export function ChangeFields({ preview, data, form, update, canResolve }: {
     preview: ReturnType<typeof changePreview>; data: Context; form: ChangeForm; update: (value: ChangeForm) => void;
+    /** billing:confirm: only they record a credit or refund. */
+    canResolve: boolean;
 }) {
     return <div className="grid w-full min-w-0 gap-2 ds-type-label text-foreground">
         {preview.requested && <p>Aviso registrado em {formatSlotTime(preview.requested, data.timeZone)}.</p>}
@@ -54,7 +56,10 @@ export function ChangeFields({ preview, data, form, update }: {
                     : 'O horário original será cobrado conforme o valor registrado e a cobertura.'
                 : preview.moving ? 'Sem cobrança pelo horário original. A nova sessão segue a cobrança normal.' : 'Sem cobrança pelo horário original.'}
         </p>
-        {preview.resolvePaid && <>
+        {preview.resolvePaid && !canResolve && <p role="alert" className="font-medium text-warning-readable">
+            Esta consulta já foi paga. Só o Financeiro ou um administrador registra crédito ou devolução: peça a um administrador para fazer a alteração.
+        </p>}
+        {preview.resolvePaid && canResolve && <>
             <label>Esta consulta já foi paga. O pagamento será mantido.
                 <ThemeSelect className="mt-1 h-10 w-full min-w-0" value={form.resolution} onChange={(e) => update({ ...form, resolution: e.target.value })}>
                     <option value="">Escolha a pendência do Financeiro</option>

@@ -52,16 +52,17 @@ run(
 run("pg_ctl", "-D", d / "db", "-o", f"-h 127.0.0.1 -p {port} -F", "-l", d / "pg.log", "-w", "start")
 
 
-def connect():
+def connect(dbname="postgres"):
     return psycopg.connect(
-        host="127.0.0.1", port=port, user="postgres", dbname="postgres", password=pw, autocommit=True
+        host="127.0.0.1", port=port, user="postgres", dbname=dbname, password=pw, autocommit=True
     )
 
 
 try:
-    c = connect()
-    c.execute("""create role anon;create role authenticated;create role service_role bypassrls;
- create publication supabase_realtime;set search_path=public,extensions; create schema auth;create schema storage;create schema extensions;create extension pgcrypto with schema extensions;
+    admin = connect()
+    admin.execute("create role anon;create role authenticated;create role service_role bypassrls")
+    admin.execute("create database bootstrap")
+    stubs = """create publication supabase_realtime;set search_path=public,extensions; create schema auth;create schema storage;create schema extensions;create extension pgcrypto with schema extensions;
  create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,raw_app_meta_data jsonb,created_at timestamptz,updated_at timestamptz);
  create function auth.uid() returns uuid language sql as 'select null::uuid';
  create function auth.role() returns text language sql as 'select current_user::text';
@@ -70,20 +71,62 @@ try:
  create table storage.objects(id uuid primary key,bucket_id text,name text,owner uuid,metadata jsonb);
  create function storage.foldername(text) returns text[] language sql as 'select string_to_array($1,chr(47))';
  alter default privileges in schema public grant all on tables to service_role;
- alter default privileges in schema public grant all on sequences to service_role;""")
-    for i, p in enumerate(sorted(P("supabase/migrations").glob("*.sql")), 1):
-        try:
-            c.execute(p.read_text(encoding="utf-8-sig"))
-        except Exception as e:
-            print(i, p, e)
-            sys.exit(1)
-    c.add_notice_handler(lambda x: print(x.message_primary))
-    c.execute(P("scripts/verify_platform_bootstrap.sql").read_text())
-    print(i, "migrations")
+ alter default privileges in schema public grant all on sequences to service_role;"""
+
+    def replay(conn, before_charge_rule=None):
+        conn.execute(stubs)
+        for i, p in enumerate(sorted(P("supabase/migrations").glob("*.sql")), 1):
+            if before_charge_rule and p.name == "20270108000000_platform_charge_rule.sql":
+                before_charge_rule()
+            try:
+                conn.execute(p.read_text(encoding="utf-8-sig"))
+            except Exception as e:
+                print(i, p, e)
+                sys.exit(1)
+        return i
+
+    # An empty database first: the bootstrap check refuses any data.
+    with connect("bootstrap") as empty:
+        empty.add_notice_handler(lambda x: print(x.message_primary))
+        replay(empty)
+        empty.execute(P("scripts/verify_platform_bootstrap.sql").read_text())
+    c = admin
+    from uuid import uuid4
+
+    past_org, past_user, past_lead = [uuid4() for _ in range(3)]
+    past = {}
+
+    def seed_past():
+        c.execute("insert into auth.users(id) values (%s)", (past_user,))
+        c.execute(
+            """insert into profiles(id,organization_id,role,status) values(%s,%s,'admin','active')
+             on conflict(id) do update set organization_id=excluded.organization_id,role='admin',status='active'""",
+            (past_user, past_org),
+        )
+        c.execute(
+            "insert into leads(id,organization_id,company,contact_name,payment_method) values(%s,%s,'Synthetic','Past','Mensal')",
+            (past_lead, past_org),
+        )
+        # Offsets from now: a miss already marked, a past session not marked yet,
+        # one booked before the rule that happens after it, and a prepaid one.
+        for name, start in [("missed", "-2 hours"), ("unmarked", "-2 hours"), ("upcoming", "4 seconds"), ("prepaid", "72 hours")]:
+            past[name] = uuid4()
+            c.execute(
+                """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
+                 professional_id,professional_name,starts_at,ends_at,booked_by_type)
+                 values (%s,%s,%s,'crm',%s,'s','Test',%s,'Test',clock_timestamp()+%s::interval,
+                 clock_timestamp()+%s::interval+interval '1 hour','user')""",
+                (past[name], past_org, past_lead, name, name, start, start),
+            )
+        c.execute("update appointments set attendance='no_show',attendance_at=now(),attendance_by=%s where id=%s", (past_user, past["missed"]))
+        # The previous "mark as paid" kept no amount.
+        c.execute("update appointments set payment_status='paid',paid_at=now(),paid_by=%s where id=%s", (past_user, past["prepaid"]))
+
+    print(replay(c, seed_past), "migrations")
     import itertools
     import json
     from concurrent.futures import ThreadPoolExecutor
-    from uuid import UUID, uuid4
+    from uuid import UUID
 
     from psycopg.types.json import Jsonb
 
@@ -135,7 +178,8 @@ try:
             """select exists (select from pg_proc where pronamespace='public'::regnamespace
          and proname in ('appointment_chargeable','change_charge_due','request_appointment_change',
          'decide_appointment_change','end_appointment_series','lock_monthly_balance','guard_request_appointments','list_billing_review','list_monthly_billing_preview',
-         'create_monthly_billing_pix_charge','confirm_monthly_billing_paid','confirm_monthly_billing_pix_charge')
+         'create_monthly_billing_pix_charge','confirm_monthly_billing_paid','confirm_monthly_billing_pix_charge',
+         'mark_appointment_paid')
          and has_function_privilege(%s,oid,'execute'))""",
             (role,),
         )
@@ -167,35 +211,43 @@ try:
     )
     c.execute("set role service_role")
 
-    def appointment(attendance=None, hours=2, paid=False, overdue=False, series=None):
+    def appointment(attendance=None, hours=2, paid=False, overdue=False, series=None, seconds=0):
         # Future by default: only a start still ahead can be changed by the team or the assistant.
         key = uuid4()
         c.execute(
             """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
-         professional_id,professional_name,starts_at,ends_at,booked_by_type,attendance,payment_status,paid_at,paid_by,
-         payment_due_at,series_id)
-         values (%s,%s,%s,'crm',%s,'s','Test',%s,'Test',now()+make_interval(hours=>%s),
-         now()+make_interval(hours=>%s),'user',%s,%s,case when %s then now() end,%s,
-         case when %s then now()-interval '1 hour' end,%s)""",
-            (
-                key,
-                org,
-                lead,
-                str(key),
-                str(key),
-                hours,
-                hours + 1,
-                attendance,
-                "paid" if paid else "pending" if overdue else None,
-                paid,
-                user if paid else None,
-                overdue,
-                series,
-            ),
+         professional_id,professional_name,starts_at,ends_at,booked_by_type,attendance,series_id)
+         values (%s,%s,%s,'crm',%s,'s','Test',%s,'Test',now()+make_interval(hours=>%s,secs=>%s),
+         now()+make_interval(hours=>%s+1),'user',%s,%s)""",
+            (key, org, lead, str(key), str(key), hours, seconds, hours, attendance, series),
         )
         if attendance is not None:
             c.execute("update appointments set attendance_at=clock_timestamp() where id=%s", (key,))
+        if paid or overdue:
+            # What PaymentService.afterBooking writes: the advance payment is awaited.
+            c.execute(
+                "update appointments set payment_status='pending',payment_due_at=now()+make_interval(hours=>%s) where id=%s",
+                (-1 if overdue else 24, key),
+            )
+        if paid:
+            assert pay(key, 8000)
         return key
+
+    def pay(key, cents=None, tenant=org, by=user):
+        # PaymentService.markPaid.
+        return value("select mark_appointment_paid(%s,%s,%s,%s::numeric)", (tenant, key, by, cents))
+
+    def mark(key, attendance, tenant=org, by=user):
+        # SchedulingService.markAttendance: only after the start, and the same columns.
+        assert value("select status='confirmed' and starts_at <= now() from appointments where id=%s", (key,))
+        c.execute(
+            """update appointments set attendance=%s,attendance_at=case when %s then now() end,
+         attendance_by=case when %s then %s::uuid end,updated_at=now() where id=%s and organization_id=%s and status='confirmed'""",
+            (attendance, attendance is not None, attendance is not None, by, key, tenant),
+        )
+
+    def as_role(role):
+        c.execute("update profiles set role=%s where id=%s", (role, user))
 
     def elapse(*keys):
         # Time passes: the session was due and is now over, so it enters the monthly balance.
@@ -208,10 +260,10 @@ try:
             (tenant, key, lead, kind, actor, user if actor == "user" else None, reason, withdraw),
         ).fetchone()[0]
 
-    def price(key, cents=7000):
+    def price(key, cents=7000, tenant=org, patient=lead, by=user):
         return value(
             """select record_appointment_price_snapshot(%s,%s,%s,null,'s','plan','p','Plano',%s,7000,%s,%s)""",
-            (org, key, lead, cents, user, Jsonb(settings)),
+            (tenant, key, patient, cents, by, Jsonb(settings)),
         )
 
     def decide(
@@ -295,10 +347,81 @@ try:
     fails(lambda: notice(kept(hours=-1)), "INVALID_CHANGE_REQUEST")
     fails(lambda: notice(kept(attendance="no_show", hours=2)), "INVALID_CHANGE_REQUEST")
     c.execute("delete from appointments where id = any(%s)", (scratch,))
-    old_miss = appointment("no_show", hours=-2)
-    c.execute("update appointments set attendance_at=charge_rule_activated_at-interval '1 second' where id=%s", (old_miss,))
-    fails(lambda: price(old_miss), "APPOINTMENT_NOT_ELIGIBLE")
-    assert old_miss not in {r[0] for r in c.execute("select appointment_id from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (org,))}
+    # N1: the date of the appointment decides, not the moment it was marked.
+    def chargeable_past():
+        return {
+            r[0]
+            for r in c.execute("select appointment_id from list_monthly_billing_preview(%s,'2020-01-01',now(),50) where attendance is not null", (past_org,))
+        }
+
+    def no_show_chargeable(key):
+        return value("select no_show_chargeable from appointments where id=%s", (key,))
+
+    c.execute(
+        """insert into app_settings(organization_id,key,value) values (%s,'scheduling',%s),(%s,'payment_policy',%s)""",
+        (past_org, Jsonb(settings), past_org, Jsonb(policy)),
+    )
+    later = uuid4()
+    c.execute(
+        """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
+         professional_id,professional_name,starts_at,ends_at,booked_by_type)
+         values (%s,%s,%s,'crm','later','s','Test','later','Test',now()+interval '1 second',now()+interval '1 hour','user')""",
+        (later, past_org, past_lead),
+    )
+    c.execute("select pg_sleep(greatest(0,extract(epoch from max(starts_at)-clock_timestamp())+0.2)) from appointments where id=any(%s)",
+              ([later, past["upcoming"]],))
+    assert not chargeable_past()
+    mark(past["missed"], None, past_org, past_user)
+    mark(past["missed"], "no_show", past_org, past_user)
+    mark(past["unmarked"], "no_show", past_org, past_user)
+    assert not no_show_chargeable(past["missed"]) and not no_show_chargeable(past["unmarked"])
+    assert not chargeable_past()
+    assert not value("select count(*) from list_billing_review(%s,null,null,50)", (past_org,))
+    for key in (later, past["upcoming"]):
+        mark(key, "no_show", past_org, past_user)
+        assert no_show_chargeable(key)
+    assert chargeable_past() == {later, past["upcoming"]}
+    # A payment confirmed before the amount was kept: nothing is credited or refunded against it.
+    fails(
+        lambda: c.execute(
+            "select decide_appointment_change(%s,%s,%s,'user',%s,'Profissional desmarcou',null,false,'credit',1,null)",
+            (past_org, past["prepaid"], past_lead, past_user),
+        ),
+        "PAID_AMOUNT_UNKNOWN",
+    )
+    assert value("select status from appointments where id=%s", (past["prepaid"],)) == "confirmed"
+
+    # I3: confirming a payment keeps what was received, or asks for it.
+    due = appointment(hours=48)
+    assert not pay(due, 8000)  # nothing awaiting payment
+    c.execute("update appointments set payment_status='pending',payment_due_at=now()+interval '1 day' where id=%s", (due,))
+    for cents in (None, 0, -1, 10000001, 0.5):
+        fails(lambda: pay(due, cents), "PAID_AMOUNT_REQUIRED")
+    fails(lambda: pay(due, 8000, tenant=other), "INVALID_PAYMENT_ACTOR")
+    for role in ("manager", "vendedor"):
+        as_role(role)
+        fails(lambda: pay(due, 8000), "INVALID_PAYMENT_ACTOR")
+    as_role("finance")
+    assert pay(due, 8000)
+    assert not pay(due, 9000)
+    as_role("admin")
+    assert value("select paid_amount_cents=8000 and payment_due_at is null and paid_by=%s from appointments where id=%s", (user, due))
+    # With a recorded price, that price is what was received; the typed value does not override it.
+    priced = uuid4()
+    c.execute(
+        """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
+         professional_id,professional_name,starts_at,ends_at,booked_by_type,payment_status,payment_due_at)
+         values (%s,%s,%s,'crm','priced','s','Test','priced','Test',now()+interval '1 second',now()+interval '1 hour',
+         'user','pending',now())""",
+        (priced, past_org, past_lead),
+    )
+    c.execute("select pg_sleep(1.2)")
+    mark(priced, "attended", past_org, past_user)
+    price(priced, 7000, past_org, past_lead, past_user)
+    assert pay(priced, 9999, past_org, past_user)
+    assert value("select paid_amount_cents from appointments where id=%s", (priced,)) == 7000
+    c.execute("delete from appointments where id=%s", (due,))
+
     price(miss)
     cutoff = "date '2020-01-01',timestamptz '2020-01-01 03:00Z',clock_timestamp()"
 
@@ -352,7 +475,7 @@ try:
         "select array_agg(outcome order by outcome) from monthly_billing_charge_items where charge_id=%s", (charge,)
     ) == ["cancel", "no_show"]
     assert value("select confirm_monthly_billing_pix_charge(%s,%s,%s)", (org, charge, user))
-    assert value("select count(*) from appointments where payment_status='paid'") == 2
+    assert value("select count(*) from appointments where organization_id=%s and payment_status='paid'", (org,)) == 2
 
     paid = appointment(hours=72, paid=True)
     # I2: a notice records who registered it and why, once per kind, and cannot be anonymous or blank.
@@ -372,15 +495,16 @@ try:
         (paid,),
     )
     fails(lambda: decide(paid, expect=False), "PAID_RESOLUTION_REQUIRED")
-    c.execute("""insert into appointment_price_snapshots(organization_id,appointment_id,lead_id,service_id,service_name,coverage_kind,amount_cents,recorded_by)
-        values (%s,%s,%s,'s','Test','particular',8000,%s)""", (org, paid, lead, user))
+    # I3: the ceiling is what the team confirmed as received.
     fails(lambda: decide(paid, resolution="credit", cents=8001, expect=False), "PAID_RESOLUTION_REQUIRED")
-    c.execute("update profiles set role='manager' where id=%s", (user,))
-    fails(lambda: decide(paid, resolution="credit", cents=8000, expect=False), "PAID_RESOLUTION_REQUIRED")
-    c.execute("update profiles set role='vendedor' where id=%s", (user,))
-    fails(lambda: decide(paid, resolution="credit", cents=8000, expect=False), "PAID_RESOLUTION_REQUIRED")
-    c.execute("update profiles set role='admin' where id=%s", (user,))
+    for role in ("manager", "vendedor"):
+        as_role(role)
+        fails(lambda: decide(paid, resolution="credit", cents=8000, expect=False), "PAID_RESOLUTION_REQUIRED")
+    # billing:confirm: finance records a resolution, and nothing else.
+    as_role("finance")
+    fails(lambda: decide(kept(), expect=True), "INVALID_CHANGE_ACTOR")
     assert not decide(paid, resolution="credit", cents=8000, expect=False)["charged"]
+    as_role("admin")
     assert value(
         """select payment_status='paid' and paid_by=%s and paid_at is not null and change_free_hours=24
      and change_time_zone='America/Sao_Paulo' and change_notice_at=cancel_requested_at and cancelled_by=%s

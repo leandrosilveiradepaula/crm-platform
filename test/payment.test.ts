@@ -91,7 +91,7 @@ describe('Pagamento', () => {
         const agenda = readFileSync('src/app/(dashboard)/agenda/actions.ts', 'utf8');
         const paid = agenda.slice(agenda.indexOf('export async function markAppointmentPaid'));
         expect(paid).toContain("requirePermission('billing:confirm')");
-        expect(paid).toContain('PaymentService.markPaid(organizationId, appointmentId, userId)');
+        expect(paid).toContain('PaymentService.markPaid(organizationId, appointmentId, userId, amountCents ?? null)');
         expect(readFileSync('src/components/agenda/AgendaView.tsx', 'utf8')).toContain("can('billing:confirm') && <Button");
         expect(readFileSync('src/components/inbox/SchedulingSheet.tsx', 'utf8')).toContain("item.payment === 'pending' && can('billing:confirm')");
         // Reschedules require a server decision. The system can only release overdue pending payments.

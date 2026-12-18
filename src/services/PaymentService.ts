@@ -150,13 +150,17 @@ export class PaymentService {
         return `Pagamento antecipado da primeira consulta: ${settings.firstVisit.instructions} O horário fica reservado até ${formatSlotTime(due, timeZone)}; sem o pagamento, ele é liberado.`;
     }
 
-    /** The team confirms the payment of an appointment waiting for it. */
-    static async markPaid(organizationId: string, appointmentId: string, userId: string): Promise<boolean> {
-        const supabase = createAdminClient();
-        const now = new Date().toISOString();
-        const { data, error } = await supabase.from('appointments').update({ payment_status: 'paid', paid_at: now, paid_by: userId, payment_due_at: null, updated_at: now })
-            .eq('id', appointmentId).eq('organization_id', organizationId).eq('payment_status', 'pending').select('id');
-        return !error && Boolean(data?.length);
+    /**
+     * The team confirms the payment of an appointment waiting for it. The
+     * database keeps the recorded price; without one it asks for the amount.
+     */
+    static async markPaid(organizationId: string, appointmentId: string, userId: string,
+        amountCents: number | null = null): Promise<'paid' | 'amount_required' | 'unavailable'> {
+        const { data, error } = await createAdminClient().rpc('mark_appointment_paid', {
+            p_org: organizationId, p_id: appointmentId, p_user: userId, p_amount_cents: amountCents,
+        });
+        if (error?.message === 'PAID_AMOUNT_REQUIRED') return 'amount_required';
+        return !error && data === true ? 'paid' : 'unavailable';
     }
 
     /** One transaction owns both the old slot and the optional, server-built replacement. */
@@ -175,7 +179,8 @@ export class PaymentService {
             const message = replacement && error?.code === '23505' ? 'Este horário acabou de ser ocupado. Escolha outro.'
                 : error?.message === 'CHANGE_PREVIEW_EXPIRED' ? 'A cobrança mudou. Atualize a agenda e confira a nova condição.'
                 : error?.message === 'CHANGE_PIX_OPEN' ? 'Há um Pix aberto. Procure o Financeiro antes de alterar a consulta.'
-                : error?.message === 'PAID_RESOLUTION_REQUIRED' ? 'Confira o valor pago e escolha crédito ou devolução.'
+                : error?.message === 'PAID_RESOLUTION_REQUIRED' ? 'Escolha crédito ou devolução, até o valor pago. Só o Financeiro ou um administrador registra.'
+                : error?.message === 'PAID_AMOUNT_UNKNOWN' ? 'O valor deste pagamento não foi registrado no CRM. Trate o crédito ou a devolução com o Financeiro antes de alterar a consulta.'
                 : 'Não foi possível confirmar a alteração. Atualize a agenda e confira o prazo e o pagamento.';
             return { ok: false as const, message };
         }

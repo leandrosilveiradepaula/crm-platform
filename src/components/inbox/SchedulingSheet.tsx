@@ -16,6 +16,8 @@ import {
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
+import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
+import { parseAmountCents } from '@/config/payment';
 import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
 import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
@@ -207,11 +209,19 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
         onChanged({ leadMoved: false });
     };
 
+    /** Set when the database asked how much was received for this appointment. */
+    const [received, setReceived] = useState<{ id: string; value: string } | null>(null);
     const markPaid = async (appointment: AppointmentView) => {
         setBusy(true);
-        const result = await markAppointmentPaid(appointment.id);
+        const typed = received?.id === appointment.id ? parseAmountCents(received.value) : undefined;
+        const result = await markAppointmentPaid(appointment.id, typed);
         setBusy(false);
-        if (!result.success) { toast.error(result.error); return; }
+        if (!result.success) {
+            if (result.amountRequired) setReceived((current) => current?.id === appointment.id ? current : { id: appointment.id, value: '' });
+            toast.error(result.error);
+            return;
+        }
+        setReceived(null);
         toast.success('Pagamento confirmado.');
         await reload();
         onChanged({ leadMoved: false });
@@ -245,7 +255,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                             {item.serviceName} · {item.professionalName}
                                             {item.status === 'cancelled' ? ` · Cancelado${item.cancelReason ? ` (${item.cancelReason})` : ''}` : Date.parse(item.end) <= loadedAt ? ' · Passou' : ''}
                                             {item.bookedBy === 'agent' ? ' · pelo assistente' : ''}
-                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' && item.status === 'confirmed' ? ` · Faltou${!item.isSimulated ? ' (cobrável)' : ''}${item.noShowReason ? ` (${item.noShowReason})` : ''}` : ''}
+                                            {item.attendance === 'attended' ? ' · Veio' : item.attendance === 'no_show' && item.status === 'confirmed' ? ` · Faltou${item.noShowChargeable && !item.isSimulated ? ' (cobrável)' : ''}${item.noShowReason ? ` (${item.noShowReason})` : ''}` : ''}
                                             {item.contactConfirmed ? ' · Contato confirmou' : item.reminder === 'sent' ? ' · Lembrete enviado' : item.reminder === 'failed' ? ' · Lembrete não enviado' : ''}
                                             {item.status === 'cancelled' && item.cancelCharged ? ' · Cobrado' : ''}
                                         </p>
@@ -296,7 +306,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                     <Button type="button" size="sm" variant="outline" disabled={busy || !noticeReason.trim()}
                                                         onClick={() => recordNotice(item.id, 'cancel')}>Registrar aviso agora e cancelar depois</Button>
                                                 </>}
-                                                {cancelPreview && <ChangeFields preview={cancelPreview} data={data} form={cancelForm} update={setCancelForm} />}
+                                                {cancelPreview && <ChangeFields preview={cancelPreview} data={data} form={cancelForm} update={setCancelForm} canResolve={can('billing:confirm')} />}
                                                 <Button type="button" size="sm" variant="destructive" disabled={busy || !cancelPreview?.valid} title={cancelReason ? undefined : 'Escolha o motivo primeiro'} onClick={() => cancel(item)}>{cancelPreview?.charge ? 'Cancelar com cobrança' : 'Cancelar horário'}</Button>
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => { setConfirmCancel(null); setCancelReason(''); }}>Manter</Button>
                                             </div>
@@ -306,6 +316,9 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                                     <Button type="button" size="sm" variant={rescheduling === item.id ? 'secondary' : 'ghost'} onClick={() => startRescheduling(item)} aria-pressed={rescheduling === item.id}>
                                                         <CalendarClock className="h-4 w-4" /> Remarcar
                                                     </Button>
+                                                )}
+                                                {item.payment === 'pending' && can('billing:confirm') && received?.id === item.id && (
+                                                    <ReceivedAmountField id={item.id} value={received.value} onChange={(value) => setReceived({ id: item.id, value })} />
                                                 )}
                                                 {item.payment === 'pending' && can('billing:confirm') && (
                                                     <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void markPaid(item)}>
@@ -348,7 +361,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                 <Button type="button" size="sm" variant="outline" disabled={busy || !noticeReason.trim()}
                                     onClick={() => recordNotice(movingItem.id, 'reschedule')}>Registrar aviso agora e remarcar depois</Button>
                             </div>}
-                            {movePreview && <ChangeFields preview={movePreview} data={data} form={moveForm} update={setMoveForm} />}
+                            {movePreview && <ChangeFields preview={movePreview} data={data} form={moveForm} update={setMoveForm} canResolve={can('billing:confirm')} />}
                             <div className="grid gap-3">
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Serviço</span>

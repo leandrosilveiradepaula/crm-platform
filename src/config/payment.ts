@@ -176,6 +176,12 @@ export function isPixRecipientReady(value: PaymentSettings['monthlyBilling']['pi
     return Boolean(value.key.trim() && value.name.trim() && value.city.trim());
 }
 
+/** Typed reais ("79,90") in cents; 0 when empty, malformed or out of range. */
+export function parseAmountCents(value: string): number {
+    const cents = /^\d{1,6}([,.]\d{1,2})?$/.test(value) ? Math.round(Number(value.replace(',', '.')) * 100) : 0;
+    return cents <= 10_000_000 ? cents : 0;
+}
+
 /** Longest reason kept with a registered or withdrawn notice. */
 export const CHANGE_NOTICE_REASON_MAX = 100;
 

@@ -173,10 +173,16 @@ export async function markAppointmentAttendance(appointmentId: string, attendanc
 }
 
 /** Finance or an administrator confirms a payment already checked against the bank. */
-export async function markAppointmentPaid(appointmentId: string): Promise<{ success: true } | { success: false; error: string }> {
+export async function markAppointmentPaid(appointmentId: string, amountCents?: number):
+    Promise<{ success: true } | { success: false; error: string; amountRequired?: true }> {
     const { organizationId, userId } = await requirePermission('billing:confirm');
     if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
-    if (!(await PaymentService.markPaid(organizationId, appointmentId, userId))) return { success: false, error: 'Este agendamento não está aguardando pagamento.' };
+    if (amountCents !== undefined && (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > 10_000_000)) {
+        return { success: false, error: 'Informe um valor recebido válido.', amountRequired: true };
+    }
+    const result = await PaymentService.markPaid(organizationId, appointmentId, userId, amountCents ?? null);
+    if (result === 'amount_required') return { success: false, error: 'Informe o valor recebido, conferido no extrato.', amountRequired: true };
+    if (result !== 'paid') return { success: false, error: 'Este agendamento não está aguardando pagamento.' };
     revalidatePath('/agenda');
     revalidatePath('/atendimento');
     revalidatePath('/financeiro/revisao');

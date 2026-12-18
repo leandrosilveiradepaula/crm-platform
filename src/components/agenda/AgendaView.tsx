@@ -15,6 +15,8 @@ import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 import { usePermissions } from '@/hooks/usePermissions';
+import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
+import { parseAmountCents } from '@/config/payment';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -329,6 +331,8 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
+    /** Set when the database asked how much was received. */
+    const [received, setReceived] = useState<string | null>(null);
     // What ending the fixed time would do, read from the database; sent back unchanged so any difference aborts.
     const [endPlan, setEndPlan] = useState<{ decisions: Record<string, boolean>; free: number; charged: number } | null>(null);
     const { can } = usePermissions();
@@ -413,8 +417,12 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
     const confirmPayment = async () => {
         setSaving(true);
         try {
-            const result = await markAppointmentPaid(appointment.id);
-            if (!result.success) { toast.error(result.error); return; }
+            const result = await markAppointmentPaid(appointment.id, received === null ? undefined : parseAmountCents(received));
+            if (!result.success) {
+                if (result.amountRequired) setReceived((current) => current ?? '');
+                toast.error(result.error);
+                return;
+            }
             toast.success('Pagamento confirmado.');
             onChanged();
         } catch {
@@ -461,6 +469,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     <span className="font-medium text-warning-readable">
                         {`Aguardando pagamento${appointment.paymentDueAt ? ` até ${formatSlotTime(appointment.paymentDueAt, timeZone)}` : ''}`}
                     </span>
+                    {can('billing:confirm') && received !== null && <ReceivedAmountField id={appointment.id} value={received} onChange={setReceived} />}
                     {can('billing:confirm') && <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
                         <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
                     </Button>}
@@ -478,7 +487,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         <Check className="h-3.5 w-3.5" /> Veio
                     </Button>
                     <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('no_show')}>
-                        <UserX className="h-3.5 w-3.5" /> Faltou{!appointment.isSimulated && ' (cobrável)'}
+                        <UserX className="h-3.5 w-3.5" /> Faltou{appointment.noShowChargeable && !appointment.isSimulated && ' (cobrável)'}
                     </Button>
                 </div>
             )}
