@@ -14,7 +14,7 @@ Este documento define como Claude e Codex trabalham juntos neste repositório, c
 ### Alternância do desenvolvedor
 
 - O coordenador escolhe o desenvolvedor no início de cada bloco e registra a escolha em `docs/codex/CURRENT_TASK.md`, na seção do bloco (`Dev: codex` ou `Dev: claude`).
-- Padrão: alternar a cada bloco. Exceção: correções de um bloco ainda aberto ficam com o mesmo desenvolvedor.
+- Padrão: Codex desenvolve (poupa o limite do Claude). O Claude desenvolve só quando o proprietário pedir ou como reserva por limite de uso. Exceção: correções de um bloco ainda aberto ficam com o mesmo desenvolvedor.
 - Revisor e Verificador são sempre sessões Claude separadas do desenvolvedor. Assim quem verifica ou revisa nunca é a sessão que implementou.
 - Branches seguem o prefixo do desenvolvedor: `codex/<bloco>` ou `claude/<bloco>`.
 
@@ -28,6 +28,27 @@ A fonte única é `docs/agents/team.json`, em `roles.<papel>.<agente>` (`develop
 - Um pedido pontual em um bloco (“neste bloco, QA com Haiku”) vale só para aquele bloco e não altera o arquivo.
 - As automações listadas em `automations` usam o `model`/`effort` da própria entrada (ou, se ausentes, os do papel indicado); ao mudar esses valores, o Coordenador reaplica com `orca automations edit <orcaId> --extra-agent-args="--model <model> --effort <effort>"` (ou `--extra-agent-args=` para voltar ao padrão).
 
+## Enxuto por padrão
+
+- Esforço padrão `medium`; `high` só em migration, RLS/RBAC/RPC ou cálculo financeiro.
+- Uma revisão por bloco, com o Opus; sem segunda rodada completa de revisão ou de QA.
+- O Coordenador não revisa nem repete gates do CI; só coordena, consolida e relata em poucas linhas.
+- Specs curtas: objetivo, SHA, critérios, limites. Sem repetir `CLAUDE.md` e `AGENTS.md`.
+- Ao trocar de agente por limite, continuar da mesma worktree, sem recomeçar.
+
+## Limite de uso e reserva
+
+Claude e Codex têm limites de uso independentes (o Claude por janela de 5 horas; o Codex por créditos). Quando um worker para por limite, o Orca avisa com `Worker hit its usage limit`, mas não troca de agente sozinho.
+
+1. **Reagir no mesmo ciclo.** Ao receber o aviso, o Coordenador lê o estado (`orca orchestration worker-read --dispatch <id>`) e confere em `git log` o que já foi commitado e enviado.
+2. **Trocar para o agente de reserva** definido em `fallback` de `docs/agents/team.json`, com o mesmo spec, na mesma worktree: pare o worker parado (`worker-stop --dispatch <id>`) e abra outro (`worker-start --agent <reserva> --model <model> --effort <effort> --worktree <mesma> --spec-file <spec>`). `worker-start --task ... --retry-of` não aceita spec novo; use o comando sem `--task`.
+3. **Informar o que já foi feito.** O spec do reserva começa com o SHA atual e a lista do que está commitado, para não repetir trabalho.
+4. **Independência.** Se o reserva do Revisor ou do Verificador for o mesmo agente que desenvolveu o bloco, o Coordenador registra isso na PR; para bloco crítico, prefere esperar o limite do Claude a usar revisão não independente, salvo decisão do proprietário.
+5. **Os dois no limite.** O Coordenador não repete tentativas: relata ao proprietário o horário de retorno informado pelo Orca (`resetsAt`/`continuesAt`) e o que fica parado. Recarregar créditos é decisão do proprietário.
+6. **Registrar.** A troca vai em `docs/codex/CURRENT_TASK.md` (campo `Dev:` e nota da troca) e na descrição da PR.
+
+Para reduzir a pressão no Claude, desenvolvimento e verificação podem usar o Codex como padrão quando o proprietário pedir; a revisão crítica continua no Claude Opus.
+
 ## Fluxo de um bloco
 
 Antes de começar, o Coordenador classifica o trabalho:
@@ -36,14 +57,14 @@ Antes de começar, o Coordenador classifica o trabalho:
 |---|---|---|
 | Ajuste pequeno | Texto, estilo pontual, correção localizada | Só uma sessão, sem time |
 | Bloco normal | Funcionalidade sem os critérios abaixo | Coordenador, Desenvolvedor e Revisor |
-| Bloco crítico | Toca migrations, RLS/RBAC/RPC ou cálculos financeiros | Os três acima e o Verificador; Desenvolvedor com esforço `high` |
+| Bloco crítico | Toca migrations, RLS/RBAC/RPC ou cálculos financeiros | Coordenador, Desenvolvedor (esforço `high`) e Revisor; o Verificador só se o bloco criar migration nova |
 
 1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir escopo, tipo, critérios de aceite e o desenvolvedor. Não ler `docs/history/` sem necessidade.
 2. **Desenvolver** (Dev): worker Orca em worktree nova (`--worktree new-child`), spec de `docs/agents/specs/dev.md`. Roda lint, lint do Design System, tipos e testes.
 3. **Abrir PR draft** (Coordenador): o CI roda tipos, testes, build, Postgres e E2E.
-4. **Verificar** (só bloco crítico): spec de `docs/agents/specs/qa.md`, cobrindo o que o CI não cobre (critérios de aceite, replay de migrations, RLS e grants).
+4. **Verificar** (só se o bloco criar ou alterar migration; nos demais o CI basta): spec de `docs/agents/specs/qa.md`, cobrindo o que o CI não cobre (critérios de aceite, replay de migrations, RLS e grants).
 5. **Revisar** (Revisor): depois do CI verde, spec de `docs/agents/specs/review.md`, somente leitura.
-6. **Corrigir** (Dev): o Coordenador repassa ao mesmo worker apenas as constatações confirmadas no código. O CI roda de novo. Máximo de 3 ciclos; depois disso, escalar ao proprietário.
+6. **Corrigir** (Dev): o Coordenador repassa ao mesmo worker apenas as constatações confirmadas no código. O CI roda de novo. Um ciclo de correção por bloco: o Coordenador confere as correções confirmadas contra o código e o CI, sem nova revisão completa. Se restar bloqueante, escalar ao proprietário.
 7. **Entregar** (Coordenador): atualizar a PR com SHA, evidências, riscos e pendências; atualizar `CURRENT_TASK.md` e `MEMORY.md` de forma resumida.
 8. **Merge**: sempre humano.
 

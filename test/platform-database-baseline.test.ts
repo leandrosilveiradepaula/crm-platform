@@ -58,6 +58,9 @@ const initialProductMigrations = [
     '20261231000000_platform_monthly_pix_whatsapp_delivery.sql',
     '20270101000000_platform_monthly_pix_requests.sql',
     '20270102000000_platform_pix_ofx_reconciliation.sql',
+    '20270105000000_platform_agenda_blocks.sql',
+    '20270106000000_platform_online_switch_reason.sql',
+    '20270107000000_platform_agenda_alerts.sql',
 ];
 
 const platformProduct = [...initialProductMigrations, '20270108000000_platform_charge_rule.sql'];

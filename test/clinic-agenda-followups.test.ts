@@ -107,7 +107,7 @@ describe('Agenda per professional', () => {
         const rows = service.slice(service.indexOf('static async reportRows'), service.indexOf('* Moves a confirmed appointment'));
         expect(rows.match(/\.eq\('organization_id', organizationId\)/g)?.length).toBe(2);
         expect(rows.match(/\.from\('appointments'\)/g)?.length).toBe(2);
-        expect(read('src/app/(dashboard)/leads/actions.ts')).toContain('professionalLoad(scheduling, upcoming, period, now)');
+        expect(read('src/app/(dashboard)/leads/actions.ts')).toContain('professionalLoad(scheduling, upcoming, period, now, blocks)');
     });
 });
 

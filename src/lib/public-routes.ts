@@ -11,6 +11,12 @@ export const PUBLIC_PATHS = new Set([
     '/api/webhooks/evolution',
     '/api/cron/appointment-reminders',
     '/api/cron/lead-inactivity',
+    '/api/cron/agenda-alerts',
+    // Installable app: the service worker and the manifest are fetched by the
+    // browser outside the session (the manifest shows the organization only
+    // with a session cookie); the app icons carry nothing private.
+    '/sw.js',
+    '/app.webmanifest',
     // Site chat: the embed script; the chat page and its API check the chat key.
     '/webchat.js',
 ]);
@@ -25,6 +31,7 @@ export const PUBLIC_PATTERNS = [
     // Painel da TV: the random token of the link opens the panel of one clinic, read-only.
     /^\/tv\/[a-f0-9]{48}$/,
     /^\/api\/webchat\/[a-f0-9]{24}$/,
+    /^\/app-icon\/(?:default|[0-9a-f-]{36})\/(?:180|192|512|maskable)$/,
 ];
 
 export function isPublicRoute(pathname: string) {

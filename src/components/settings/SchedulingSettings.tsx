@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-    BellRing, Building2, CalendarClock, ChevronRight, Clock, Info, Loader2, Lock, Mic, Plus, RefreshCw, Save, Search, Send, ShieldCheck, Stethoscope, Trash2, UserRound, Wallet,
+    BellRing, Building2, CalendarClock, ChevronRight, Clock, Info, Laptop, Loader2, Lock, Mic, Plus, RefreshCw, Save, Search, Send, ShieldCheck, Stethoscope, Trash2, UserRound, Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
+import { BlockReasonsEditor } from '@/components/settings/BlockReasonsEditor';
 import { runSchedulingReminders, saveSchedulingSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import { saveProfessionalProfile } from '@/app/(dashboard)/settings/professional-profile-actions';
 import { ClinicaTotalConnection } from '@/components/settings/ClinicaTotalConnection';
@@ -27,7 +28,7 @@ import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-age
 import { clinicKnowledgeGaps } from '@/config/clinic-knowledge';
 import {
     CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, HEALTH_PLAN_LIMITS, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
-    REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
+    ONLINE_SWITCH_LIMITS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
     newProfessional, reminderTimingLabel, schedulingIssues, type ClinicUnit, type ClinicUnitModality, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
@@ -51,18 +52,18 @@ const PROVIDER_ORDER: Settings['provider'][] = ['crm', 'clinica_total', 'simulat
 const PROVIDER_BADGE: Partial<Record<Settings['provider'], string>> = { clinica_total: 'Só leitura' };
 
 /** Parts of Configurações → Agenda, each on its own page. */
-export const SCHEDULING_AREAS = ['official', 'services', 'plans', 'units', 'professionals', 'hours', 'reminder', 'payment', 'audio'] as const;
+export const SCHEDULING_AREAS = ['official', 'services', 'plans', 'units', 'professionals', 'hours', 'reminder', 'alerts', 'payment', 'audio'] as const;
 export type SchedulingArea = typeof SCHEDULING_AREAS[number];
 const AREA_LABELS: Record<SchedulingArea, string> = {
     official: 'Agenda oficial', services: 'Serviços', plans: 'Planos de saúde', units: 'Unidades', professionals: 'Profissionais',
-    hours: 'Horários', reminder: 'Lembrete', payment: 'Pagamento', audio: 'Anotações por áudio',
+    hours: 'Horários', reminder: 'Lembrete', alerts: 'Avisos', payment: 'Pagamento', audio: 'Anotações por áudio',
 };
 const AREA_ICONS: Record<SchedulingArea, typeof Clock> = {
     official: CalendarClock, services: Stethoscope, plans: ShieldCheck, units: Building2, professionals: UserRound,
-    hours: Clock, reminder: BellRing, payment: Wallet, audio: Mic,
+    hours: Clock, reminder: BellRing, alerts: Laptop, payment: Wallet, audio: Mic,
 };
 /** Parts saved with the "Salvar agenda" button; Pagamento and Áudio have their own. */
-const AGENDA_AREAS = new Set<SchedulingArea>(['official', 'services', 'plans', 'units', 'professionals', 'hours', 'reminder']);
+const AGENDA_AREAS = new Set<SchedulingArea>(['official', 'services', 'plans', 'units', 'professionals', 'hours', 'reminder', 'alerts']);
 export const isSchedulingArea = (value: unknown): value is SchedulingArea => typeof value === 'string' && (SCHEDULING_AREAS as readonly string[]).includes(value);
 
 function Block({ id, icon: Icon, title, description, children }: { id: string; icon: typeof Clock; title: string; description: string; children: ReactNode }) {
@@ -666,6 +667,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                         </div>
                         <p className="text-metadata-ui text-muted-foreground">Fuso horário: {settings.timeZone.replace('_', ' ')}.</p>
                     </Block>
+                    <div className="mt-4"><BlockReasonsEditor reasons={settings.blockReasons} disabled={!canManage} onChange={(blockReasons) => update({ blockReasons })} /></div>
                 </div>
 
                 <div hidden={area !== 'reminder'}>
@@ -720,6 +722,12 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                 {saved.reminder.enabled ? 'O envio é automático todos os dias.' : 'Ligue e salve o lembrete para enviar.'}
                             </span>
                         </div>
+                    </Block>
+                </div>
+
+                <div hidden={area !== 'alerts'}>
+                    <Block id="scheduling-online-switch" icon={Laptop} title="Mudou para online" description="Aviso na tela Hoje quando um paciente que vinha presencial faz sessões seguidas online. A recepção pergunta o motivo e registra.">
+                        <OnlineSwitchFields value={settings.onlineSwitch} onChange={(onlineSwitch) => update({ onlineSwitch })} />
                     </Block>
                 </div>
 
@@ -1026,5 +1034,32 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                 </div>
             </SheetContent>
         </Sheet>
+    );
+}
+
+/** Sessions in a row that trigger "Mudou para online" and the reasons the reception picks from. */
+function OnlineSwitchFields({ value, onChange }: { value: Settings['onlineSwitch']; onChange: (next: Settings['onlineSwitch']) => void }) {
+    const [text, setText] = useState(value.reasons.join('\n'));
+    const sessionOptions = Array.from({ length: ONLINE_SWITCH_LIMITS.maxSessions - ONLINE_SWITCH_LIMITS.minSessions + 1 }, (_, index) => ONLINE_SWITCH_LIMITS.minSessions + index);
+    return (
+        <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+                <Label htmlFor="scheduling-online-switch-sessions" className={labelClass}>Avisar quando</Label>
+                <ThemeSelect id="scheduling-online-switch-sessions" value={String(value.sessions)} onChange={(event) => onChange({ ...value, sessions: Number(event.target.value) })} className="h-10 w-full">
+                    <option value="0">Desligado</option>
+                    {sessionOptions.map((count) => <option key={count} value={count}>{`${count} sessões seguidas online`}</option>)}
+                </ThemeSelect>
+                <p className="text-metadata-ui text-muted-foreground">Conta sessões feitas e já marcadas. Só vale para horários com presencial ou online informado.</p>
+            </div>
+            <div className="space-y-1.5">
+                <Label htmlFor="scheduling-online-switch-reasons" className={labelClass}>Motivos (um por linha)</Label>
+                <Textarea id="scheduling-online-switch-reasons" rows={6} value={text}
+                    onChange={(event) => {
+                        setText(event.target.value);
+                        const reasons = event.target.value.split('\n').map((line) => line.trim().slice(0, ONLINE_SWITCH_LIMITS.reason)).filter(Boolean).slice(0, ONLINE_SWITCH_LIMITS.reasons);
+                        onChange({ ...value, reasons });
+                    }} />
+            </div>
+        </div>
     );
 }

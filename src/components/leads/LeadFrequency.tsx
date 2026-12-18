@@ -26,6 +26,12 @@ export function LeadFrequency({ leadId, version = 0 }: { leadId: string; version
                 <p className="ds-type-label font-semibold uppercase tracking-wide text-muted-foreground">Frequência (12 meses)</p>
                 <p className="ds-type-body font-semibold text-foreground">{summary.line}</p>
                 {summary.frequency.topReason && <p className="ds-type-label text-muted-foreground">Motivo mais comum: {summary.frequency.topReason}</p>}
+                {summary.online && (
+                    <p className="ds-type-label text-muted-foreground">
+                        {`Vinha presencial · ${summary.online.line}. `}
+                        {summary.online.reason ? `Motivo: ${summary.online.reason}${summary.online.note ? ` (${summary.online.note})` : ''}.` : 'Motivo ainda não registrado (registre na tela Hoje).'}
+                    </p>
+                )}
                 {summary.risk && <p className="ds-type-label font-medium text-warning-readable">Cancelou ou faltou em metade das sessões dos últimos 2 meses. Vale conversar com a pessoa.</p>}
             </div>
         </div>
