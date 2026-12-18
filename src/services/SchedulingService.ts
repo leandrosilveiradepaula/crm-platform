@@ -11,6 +11,8 @@ import { blocksAsBusy, withoutBlocked, type AgendaBlockView } from '@/config/age
 import type { FreeWindow } from '@/config/agenda';
 import { CANCEL_REASON_FIXED_END, cleanCancelReason, cleanNoShowReason, nextLocalDate, noShowTaskTitle, type AgendaReportAppointment } from '@/config/agenda-insights';
 import type { AttendanceRow } from '@/config/attendance-insights';
+import { ONLINE_SWITCH_RULES, currentOnlineStreak, type ModalityRow } from '@/config/online-switch';
+import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/session-notes';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
@@ -838,6 +840,69 @@ export class SchedulingService {
             if (!data || data.length < page) break;
         }
         return rows;
+    }
+
+    /** Appointments with their modality, for "Mudou para online"; loaded apart so the other alerts never depend on it. */
+    static async modalityRows(organizationId: string, from: string, until: string, options: { leadIds?: string[] } = {}): Promise<ModalityRow[]> {
+        const supabase = createAdminClient();
+        if (options.leadIds && !options.leadIds.length) return [];
+        const fields = 'id,lead_id,professional_id,professional_name,starts_at,status,attendance,cancel_reason,rescheduled_from,modality,modality_change_reason,modality_change_note,modality_change_at';
+        const rows: ModalityRow[] = [];
+        const page = 1000;
+        let complete = false;
+        for (let offset = 0; offset < 20_000; offset += page) {
+            let query = supabase.from('appointments').select(fields).eq('organization_id', organizationId).gte('starts_at', from).lte('starts_at', until).not('lead_id', 'is', null);
+            if (options.leadIds) query = query.in('lead_id', options.leadIds.slice(0, 200));
+            const { data, error } = await query.order('starts_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + page - 1);
+            if (error) throw new Error('Não foi possível carregar os agendamentos.');
+            rows.push(...((data || []) as unknown as ModalityRow[]));
+            if (!data || data.length < page) { complete = true; break; }
+        }
+        // Rows come oldest first: cutting at the limit would drop the newest sessions and misjudge the streak.
+        if (!complete) throw new Error('Não foi possível carregar os agendamentos.');
+        return rows;
+    }
+
+    /**
+     * Why a patient who comes in person switched to online, kept on the first online session of the streak (or cleared).
+     * The free-text note may carry health information: it is only written when `noteAccess` reaches the clinical notes of
+     * the professional of that session (all, or the own professionals); for anyone else a saved note stays as it is.
+     */
+    static async setModalityChangeReason(organizationId: string, appointmentId: string, input: { reason: string | null; note?: string | null }, userId: string | null,
+        options: { noteAccess?: SessionNoteAccess } = {}):
+        Promise<{ ok: true } | { ok: false; message: string }> {
+        const settings = await SchedulingService.settings(organizationId);
+        const reason = input.reason === null ? null : settings.onlineSwitch.reasons.find((item) => item === input.reason) ?? null;
+        if (input.reason !== null && !reason) return { ok: false, message: 'Motivo inválido.' };
+        let note = reason && typeof input.note === 'string' ? input.note.replace(/\r\n?/g, '\n').trim().slice(0, 300) || null : null;
+        let mayWriteNote = false;
+        const supabase = createAdminClient();
+        if (reason) {
+            // A reason belongs to the first session of the patient's current online streak, not to any online session.
+            const { data: target } = await supabase.from('appointments').select('lead_id')
+                .eq('id', appointmentId).eq('organization_id', organizationId).eq('modality', 'online').maybeSingle();
+            const leadId = (target as { lead_id: string | null } | null)?.lead_id;
+            if (!leadId) return { ok: false, message: 'Sessão não encontrada.' };
+            const now = Date.now();
+            const rows = await SchedulingService.modalityRows(
+                organizationId, new Date(now - ONLINE_SWITCH_RULES.lookbackDays * 86_400_000).toISOString(), new Date(now + ONLINE_SWITCH_RULES.aheadDays * 86_400_000).toISOString(), { leadIds: [leadId] },
+            ).catch(() => null);
+            if (!rows) return { ok: false, message: 'Não foi possível salvar o motivo.' };
+            const streak = currentOnlineStreak(rows, now);
+            if (streak?.appointmentId !== appointmentId) return { ok: false, message: 'A sequência de sessões online mudou. Atualize a tela e tente de novo.' };
+            mayWriteNote = sessionNoteAccessCovers(options.noteAccess ?? { kind: 'none' }, streak.professionalId);
+            if (!mayWriteNote) note = null;
+        }
+        const patch: Record<string, unknown> = {
+            modality_change_reason: reason,
+            modality_change_at: reason ? new Date().toISOString() : null, modality_change_by: reason ? userId : null,
+            updated_at: new Date().toISOString(),
+        };
+        if (mayWriteNote || !reason) patch.modality_change_note = note;
+        const { data, error } = await supabase.from('appointments').update(patch).eq('id', appointmentId).eq('organization_id', organizationId).eq('modality', 'online').select('id');
+        if (error) return { ok: false, message: 'Não foi possível salvar o motivo.' };
+        if (!data?.length) return { ok: false, message: 'Sessão não encontrada.' };
+        return { ok: true };
     }
 
     /** Reason of a miss, chosen by the team after talking to the person (or cleared). */
