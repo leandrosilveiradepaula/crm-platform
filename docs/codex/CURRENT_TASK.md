@@ -10,6 +10,12 @@ Resumo atualizado em 19/12/2026. O texto anterior, com as evidências de cada it
 - **Não verificado:** QA autenticado no site publicado, celular, tema escuro e aceite visual.
 - **Menores da revisão, não corrigidos:** trava de `leads` na ativação, mensagens de erro, acessibilidade, textos "saldos mensais" e testes fracos.
 
+## Próximo bloco: planos de pagamento configuráveis
+
+- Regra aprovada pelo proprietário em 19/12/2026: todos os planos têm o mesmo peso e são cadastráveis. Desenho em `_bmad-output/epic-politicas-de-pagamento/desenho-planos-de-pagamento.md` (técnico ainda a aprovar).
+- Não ativar políticas no site até a cobrança funcionar para qualquer plano.
+- PR #85 segue a lógica antiga (mensal como caso especial); não fazer merge.
+
 ## Estado em 18/12/2026
 
 Resumo conferido contra o GitHub nesta data.
