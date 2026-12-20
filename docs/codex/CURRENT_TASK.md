@@ -34,6 +34,7 @@ Resumo conferido contra o GitHub nesta data.
 
 ## Pendências
 
+- **Do proprietário (20/12/2026, adiado):** testar no site os planos de pagamento: data de início e Pix de teste, ativar planos, criar plano "após cada consulta", vincular a um paciente de teste, marcar presença e gerar a cobrança em Cobranças; depois um plano periódico. A ativação não pode ser desfeita pela tela.
 - Definir o marco de início da cobrança e cadastrar os dados Pix reais (ambos vazios; emissão e envio automáticos desligados).
 - Confirmar se a migration `20261231000000` (envio Pix por WhatsApp) está aplicada no Supabase real: não há registro.
 - Integração Bradesco; política e fluxo auditado de pagamento parcial, estorno e invalidação de Pix estático.
