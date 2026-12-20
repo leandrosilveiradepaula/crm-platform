@@ -63,7 +63,7 @@ const initialProductMigrations = [
     '20270107000000_platform_agenda_alerts.sql',
 ];
 
-const platformProduct = [...initialProductMigrations, '20270108000000_platform_charge_rule.sql', '20270109000000_platform_payment_policies.sql'];
+const platformProduct = [...initialProductMigrations, '20270108000000_platform_charge_rule.sql', '20270109000000_platform_payment_policies.sql', '20270110000000_platform_payment_plans.sql'];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
     '20261026204000_platform_untracked_email_templates.sql',
