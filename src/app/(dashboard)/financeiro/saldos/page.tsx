@@ -6,18 +6,20 @@ import { MissingPaymentPolicies } from '@/components/financeiro/MissingPaymentPo
 
 export const metadata = { title: 'Cobranças' };
 
-export default async function MonthlyBalancesPage() {
+export default async function MonthlyBalancesPage({ searchParams }: { searchParams: Promise<{ policyPage?: string }> }) {
     const { organizationId } = await requirePermission('billing:view');
-    const [preview, canManageWhatsApp, canEdit, policyState] = await Promise.all([
+    const requested = Number((await searchParams).policyPage ?? 1);
+    const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 100000 ? requested : 1;
+    const [preview, canManageWhatsApp, policyState] = await Promise.all([
         getMonthlyBillingPreview().catch(() => null),
         requirePermission('billing:confirm').then(() => true).catch(() => false),
-        requirePermission('leads:edit').then(() => true).catch(() => false),
         PaymentPolicyService.state(organizationId).catch(() => null),
     ]);
-    const missing = policyState?.active ? await PaymentPolicyService.missing(organizationId).catch(() => null) : [];
+    let missing = policyState?.active ? await PaymentPolicyService.missing(organizationId, page, preview).catch(() => null) : { patients: [], total: 0, page: 1 };
+    if (missing && page > 1 && missing.total === 0) missing = await PaymentPolicyService.missing(organizationId, 1, preview).catch(() => null);
     return <>
         {(!policyState || !missing) && <p role="alert">Não foi possível verificar pacientes sem política.</p>}
-        {missing && <MissingPaymentPolicies patients={missing} canEdit={canEdit} />}
+        {missing && <MissingPaymentPolicies {...missing} canEdit={canManageWhatsApp} policies={policyState?.policies ?? []} />}
         <MonthlyBalanceContent preview={preview} canManageWhatsApp={canManageWhatsApp} />
     </>;
 }

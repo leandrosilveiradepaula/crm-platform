@@ -140,7 +140,9 @@ try:
     for patient, method in zip(policy_patients, ['Mensal', 'Ao final de cada consulta', 'No agendamento', 'outro texto']):
         c.execute("insert into leads(id,organization_id,company,contact_name,payment_method) values (%s,%s,'Synthetic','Synthetic',%s)", (patient, policy_org, method))
     expected = {'monthly': 1, 'after_session': 1, 'booking': 1, 'unmatched': 1}
-    preview = dict(c.execute('select * from preview_payment_policy_conversion(%s,%s)', (policy_org, policy_admin)).fetchall())
+    preview = {}
+    for key, _old_text, count in c.execute('select * from preview_payment_policy_conversion(%s,%s)', (policy_org, policy_admin)).fetchall():
+        preview[key] = preview.get(key, 0) + count
     assert preview == expected and sum(preview.values()) == len(policy_patients)
     assert c.execute('select count(*) from patient_payment_policies where organization_id=%s', (policy_org,)).fetchone()[0] == 0
     c.execute('select activate_payment_policies(%s,%s,%s)', (policy_org, policy_admin, Jsonb(expected)))

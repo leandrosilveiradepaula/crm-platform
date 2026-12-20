@@ -94,7 +94,7 @@ function coverage(row: RawRow): PriceSnapshot['coverage'] | null {
     return null;
 }
 
-function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingItem | null {
+export function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingItem | null {
     if (typeof row.appointment_id !== 'string' || !ID.test(row.appointment_id)
         || typeof row.lead_id !== 'string' || !ID.test(row.lead_id)
         || typeof row.starts_at !== 'string' || !Number.isFinite(Date.parse(row.starts_at))
@@ -107,7 +107,7 @@ function appointmentItem(row: RawRow, organizationId: string): MonthlyBillingIte
     const priceCoverage = coverage(row);
     let snapshot: MonthlyBillingItem['snapshot'] = null;
     if (priceCoverage) {
-        const amountCents = Number(row.amount_cents);
+        const amountCents = row.amount_cents == null ? NaN : Number(row.amount_cents);
         snapshot = {
             serviceId: typeof row.price_service_id === 'string' ? row.price_service_id : '',
             patientId: typeof row.price_lead_id === 'string' ? row.price_lead_id : '',

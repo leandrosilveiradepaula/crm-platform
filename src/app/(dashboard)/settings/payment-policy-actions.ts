@@ -28,13 +28,18 @@ export async function savePaymentPolicy(value: PaymentPolicyInput) {
     revalidatePath('/settings');
 }
 
-export async function assignPaymentPolicy(leadId: string, policyId: string | null) {
-    const { organizationId, userId } = await requirePermission('leads:edit');
+export async function assignPaymentPolicy(leadId: string, policyId: string) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    if (typeof policyId !== 'string' || !policyId) throw new Error('Escolha uma política.');
     await PaymentPolicyService.assign(organizationId, userId, leadId, policyId);
     revalidatePath('/financeiro/saldos'); revalidatePath('/leads'); revalidatePath('/atendimento');
 }
 
 export async function getPatientPaymentPolicy(leadId: string) {
-    const { organizationId } = await requirePermission('leads:edit');
-    return PaymentPolicyService.patient(organizationId, leadId);
+    const { organizationId } = await requirePermission('leads:edit').catch(() => requirePermission('leads:view_all')).catch(() => requirePermission('billing:view'));
+    const [patient, canAssign] = await Promise.all([
+        PaymentPolicyService.patient(organizationId, leadId),
+        requirePermission('billing:confirm').then(() => true).catch(() => false),
+    ]);
+    return { ...patient, canAssign };
 }

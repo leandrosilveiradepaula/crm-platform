@@ -141,7 +141,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                             <dt className="shrink-0 text-muted-foreground">Origem</dt>
                             <dd className="min-w-0 text-right font-medium text-foreground [overflow-wrap:anywhere]">{loading ? '…' : origin || 'não informado'}</dd>
                         </div>
-                        {(['unit', 'interest', 'paymentMethod'] as const).filter((field) => field !== 'paymentMethod' || !data?.paymentPoliciesActive).map((field) => (
+                        {(['unit', 'interest', 'paymentMethod'] as const).filter((field) => field !== 'paymentMethod' || data?.paymentPoliciesActive === false).map((field) => (
                             <EditableFact
                                 key={`${leadId}-${field}-${data?.[field] ?? ''}`}
                                 label={field === 'paymentMethod' && data?.paymentPoliciesActive ? 'Política de pagamento' : FACT_LABELS[field]}
@@ -153,7 +153,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                         ))}
                     </dl>
 
-                    {data?.paymentPoliciesActive ? <PatientPaymentPolicy key={lead.id} leadId={lead.id} showDueDay /> : <MonthlyDueDay key={lead.id} leadId={lead.id} />}
+                    {data?.paymentPoliciesActive === true ? <PatientPaymentPolicy key={lead.id} leadId={lead.id} showDueDay /> : data?.paymentPoliciesActive === false ? <MonthlyDueDay key={lead.id} leadId={lead.id} /> : <p role="status">Política de pagamento indisponível.</p>}
 
                     <Button asChild variant="outline" size="sm" className="w-full">
                         <Link href={`/leads?lead=${lead.id}`}><ExternalLink className="h-4 w-4" /> Abrir ficha completa</Link>

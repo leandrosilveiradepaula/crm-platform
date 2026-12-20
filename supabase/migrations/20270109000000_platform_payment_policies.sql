@@ -3,7 +3,7 @@ CREATE TABLE public.payment_policy_activation (
     organization_id uuid PRIMARY KEY,
     activated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     activated_by uuid NOT NULL,
-    FOREIGN KEY (activated_by, organization_id) REFERENCES public.profiles (id, organization_id)
+    FOREIGN KEY (activated_by, organization_id) REFERENCES public.profiles (id, organization_id) ON UPDATE CASCADE
 );
 
 CREATE TABLE public.payment_policies (
@@ -29,8 +29,8 @@ CREATE TABLE public.patient_payment_policies (
     lead_id uuid NOT NULL,
     policy_id uuid NOT NULL,
     PRIMARY KEY (organization_id, lead_id),
-    FOREIGN KEY (lead_id, organization_id) REFERENCES public.leads (id, organization_id) ON DELETE CASCADE,
-    FOREIGN KEY (policy_id, organization_id) REFERENCES public.payment_policies (id, organization_id) ON DELETE RESTRICT
+    FOREIGN KEY (lead_id, organization_id) REFERENCES public.leads (id, organization_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (policy_id, organization_id) REFERENCES public.payment_policies (id, organization_id) ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 ALTER TABLE public.payment_policy_activation ENABLE ROW LEVEL SECURITY;
@@ -45,12 +45,42 @@ CREATE FUNCTION public.payment_policy_authorize(p_org uuid, p_user uuid, p_admin
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user AND organization_id = p_org
-        AND status = 'active' AND (role = 'admin' OR (NOT p_admin AND role IN ('manager', 'vendedor')))) THEN
+        AND status = 'active' AND (role = 'admin' OR (NOT p_admin AND role = 'finance'))) THEN
         RAISE EXCEPTION 'PAYMENT_POLICY_FORBIDDEN';
     END IF;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.payment_policy_authorize(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Consent updates continue through the existing service path; the due-day
+-- column can only be changed by an authorized actor through this RPC.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.patient_monthly_due_preferences FROM service_role;
+CREATE FUNCTION public.set_patient_monthly_due_day(p_org uuid, p_user uuid, p_lead uuid, p_day numeric)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+    PERFORM public.payment_policy_authorize(p_org, p_user, false);
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_org::text, 98123));
+    IF p_day IS NOT NULL AND (p_day < 1 OR p_day > 31 OR p_day <> trunc(p_day)) THEN RAISE EXCEPTION 'INVALID_MONTHLY_DUE_DAY'; END IF;
+    INSERT INTO public.patient_monthly_due_preferences (organization_id, lead_id, monthly_due_day)
+    VALUES (p_org, p_lead, p_day) ON CONFLICT (organization_id, lead_id) DO UPDATE SET monthly_due_day = excluded.monthly_due_day;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.set_patient_monthly_due_day(uuid, uuid, uuid, numeric) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_patient_monthly_due_day(uuid, uuid, uuid, numeric) TO service_role;
+CREATE FUNCTION public.set_patient_whatsapp_consent(p_org uuid, p_user uuid, p_lead uuid, p_opted boolean, p_phone text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+    PERFORM public.payment_policy_authorize(p_org, p_user, false);
+    IF p_opted IS NULL OR (p_opted AND (p_phone IS NULL OR p_phone !~ '^[0-9]{10,20}$')) THEN RAISE EXCEPTION 'INVALID_WHATSAPP_CONSENT'; END IF;
+    INSERT INTO public.patient_monthly_due_preferences (organization_id, lead_id, whatsapp_billing_opt_in, whatsapp_billing_opt_in_phone, whatsapp_billing_consent_updated_at, whatsapp_billing_consent_updated_by)
+    VALUES (p_org, p_lead, p_opted, CASE WHEN p_opted THEN p_phone ELSE NULL END, clock_timestamp(), p_user)
+    ON CONFLICT (organization_id, lead_id) DO UPDATE SET whatsapp_billing_opt_in = excluded.whatsapp_billing_opt_in,
+        whatsapp_billing_opt_in_phone = excluded.whatsapp_billing_opt_in_phone, whatsapp_billing_consent_updated_at = excluded.whatsapp_billing_consent_updated_at,
+        whatsapp_billing_consent_updated_by = excluded.whatsapp_billing_consent_updated_by;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.set_patient_whatsapp_consent(uuid, uuid, uuid, boolean, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_patient_whatsapp_consent(uuid, uuid, uuid, boolean, text) TO service_role;
 
 CREATE FUNCTION public.activate_payment_policies(p_org uuid, p_user uuid, p_expected jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -82,7 +112,7 @@ REVOKE ALL ON FUNCTION public.activate_payment_policies(uuid, uuid, jsonb) FROM 
 GRANT EXECUTE ON FUNCTION public.activate_payment_policies(uuid, uuid, jsonb) TO service_role;
 
 CREATE FUNCTION public.save_payment_policy(p_org uuid, p_user uuid, p_id uuid, p_name text, p_trigger text,
-    p_scope text, p_weekday integer, p_monthly_day integer, p_active boolean)
+    p_scope text, p_weekday integer, p_monthly_day integer, p_active boolean, p_confirmed_count integer DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE result uuid;
 BEGIN
@@ -90,10 +120,22 @@ BEGIN
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_org::text, 98123));
     IF NOT EXISTS (SELECT 1 FROM public.payment_policy_activation WHERE organization_id = p_org) THEN RAISE EXCEPTION 'PAYMENT_POLICIES_NOT_ACTIVE'; END IF;
     IF p_active IS NULL THEN RAISE EXCEPTION 'PAYMENT_POLICY_INVALID'; END IF;
+    IF p_trigger = 'weekly' THEN RAISE EXCEPTION 'PAYMENT_POLICY_WEEKLY_UNAVAILABLE'; END IF;
     IF p_id IS NULL THEN
         INSERT INTO public.payment_policies (organization_id, name, trigger_kind, scope, weekday, monthly_day, active)
         VALUES (p_org, btrim(p_name), p_trigger, p_scope, p_weekday, p_monthly_day, p_active) RETURNING id INTO result;
     ELSE
+        IF EXISTS (SELECT 1 FROM public.payment_policies p JOIN public.patient_payment_policies a
+            ON a.organization_id = p.organization_id AND a.policy_id = p.id
+            WHERE p.organization_id = p_org AND p.id = p_id
+              AND (p.trigger_kind IS DISTINCT FROM p_trigger OR p.scope IS DISTINCT FROM p_scope)) THEN
+            RAISE EXCEPTION 'PAYMENT_POLICY_IN_USE';
+        END IF;
+        IF EXISTS (SELECT 1 FROM public.payment_policies p WHERE p.organization_id = p_org AND p.id = p_id
+            AND p.monthly_day IS DISTINCT FROM p_monthly_day)
+            AND EXISTS (SELECT 1 FROM public.patient_payment_policies a WHERE a.organization_id = p_org AND a.policy_id = p_id)
+            AND p_confirmed_count IS DISTINCT FROM (SELECT count(*)::integer FROM public.patient_payment_policies a WHERE a.organization_id = p_org AND a.policy_id = p_id)
+        THEN RAISE EXCEPTION 'PAYMENT_POLICY_DAY_CONFIRMATION_REQUIRED'; END IF;
         IF NOT p_active AND EXISTS (SELECT 1 FROM public.patient_payment_policies WHERE organization_id = p_org AND policy_id = p_id) THEN
             RAISE EXCEPTION 'PAYMENT_POLICY_IN_USE';
         END IF;
@@ -105,8 +147,8 @@ BEGIN
     RETURN result;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.save_payment_policy(uuid, uuid, uuid, text, text, text, integer, integer, boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.save_payment_policy(uuid, uuid, uuid, text, text, text, integer, integer, boolean) TO service_role;
+REVOKE ALL ON FUNCTION public.save_payment_policy(uuid, uuid, uuid, text, text, text, integer, integer, boolean, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.save_payment_policy(uuid, uuid, uuid, text, text, text, integer, integer, boolean, integer) TO service_role;
 
 CREATE FUNCTION public.assign_patient_payment_policy(p_org uuid, p_user uuid, p_lead uuid, p_policy uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -115,13 +157,10 @@ BEGIN
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_org::text, 98123));
     IF NOT EXISTS (SELECT 1 FROM public.payment_policy_activation WHERE organization_id = p_org) THEN RAISE EXCEPTION 'PAYMENT_POLICIES_NOT_ACTIVE'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.leads WHERE id = p_lead AND organization_id = p_org) THEN RAISE EXCEPTION 'PAYMENT_POLICY_PATIENT_NOT_FOUND'; END IF;
-    IF p_policy IS NULL THEN
-        DELETE FROM public.patient_payment_policies WHERE organization_id = p_org AND lead_id = p_lead;
-    ELSE
+    IF p_policy IS NULL THEN RAISE EXCEPTION 'PAYMENT_POLICY_REQUIRED'; END IF;
         IF NOT EXISTS (SELECT 1 FROM public.payment_policies WHERE organization_id = p_org AND id = p_policy AND active) THEN RAISE EXCEPTION 'PAYMENT_POLICY_NOT_FOUND'; END IF;
         INSERT INTO public.patient_payment_policies (organization_id, lead_id, policy_id) VALUES (p_org, p_lead, p_policy)
         ON CONFLICT (organization_id, lead_id) DO UPDATE SET policy_id = excluded.policy_id;
-    END IF;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.assign_patient_payment_policy(uuid, uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
@@ -163,26 +202,49 @@ REVOKE ALL ON FUNCTION public.patient_monthly_policy_day(uuid, uuid) FROM PUBLIC
 GRANT EXECUTE ON FUNCTION public.patient_monthly_policy_day(uuid, uuid) TO service_role;
 
 CREATE FUNCTION public.preview_payment_policy_conversion(p_org uuid, p_user uuid)
-RETURNS TABLE (policy_key text, patient_count bigint)
+RETURNS TABLE (policy_key text, previous_method text, patient_count bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
     PERFORM public.payment_policy_authorize(p_org, p_user, true);
     RETURN QUERY SELECT CASE lower(btrim(l.payment_method))
         WHEN 'mensal' THEN 'monthly' WHEN 'ao final de cada consulta' THEN 'after_session'
-        WHEN 'no agendamento' THEN 'booking' ELSE 'unmatched' END, count(*)
-    FROM public.leads l WHERE l.organization_id = p_org GROUP BY 1;
+        WHEN 'no agendamento' THEN 'booking' ELSE 'unmatched' END, l.payment_method, count(*)
+    FROM public.leads l WHERE l.organization_id = p_org GROUP BY 1, l.payment_method ORDER BY 1, 2;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.preview_payment_policy_conversion(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.preview_payment_policy_conversion(uuid, uuid) TO service_role;
 
 CREATE FUNCTION public.list_payment_policy_patients(p_org uuid)
-RETURNS TABLE (lead_id uuid, patient_name text, policy_id uuid)
+RETURNS TABLE (lead_id uuid, patient_name text, previous_method text, appointments jsonb, total_count bigint)
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
-    SELECT l.id, COALESCE(NULLIF(btrim(l.contact_name), ''), NULLIF(btrim(l.company), ''), 'Paciente não identificado'), a.policy_id
+    SELECT l.id, COALESCE(NULLIF(btrim(l.contact_name), ''), NULLIF(btrim(l.company), ''), 'Paciente não identificado'), l.payment_method,
+        COALESCE(appointments.items, '[]'::jsonb), count(*) OVER ()
     FROM public.leads l LEFT JOIN public.patient_payment_policies a ON a.organization_id = l.organization_id AND a.lead_id = l.id
     LEFT JOIN public.payment_policies p ON p.id = a.policy_id AND p.organization_id = a.organization_id AND p.active
-    WHERE l.organization_id = p_org AND p.id IS NULL ORDER BY l.id;
+    LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object(
+        'appointment_id', ap.id, 'starts_at', ap.starts_at, 'lead_id', ap.lead_id,
+        'service_id', ap.service_id, 'service_name', ap.service_name, 'professional_name', ap.professional_name,
+        'provider', ap.provider, 'appointment_status', ap.status, 'attendance',
+        CASE WHEN ap.attendance = 'no_show' AND ap.no_show_chargeable IS NOT TRUE THEN NULL ELSE ap.attendance END,
+        'payment_status', ap.payment_status, 'cancel_charged', ap.cancel_charged, 'change_kind', ap.change_kind,
+        'price_revision', snap.revision, 'price_lead_id', snap.lead_id, 'price_service_id', snap.service_id,
+        'amount_cents', snap.amount_cents, 'coverage_kind', snap.coverage_kind, 'plan_id', snap.plan_id, 'plan_name', snap.plan_name
+    ) ORDER BY ap.starts_at, ap.id) AS items
+    FROM public.appointments ap LEFT JOIN LATERAL (
+        SELECT s.revision,s.lead_id,s.service_id,s.amount_cents,s.coverage_kind,s.plan_id,s.plan_name
+        FROM public.appointment_price_snapshots s WHERE s.organization_id = ap.organization_id AND s.appointment_id = ap.id
+        ORDER BY s.revision DESC LIMIT 1
+    ) snap ON true
+    WHERE ap.organization_id = l.organization_id AND ap.lead_id = l.id AND ap.provider = 'crm'
+        AND ap.starts_at < clock_timestamp() AND ap.payment_status IS DISTINCT FROM 'paid'
+        AND (public.appointment_chargeable(ap.status, CASE WHEN ap.attendance = 'no_show' AND ap.no_show_chargeable IS NOT TRUE THEN NULL ELSE ap.attendance END, ap.cancel_charged, ap.change_kind)
+             OR (ap.status = 'confirmed' AND ap.attendance IS NULL))
+    ) appointments ON true
+    WHERE l.organization_id = p_org AND p.id IS NULL
+        AND (NULLIF(btrim(l.payment_method), '') IS NOT NULL OR EXISTS (SELECT 1 FROM public.appointments ap
+            WHERE ap.organization_id = l.organization_id AND ap.lead_id = l.id AND ap.provider = 'crm'))
+    ORDER BY l.id;
 $$;
 REVOKE ALL ON FUNCTION public.list_payment_policy_patients(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.list_payment_policy_patients(uuid) TO service_role;
@@ -205,6 +267,7 @@ DECLARE
     expected_ids uuid[];
     current_total numeric;
 BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_organization_id::text, 98123));
     PERFORM l.id FROM public.leads l
     WHERE l.id = p_patient_id AND l.organization_id = p_organization_id
         AND public.patient_monthly_policy_day(l.organization_id, l.id) IS NOT NULL
@@ -341,6 +404,7 @@ DECLARE
     persisted_due_on date;
     now_at timestamptz := clock_timestamp();
 BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_organization_id::text, 98123));
     IF p_organization_id IS NULL OR p_patient_id IS NULL OR p_starts_on IS NULL
         OR p_from_at IS NULL OR p_before_at IS NULL OR p_from_at >= p_before_at
         OR p_due_on IS NULL OR p_expected_appointment_ids IS NULL

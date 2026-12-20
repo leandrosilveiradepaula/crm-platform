@@ -2,17 +2,18 @@
 
 import { useEffect, useId, useState } from 'react';
 import { getMonthlyDueDay, saveMonthlyDueDay } from '@/app/(dashboard)/leads/payment-preference-actions';
-import { DEFAULT_MONTHLY_DUE_DAY } from '@/config/payment';
 import { Button } from '@/components/ui/button';
 
 /** The same independent patient preference in both the drawer and conversation. */
-export function MonthlyDueDay({ leadId, defaultDay = DEFAULT_MONTHLY_DUE_DAY }: { leadId: string; defaultDay?: number }) {
+export function MonthlyDueDay({ leadId }: { leadId: string }) {
     const id = useId();
     const [saved, setSaved] = useState<number | null | undefined>(undefined);
     const [draft, setDraft] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [canEdit, setCanEdit] = useState(false);
+    const [policyDefault, setPolicyDefault] = useState<number | null>(null);
     const [version, setVersion] = useState(0);
 
     useEffect(() => {
@@ -21,6 +22,8 @@ export function MonthlyDueDay({ leadId, defaultDay = DEFAULT_MONTHLY_DUE_DAY }: 
             if (!active) return;
             if (result.success) {
                 setSaved(result.value);
+                setCanEdit(result.canEdit);
+                setPolicyDefault(result.defaultDay);
                 setDraft(result.value === null ? '' : String(result.value));
                 setError('');
             } else setError(result.error);
@@ -50,15 +53,15 @@ export function MonthlyDueDay({ leadId, defaultDay = DEFAULT_MONTHLY_DUE_DAY }: 
                 <Button type="button" variant="outline" size="sm" onClick={() => { setLoading(true); setVersion((n) => n + 1); }}>Tentar novamente</Button>
             ) : (
                 <>
-                    <p>Salvo: {saved === null ? `dia ${defaultDay} (padrão)` : `dia ${saved}`}</p>
-                    <select id={id} value={draft} disabled={saving} onChange={(event) => setDraft(event.target.value)}
+                    <p>Salvo: {saved === null ? policyDefault === null ? 'padrão indisponível' : `dia ${policyDefault} (padrão)` : `dia ${saved}`}</p>
+                    <select id={id} value={draft} disabled={saving || !canEdit} onChange={(event) => setDraft(event.target.value)}
                         className="focus-ring h-9 w-full rounded-[var(--radius-control)] border border-border bg-background px-2 text-foreground">
-                        <option value="">Usar padrão (dia {defaultDay})</option>
+                        <option value="" disabled={policyDefault === null}>{policyDefault === null ? 'Usar padrão (indisponível)' : `Usar padrão (dia ${policyDefault})`}</option>
                         {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => <option key={day} value={day}>Dia {day}</option>)}
                     </select>
-                    <Button type="button" variant="outline" size="sm" disabled={saving || draft === (saved === null ? '' : String(saved))} onClick={() => void save()}>
+                    {canEdit && <Button type="button" variant="outline" size="sm" disabled={saving || draft === (saved === null ? '' : String(saved))} onClick={() => void save()}>
                         {saving ? 'Salvando…' : 'Salvar dia'}
-                    </Button>
+                    </Button>}
                 </>
             )}
             {error && <p role="alert" className="text-destructive-readable">{error}</p>}

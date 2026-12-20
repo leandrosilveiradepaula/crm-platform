@@ -330,7 +330,7 @@ export async function testServiceAgentConversation(settings: unknown, messages: 
             SettingsService.getOrgSettings(organizationId).catch(() => null),
             ServiceAgentDocumentService.enabledContents(organizationId),
             PaymentService.settings(organizationId).catch(() => null),
-            PaymentService.policyNames(organizationId).catch(() => []),
+            PaymentService.policyNames(organizationId).catch(() => null),
         ]);
         const config = sanitizeServiceAgentSettings(settings, funnel.preset === 'psychology_clinic');
         const instructions = buildServiceAgentInstructions(config, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + SERVICE_AGENT_TEST_NOTE

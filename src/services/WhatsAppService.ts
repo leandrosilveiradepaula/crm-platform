@@ -986,7 +986,7 @@ export class WhatsAppService {
             ServiceAgentDocumentService.enabledContents(organizationId),
             SchedulingService.settings(organizationId),
             PaymentService.settings(organizationId).catch(() => null),
-            PaymentService.policyNames(organizationId).catch(() => []),
+            PaymentService.policyNames(organizationId).catch(() => null),
         ]);
         const schedulingTools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
         // The organization's Fluxo de atendimento, when one is on for this person: it adds the current step and its recording tool.

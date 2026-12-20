@@ -9,6 +9,7 @@ import { IssueMonthlyPixButton } from './IssueMonthlyPixButton';
 import { MonthlyPixChargeCard } from './MonthlyPixChargeCard';
 import { MonthlyPixRequestPanel } from './MonthlyPixRequestPanel';
 import { MonthlyWhatsAppConsent } from '@/components/leads/MonthlyWhatsAppConsent';
+import { MonthlyDueDay } from '@/components/leads/MonthlyDueDay';
 
 function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
     patient: MonthlyBillingPreviewPatient; preview: MonthlyBillingPreview; canManageWhatsApp: boolean;
@@ -27,6 +28,7 @@ function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
             </span>
         </div>
         {canManageWhatsApp && <MonthlyWhatsAppConsent key={`billing-whatsapp-${patient.patientId}`} leadId={patient.patientId} />}
+        {canManageWhatsApp && <MonthlyDueDay key={`billing-due-${patient.patientId}`} leadId={patient.patientId} />}
         {patient.charge && <MonthlyPixChargeCard charge={patient.charge} patientName={patient.patientName} timeZone={preview.timeZone} request={patient.pixRequest} />}
         {patient.pixRequest && <MonthlyPixRequestPanel patientId={patient.patientId}
             appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents}
