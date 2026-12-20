@@ -732,45 +732,65 @@ export class MonthlyBillingPreviewService {
             p_organization_id: organizationId, p_charge_id: chargeId, p_confirmed_by: userId,
         });
         if (error || data !== true) return { success: false };
-        return { success: true, ...await MonthlyBillingPreviewService.rebuildReplaced(organizationId, userId, since) };
+        return { success: true, ...await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since) };
     }
 
     /**
-     * After an old code is paid or an attendance is undone, issues again what is
-     * left of the charges that stopped being valid (REQ-17, REQ-25). `pending`
-     * counts the ones staff have to redo by hand. It never fails the action that
-     * triggered it.
+     * After an old code is paid, or a consultation stops being chargeable, issues
+     * again what is left of the charges that stopped being valid (REQ-17, REQ-25).
+     * `pending` counts the ones staff have to redo by hand. It never fails the
+     * action that triggered it.
      */
-    static async rebuildReplaced(organizationId: string, userId: string | null, since: number): Promise<RebuildResult> {
+    static async rebuildReplaced(organizationId: string, since: number): Promise<RebuildResult> {
         const result: RebuildResult = { rebuilt: 0, pending: 0 };
         try {
-            const { data, error } = await createAdminClient().from('monthly_billing_charges')
-                .select('patient_id,appointment_ids,created_via,created_by')
+            const db = createAdminClient();
+            const { data, error } = await db.from('monthly_billing_charges')
+                .select('id,patient_id,appointment_ids,created_via')
                 .eq('organization_id', organizationId).eq('status', 'replaced').is('replaced_by', null)
                 .in('replaced_reason', ['appointment_no_longer_chargeable', 'old_code_paid'])
                 .gte('replaced_at', new Date(since - REBUILD_WINDOW_MS).toISOString()).limit(AUTOMATIC_ISSUANCE_BATCH);
-            if (error || !Array.isArray(data)) throw new Error('MONTHLY_BILLING_CHARGES_UNAVAILABLE');
-            for (const old of data as { patient_id: string; appointment_ids: string[]; created_via: string; created_by: string | null }[]) {
+            if (error || !Array.isArray(data)) return result;
+            for (const old of data as { id: string; patient_id: string; appointment_ids: string[]; created_via: string }[]) {
                 // A fresh reading per charge: an earlier rebuild changes what is free.
                 const preview = await MonthlyBillingPreviewService.preview(organizationId);
                 const patient = preview.patients.find((item) => item.patientId === old.patient_id);
                 const remaining = (patient?.items ?? []).filter((item) => old.appointment_ids.includes(item.appointmentId)
                     && item.selectable && item.amountCents !== null && !item.openChargeId);
                 if (!patient || !remaining.length) continue;
-                const creator = userId ?? old.created_by;
+                const totalCents = remaining.reduce((sum, item) => sum + item.amountCents!, 0);
+                const payment = await loadPaymentSettings(organizationId);
                 // A bank code cannot be remade here; staff ask the bank again.
-                if (patient.status !== 'ready' || old.created_via === 'bank' || !creator) { result.pending++; continue; }
-                const issued = await MonthlyBillingPreviewService.issuePixCharge(organizationId, creator, patient.patientId,
-                    patient.items.map((item) => item.appointmentId), remaining.map((item) => item.appointmentId),
-                    remaining.reduce((sum, item) => sum + item.amountCents!, 0), []);
-                if (issued.success) result.rebuilt++;
-                else result.pending++;
+                const pix = patient.status === 'ready' && old.created_via !== 'bank' && payment ? staticPix(payment, totalCents) : null;
+                if (!pix) { result.pending++; continue; }
+                const issued = await db.rpc('rebuild_billing_charge', {
+                    p_org: organizationId, p_charge: old.id,
+                    p_listed: patient.items.filter((item) => item.selectable).map((item) => item.appointmentId),
+                    p_ids: remaining.map((item) => item.appointmentId), p_total: totalCents,
+                    p_pix_txid: pix.txid, p_pix_payload: pix.payload,
+                });
+                if (issued.error) result.pending++;
+                else if (issued.data === true) result.rebuilt++;
             }
         } catch {
             console.error('[MonthlyBillingPreviewService] could not rebuild a replaced charge');
             result.pending++;
         }
         return result;
+    }
+
+    /** Whether a consultation is in a charge, without amounts, to warn before its attendance is undone. */
+    static async attendanceCharge(organizationId: string, appointmentId: string): Promise<'open' | 'paid' | null> {
+        const db = createAdminClient();
+        const items = await db.from('monthly_billing_charge_items').select('charge_id')
+            .eq('organization_id', organizationId).eq('appointment_id', appointmentId).eq('advance', false);
+        if (items.error) throw new Error('MONTHLY_BILLING_CHARGES_UNAVAILABLE');
+        const ids = ((items.data ?? []) as { charge_id: string }[]).map((item) => item.charge_id);
+        if (!ids.length) return null;
+        const charges = await db.from('monthly_billing_charges').select('status').eq('organization_id', organizationId).in('id', ids);
+        if (charges.error) throw new Error('MONTHLY_BILLING_CHARGES_UNAVAILABLE');
+        const statuses = ((charges.data ?? []) as { status: string }[]).map((charge) => charge.status);
+        return statuses.includes('paid') ? 'paid' : statuses.includes('open') ? 'open' : null;
     }
 
     /** Settles the chosen consultations without a Pix code; the database verifies them under lock. */

@@ -799,6 +799,40 @@ BEGIN
 END;
 $$;
 
+-- Issues again what is left of a charge that stopped being valid (REQ-17, REQ-25).
+-- It is the consequence of an action already authorized (attendance, cancellation
+-- or confirmation), so it takes no billing actor and keeps the charge's origin.
+CREATE FUNCTION public.rebuild_billing_charge(p_org uuid, p_charge uuid, p_listed uuid[], p_ids uuid[], p_total numeric,
+    p_pix_txid text, p_pix_payload text)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+    old public.monthly_billing_charges%ROWTYPE;
+    result uuid;
+BEGIN
+    IF p_org IS NULL OR p_charge IS NULL OR p_listed IS NULL OR p_ids IS NULL THEN
+        RAISE EXCEPTION 'INVALID_MONTHLY_PIX_CHARGE';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('pix_ofx:' || p_org::text, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(p_org::text, 98123));
+    SELECT * INTO old FROM public.monthly_billing_charges c
+    WHERE c.organization_id = p_org AND c.id = p_charge AND c.status = 'replaced' AND c.replaced_by IS NULL
+        AND c.replaced_reason IN ('appointment_no_longer_chargeable', 'old_code_paid') AND c.created_via <> 'bank'
+    FOR UPDATE;
+    IF NOT FOUND THEN RETURN false; END IF;
+    IF NOT p_ids <@ old.appointment_ids THEN RAISE EXCEPTION 'MONTHLY_BILLING_BALANCE_CHANGED'; END IF;
+    IF EXISTS (SELECT 1 FROM public.monthly_billing_charges c WHERE c.organization_id = p_org AND c.status = 'open'
+        AND c.appointment_ids && p_ids) THEN RETURN false; END IF;
+    result := public.issue_plan_charge(p_org, old.patient_id, p_listed, p_ids, p_total, '{}',
+        p_pix_txid, p_pix_payload, COALESCE(old.created_by, gen_random_uuid()), NULL, NULL);
+    IF old.created_via = 'automatic' THEN
+        UPDATE public.monthly_billing_charges SET created_by = NULL, created_via = 'automatic', cycle_key = 'rebuild:' || old.id::text
+        WHERE organization_id = p_org AND id = result;
+    END IF;
+    UPDATE public.monthly_billing_charges SET replaced_by = result WHERE organization_id = p_org AND id = old.id;
+    RETURN true;
+END;
+$$;
+
 CREATE FUNCTION public.resolve_billing_charge_review(p_org uuid, p_review uuid, p_user uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
@@ -936,7 +970,8 @@ REVOKE ALL ON FUNCTION public.billing_actor_authorize(uuid, uuid),
     public.create_monthly_billing_pix_charge(uuid, uuid, uuid[], uuid[], numeric, uuid[], text, text, uuid),
     public.create_automatic_monthly_billing_pix_charge(uuid, uuid, text, uuid[], numeric, text, text, text, text, text),
     public.confirm_monthly_billing_paid(uuid, uuid, uuid[], uuid[], numeric, uuid),
-    public.resolve_billing_charge_review(uuid, uuid, uuid)
+    public.resolve_billing_charge_review(uuid, uuid, uuid),
+    public.rebuild_billing_charge(uuid, uuid, uuid[], uuid[], numeric, text, text)
     FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.billing_actor_authorize(uuid, uuid),
     public.plan_cycle_date(text, integer, integer, integer, date, date), public.plan_month_day(date, integer),
@@ -946,7 +981,8 @@ GRANT EXECUTE ON FUNCTION public.billing_actor_authorize(uuid, uuid),
     public.create_monthly_billing_pix_charge(uuid, uuid, uuid[], uuid[], numeric, uuid[], text, text, uuid),
     public.create_automatic_monthly_billing_pix_charge(uuid, uuid, text, uuid[], numeric, text, text, text, text, text),
     public.confirm_monthly_billing_paid(uuid, uuid, uuid[], uuid[], numeric, uuid),
-    public.resolve_billing_charge_review(uuid, uuid, uuid)
+    public.resolve_billing_charge_review(uuid, uuid, uuid),
+    public.rebuild_billing_charge(uuid, uuid, uuid[], uuid[], numeric, text, text)
     TO service_role;
 
 -- An issued charge no longer blocks a cancellation or a move.

@@ -6,6 +6,7 @@ import { requireSessionContext } from '@/lib/auth-server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { roleAllowsPermission } from '@/lib/permission-matrix';
 import { SchedulingService } from '@/services/SchedulingService';
+import { MonthlyBillingPreviewService, type RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { localToday, myAgendaProfessionals, pickProfessional, professionalColor, shiftDay, validDay, type ProfessionalColor } from '../../../config/my-agenda';
 import {
@@ -99,7 +100,7 @@ async function guardAppointment(appointmentId: unknown) {
 
 /** Veio / Faltou (or undo) from "Minha agenda", on an appointment of a professional the user may open. */
 export async function markMyAttendance(appointmentId: string, attendance: AppointmentAttendance | null):
-    Promise<{ success: true } | { success: false; error: string }> {
+    Promise<{ success: true; charges?: RebuildResult } | { success: false; error: string }> {
     if (attendance !== null && !(APPOINTMENT_ATTENDANCE as readonly string[]).includes(attendance)) return { success: false, error: 'Opção inválida.' };
     const context = await guardAppointment(appointmentId);
     if (!context) return { success: false, error: 'Agendamento não encontrado.' };
@@ -108,7 +109,19 @@ export async function markMyAttendance(appointmentId: string, attendance: Appoin
     revalidatePath('/minha-agenda');
     revalidatePath('/agenda');
     revalidatePath('/hoje');
-    return { success: true };
+    return { success: true, ...(result.charges ? { charges: result.charges } : {}) };
+}
+
+/** Whether undoing this attendance touches a charge; no amounts are returned. */
+export async function getMyAttendanceCharge(appointmentId: string):
+    Promise<{ success: true; charge: 'open' | 'paid' | null } | { success: false; error: string }> {
+    const context = await guardAppointment(appointmentId);
+    if (!context) return { success: false, error: 'Agendamento não encontrado.' };
+    try {
+        return { success: true, charge: await MonthlyBillingPreviewService.attendanceCharge(context.organizationId, appointmentId) };
+    } catch {
+        return { success: false, error: 'Não foi possível conferir a cobrança desta consulta.' };
+    }
 }
 
 /** Online or in person (or not informed) on an appointment the user may open. */

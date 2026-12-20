@@ -5,6 +5,7 @@ import {
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 import { whatsappDigits } from '@/utils/whatsapp';
 import { PaymentPolicyService } from '@/services/PaymentPolicyService';
+import { MonthlyBillingPreviewService } from '@/services/MonthlyBillingPreviewService';
 
 type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; no_show_chargeable: boolean | null; change_kind: string | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
 
@@ -163,6 +164,7 @@ export class PaymentService {
     static async recordCancellation(organizationId: string, appointmentId: string, leadId: string | null,
         actor: { type: 'user'; userId: string } | { type: 'agent' | 'system' }, reason: string | null,
         confirmation?: ChangeConfirmation, note?: string | null, replacement?: Record<string, unknown>) {
+        const since = Date.now();
         const { data, error } = await createAdminClient().rpc('decide_appointment_change', {
             p_org: organizationId, p_id: appointmentId, p_lead: leadId, p_actor: actor.type,
             p_user: actor.type === 'user' ? actor.userId : null, p_reason: reason, p_note: note || null,
@@ -180,6 +182,8 @@ export class PaymentService {
                 : 'Não foi possível confirmar a alteração. Atualize a agenda e confira o prazo e o pagamento.';
             return { ok: false as const, message };
         }
+        // A cancelled consultation that was already charged leaves a charge to issue again.
+        await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
         return { ok: true as const, charged: data.charged as boolean, replacement: data.replacement as unknown };
     }
 

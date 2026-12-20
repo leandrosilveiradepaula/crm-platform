@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Check, Copy } from 'lucide-react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { announceRebuild } from './announce-rebuild';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -14,12 +14,6 @@ import { formatPrice } from '@/config/scheduling';
 import { confirmMonthlyPixChargeReceived, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPixCharge, MonthlyBillingPixRequest } from '@/services/MonthlyBillingPreviewService';
-
-/** A charge replaced by what was just done is issued again; staff must send the new code. */
-export function announceRebuild({ rebuilt, pending }: { rebuilt: number; pending: number }) {
-    if (rebuilt) toast.warning('A cobrança do que continua em aberto foi refeita. Envie o novo Pix ao paciente.');
-    if (pending) toast.warning('Há cobrança substituída para refazer. Confira em Cobranças.');
-}
 
 export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     charge: MonthlyBillingPixCharge; patientName: string; timeZone: string;

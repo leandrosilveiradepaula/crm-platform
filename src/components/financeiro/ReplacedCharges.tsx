@@ -10,7 +10,7 @@ import {
 import { formatPrice } from '@/config/scheduling';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPixCharge } from '@/services/MonthlyBillingPreviewService';
-import { announceRebuild } from './MonthlyPixChargeCard';
+import { announceRebuild } from './announce-rebuild';
 
 const REASON: Record<NonNullable<MonthlyBillingPixCharge['replacedReason']>, string> = {
     new_charge: 'Trocada por uma cobrança nova',

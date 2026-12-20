@@ -378,7 +378,16 @@ def run(c, connect):
     mark(u2, None)
     assert charge(unpaid)[0] == "replaced" and charge(unpaid)[3] == "appointment_no_longer_chargeable"
     assert set(items(undo)) == {u1}, "the undone consultation is left out and does not hold the rest"
-    rebuilt = issue(undo, [u1])
+    def rebuild(old, ids, tenant=org):
+        return value("select rebuild_billing_charge(%s,%s,%s::uuid[],%s::uuid[],%s,%s,%s)",
+                     (tenant, old, list(items(undo)), list(ids), 7000 * len(ids), uuid4().hex[:25], PAYLOAD))
+
+    assert not rebuild(unpaid, [u1], tenant=other)
+    fails(lambda: rebuild(unpaid, [u1, uuid4()]), "MONTHLY_BILLING_BALANCE_CHANGED")
+    assert rebuild(unpaid, [u1])
+    assert not rebuild(unpaid, [u1]), "rebuilt once"
+    rebuilt = open_charges(undo)[0]
+    assert charge(unpaid)[4] == rebuilt and charge(rebuilt)[:2] == ("open", 7000)
     mark(u2, "attended")
     settled = issue(undo, [u1, u2], replaces=[rebuilt])
     assert confirm(settled)
@@ -484,6 +493,16 @@ def run(c, connect):
         assert automatic(lead, key), key
         assert not automatic(lead, key)
         assert value("select count(*) from monthly_billing_charges where patient_id=%s and created_via='automatic'", (lead,)) == 1
+    # A rebuilt automatic charge stays automatic.
+    pair = patient(after_all)
+    p1, p2 = session(pair, 2), session(pair, 1)
+    assert automatic(pair, f"appt:{p2}")
+    first_charge = open_charges(pair)[0]
+    mark(p1, None)
+    assert value("select rebuild_billing_charge(%s,%s,%s::uuid[],%s::uuid[],7000,%s,%s)",
+                 (org, first_charge, list(items(pair)), [p2], uuid4().hex[:25], PAYLOAD))
+    assert charge(open_charges(pair)[0])[6] == "automatic"
+
     lead, _ = auto_patients[0]
     later = session(lead, 0)
     fails(lambda: automatic(lead, f"appt:{later}"), "MONTHLY_BILLING_EXISTING_PIX_OPEN")
