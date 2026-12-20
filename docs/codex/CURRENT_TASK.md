@@ -2,15 +2,16 @@
 
 Resumo atualizado em 19/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Bloco em andamento: politicas-pagamento (crítico)
+## Bloco em andamento: planos de pagamento, entrega 1 (crítico)
 
-Dev: codex. História 1 do épico `epic-politicas-de-pagamento`, branch `codex/payment-policies`, migration `20270109000000`. Telas aprovadas e emissão automática desligada no início (18/12/2026).
+Branch `claude/payment-plans`, migration `20270110000000`, PR em rascunho. Regra aprovada em 19/12/2026 (`desenho-planos-de-pagamento.md`, branch `claude/state-after-82`), que substitui o épico onde houver conflito. A PR #82 foi mergeada; a PR #85 fica superada por esta.
 
-- **PR #82** (rascunho, código em `68fa6c9`). Revisão Opus: nenhum bloqueante no código. Replay das 125 migrations em PostgreSQL 16 descartável passou em cópia temporária ajustada; o `replay.py` commitado falha (trigger `on_auth_user_created` e revogação de escrita em `patient_monthly_due_preferences`).
-- **Antes do merge:** corrigir o `replay.py` e repetir o replay.
-- **Na publicação:** aplicar `20270109000000` junto com o deploy do código. Separados, salvar dia de vencimento e consentimento de WhatsApp quebra.
+- **Feito:** plano configurável (momento, intervalo, unidade, dia, o que cobrar, dias até o vencimento), ficha e Conversas com regra, próxima cobrança, dia por paciente e autorização de WhatsApp.
+- **Cobrança:** o banco só emite para o plano a cada 1 mês com vencimento no mesmo dia. Os demais não geram cobrança até a entrega 2. Emissão automática desligada; não ativar os planos antes da entrega 2.
+- **Verificado:** replay das 126 migrations em PostgreSQL 16 descartável, tipos, lint do design system, testes. 9 arquivos de teste falham no Windows igual à base.
+- **Na publicação:** aplicar `20270109000000` e `20270110000000` junto com o deploy do código.
 - **Não verificado:** QA autenticado, celular, tema escuro e aceite visual.
-- **Telas aprovadas (18/12/2026):** histórias 1 e 2, em `_bmad-output/epic-politicas-de-pagamento/ux-epic-telas-politicas-e-cobranca/`.
+- **Próximas entregas:** 2, cobrança para qualquer plano; 3, envio por WhatsApp.
 
 ## Estado em 18/12/2026
 
