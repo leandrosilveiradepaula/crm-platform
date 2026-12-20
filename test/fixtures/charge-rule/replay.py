@@ -73,11 +73,11 @@ try:
  alter default privileges in schema public grant all on tables to service_role;
  alter default privileges in schema public grant all on sequences to service_role;"""
 
-    def replay(conn, before_charge_rule=None):
+    def replay(conn, hooks=None):
         conn.execute(stubs)
         for i, p in enumerate(sorted(P("supabase/migrations").glob("*.sql")), 1):
-            if before_charge_rule and p.name == "20270108000000_platform_charge_rule.sql":
-                before_charge_rule()
+            if hooks and p.name in hooks:
+                hooks[p.name]()
             try:
                 conn.execute(p.read_text(encoding="utf-8-sig"))
             except Exception as e:
@@ -122,7 +122,38 @@ try:
         # The previous "mark as paid" kept no amount.
         c.execute("update appointments set payment_status='paid',paid_at=now(),paid_by=%s where id=%s", (past_user, past["prepaid"]))
 
-    print(replay(c, seed_past), "migrations")
+    # Plans that exist before the configurable plan migration, to prove the conversion.
+    old_org, old_admin = uuid4(), uuid4()
+    old_patients = {key: uuid4() for key in ["monthly", "weekly", "after_session", "booking"]}
+
+    def seed_old_plans():
+        c.execute("insert into auth.users(id) values (%s)", (old_admin,))
+        c.execute(
+            """insert into profiles(id,organization_id,role,status) values(%s,%s,'admin','active')
+             on conflict(id) do update set organization_id=excluded.organization_id,role='admin',status='active'""",
+            (old_admin, old_org),
+        )
+        for key, method in [("monthly", "Mensal"), ("weekly", None), ("after_session", "Ao final de cada consulta"), ("booking", "No agendamento")]:
+            c.execute(
+                "insert into leads(id,organization_id,company,contact_name,payment_method) values(%s,%s,'Synthetic','Old',%s)",
+                (old_patients[key], old_org, method),
+            )
+        c.execute(
+            "select activate_payment_policies(%s,%s,%s::jsonb)",
+            (old_org, old_admin, '{"monthly":1,"after_session":1,"booking":1,"unmatched":1}'),
+        )
+        c.execute("update payment_policies set monthly_day=12 where organization_id=%s and initial_key='monthly'", (old_org,))
+        weekly = c.execute(
+            """insert into payment_policies(organization_id,name,trigger_kind,scope,weekday)
+             values (%s,'Semanal','weekly','all_open',3) returning id""",
+            (old_org,),
+        ).fetchone()[0]
+        c.execute("insert into patient_payment_policies values (%s,%s,%s)", (old_org, old_patients["weekly"], weekly))
+
+    print(
+        replay(c, {"20270108000000_platform_charge_rule.sql": seed_past, "20270110000000_platform_payment_plans.sql": seed_old_plans}),
+        "migrations",
+    )
     import itertools
     import json
     from concurrent.futures import ThreadPoolExecutor
@@ -155,6 +186,110 @@ try:
     assert c.execute('select count(*) from payment_policies where organization_id=%s', (policy_org,)).fetchone()[0] == 3
     assert c.execute('select payment_method from leads where id=%s', (policy_patients[3],)).fetchone()[0] == 'outro texto'
     assert not c.execute("select has_function_privilege('authenticated','public.activate_payment_policies(uuid,uuid,jsonb)','execute')").fetchone()[0]
+
+    # Conversion keeps the meaning of every existing plan and assignment.
+    converted = {
+        row[0]: row[1:]
+        for row in c.execute(
+            """select name,trigger_kind,scope,interval_count,interval_unit,weekday,monthly_day,due_offset_days
+             from payment_policies where organization_id=%s""",
+            (old_org,),
+        )
+    }
+    assert converted == {
+        "Mensal": ("periodic", "all_open", 1, "months", None, 12, 0),
+        "Semanal": ("periodic", "all_open", 1, "weeks", 3, None, 0),
+        "Após a sessão": ("after_session", "all_open", None, None, None, None, 0),
+        "No agendamento": ("booking", "triggering_appointment", None, None, None, None, 0),
+    }, converted
+    today = c.execute("select (now() at time zone 'America/Sao_Paulo')::date").fetchone()[0]
+    assert c.execute(
+        "select count(*),min(started_on),max(started_on) from patient_payment_policies where organization_id=%s", (old_org,)
+    ).fetchone() == (4, today, today)
+
+    def plan_day(patient, tenant=old_org):
+        return c.execute("select patient_monthly_policy_day(%s,%s)", (tenant, patient)).fetchone()[0]
+
+    def rejected(sql, args, error):
+        try:
+            c.execute(sql, args)
+        except psycopg.Error as exc:
+            assert error in str(exc), exc
+            return
+        raise AssertionError(error)
+
+    assert {key: plan_day(lead_id) for key, lead_id in old_patients.items()} == {
+        "monthly": 12, "weekly": None, "after_session": None, "booking": None,
+    }
+    for key in ["weekly", "after_session", "booking"]:
+        # A request reaches the balance lock first, which uses the same eligibility.
+        for table, error in [("monthly_billing_charges", "PAYMENT_POLICY_REQUIRED"), ("monthly_billing_pix_requests", "MONTHLY_BILLING_PATIENT_CHANGED")]:
+            rejected(f"insert into {table}(organization_id,patient_id) values (%s,%s)", (old_org, old_patients[key]), error)
+    save = "select save_payment_policy(%s,%s,null,%s,%s,%s,%s,%s,%s,%s,%s,true)"
+    for index, rule in enumerate([
+        ("periodic", "all_open", 15, "days", None, None, 0),
+        ("periodic", "all_open", 2, "weeks", 5, None, 3),
+        ("periodic", "all_open", 3, "months", None, 31, 0),
+        ("periodic", "all_open", 1, "months", None, 5, 2),
+        ("periodic", "all_open", 4, "consultations", None, None, 0),
+        ("booking", "all_open", None, None, None, None, 1),
+    ]):
+        created = c.execute(save, (old_org, old_admin, f"Plano {index}", *rule)).fetchone()[0]
+        c.execute("select assign_patient_payment_policy(%s,%s,%s,%s)", (old_org, old_admin, old_patients["weekly"], created))
+        assert plan_day(old_patients["weekly"]) is None, rule
+    for rule in [
+        ("periodic", "all_open", None, "days", None, None, 0),
+        ("periodic", "all_open", 1, None, None, None, 0),
+        ("periodic", "all_open", 1, "weeks", None, None, 0),
+        ("periodic", "all_open", 1, "months", None, None, 0),
+        ("periodic", "all_open", 1, "days", 1, None, 0),
+        ("periodic", "triggering_appointment", 1, "months", None, 5, 0),
+        ("booking", "all_open", 1, "months", None, 5, 0),
+        ("after_session", "all_open", None, None, None, None, -1),
+        ("weekly", "all_open", None, None, 1, None, 0),
+    ]:
+        rejected(save, (old_org, old_admin, "Recusado", *rule), "violates check constraint")
+
+    # An activated monthly patient is still charged exactly as before; a changed plan is not.
+    c.execute(
+        """insert into app_settings(organization_id,key,value) values (%s,'scheduling','{}'::jsonb),
+         (%s,'payment_policy','{"monthlyBilling":{"startsOn":"2020-01-01"}}'::jsonb)""", (old_org, old_org)
+    )
+    session = uuid4()
+    c.execute(
+        """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
+         professional_id,professional_name,starts_at,ends_at,booked_by_type)
+         values (%s,%s,%s,'crm','old','s','Test','old','Test',now()+interval '1 second',now()+interval '1 hour','user')""",
+        (session, old_org, old_patients["monthly"]),
+    )
+    c.execute("select pg_sleep(1.2)")
+    c.execute("update appointments set attendance='attended',attendance_at=now() where id=%s", (session,))
+    c.execute(
+        "select record_appointment_price_snapshot(%s,%s,%s,null,'s','plan','p','Plano',7000,7000,%s,'{}'::jsonb)",
+        (old_org, session, old_patients["monthly"], old_admin),
+    )
+    assert c.execute("select patient_plan_chargeable_count(%s,%s)", (old_org, old_patients["monthly"])).fetchone()[0] == 1
+    issue_old = """select charge_id from create_monthly_billing_pix_charge(%s,%s,date '2020-01-01',
+         timestamptz '2020-01-01 03:00Z',clock_timestamp(),current_date,%s,7000,%s,repeat('X',60),%s)"""
+    offset_plan = c.execute("select id from payment_policies where organization_id=%s and name='Plano 3'", (old_org,)).fetchone()[0]
+    monthly_plan = c.execute("select id from payment_policies where organization_id=%s and name='Mensal'", (old_org,)).fetchone()[0]
+    c.execute("select assign_patient_payment_policy(%s,%s,%s,%s)", (old_org, old_admin, old_patients["monthly"], offset_plan))
+    rejected(issue_old, (old_org, old_patients["monthly"], [session], "OFFSET", old_admin), "MONTHLY_BILLING_PATIENT_CHANGED")
+    c.execute("select assign_patient_payment_policy(%s,%s,%s,%s)", (old_org, old_admin, old_patients["monthly"], monthly_plan))
+    assert c.execute(issue_old, (old_org, old_patients["monthly"], [session], "MONTHLY", old_admin)).fetchone()[0]
+    c.execute("select set_patient_plan_weekday(%s,%s,%s,2)", (old_org, old_admin, old_patients["weekly"]))
+    assert c.execute(
+        "select weekly_due_weekday,monthly_due_day from patient_monthly_due_preferences where lead_id=%s", (old_patients["weekly"],)
+    ).fetchone() == (2, None)
+    for role in ["anon", "authenticated"]:
+        assert not c.execute(
+            """select exists (select from pg_proc where pronamespace='public'::regnamespace
+             and proname in ('save_payment_policy','set_patient_plan_weekday','patient_plan_chargeable_count',
+             'organization_time_zone','set_patient_plan_start','patient_monthly_policy_day','guard_payment_policy_charge')
+             and has_function_privilege(%s,oid,'execute'))""",
+            (role,),
+        ).fetchone()[0]
+    print("PASS: plan conversion, plan rules, monthly-only charging")
 
     # Run actual TS functions against the same inputs as the migrated SQL helpers.
     cases = list(
