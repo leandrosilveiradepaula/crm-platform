@@ -1,17 +1,17 @@
 # Tarefa atual
 
-Resumo atualizado em 19/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
+Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Bloco em andamento: planos de pagamento, entrega 1 (crítico)
+## Bloco em andamento: planos de pagamento, entregas 1 e 2 (crítico)
 
-Branch `claude/payment-plans`, migration `20270110000000`, PR em rascunho. Regra aprovada em 19/12/2026 (`desenho-planos-de-pagamento.md`, branch `claude/state-after-82`), que substitui o épico onde houver conflito. A PR #82 foi mergeada; a PR #85 fica superada por esta.
+Branch `claude/payment-plans`, PR #86 em rascunho, migrations `20270110000000` e `20270111000000`. Regra aprovada em 19/12/2026 (`desenho-planos-de-pagamento.md`, branch `claude/state-after-82`), que substitui o épico onde houver conflito. A PR #85 fica superada por esta.
 
-- **Feito:** plano configurável (momento, intervalo, unidade, dia, o que cobrar, dias até o vencimento), ficha e Conversas com regra, próxima cobrança, dia por paciente e autorização de WhatsApp.
-- **Cobrança:** o banco só emite para o plano a cada 1 mês com vencimento no mesmo dia. Os demais não geram cobrança até a entrega 2. Emissão automática desligada; não ativar os planos antes da entrega 2.
-- **Verificado:** replay das 126 migrations em PostgreSQL 16 descartável, tipos, lint do design system, testes. 9 arquivos de teste falham no Windows igual à base.
-- **Na publicação:** aplicar `20270109000000` e `20270110000000` junto com o deploy do código.
-- **Não verificado:** QA autenticado, celular, tema escuro e aceite visual.
-- **Próximas entregas:** 2, cobrança para qualquer plano; 3, envio por WhatsApp.
+- **Feito:** plano configurável; cobrança para qualquer plano (todos os gatilhos e unidades); tela única **Cobranças** com desmarcação, substituição e revisão; presença desfeita; emissão automática igual para todos, desligada; registro de ciclo (sem painel).
+- **Verificado:** replay completo em PostgreSQL 16 descartável e teste OFX, tipos, lint, build e testes. 6 testes e 9 arquivos falham no Windows, iguais aos de antes da entrega 2.
+- **Na publicação:** a `20270109000000` já está aplicada; aplicar `20270110000000` e depois `20270111000000` logo após o merge, junto com o deploy.
+- **Não verificado:** interface em navegador real, QA autenticado, celular, tema escuro e aceite visual.
+- **Limites:** cobrança por código do banco não é refeita sozinha; refazer após cancelamento não mostra aviso na tela.
+- **Próxima entrega:** 3, envio por WhatsApp.
 
 ## Estado em 18/12/2026
 
@@ -31,7 +31,7 @@ Resumo conferido contra o GitHub nesta data.
 - Cobrar consultas realizadas e ainda em aberto; as anteriores ao marco de adoção da agenda CRM são cobradas manualmente.
 - Vencimento individual, dia 5 por padrão; em mês curto, vence no último dia.
 - Convênio: o Pix do paciente inclui o valor por sessão do serviço/plano somente se a coparticipação do plano estiver ligada (desligada por padrão). É o mesmo valor que a clínica recebe do convênio.
-- Uma cobrança Pix aberta por paciente; reenvio reutiliza o código.
+- Uma consulta nunca fica em duas cobranças ativas; o paciente pode ter mais de uma aberta. Reenvio reutiliza o código.
 
 ## Pendências
 
