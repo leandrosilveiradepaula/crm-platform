@@ -19,7 +19,7 @@ import { assignPaymentPolicy, savePaymentPolicy } from '../src/app/(dashboard)/s
 describe('payment policy server action authorization', () => {
     it('permits only admin to manage policies and admin or finance to assign', async () => {
         fixture.writes = 0;
-        const policy = { id: null, name: 'Mensal', trigger_kind: 'monthly' as const, scope: 'all_open' as const, weekday: null, monthly_day: 5, active: true };
+        const policy = { id: null, name: 'Mensal', trigger_kind: 'periodic' as const, scope: 'all_open' as const, interval_count: 1, interval_unit: 'months' as const, weekday: null, monthly_day: 5, due_offset_days: 0, active: true };
         for (const role of ['manager', 'vendedor', 'finance']) { fixture.role = role; await expect(savePaymentPolicy(policy)).rejects.toThrow('Forbidden'); }
         for (const role of ['manager', 'vendedor']) { fixture.role = role; await expect(assignPaymentPolicy('patient', 'policy')).rejects.toThrow('Forbidden'); }
         expect(fixture.writes).toBe(0);
@@ -27,5 +27,7 @@ describe('payment policy server action authorization', () => {
         fixture.role = 'admin'; await savePaymentPolicy(policy);
         expect(fixture.writes).toBe(3);
         await expect(assignPaymentPolicy('patient', '')).rejects.toThrow('Escolha um plano');
+        await expect(savePaymentPolicy({ ...policy, monthly_day: null })).rejects.toThrow('dia do mês');
+        expect(fixture.writes).toBe(3);
     });
 });
