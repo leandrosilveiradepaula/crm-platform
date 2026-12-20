@@ -51,6 +51,7 @@ for (const row of fixtures) {
     else throw new Error('LOCAL_QA_UNKNOWN_TENANT');
 }
 if (!tenant.primary || !tenant.isolated) throw new Error('LOCAL_QA_TENANT_NAMING');
+assert(await admin.from('app_settings').upsert([{organization_id:tenant.primary,key:'workspace',value:{layout:'care'}},{organization_id:tenant.primary,key:'lead_funnel',value:{preset:'psychology_clinic'}}],{onConflict:'organization_id,key'}), 'LOCAL_CLINIC_SETTINGS_FAILED');
 const old = assert(await admin.auth.admin.listUsers({ page: 1, perPage: 1000 }), 'LOCAL_QA_AUTH_LIST_FAILED');
 if (old.users.length !== 0) throw new Error('LOCAL_QA_AUTH_MUST_BE_PRISTINE');
 

@@ -118,16 +118,8 @@ jobs:
           test -n "$CHROME_PATH"
           export CRM_E2E_CAPTURE_SANITIZED=true
           export CRM_E2E_ARTIFACT_DIR="$RUNNER_TEMP/crm-b4-local-visual-evidence"
-          status=0
-          if ! node test/e2e/run-authenticated-smoke.mjs; then
-            # Safe diagnostic only: the Server Action emits a bounded PostgREST
-            # error code, never profile IDs, SQL text, tokens or customer data.
-            sed -n -E 's/.*CRM_THEME_WRITE_DIAGNOSTIC=([A-Za-z0-9_]{2,32}).*/CRM_THEME_WRITE_DIAGNOSTIC=\1/p' "$RUNNER_TEMP/crm-b4-next.log" | head -2 || true
-            status=1
-          fi
-          node test/e2e/run-product-journeys.mjs || status=1
-          node scripts/audit-reusable-base.mjs > "$CRM_E2E_ARTIFACT_DIR/reusable-base.json" || status=1
-          exit "$status"
+          node test/e2e/clinic-evidence.mjs
+
       - name: Upload sanitized local visual evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
