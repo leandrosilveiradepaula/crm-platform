@@ -8,6 +8,7 @@ import { getConversationFlow, getInboxLeadProfile, updateInboxLeadDetails, type 
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
 import { MonthlyDueDay } from '@/components/leads/MonthlyDueDay';
 import { PatientPaymentPolicy } from '@/components/leads/PatientPaymentPolicy';
+import { hasMonthlyPlan } from '@/config/payment';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { toast } from 'sonner';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
@@ -153,7 +154,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                         ))}
                     </dl>
 
-                    {data?.paymentPoliciesActive === true ? <PatientPaymentPolicy key={lead.id} leadId={lead.id} showDueDay /> : data?.paymentPoliciesActive === false ? <MonthlyDueDay key={lead.id} leadId={lead.id} /> : <p role="status">Política de pagamento indisponível.</p>}
+                    {data?.paymentPoliciesActive === true ? <PatientPaymentPolicy key={lead.id} leadId={lead.id} showDueDay /> : data?.paymentPoliciesActive === false ? hasMonthlyPlan({ policiesActive: false, method: data.paymentMethod }) && <MonthlyDueDay key={lead.id} leadId={lead.id} /> : <p role="status">Política de pagamento indisponível.</p>}
 
                     <Button asChild variant="outline" size="sm" className="w-full">
                         <Link href={`/leads?lead=${lead.id}`}><ExternalLink className="h-4 w-4" /> Abrir ficha completa</Link>

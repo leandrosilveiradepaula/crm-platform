@@ -8,6 +8,14 @@
 
 export const PAYMENT_SETTINGS_KEY = 'payment_policy';
 
+/**
+ * Monthly fields (due day, WhatsApp billing) only exist for a patient on a
+ * monthly plan: the chosen policy, or the legacy text before activation.
+ */
+export function hasMonthlyPlan(plan: { policiesActive: boolean; trigger?: string | null; method?: string | null }): boolean {
+    return plan.policiesActive ? plan.trigger === 'monthly' : plan.method?.trim().toLocaleLowerCase('pt-BR') === 'mensal';
+}
+
 /** Optional preference only; this does not calculate or create a charge. */
 export const DEFAULT_MONTHLY_DUE_DAY = 5;
 export function isMonthlyDueDay(value: unknown): value is number | null {
