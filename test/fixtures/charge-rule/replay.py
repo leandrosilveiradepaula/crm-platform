@@ -207,9 +207,6 @@ try:
         "select count(*),min(started_on),max(started_on) from patient_payment_policies where organization_id=%s", (old_org,)
     ).fetchone() == (4, today, today)
 
-    def plan_day(patient, tenant=old_org):
-        return c.execute("select patient_monthly_policy_day(%s,%s)", (tenant, patient)).fetchone()[0]
-
     def rejected(sql, args, error):
         try:
             c.execute(sql, args)
@@ -218,13 +215,6 @@ try:
             return
         raise AssertionError(error)
 
-    assert {key: plan_day(lead_id) for key, lead_id in old_patients.items()} == {
-        "monthly": 12, "weekly": None, "after_session": None, "booking": None,
-    }
-    for key in ["weekly", "after_session", "booking"]:
-        # A request reaches the balance lock first, which uses the same eligibility.
-        for table, error in [("monthly_billing_charges", "PAYMENT_POLICY_REQUIRED"), ("monthly_billing_pix_requests", "MONTHLY_BILLING_PATIENT_CHANGED")]:
-            rejected(f"insert into {table}(organization_id,patient_id) values (%s,%s)", (old_org, old_patients[key]), error)
     save = "select save_payment_policy(%s,%s,null,%s,%s,%s,%s,%s,%s,%s,%s,true)"
     for index, rule in enumerate([
         ("periodic", "all_open", 15, "days", None, None, 0),
@@ -236,7 +226,6 @@ try:
     ]):
         created = c.execute(save, (old_org, old_admin, f"Plano {index}", *rule)).fetchone()[0]
         c.execute("select assign_patient_payment_policy(%s,%s,%s,%s)", (old_org, old_admin, old_patients["weekly"], created))
-        assert plan_day(old_patients["weekly"]) is None, rule
     for rule in [
         ("periodic", "all_open", None, "days", None, None, 0),
         ("periodic", "all_open", 1, None, None, None, 0),
@@ -250,33 +239,6 @@ try:
     ]:
         rejected(save, (old_org, old_admin, "Recusado", *rule), "violates check constraint")
 
-    # An activated monthly patient is still charged exactly as before; a changed plan is not.
-    c.execute(
-        """insert into app_settings(organization_id,key,value) values (%s,'scheduling','{}'::jsonb),
-         (%s,'payment_policy','{"monthlyBilling":{"startsOn":"2020-01-01"}}'::jsonb)""", (old_org, old_org)
-    )
-    session = uuid4()
-    c.execute(
-        """insert into appointments(id,organization_id,lead_id,provider,external_id,service_id,service_name,
-         professional_id,professional_name,starts_at,ends_at,booked_by_type)
-         values (%s,%s,%s,'crm','old','s','Test','old','Test',now()+interval '1 second',now()+interval '1 hour','user')""",
-        (session, old_org, old_patients["monthly"]),
-    )
-    c.execute("select pg_sleep(1.2)")
-    c.execute("update appointments set attendance='attended',attendance_at=now() where id=%s", (session,))
-    c.execute(
-        "select record_appointment_price_snapshot(%s,%s,%s,null,'s','plan','p','Plano',7000,7000,%s,'{}'::jsonb)",
-        (old_org, session, old_patients["monthly"], old_admin),
-    )
-    assert c.execute("select patient_plan_chargeable_count(%s,%s)", (old_org, old_patients["monthly"])).fetchone()[0] == 1
-    issue_old = """select charge_id from create_monthly_billing_pix_charge(%s,%s,date '2020-01-01',
-         timestamptz '2020-01-01 03:00Z',clock_timestamp(),current_date,%s,7000,%s,repeat('X',60),%s)"""
-    offset_plan = c.execute("select id from payment_policies where organization_id=%s and name='Plano 3'", (old_org,)).fetchone()[0]
-    monthly_plan = c.execute("select id from payment_policies where organization_id=%s and name='Mensal'", (old_org,)).fetchone()[0]
-    c.execute("select assign_patient_payment_policy(%s,%s,%s,%s)", (old_org, old_admin, old_patients["monthly"], offset_plan))
-    rejected(issue_old, (old_org, old_patients["monthly"], [session], "OFFSET", old_admin), "MONTHLY_BILLING_PATIENT_CHANGED")
-    c.execute("select assign_patient_payment_policy(%s,%s,%s,%s)", (old_org, old_admin, old_patients["monthly"], monthly_plan))
-    assert c.execute(issue_old, (old_org, old_patients["monthly"], [session], "MONTHLY", old_admin)).fetchone()[0]
     c.execute("select set_patient_plan_weekday(%s,%s,%s,2)", (old_org, old_admin, old_patients["weekly"]))
     assert c.execute(
         "select weekly_due_weekday,monthly_due_day from patient_monthly_due_preferences where lead_id=%s", (old_patients["weekly"],)
@@ -285,11 +247,11 @@ try:
         assert not c.execute(
             """select exists (select from pg_proc where pronamespace='public'::regnamespace
              and proname in ('save_payment_policy','set_patient_plan_weekday','patient_plan_chargeable_count',
-             'organization_time_zone','set_patient_plan_start','patient_monthly_policy_day','guard_payment_policy_charge')
+             'organization_time_zone','set_patient_plan_start','guard_payment_policy_charge')
              and has_function_privilege(%s,oid,'execute'))""",
             (role,),
         ).fetchone()[0]
-    print("PASS: plan conversion, plan rules, monthly-only charging")
+    print("PASS: plan conversion and plan rules")
 
     # Run actual TS functions against the same inputs as the migrated SQL helpers.
     cases = list(
@@ -338,7 +300,7 @@ try:
         assert not value(
             """select exists (select from pg_proc where pronamespace='public'::regnamespace
          and proname in ('appointment_chargeable','change_charge_due','request_appointment_change',
-         'decide_appointment_change','end_appointment_series','lock_monthly_balance','guard_request_appointments','list_billing_review','list_monthly_billing_preview',
+         'decide_appointment_change','end_appointment_series','guard_request_appointments','list_billing_review',
          'create_monthly_billing_pix_charge','confirm_monthly_billing_paid','confirm_monthly_billing_pix_charge',
          'mark_appointment_paid')
          and has_function_privilege(%s,oid,'execute'))""",
@@ -512,7 +474,7 @@ try:
     def chargeable_past():
         return {
             r[0]
-            for r in c.execute("select appointment_id from list_monthly_billing_preview(%s,'2020-01-01',now(),50) where attendance is not null", (past_org,))
+            for r in c.execute("select appointment_id from list_plan_charge_items(%s,null,50) where attendance is not null", (past_org,))
         }
 
     def no_show_chargeable(key):
@@ -584,20 +546,21 @@ try:
     c.execute("delete from appointments where id=%s", (due,))
 
     price(miss)
-    cutoff = "date '2020-01-01',timestamptz '2020-01-01 03:00Z',clock_timestamp()"
+    def listed(patient=lead, tenant=org):
+        return [row[0] for row in c.execute(
+            "select appointment_id from plan_charge_items(%s,%s,clock_timestamp()) where selectable", (tenant, patient))]
 
     def issue(conn=c, ids=None, txid="MANUAL"):
         ids = ids or [miss, late]
         return conn.execute(
-            f"""select charge_id from create_monthly_billing_pix_charge(%s,%s,{cutoff},
-         current_date,%s,%s,%s,repeat('X',60),%s)""",
-            (org, lead, ids, 7000 * len(ids), txid, user),
+            """select charge_id from create_monthly_billing_pix_charge(%s,%s,%s::uuid[],%s::uuid[],%s,'{}',%s,repeat('X',60),%s)""",
+            (org, lead, listed(), ids, 7000 * len(ids), txid, user),
         ).fetchone()[0]
 
     fails(issue, "MONTHLY_BILLING_PRICE_REQUIRES_REVIEW")
     price(late)
     rows = c.execute(
-        "select appointment_id,amount_cents from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (org,)
+        "select appointment_id,amount_cents from list_plan_charge_items(%s,null,50) where selectable", (org,)
     ).fetchall()
     assert dict(rows) == {miss: 7000, late: 7000}
     assert not value("select count(*) from list_billing_review(%s,null,null,50)", (other,))
@@ -610,9 +573,7 @@ try:
         (legacy,),
     )
     assert value("select change_kind is null and cancel_charged from appointments where id=%s", (legacy,))
-    assert legacy not in {
-        row[0] for row in c.execute("select appointment_id from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (org,))
-    }
+    assert legacy not in listed()
     assert value("select count(*) from list_billing_review(%s,null,null,50)", (org,)) == 2
     fails(lambda: price(legacy), "APPOINTMENT_NOT_ELIGIBLE")
     c.execute("delete from appointments where id=%s", (legacy,))
@@ -629,9 +590,9 @@ try:
         second.execute("set role service_role")
         with c.transaction():
             charge = issue()
-            pending = pool.submit(decide, miss, "Profissional desmarcou", conn=second, expect=False)
+            pending = pool.submit(issue, second, txid="SECOND")
             assert_blocked(second)
-        fails(pending.result, "CHANGE_PIX_OPEN")
+        assert pending.result() == charge
     assert value(
         "select array_agg(outcome order by outcome) from monthly_billing_charge_items where charge_id=%s", (charge,)
     ) == ["cancel", "no_show"]
@@ -819,26 +780,27 @@ try:
     fails(lambda: end_series(plan), "SERIES_UNAVAILABLE")
     print("PASS: grants, tenant isolation, review, snapshot, manual Pix, lock, paid, requests, atomic rescheduling")
 
-    # The due guard and bank code registration delegate to the same lock and total.
+    # Automatic issuance and bank code registration go through the same lock and total.
     c.execute(
         "select set_patient_monthly_due_day(%s,%s,%s,1)",
         (org, user, lead),
     )
     auto = appointment("no_show", hours=-1)
     price(auto)
-    due = "date_trunc('month',now() at time zone 'America/Sao_Paulo')::date"
+    cutoff = "date '2020-01-01',timestamptz '2020-01-01 03:00Z',clock_timestamp()"
+    cycle = value("select 'date:' || date_trunc('month',now() at time zone 'America/Sao_Paulo')::date::text")
 
-    def automatic(date):
+    def automatic(key):
         return value(
-            f"""select create_automatic_monthly_billing_pix_charge(%s,%s,{cutoff},
-         {date},%s,7000,'AUTOTEST',repeat('X',60),'fixture','TEST','TEST')""",
-            (org, lead, [auto]),
+            """select create_automatic_monthly_billing_pix_charge(%s,%s,%s,%s::uuid[],7000,'AUTOTEST',
+         repeat('X',60),'fixture','TEST','TEST')""",
+            (org, lead, key, [auto]),
         )
 
-    fails(lambda: automatic("current_date+40"), "MONTHLY_BILLING_AUTOMATIC_NOT_DUE")
-    assert automatic(due)
-    assert not automatic(due)
-    auto_id = value("select id from monthly_billing_charges where created_via='automatic'")
+    fails(lambda: automatic("date:2020-01-01"), "MONTHLY_BILLING_AUTOMATIC_NOT_DUE")
+    assert automatic(cycle)
+    assert not automatic(cycle)
+    auto_id = value("select id from monthly_billing_charges where organization_id=%s and created_via='automatic'", (org,))
     assert value("select confirm_monthly_billing_pix_charge(%s,%s,%s)", (org, auto_id, user))
 
     bank = appointment()
@@ -861,7 +823,7 @@ try:
     assert value("select status from monthly_billing_pix_requests where id=%s", (request_id,)) == "paid"
     plain = appointment("no_show", hours=-1)
     price(plain)
-    assert value(f"select confirm_monthly_billing_paid(%s,%s,{cutoff},%s,7000,%s)", (org, lead, [plain], user))
+    assert value("select confirm_monthly_billing_paid(%s,%s,%s::uuid[],%s::uuid[],7000,%s)", (org, lead, [plain], [plain], user))
     # A new setting cannot change an existing decision or price.
     c.execute(
         "update app_settings set value=jsonb_set(value,'{cancellation,freeHours}','72') where organization_id=%s and key='payment_policy'",
@@ -869,8 +831,12 @@ try:
     )
     assert value("select change_free_hours=24 and cancel_charged from appointments where id=%s", (late,))
     fails(lambda: notice(appointment(hours=72), tenant=other), "INVALID_CHANGE_REQUEST")
-    assert not value("select count(*) from list_monthly_billing_preview(%s,'2020-01-01',now(),50)", (other,))
-    print("PASS: due guard, automatic issuance, bank request, settlement with and without Pix")
+    assert not value("select count(*) from list_plan_charge_items(%s,null,50)", (other,))
+    print("PASS: automatic issuance, bank request, settlement with and without Pix")
+
+    import plan_charges
+
+    plan_charges.run(c, connect)
 
 finally:
     run("pg_ctl", "-D", d / "db", "-m", "fast", "-w", "stop")
