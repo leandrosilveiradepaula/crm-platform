@@ -42,12 +42,12 @@ export interface PaymentSettings {
         /** At least this many hours before the appointment, cancelling is free. */
         freeHours: number;
     };
-    /** First local calendar day considered for future monthly billing; setting it does not issue charges. */
+    /** First local calendar day whose consultations can be charged; setting it does not issue charges. */
     monthlyBilling: {
         startsOn: string | null;
-        /** Creates the Pix request on/after each patient's monthly due date. Never sends it. */
+        /** Creates the Pix charge when each patient's plan says so. Never sends it. */
         automaticPixIssuanceEnabled: boolean;
-        /** Sends newly issued monthly Pix charges only to patients with recorded WhatsApp authorization. */
+        /** Sends newly issued Pix charges only to patients with recorded WhatsApp authorization. */
         automaticPixWhatsAppEnabled: boolean;
         /** Approved Meta template for messages sent after the 24-hour customer service window. */
         pixWhatsAppTemplateName: string | null;

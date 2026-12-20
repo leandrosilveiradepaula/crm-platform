@@ -90,7 +90,7 @@ export class PaymentService {
         const monthlyBilling = raw.monthlyBilling && typeof raw.monthlyBilling === 'object' && !Array.isArray(raw.monthlyBilling)
             ? raw.monthlyBilling as Record<string, unknown> : {};
         if (Object.hasOwn(raw, 'monthlyBilling') && !isMonthlyBillingStartDate(monthlyBilling.startsOn)) {
-            return { success: false, error: 'Confira a data de início da cobrança mensal.' };
+            return { success: false, error: 'Confira a data de início da cobrança.' };
         }
         const supabase = createAdminClient();
         const value = sanitizePaymentSettings(input);
