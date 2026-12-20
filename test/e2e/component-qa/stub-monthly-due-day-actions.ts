@@ -4,7 +4,7 @@ const key = (leadId: string) => `synthetic-due-day:${leadId}`;
 export async function getMonthlyDueDay(leadId: string) {
     if (sessionStorage.getItem('synthetic-fail-read') === 'true') return { success: false as const, error: 'Falha sintética de leitura.' };
     const value = sessionStorage.getItem(key(leadId));
-    return { success: true as const, value: value === null || value === '' ? null : Number(value) };
+    return { success: true as const, value: value === null || value === '' ? null : Number(value), canEdit: true, defaultDay: 5 };
 }
 
 export async function saveMonthlyDueDay(leadId: string, value: number | null) {

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
     CalendarCheck, CalendarClock, CheckCircle2, ExternalLink, Send, Circle, Download, Edit, Flag, Link2, Loader2, Mail, MapPin, Megaphone, MessageCircle, MoreHorizontal, Phone, Bot, CalendarX, StickyNote, UserX,
-    Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, Wallet, X, XCircle,
+    Plus, ShieldCheck, Sparkles, Tag, Trash2, Trophy, User, X, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
@@ -13,8 +13,8 @@ import { SessionNotes } from './SessionNotes';
 import { PatientSurveys } from './PatientSurveys';
 import { LeadNextStep } from './LeadNextStep';
 import { LeadFrequency } from './LeadFrequency';
-import { MonthlyDueDay } from './MonthlyDueDay';
 import { MonthlyWhatsAppConsent } from './MonthlyWhatsAppConsent';
+import { PatientPaymentPolicy } from './PatientPaymentPolicy';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { LeadMember } from '@/config/lead-journey';
@@ -304,8 +304,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         )}
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
-                        <DetailRow icon={Wallet} label="Forma de pagamento" value={lead.payment_method} />
-                        {can('leads:edit') && <MonthlyDueDay key={lead.id} leadId={lead.id} />}
+                        <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} legacy={lead.payment_method} showDueDay={can('leads:edit')} />
                         {can('leads:edit') && can('billing:confirm') && <MonthlyWhatsAppConsent key={`whatsapp-${lead.id}`} leadId={lead.id} />}
                     </DetailSection>
 

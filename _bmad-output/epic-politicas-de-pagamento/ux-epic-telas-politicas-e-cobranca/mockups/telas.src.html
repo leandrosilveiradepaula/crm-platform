@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposta: políticas de pagamento e cobrança</title>
+<style>/*TOKENS*/</style>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--foreground);font:var(--ds-type-body-size)/var(--ds-type-body-leading) var(--ds-font-family-body)}
+header.top{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem;background:var(--card);border-bottom:1px solid var(--border)}
+main{max-width:52rem;margin:0 auto;padding:1rem}
+h1{font-size:var(--ds-type-page-title-size);margin:.5rem 0}
+h2{font-size:var(--ds-type-section-title-size);margin:0}
+h3{font-size:var(--ds-type-body-size);margin:0}
+p{margin:.25rem 0}
+.muted{color:var(--muted-foreground);font-size:var(--ds-type-label-size)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-panel);padding:1rem;margin:.75rem 0;box-shadow:var(--shadow-panel)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}
+.list{list-style:none;padding:0;margin:.5rem 0;border:1px solid var(--border);border-radius:var(--radius-control)}
+.list>li{padding:.6rem .75rem;border-top:1px solid var(--border)}
+.list>li:first-child{border-top:0}
+button,select,input[type=text],input[type=number]{font:inherit;min-height:var(--ds-control-height-default);border-radius:var(--radius-control);border:1px solid var(--input);background:var(--card);color:var(--foreground);padding:0 var(--ds-control-padding-small)}
+button{cursor:pointer;font-weight:var(--ds-type-control-weight)}
+button.primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+button[aria-pressed=true]{border-color:var(--primary);color:var(--primary)}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+input[type=checkbox],input[type=radio]{accent-color:var(--primary);width:1.1rem;height:1.1rem;flex:none}
+.badge{font-size:var(--ds-type-metadata-size);font-weight:600;border-radius:99px;padding:.1rem .6rem;background:var(--muted);color:var(--muted-foreground)}
+.badge.ok{background:var(--success-subtle);color:var(--success-readable)}
+.badge.warn{background:var(--warning-subtle);color:var(--warning-readable)}
+.badge.info{background:var(--info-subtle);color:var(--foreground)}
+.note{border:1px solid var(--border);background:var(--surface-subtle);border-radius:var(--radius-control);padding:.75rem;margin:.5rem 0}
+.note.warn{background:var(--warning-subtle);border-color:var(--warning)}
+.err{color:var(--destructive-readable);font-size:var(--ds-type-label-size)}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.5rem}
+.choice{display:flex;gap:.6rem;border:1px solid var(--border);border-radius:var(--radius-control);padding:.75rem;cursor:pointer}
+.choice:has(input:checked){border-color:var(--primary);background:color-mix(in oklab,var(--primary) 7%,transparent)}
+.choice:has(input:disabled){opacity:.5;cursor:not-allowed}
+label.item{display:flex;gap:.6rem;align-items:center;cursor:pointer}
+label.item span:nth-child(2){flex:1;min-width:0}
+.off span{text-decoration:line-through;color:var(--muted-foreground)}
+.total{background:var(--card);border-top:1px solid var(--border);padding:.75rem 0 0}
+@media (min-width:640px){.total{position:sticky;bottom:0}}
+.big{font-size:var(--ds-type-metric-size);font-weight:700}
+dialog{background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius-panel);box-shadow:var(--shadow-float);width:min(34rem,94vw);padding:1.25rem}
+dialog::backdrop{background:var(--ds-overlay-backdrop)}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.75rem 0}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:.5rem;border-bottom:1px solid var(--border)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="top">
+ <button data-go="s1" aria-pressed="true">1. Políticas</button>
+ <button data-go="s2">2. Conferir conversão</button>
+ <button data-go="s3">3. Ficha do paciente</button>
+ <button data-go="s4">4. Alerta no Financeiro</button>
+ <button data-go="s5">5. Escolher sessões</button>
+ <button data-go="s6">6. Substituir cobrança</button>
+ <button id="theme" style="margin-left:auto">Tema escuro</button>
+</header>
+<main>
+
+<section id="s1">
+ <p class="muted">Configurações → Agenda → Pagamento · só Administrador edita</p>
+ <div class="row"><h1>Políticas de pagamento</h1><button class="primary" data-open="dPol" data-new>Nova política</button></div>
+ <p class="muted">Cada paciente tem uma política. Ela decide quando a cobrança nasce e o que entra nela.</p>
+ <ul class="list card" style="padding:0">
+  <li class="row"><div><h3>Após a sessão</h3><p class="muted">Ao marcar presença ou falta · tudo em aberto · 12 pacientes</p></div><div class="row"><span class="badge ok">Ativa</span><button data-open="dPol">Editar</button></div></li>
+  <li class="row"><div><h3>Mensal</h3><p class="muted">Todo dia 5 · tudo em aberto · 38 pacientes</p></div><div class="row"><span class="badge ok">Ativa</span><button data-open="dPol">Editar</button></div></li>
+  <li class="row"><div><h3>No agendamento</h3><p class="muted">Ao agendar · só aquela consulta · 4 pacientes</p></div><div class="row"><span class="badge ok">Ativa</span><button data-open="dPol">Editar</button></div></li>
+  <li class="row"><div><h3>Semanal de segunda</h3><p class="muted">Toda segunda-feira · tudo em aberto · nenhum paciente</p></div><div class="row"><span class="badge">Inativa</span><button data-open="dPol">Editar</button></div></li>
+ </ul>
+</section>
+
+<section id="s2" hidden>
+ <p class="muted">Aparece uma vez, para o proprietário, antes de ligar o recurso</p>
+ <h1>Conferir conversão dos pacientes</h1>
+ <div class="card">
+  <table>
+   <tr><th>Texto atual na ficha</th><th>Vira a política</th><th>Pacientes</th></tr>
+   <tr><td>Mensal</td><td>Mensal</td><td>38</td></tr>
+   <tr><td>Ao final de cada consulta</td><td>Após a sessão</td><td>12</td></tr>
+   <tr><td>No agendamento</td><td>No agendamento</td><td>4</td></tr>
+   <tr><td>“quinzenal”, “pix depois”</td><td><span class="badge warn">Sem política</span></td><td>3</td></tr>
+   <tr><td>(vazio)</td><td><span class="badge warn">Sem política</span></td><td>2</td></tr>
+   <tr><th>Total</th><th>54 com política · 5 sem</th><th>59 de 59</th></tr>
+  </table>
+  <p class="muted">Quem ficar sem política não recebe cobrança e aparece no Financeiro.</p>
+  <div class="row" style="justify-content:flex-end"><button>Agora não</button><button class="primary">Ativar políticas</button></div>
+ </div>
+</section>
+
+<section id="s3" hidden>
+ <p class="muted">Ficha do paciente → substitui o campo livre “Forma de pagamento”</p>
+ <h1>Paciente Teste A</h1>
+ <div class="card">
+  <label for="pp"><h3>Política de pagamento</h3></label>
+  <select id="pp"><option>Mensal</option><option>Após a sessão</option><option>No agendamento</option></select>
+  <div id="ppDay" style="margin-top:.75rem"><label for="pd"><h3>Dia de pagamento deste paciente</h3></label><input id="pd" type="number" min="1" max="31" placeholder="5"> <span class="muted">Vazio usa o dia 5 da política.</span></div>
+  <p class="note muted">A troca vale a partir da próxima cobrança. As consultas em aberto continuam em aberto.</p>
+  <button class="primary">Salvar</button>
+ </div>
+</section>
+
+<section id="s4" hidden>
+ <p class="muted">Financeiro → Cobranças (hoje “Saldos mensais”)</p>
+ <h1>Cobranças</h1>
+ <div class="note warn" role="alert">
+  <div class="row"><div><h2>5 pacientes sem política de pagamento</h2><p>Eles não recebem cobrança até alguém escolher a política.</p></div><button id="seeMissing" aria-expanded="true">Ocultar lista</button></div>
+  <ul class="list" id="missing" style="background:var(--card)">
+   <li class="row"><div><h3>Paciente Teste F</h3><p class="muted">Antes: “quinzenal” · 3 sessões em aberto · R$ 540,00</p></div><div class="row"><select aria-label="Política de Paciente Teste F"><option>Escolher…</option><option>Mensal</option><option>Após a sessão</option><option>No agendamento</option></select><button>Salvar</button></div></li>
+   <li class="row"><div><h3>Paciente Teste G</h3><p class="muted">Sem texto anterior · 1 sessão em aberto · R$ 180,00</p></div><div class="row"><select aria-label="Política de Paciente Teste G"><option>Escolher…</option><option>Mensal</option></select><button>Salvar</button></div></li>
+   <li class="muted">mais 3 pacientes</li>
+  </ul>
+ </div>
+ <div class="row" style="justify-content:flex-start"><button aria-pressed="true">Para emitir (8)</button><button>Aguardando pagamento (5)</button><button>Precisa de revisão (1)</button></div>
+</section>
+
+<section id="s5" hidden>
+ <p class="muted">Financeiro → Cobranças → Para emitir · exige permissão financeira</p>
+ <h1>Escolher sessões</h1>
+ <div class="row" style="justify-content:flex-start"><span class="muted">Ver estado:</span><button data-price="0" aria-pressed="true">Normal</button><button data-price="1">Sessão sem preço</button></div>
+ <div class="card">
+  <div class="row"><h2>Paciente Teste A</h2><span class="badge info">Mensal · vence dia 5</span></div>
+  <label class="item" style="margin-top:.75rem"><input type="checkbox" id="all" checked><span>Todas as sessões em aberto</span></label>
+  <ul class="list" id="sel">
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>02/11 · Sessão · Particular</span><b>R$ 180,00</b></label></li>
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>09/11 · Sessão · Particular</span><b>R$ 180,00</b></label></li>
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>16/11 · Falta sem aviso · Particular</span><b>R$ 180,00</b></label></li>
+   <li><label class="item"><input type="checkbox" checked data-v="18000"><span>23/11 · Cancelada em cima da hora</span><b>R$ 180,00</b></label></li>
+   <li id="last"><label class="item"><input type="checkbox" checked data-v="18000"><span>30/11 · Sessão · Particular</span><b id="lastV">R$ 180,00</b></label></li>
+  </ul>
+  <p class="err" id="priceErr" role="alert" hidden>A sessão de 30/11 está sem preço confirmado. Nenhuma cobrança sai com ela marcada. <a href="#">Abrir na revisão financeira</a></p>
+  <div class="total">
+   <div class="row" aria-live="polite"><div><div class="big" id="sum"></div><p class="muted" id="count"></p></div><p class="muted" id="rest"></p></div>
+   <div class="row" style="justify-content:flex-end;margin-top:.5rem"><button>Registrar Pix já recebido</button><button>Pedir código ao banco</button><button class="primary" id="gen"></button></div>
+  </div>
+ </div>
+</section>
+
+<section id="s6" hidden>
+ <p class="muted">Financeiro → Cobranças → Aguardando pagamento</p>
+ <h1>Substituir cobrança</h1>
+ <div class="row" style="justify-content:flex-start"><span class="muted">Ver estado:</span><button data-st="a" aria-pressed="true">Sessões novas</button><button data-st="b">Substituída</button><button data-st="c">Código antigo pago</button></div>
+ <div class="card">
+  <div class="row"><h2>Paciente Teste B</h2><span class="badge warn" id="bdg">Aguardando pagamento</span></div>
+  <div data-s="a">
+   <p><b class="big">R$ 360,00</b> · 2 sessões (02/11 e 09/11) · enviado em 05/11</p>
+   <div class="note warn"><b>2 sessões novas fora deste Pix</b> (16/11 e 23/11, R$ 360,00).</div>
+   <div class="row" style="justify-content:flex-end"><button>Confirmar Pix recebido</button><button class="primary" data-open="dRep">Refazer cobrança</button></div>
+  </div>
+  <div data-s="b" hidden>
+   <p><b class="big">R$ 720,00</b> · 4 sessões · Pix novo</p>
+   <div class="note">O código mudou. Envie o novo Pix ao paciente.</div>
+   <div class="row" style="justify-content:flex-end"><button>Copiar código</button><button class="primary">Enviar pelo WhatsApp</button></div>
+   <details open><summary>Cobranças substituídas (1)</summary>
+    <ul class="list"><li class="row"><div><h3>R$ 360,00 · 05/11 <span class="badge">Substituída</span></h3><p class="muted">02/11 e 09/11 · código guardado</p></div><div class="row"><button>Ver código</button><button data-open="dOld">Pagaram este código</button></div></li></ul>
+   </details>
+  </div>
+  <div data-s="c" hidden>
+   <p><span class="badge ok">R$ 360,00 baixados</span> pelo código de 05/11 (02/11 e 09/11).</p>
+   <p><b class="big">R$ 360,00</b> em aberto · 16/11 e 23/11</p>
+   <div class="note warn">O Pix de R$ 720,00 cobrava sessões já pagas e foi substituído. Envie o Pix novo.</div>
+   <div class="row" style="justify-content:flex-end"><button class="primary">Ver o Pix novo de R$ 360,00</button></div>
+  </div>
+ </div>
+ <h2>Presença desfeita na Agenda</h2>
+ <div class="card"><h3>Sem pagamento</h3><p class="muted">“Esta consulta está numa cobrança em aberto. Vamos cancelar a cobrança e refazer sem ela.”</p><div class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary">Desfazer e refazer cobrança</button></div></div>
+ <div class="card"><h3>Já paga</h3><p class="muted">“Esta consulta já foi paga. A cobrança vai para a revisão do Financeiro.”</p><div class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary">Desfazer e enviar para revisão</button></div></div>
+</section>
+</main>
+
+<dialog id="dPol" aria-labelledby="tPol">
+ <h2 id="tPol">Editar política</h2>
+ <p><label for="nm">Nome</label><br><input type="text" id="nm" value="Mensal" style="width:100%"></p>
+ <p><b>Quando cobrar</b></p>
+ <div class="choices">
+  <label class="choice"><input type="radio" name="w" value="after"><span>Após cada sessão<br><span class="muted">Ao marcar presença ou falta</span></span></label>
+  <label class="choice"><input type="radio" name="w" value="book"><span>No agendamento<br><span class="muted">Ao marcar o horário</span></span></label>
+  <label class="choice"><input type="radio" name="w" value="week"><span>Toda semana<br><span class="muted">Num dia fixo</span></span></label>
+  <label class="choice"><input type="radio" name="w" value="month" checked><span>Todo mês<br><span class="muted">Num dia fixo</span></span></label>
+ </div>
+ <p id="fWeek" hidden><label for="wd">Dia da semana</label> <select id="wd"><option>Segunda-feira</option><option>Terça-feira</option><option>Quarta-feira</option><option>Quinta-feira</option><option>Sexta-feira</option><option>Sábado</option><option>Domingo</option></select></p>
+ <p id="fMonth"><label for="md">Dia do mês</label> <input type="number" id="md" min="1" max="31" value="5"> <span class="muted">Em mês mais curto, vale o último dia.</span></p>
+ <p><b>O que cobrar</b></p>
+ <div class="choices">
+  <label class="choice"><input type="radio" name="o" value="all" checked><span>Tudo em aberto<br><span class="muted">Todas as sessões cobráveis não pagas</span></span></label>
+  <label class="choice"><input type="radio" name="o" value="one" id="one" disabled><span>Só aquela consulta<br><span class="muted">Vale após a sessão ou no agendamento</span></span></label>
+ </div>
+ <div class="note warn" id="inUse">38 pacientes usam esta política. Mudanças valem a partir da próxima cobrança. Para desativar, mude antes esses pacientes de política.</div>
+ <div class="row"><button id="deact" disabled>Desativar</button><div class="row"><form method="dialog"><button>Cancelar</button> <button class="primary">Salvar</button></form></div></div>
+</dialog>
+
+<dialog id="dRep" aria-labelledby="tRep">
+ <h2 id="tRep">Refazer cobrança</h2>
+ <ul class="list" id="rep">
+  <li><label class="item"><input type="checkbox" checked data-old><span>02/11 · no Pix atual</span><b>R$ 180,00</b></label></li>
+  <li><label class="item"><input type="checkbox" checked data-old><span>09/11 · no Pix atual</span><b>R$ 180,00</b></label></li>
+  <li><label class="item"><input type="checkbox" checked><span>16/11 · nova</span><b>R$ 180,00</b></label></li>
+  <li><label class="item"><input type="checkbox" checked><span>23/11 · nova</span><b>R$ 180,00</b></label></li>
+ </ul>
+ <div class="compare"><div class="note"><p class="muted">Pix atual</p><b>R$ 360,00</b></div><div class="note"><p class="muted">Pix novo</p><b id="newSum">R$ 720,00</b></div></div>
+ <p class="note warn" id="repNote"></p>
+ <form method="dialog" class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary" id="doRep" value="ok">Gerar novo Pix</button></form>
+</dialog>
+
+<dialog id="dOld" aria-labelledby="tOld">
+ <h2 id="tOld">Pagamento no código antigo</h2>
+ <p>R$ 360,00 · dá baixa só em 02/11 e 09/11.</p>
+ <p class="note muted">Confira o crédito no extrato. O Pix atual será refeito sem essas sessões.</p>
+ <form method="dialog" class="row" style="justify-content:flex-end"><button>Voltar</button><button class="primary" value="paid">Conferi o crédito integral</button></form>
+</dialog>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const press=(sel,el)=>$$(sel).forEach(b=>b.setAttribute('aria-pressed',b===el));
+$$('[data-go]').forEach(b=>b.onclick=()=>{press('[data-go]',b);$$('main>section').forEach(s=>s.hidden=s.id!==b.dataset.go)});
+$('#theme').onclick=e=>{const d=document.documentElement.classList.toggle('dark');e.target.textContent=d?'Tema claro':'Tema escuro'};
+$$('[data-open]').forEach(b=>b.onclick=()=>{
+ const d=$('#'+b.dataset.open);
+ if(d.id==='dPol'){const n=b.hasAttribute('data-new');$('#tPol').textContent=n?'Nova política':'Editar política';$('#nm').value=n?'':'Mensal';$('#inUse').hidden=$('#deact').hidden=n;}
+ d.showModal()});
+$$('[name=w]').forEach(r=>r.onchange=()=>{$('#fWeek').hidden=r.value!=='week';$('#fMonth').hidden=r.value!=='month';
+ const fixed=r.value==='week'||r.value==='month';$('#one').disabled=fixed;$('[name=o][value='+(r.value==='book'?'one':'all')+']').checked=true});
+$('#pp').onchange=e=>$('#ppDay').hidden=e.target.value!=='Mensal';
+$('#seeMissing').onclick=e=>{const l=$('#missing');l.hidden=!l.hidden;e.target.textContent=l.hidden?'Ver lista':'Ocultar lista';e.target.setAttribute('aria-expanded',!l.hidden)};
+let noPrice=false;
+function calc(){const boxes=$$('#sel input'),on=boxes.filter(b=>b.checked),blocked=noPrice&&boxes[4].checked;
+ const sum=a=>a.reduce((t,b)=>t+(noPrice&&b===boxes[4]?0:+b.dataset.v),0),off=boxes.filter(b=>!b.checked);
+ boxes.forEach(b=>b.closest('li').classList.toggle('off',!b.checked));
+ $('#all').checked=on.length===boxes.length;$('#all').indeterminate=on.length>0&&on.length<boxes.length;
+ $('#sum').textContent=blocked?'Sem total':brl(sum(on));
+ $('#count').textContent=on.length+' de '+boxes.length+' sessões';
+ $('#rest').textContent=off.length?off.length+(off.length>1?' ficam':' fica')+' em aberto para a próxima cobrança'+(noPrice&&!boxes[4].checked?' (uma sem preço)':' · '+brl(sum(off))):'';
+ $('#gen').textContent=blocked||!on.length?'Gerar Pix':'Gerar Pix · '+brl(sum(on));
+ $('#gen').disabled=blocked||!on.length;$('#priceErr').hidden=!blocked}
+$$('#sel input').forEach(b=>b.onchange=calc);
+$('#all').onchange=e=>{$$('#sel input').forEach(b=>b.checked=e.target.checked);calc()};
+$$('[data-price]').forEach(b=>b.onclick=()=>{press('[data-price]',b);noPrice=b.dataset.price==='1';$('#lastV').textContent=noPrice?'Sem preço':'R$ 180,00';calc()});
+function rep(){const all=$$('#rep input'),on=all.filter(b=>b.checked),old=on.filter(b=>b.hasAttribute('data-old')).length;
+ $('#newSum').textContent=brl(on.length*18000);$('#doRep').disabled=!on.length;
+ $('#repNote').textContent=old?'O Pix atual fica como “Substituído”, mas o código dele ainda funciona no banco. Se o paciente pagar por ele, a baixa vale só para as sessões daquele código.':'Nenhuma sessão do Pix atual entrou. Os dois Pix ficam em aberto.'}
+$$('#rep input').forEach(b=>b.onchange=rep);
+const show=s=>{$$('[data-s]').forEach(d=>d.hidden=d.dataset.s!==s);press('[data-st]',$('[data-st='+s+']'));
+ const b=$('#bdg');b.textContent=s==='c'?'Saldo recalculado':'Aguardando pagamento'};
+$$('[data-st]').forEach(b=>b.onclick=()=>show(b.dataset.st));
+$('#dRep').onclose=e=>{if(e.target.returnValue==='ok')show('b');e.target.returnValue=''};
+$('#dOld').onclose=e=>{if(e.target.returnValue==='paid')show('c');e.target.returnValue=''};
+calc();rep();
+</script>
+</body>
+</html>

@@ -73,5 +73,9 @@ Verify: em organização de teste, o administrador cria uma política semanal co
 - Decision (2026-12-17): a desativação é bloqueada enquanto houver pacientes na política (REQ-24).
 - Decision (2026-12-17): o alerta de paciente sem política fica no Financeiro (REQ-09).
 - Assumption: só o administrador edita políticas.
-- Sem desenho de interface: a Sally (`bmad-agent-ux-designer`) foi recomendada em chat novo e a decisão do proprietário está pendente; sem ela, quem implementa decide o layout.
+- Decision (2026-12-18): telas aprovadas em [EXPERIENCE.md](../ux-epic-telas-politicas-e-cobranca/EXPERIENCE.md). Incluem nome da política, conferência da conversão antes de ativar, último dia em mês curto, "só a consulta que disparou" indisponível em política semanal ou mensal, e o assistente de WhatsApp informando as políticas ativas.
 - Risk medium: um erro na conversão deixa pacientes sem cobrança. Verificação adicional: contar, antes e depois da conversão, pacientes por política e sem política, e conferir o total.
+- Decision (2026-12-19): só Administrador e Financeiro atribuem a política e mudam o dia de vencimento do paciente; a Recepção (papel `vendedor`) e o gestor só veem.
+- Decision (2026-12-19): política semanal fica indisponível até a história 2 (adia o exemplo semanal de Verify). Política com pacientes não troca gatilho nem escopo.
+- Decision (2026-12-19): paciente com política não volta a ficar sem; a primeira consulta antecipada vale mesmo sem política.
+- Assumption: o alerta lista só quem tem consulta no CRM ou forma de pagamento preenchida.

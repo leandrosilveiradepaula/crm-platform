@@ -233,9 +233,11 @@ export function paymentDueAt(settings: Pick<PaymentSettings, 'firstVisit'>, star
 }
 
 /** What the assistant must know about payment, added to its instructions. */
-export function paymentAgentNote(settings: PaymentSettings): string {
+export function paymentAgentNote(settings: PaymentSettings, policyNames: string[] | null = null): string {
     const lines = ['', 'Pagamento:'];
-    if (settings.methods.length) lines.push(`- Formas de pagamento aceitas para quem é paciente: ${settings.methods.join('; ')}.`);
+    if (policyNames !== null) {
+        if (policyNames.length) lines.push(`- Políticas de pagamento disponíveis: ${policyNames.join('; ')}.`);
+    } else if (settings.methods.length) lines.push(`- Formas de pagamento aceitas para quem é paciente: ${settings.methods.join('; ')}.`);
     if (settings.firstVisit.mode === 'advance') lines.push('- A primeira consulta é paga antecipadamente. Quando agendar, o sistema devolve as instruções de pagamento: envie-as com o prazo.');
     if (settings.firstVisit.mode === 'on_day') lines.push('- A primeira consulta é paga no dia.');
     if (settings.firstVisit.mode === 'free') lines.push('- A primeira consulta não é cobrada.');

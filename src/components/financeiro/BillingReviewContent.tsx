@@ -11,7 +11,7 @@ export function BillingReviewContent({ page, resolutions = false }: { page: Bill
     return <div className="flex-1 space-y-4 pb-10">
         <PageHeader title="Revisão financeira" description={resolutions ? 'Créditos a aplicar e devoluções a fazer. Confira o histórico antes de movimentar valores.' : 'Presenças, faltas e horários cancelados com cobrança na agenda do CRM.'}>
             <Button asChild variant="outline" size="sm"><Link href={resolutions ? '/financeiro/revisao' : '/financeiro/revisao?pendencias=1'}>{resolutions ? 'Consultas cobráveis' : 'Créditos e devoluções'}</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Saldos mensais</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Cobranças</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">

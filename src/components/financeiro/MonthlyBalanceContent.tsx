@@ -9,6 +9,7 @@ import { IssueMonthlyPixButton } from './IssueMonthlyPixButton';
 import { MonthlyPixChargeCard } from './MonthlyPixChargeCard';
 import { MonthlyPixRequestPanel } from './MonthlyPixRequestPanel';
 import { MonthlyWhatsAppConsent } from '@/components/leads/MonthlyWhatsAppConsent';
+import { MonthlyDueDay } from '@/components/leads/MonthlyDueDay';
 
 function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
     patient: MonthlyBillingPreviewPatient; preview: MonthlyBillingPreview; canManageWhatsApp: boolean;
@@ -27,6 +28,7 @@ function PatientBalanceCard({ patient, preview, canManageWhatsApp }: {
             </span>
         </div>
         {canManageWhatsApp && <MonthlyWhatsAppConsent key={`billing-whatsapp-${patient.patientId}`} leadId={patient.patientId} />}
+        {canManageWhatsApp && <MonthlyDueDay key={`billing-due-${patient.patientId}`} leadId={patient.patientId} />}
         {patient.charge && <MonthlyPixChargeCard charge={patient.charge} patientName={patient.patientName} timeZone={preview.timeZone} request={patient.pixRequest} />}
         {patient.pixRequest && <MonthlyPixRequestPanel patientId={patient.patientId}
             appointmentIds={patient.items.map((item) => item.appointmentId)} totalCents={patient.totalCents}
@@ -80,7 +82,7 @@ export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { 
     const globalIssues = new Map<string, number>();
     for (const issue of preview?.globalIssues ?? []) globalIssues.set(issue.reason, (globalIssues.get(issue.reason) ?? 0) + 1);
     return <div className="flex-1 space-y-4 pb-10">
-        <PageHeader title="Saldos mensais" description="Consultas realizadas, faltas e cancelamentos cobráveis ainda sem baixa, a partir do início definido pela clínica.">
+        <PageHeader title="Cobranças" description="Consultas realizadas, faltas e cancelamentos cobráveis ainda sem baixa, a partir do início definido pela clínica.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
@@ -102,7 +104,7 @@ export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { 
                         </section>}
                     </>}
                 {preview.patients.length > 0
-                    ? <ul aria-label="Saldos mensais por paciente" className="space-y-3">
+                    ? <ul aria-label="Cobranças por paciente" className="space-y-3">
                         {preview.patients.map((patient) => <PatientBalanceCard key={patient.patientId} patient={patient} preview={preview} canManageWhatsApp={canManageWhatsApp} />)}
                     </ul>
                     : preview.startsOn && preview.complete

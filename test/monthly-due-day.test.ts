@@ -2,17 +2,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MONTHLY_DUE_DAY, isMonthlyDueDay } from '../src/config/payment';
 
 const fixture = vi.hoisted(() => ({
-    organizationId: 'org-a', authorized: true, failRead: false, failLeadRead: false, failWrite: false, emptyWrite: false,
+    organizationId: 'org-a', authorized: true, role: 'admin', failRead: false, failLeadRead: false, failWrite: false, emptyWrite: false,
     leads: new Set<string>(), rows: new Map<string, number | null>(), writes: 0,
 }));
 vi.mock('@/lib/server-authorization', () => ({
     requirePermission: vi.fn(async (permission: string) => {
-        if (permission !== 'leads:edit' || !fixture.authorized) throw new Error('Forbidden');
+        if (!fixture.authorized || !['leads:edit', 'billing:confirm'].includes(permission) || (permission === 'billing:confirm' && fixture.role !== 'admin' && fixture.role !== 'finance')) throw new Error('Forbidden');
         return { organizationId: fixture.organizationId, userId: 'synthetic-user' };
     }),
 }));
+vi.mock('@/services/PaymentPolicyService', () => ({ PaymentPolicyService: { patient: vi.fn(async () => ({ active: false, policies: [], policyId: null })) } }));
 vi.mock('@/lib/supabase/admin', () => ({
-    createAdminClient: () => ({ from: (table: string) => {
+    createAdminClient: () => ({ rpc: async (_name: string, args: { p_org: string; p_lead: string; p_day: number | null }) => {
+        const key = `${args.p_org}:${args.p_lead}`;
+        if (fixture.failLeadRead || fixture.failWrite || fixture.emptyWrite || !fixture.leads.has(key)) return { error: new Error('database') };
+        fixture.rows.set(key, args.p_day); fixture.writes++; return { error: null };
+    }, from: (table: string) => {
         if (table !== 'leads' && table !== 'patient_monthly_due_preferences') throw new Error('Unexpected table');
         let update: { organization_id: string; lead_id: string; monthly_due_day: number | null } | undefined;
         const filters: Record<string, string> = {};
@@ -46,7 +51,7 @@ const patientB = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const patientC = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 beforeEach(() => {
-    fixture.organizationId = 'org-a'; fixture.authorized = true; fixture.failRead = false; fixture.failLeadRead = false; fixture.failWrite = false; fixture.emptyWrite = false; fixture.writes = 0;
+    fixture.organizationId = 'org-a'; fixture.authorized = true; fixture.role = 'admin'; fixture.failRead = false; fixture.failLeadRead = false; fixture.failWrite = false; fixture.emptyWrite = false; fixture.writes = 0;
     fixture.leads = new Set([`org-a:${patientA}`, `org-a:${patientB}`, `org-b:${patientC}`]);
     fixture.rows = new Map([[`org-b:${patientC}`, 23]]);
 });
@@ -59,15 +64,15 @@ describe('patient monthly due day', () => {
     });
 
     it('persists and clears a preference without changing another patient or organization', async () => {
-        expect(await getMonthlyDueDay(patientA)).toEqual({ success: true, value: null });
+        expect(await getMonthlyDueDay(patientA)).toEqual({ success: true, value: null, canEdit: true, defaultDay: 5 });
         for (const day of [1, 29, 30, 31]) {
             expect(await saveMonthlyDueDay(patientA, day)).toEqual({ success: true });
-            expect(await getMonthlyDueDay(patientA)).toEqual({ success: true, value: day });
+            expect(await getMonthlyDueDay(patientA)).toEqual({ success: true, value: day, canEdit: true, defaultDay: 5 });
         }
-        expect(await getMonthlyDueDay(patientB)).toEqual({ success: true, value: null });
+        expect(await getMonthlyDueDay(patientB)).toEqual({ success: true, value: null, canEdit: true, defaultDay: 5 });
         expect(fixture.rows.get(`org-b:${patientC}`)).toBe(23);
         expect(await saveMonthlyDueDay(patientA, null)).toEqual({ success: true });
-        expect(await getMonthlyDueDay(patientA)).toEqual({ success: true, value: null });
+        expect(await getMonthlyDueDay(patientA)).toEqual({ success: true, value: null, canEdit: true, defaultDay: 5 });
     });
 
     it('rejects invalid input and access without writing', async () => {
@@ -98,7 +103,17 @@ describe('patient monthly due day', () => {
         expect((await getMonthlyDueDay(patientC)).success).toBe(false);
         expect((await saveMonthlyDueDay(patientC, 4)).success).toBe(false);
         fixture.organizationId = 'org-b';
-        expect((await getMonthlyDueDay(patientC))).toEqual({ success: true, value: 23 });
+        expect((await getMonthlyDueDay(patientC))).toEqual({ success: true, value: 23, canEdit: true, defaultDay: 5 });
         expect(fixture.writes).toBe(0);
+    });
+
+    it('allows finance to change the day and allows manager and seller only to read', async () => {
+        fixture.role = 'finance'; expect((await saveMonthlyDueDay(patientA, 12)).success).toBe(true);
+        for (const role of ['manager', 'vendedor']) {
+            fixture.role = role;
+            expect(await getMonthlyDueDay(patientA)).toMatchObject({ success: true, value: 12, canEdit: false });
+            expect((await saveMonthlyDueDay(patientA, 18)).success).toBe(false);
+        }
+        expect(fixture.rows.get(`org-a:${patientA}`)).toBe(12);
     });
 });

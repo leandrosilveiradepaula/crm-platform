@@ -77,4 +77,7 @@ Verify: com duas cobranças em sequência para o mesmo paciente, a segunda subst
 - Waits on o bloco A1 (regra de consulta cobrável, PR #77) porque INV-2 usa a regra dele, e no A2 (aplicação automática de crédito), porque o crédito altera o total.
 - Decision (2026-12-17): pagar por um código antigo substituído só gera baixa nas sessões daquele código; a nova cobrança é recalculada (REQ-17).
 - Risk high: dinheiro e migration. Verificação além dos critérios: replay completo de migrations com concorrência real e uma emissão sintética completa em ambiente descartável, antes de ligar a emissão automática (hoje desligada por padrão).
-- Sem desenho de interface para a tela de seleção de sessões: Sally recomendada em chat novo, decisão do proprietário pendente. Desenho técnico (Winston) também recomendado, pela migration e pela mudança do contrato de emissão.
+- Decision (2026-12-18): telas aprovadas em [EXPERIENCE.md](../ux-epic-telas-politicas-e-cobranca/EXPERIENCE.md).
+- Decision (2026-12-18): a emissão automática fica desligada no início; toda cobrança passa por conferência da equipe antes de sair (REQ-14). Antes de ligar a automação, decidir se ela emite sem conferência.
+- Decision (2026-12-18): sessão sem preço pode ser desmarcada; continua em aberto e vai para revisão. Baixa em código antigo refaz o Pix atual (REQ-17).
+- Desenho técnico (Winston) recomendado, pela migration e pela mudança do contrato de emissão.

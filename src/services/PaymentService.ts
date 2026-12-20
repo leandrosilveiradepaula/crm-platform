@@ -4,6 +4,7 @@ import {
 } from '@/config/payment';
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 import { whatsappDigits } from '@/utils/whatsapp';
+import { PaymentPolicyService } from '@/services/PaymentPolicyService';
 
 type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; no_show_chargeable: boolean | null; change_kind: string | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
 
@@ -25,16 +26,11 @@ export class PaymentService {
         return data ? data.monthly_due_day : null;
     }
 
-    static async setLeadMonthlyDueDay(organizationId: string, leadId: string, value: unknown): Promise<void> {
+    static async setLeadMonthlyDueDay(organizationId: string, userId: string, leadId: string, value: unknown): Promise<void> {
         if (!isMonthlyDueDay(value)) throw new Error('Informe um dia inteiro de 1 a 31 ou use o padrão.');
         const supabase = createAdminClient();
-        const { data: lead, error: leadError } = await supabase.from('leads').select('id')
-            .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
-        if (leadError || !lead) throw new Error('Não foi possível salvar o dia de vencimento.');
-        const { data, error } = await supabase.from('patient_monthly_due_preferences')
-            .upsert({ organization_id: organizationId, lead_id: leadId, monthly_due_day: value }, { onConflict: 'organization_id,lead_id' })
-            .select('lead_id').maybeSingle();
-        if (error || !data) throw new Error('Não foi possível salvar o dia de vencimento.');
+        const { error } = await supabase.rpc('set_patient_monthly_due_day', { p_org: organizationId, p_user: userId, p_lead: leadId, p_day: value });
+        if (error) throw new Error('Não foi possível salvar o dia de vencimento.');
     }
 
     static async monthlyWhatsAppConsent(organizationId: string, leadId: string): Promise<{
@@ -69,14 +65,9 @@ export class PaymentService {
         const phone = [lead.mobile_phone, lead.phone].map((value) => whatsappDigits(value))
             .find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
         if (optedIn && !phone) throw new Error('Cadastre um telefone de WhatsApp válido antes de registrar a autorização.');
-        const { error } = await supabase.from('patient_monthly_due_preferences').upsert({
-            organization_id: organizationId,
-            lead_id: leadId,
-            whatsapp_billing_opt_in: optedIn,
-            whatsapp_billing_opt_in_phone: optedIn ? phone : null,
-            whatsapp_billing_consent_updated_at: new Date().toISOString(),
-            whatsapp_billing_consent_updated_by: userId,
-        }, { onConflict: 'organization_id,lead_id' });
+        const { error } = await supabase.rpc('set_patient_whatsapp_consent', {
+            p_org: organizationId, p_user: userId, p_lead: leadId, p_opted: optedIn, p_phone: optedIn ? phone : null,
+        });
         if (error) throw new Error('Não foi possível salvar a autorização de WhatsApp.');
     }
 
@@ -189,6 +180,8 @@ export class PaymentService {
 
     /** The patient's payment method (field on the record); null before the migration or when unset. */
     static async leadMethod(organizationId: string, leadId: string): Promise<string | null> {
+        const policy = await PaymentPolicyService.patient(organizationId, leadId);
+        if (policy.active) return policy.policies.find((item) => item.id === policy.policyId && item.active)?.name ?? null;
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('leads').select('payment_method')
             .eq('id', leadId).eq('organization_id', organizationId).maybeSingle();
@@ -196,12 +189,24 @@ export class PaymentService {
         return (data as { payment_method: string | null }).payment_method?.trim() || null;
     }
 
-    static async setLeadMethod(organizationId: string, leadId: string, value: unknown): Promise<boolean> {
+    static async setLeadMethod(organizationId: string, leadId: string, value: unknown, userId: string): Promise<boolean> {
         const method = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, PAYMENT_LIMITS.method) : '';
+        const policies = await PaymentPolicyService.state(organizationId);
+        if (policies.active) {
+            const match = policies.policies.find((item) => item.active && item.name === method);
+            if (!match) return false;
+            await PaymentPolicyService.assign(organizationId, userId, leadId, match.id);
+            return true;
+        }
         const supabase = createAdminClient();
         const { error } = await supabase.from('leads').update({ payment_method: method || null })
             .eq('id', leadId).eq('organization_id', organizationId);
         return !error;
+    }
+
+    static async policyNames(organizationId: string): Promise<string[] | null> {
+        const state = await PaymentPolicyService.state(organizationId);
+        return state.active ? state.policies.filter((item) => item.active).map((item) => item.name) : null;
     }
 
     /** Appointments still waiting for payment after their deadline, across organizations. */
