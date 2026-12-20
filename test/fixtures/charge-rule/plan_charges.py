@@ -377,9 +377,10 @@ def run(c, connect):
     unpaid = issue(undo, [u1, u2])
     mark(u2, None)
     assert charge(unpaid)[0] == "replaced" and charge(unpaid)[3] == "appointment_no_longer_chargeable"
-    assert {key for key, entry in items(undo).items() if entry["selectable"]} == {u1}
+    assert set(items(undo)) == {u1}, "the undone consultation is left out and does not hold the rest"
+    rebuilt = issue(undo, [u1])
     mark(u2, "attended")
-    settled = issue(undo, [u1, u2])
+    settled = issue(undo, [u1, u2], replaces=[rebuilt])
     assert confirm(settled)
     mark(u1, None)
     assert charge(settled)[0] == "paid" and paid(u1)
