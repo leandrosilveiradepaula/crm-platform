@@ -70,7 +70,7 @@ export function MonthlyWhatsAppConsent({ leadId }: { leadId: string }) {
     return <section className="space-y-2 border-b border-border py-2.5 ds-type-label" aria-labelledby={`${id}-title`}>
         <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-                <Label id={`${id}-title`} htmlFor={`${id}-switch`} className="text-muted-foreground">Cobranças mensais por WhatsApp</Label>
+                <Label id={`${id}-title`} htmlFor={`${id}-switch`} className="text-muted-foreground">Cobranças por WhatsApp</Label>
                 <p id={`${id}-help`} className="mt-1 text-metadata-ui text-muted-foreground">
                     Marque somente depois de o paciente autorizar mensagens de cobrança para o número cadastrado
                     {consent?.phoneLastFour ? ` (final ${consent.phoneLastFour})` : ''}. A autorização fica vinculada a esse número.
@@ -102,7 +102,7 @@ export function MonthlyWhatsAppConsent({ leadId }: { leadId: string }) {
                 </DialogHeader>
                 <label htmlFor={`${id}-confirm`} className="flex items-start gap-3 rounded-[var(--radius-control)] border border-border p-3 ds-type-label text-foreground">
                     <Checkbox id={`${id}-confirm`} checked={confirmed} onCheckedChange={(checked) => setConfirmed(checked === true)} />
-                    <span>Confirmei com o paciente que ele autoriza receber cobranças mensais e códigos Pix pelo WhatsApp neste número.</span>
+                    <span>Confirmei com o paciente que ele autoriza receber cobranças e códigos Pix pelo WhatsApp neste número.</span>
                 </label>
                 {error && <p role="alert" className="text-metadata-ui text-destructive-readable">{error}</p>}
                 <DialogFooter>

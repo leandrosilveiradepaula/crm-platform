@@ -12,3 +12,5 @@ export async function saveMonthlyDueDay(leadId: string, value: number | null) {
     sessionStorage.setItem(key(leadId), value === null ? '' : String(value));
     return { success: true as const };
 }
+
+export async function savePlanWeekday() { return { success: true as const }; }

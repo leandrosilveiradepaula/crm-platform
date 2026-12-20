@@ -26,6 +26,6 @@ describe('payment policy server action authorization', () => {
         for (const role of ['admin', 'finance']) { fixture.role = role; await assignPaymentPolicy('patient', 'policy'); }
         fixture.role = 'admin'; await savePaymentPolicy(policy);
         expect(fixture.writes).toBe(3);
-        await expect(assignPaymentPolicy('patient', '')).rejects.toThrow('Escolha uma política');
+        await expect(assignPaymentPolicy('patient', '')).rejects.toThrow('Escolha um plano');
     });
 });

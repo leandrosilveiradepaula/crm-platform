@@ -33,6 +33,11 @@ export class PaymentService {
         if (error) throw new Error('Não foi possível salvar o dia de vencimento.');
     }
 
+    static async setLeadPlanWeekday(organizationId: string, userId: string, leadId: string, value: number | null): Promise<void> {
+        const { error } = await createAdminClient().rpc('set_patient_plan_weekday', { p_org: organizationId, p_user: userId, p_lead: leadId, p_weekday: value });
+        if (error) throw new Error('Não foi possível salvar o dia da semana.');
+    }
+
     static async monthlyWhatsAppConsent(organizationId: string, leadId: string): Promise<{
         optedIn: boolean; phoneMatches: boolean; phoneLastFour: string | null; updatedAt: string | null;
     }> {
