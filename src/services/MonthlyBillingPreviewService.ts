@@ -76,7 +76,7 @@ export type MonthlyBillingPixCharge = {
     id: string; status: 'open' | 'replaced'; amountCents: number; dueOn: string; txid: string; payload: string;
     qrCodeDataUrl: string | null; createdAt: string; createdVia: 'manual' | 'automatic' | 'bank';
     replacedAt: string | null;
-    replacedReason: 'new_charge' | 'appointment_no_longer_chargeable' | 'old_code_paid' | null;
+    replacedReason: 'new_charge' | 'appointment_no_longer_chargeable' | 'old_code_paid' | 'appointment_paid' | null;
     whatsappNotificationStatus: 'not_queued' | 'pending' | 'sending' | 'sent_automatic' | 'sent_manual' | 'needs_review' | 'suppressed';
     whatsappNotificationDetail: string | null; whatsappNotificationSentAt: string | null;
     appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
@@ -748,7 +748,7 @@ export class MonthlyBillingPreviewService {
             const { data, error } = await db.from('monthly_billing_charges')
                 .select('id,patient_id,appointment_ids,created_via')
                 .eq('organization_id', organizationId).eq('status', 'replaced').is('replaced_by', null)
-                .in('replaced_reason', ['appointment_no_longer_chargeable', 'old_code_paid'])
+                .in('replaced_reason', ['appointment_no_longer_chargeable', 'old_code_paid', 'appointment_paid'])
                 .gte('replaced_at', new Date(since - REBUILD_WINDOW_MS).toISOString()).limit(AUTOMATIC_ISSUANCE_BATCH);
             if (error || !Array.isArray(data)) return result;
             for (const old of data as { id: string; patient_id: string; appointment_ids: string[]; created_via: string }[]) {

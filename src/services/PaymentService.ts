@@ -141,9 +141,10 @@ export class PaymentService {
             .eq('organization_id', organizationId).eq('lead_id', leadId).neq('id', appointment.id).limit(1);
         if (others?.length) return null;
         const due = paymentDueAt(settings, appointment.start, now);
-        const { error } = await supabase.from('appointments').update({ payment_status: 'pending', payment_due_at: due, updated_at: new Date(now).toISOString() })
-            .eq('id', appointment.id).eq('organization_id', organizationId);
-        if (error) return null;
+        const { data, error } = await supabase.from('appointments').update({ payment_status: 'pending', payment_due_at: due, updated_at: new Date(now).toISOString() })
+            .eq('id', appointment.id).eq('organization_id', organizationId)
+            .or('payment_status.is.null,payment_status.neq.paid').select('id');
+        if (error || !data?.length) return null;
         return `Pagamento antecipado da primeira consulta: ${settings.firstVisit.instructions} O horário fica reservado até ${formatSlotTime(due, timeZone)}; sem o pagamento, ele é liberado.`;
     }
 

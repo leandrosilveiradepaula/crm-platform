@@ -326,6 +326,61 @@ def run(c, connect):
     assert not mismatches, mismatches[:5]
     print("PASS: a charge for every trigger and unit;", len(calendar), "calendar cases match TypeScript")
 
+    # Marking paid replaces the charge but preserves its old payable code.
+    manual = patient(after_all)
+    paid_one, still_due = session(manual, 3), session(manual, 1)
+    old_charge = issue(manual, [paid_one, still_due])
+    c.execute("update appointments set payment_status='pending' where id=%s", (paid_one,))
+    def mark_paid(key, tenant=org, by=finance):
+        return value("select mark_appointment_paid(%s,%s,%s,null)", (tenant, key, by))
+    fails(lambda: mark_paid(paid_one, by=users['manager']), 'INVALID_PAYMENT_ACTOR')
+    fails(lambda: mark_paid(paid_one, by=outsider), 'INVALID_PAYMENT_ACTOR')
+    assert not mark_paid(paid_one, tenant=other, by=outsider)
+    assert charge(old_charge)[0] == 'open' and not paid(paid_one)
+    assert mark_paid(paid_one) and not mark_paid(paid_one)
+    assert charge(old_charge)[0:2] == ('replaced', 14000) and charge(old_charge)[3] == 'appointment_paid'
+    assert set(items(manual)) == {still_due}
+    assert value("select rebuild_billing_charge(%s,%s,%s::uuid[],%s::uuid[],7000,%s,%s)",
+                 (org, old_charge, list(items(manual)), [still_due], uuid4().hex[:25], PAYLOAD))
+    new_charge = open_charges(manual)[0]
+    assert confirm(old_charge) and paid(still_due)
+    assert charge(new_charge)[0] == 'replaced'
+    assert rows("select kind,appointment_id,amount_cents from monthly_billing_charge_reviews where charge_id=%s", (old_charge,)) == [('old_code_excess', paid_one, 7000)]
+
+    solo = patient(after_all)
+    solo_appt = session(solo, 1)
+    solo_charge = issue(solo, [solo_appt])
+    c.execute("update appointments set payment_status='pending' where id=%s", (solo_appt,))
+    assert mark_paid(solo_appt) and charge(solo_charge)[0] == 'replaced'
+    assert not items(solo) and not open_charges(solo)
+    def bank_request(lead, appointment):
+        return value("""insert into monthly_billing_pix_requests(organization_id,patient_id,patient_name,starts_on,
+            from_at,before_at,due_on,amount_cents,appointment_ids,appointment_snapshot,recipient_profile_id,recipient_snapshot,created_by)
+            select organization_id,lead_id,'Synthetic','2020-01-01',current_date-30,current_date+1,current_date,7000,array[id],
+            jsonb_build_array(jsonb_build_object('appointmentId',id,'startsAt',starts_at,'serviceName',service_name,
+                'professionalName',professional_name,'amountCents',7000,'coverageLabel','Plano')),
+            'testprofile','{"key":"fixture","city":"TEST","name":"TEST"}',%s from appointments where id=%s returning id""",
+            (finance, appointment))
+    waiting_patient = patient(after_all)
+    waiting_appointment = session(waiting_patient, 1)
+    waiting_request = bank_request(waiting_patient, waiting_appointment)
+    c.execute("update appointments set payment_status='pending' where id=%s", (waiting_appointment,))
+    assert mark_paid(waiting_appointment)
+    assert value("select status from monthly_billing_pix_requests where id=%s", (waiting_request,)) == 'cancelled'
+    fails(lambda: value("select register_monthly_billing_bank_pix(%s,%s,%s,%s,%s)",
+                        (org, waiting_request, uuid4().hex[:25], PAYLOAD, finance)), 'MONTHLY_BANK_PIX_REQUEST_NOT_OPEN')
+    bank_patient = patient(after_all)
+    bank_appt = session(bank_patient, 1)
+    bank_req = bank_request(bank_patient, bank_appt)
+    bank_charge = value("select register_monthly_billing_bank_pix(%s,%s,%s,%s,%s)",
+                        (org, bank_req, uuid4().hex[:25], PAYLOAD, finance))
+    c.execute("update appointments set payment_status='pending' where id=%s", (bank_appt,))
+    assert mark_paid(bank_appt) and charge(bank_charge)[0] == 'replaced'
+    assert value("select status from monthly_billing_pix_requests where id=%s", (bank_req,)) == 'cancelled'
+    assert not value("select rebuild_billing_charge(%s,%s,%s::uuid[],%s::uuid[],7000,%s,%s)",
+                     (org, bank_charge, [bank_appt], [bank_appt], uuid4().hex[:25], PAYLOAD))
+    print('PASS: marking paid replaces charges, rebuilds remaining items and preserves old Pix review')
+
     # Deselection: the rest stays open; only the selected need a price.
     part = patient(after_all)
     x, y = session(part, 3), session(part, 2)

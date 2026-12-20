@@ -2,13 +2,17 @@
 
 Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
+## Bloco em andamento: consulta paga na agenda com cobrança aberta (PR #88)
+
+A migration `20270112000000` substitui a cobrança aberta quando uma consulta é marcada como paga; o aplicativo refaz as demais e o código antigo continua pagável. Pedido ao banco sem código é cancelado quando o saldo muda; cobrança com código do banco não é refeita sozinha e exige ação da equipe. O agendamento não sobrescreve uma consulta já paga. Aplicar a migration logo após o merge.
+
 ## Último bloco: planos de pagamento, entregas 1 a 3, publicado
 
 - **#86 e #87 no `main`** (20/12/2026, commits `9d13556` e `a3e77e8`). Site publicado pela Vercel.
 - **Banco hospedado:** `20270110000000` e `20270111000000` aplicadas pelo conector e conferidas (29 funções iguais aos arquivos, RLS nas 3 tabelas novas, sem acesso de `anon`/`authenticated`). A #87 não tem migration. Na conferência: 0 ativações, 0 planos, 0 cobranças.
 - **Regra** (19/12/2026, `desenho-planos-de-pagamento.md`): todo plano cadastrado gera cobrança e nenhum é especial. A PR #85 segue a lógica antiga; não fazer merge.
 - **Confirmado pelo proprietário (20/12/2026):** o envio manual de cobrança por WhatsApp também exige a autorização registrada na ficha para o telefone atual.
-- **Defeito a corrigir (próxima tarefa sugerida, exige migration):** marcar uma consulta como paga na agenda deixa a cobrança aberta travada; ela não é enviada nem confirmada em dobro, mas não pode ser refeita e prende as outras consultas.
+- **Defeito corrigido na #88:** marcar uma consulta como paga na agenda deixa a cobrança aberta travada; ela não é enviada nem confirmada em dobro, mas não pode ser refeita e prende as outras consultas.
 - **Menores das revisões, não corrigidos:** antes da ativação, mensal automática emitida com atraso vence no mês seguinte; em plano "só aquela consulta", consulta desmarcada volta na próxima emissão automática (desligada); o rascunho `wa.me` sem código do banco não deixa registro e permite repetir o envio; falta teste do código do banco com a autorização.
 - **Limites:** cobrança por código do banco não é refeita sozinha; refazer após cancelamento não mostra aviso na tela.
 - **Não verificado:** telas em navegador real no site publicado, envio por provedor real, celular, tema escuro e aceite visual.
@@ -19,7 +23,7 @@ Resumo conferido contra o GitHub nesta data.
 
 - **No `main`:** #76 (OFX, migration `20270102`), #66, #67 e #68 (migrations `20270105` a `20270107`), #77 (regra de consulta cobrável A1, migration `20270108`), #79 e #80 (time de agentes enxuto, regra de reserva por limite de uso, Codex em `gpt-6.1-terra`).
 - **Banco hospedado (`crm-homologacao`):** em 18/12/2026, a pedido do proprietário, foram aplicadas pelo conector as migrations `20270102`, `20270105`, `20270106`, `20270107` e `20270108`, na ordem, com leitura de conferência (RLS ativo, execução negada a `anon`/`authenticated`, `appointments` sem linhas). O histórico foi renomeado para as versões dos arquivos. `20270103` e `20270104` seguem reservadas e não aplicadas. Alerta herdado: proteção de senhas vazadas desligada (só o proprietário liga).
-- **Abertas:** #84 (documentação), #85 (superada pela #86) e as antigas #27, #7 e #3.
+- **Abertas:** #88, #85 (superada pela #86) e as antigas #27, #7 e #3.
 - **Pendências do A1:** o banco aceita administrador e Financeiro para crédito/devolução; a tela só mostra ao administrador (decisão: somente administrador). Aviso de remarcação sem expiração automática nem tela de histórico; motivo da clínica sem lista no Financeiro. A2 (aplicar crédito automaticamente) não iniciado.
 - **Reservadas:** `20270103` (privacidade de IA clínica, precisa de aceite do proprietário) e `20270104` (recibo/lembrete).
 - **OFX:** decisão de LGPD sobre o nome do pagador em `bank_reference` pendente; menores R1 e R2 para uma PR futura.

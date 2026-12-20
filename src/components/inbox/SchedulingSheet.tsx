@@ -15,6 +15,7 @@ import {
     bookSlot, cancelAppointment, getScheduling, joinWaitlist, leaveWaitlist, registerChangeNotice, rescheduleSlot, searchSlots,
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
+import { announceRebuild } from '@/components/financeiro/announce-rebuild';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
 import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
 import { parseAmountCents } from '@/config/payment';
@@ -222,6 +223,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
             return;
         }
         setReceived(null);
+        if (result.charges) announceRebuild(result.charges);
         toast.success('Pagamento confirmado.');
         await reload();
         onChanged({ leadMoved: false });
