@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Check, Copy } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -14,9 +15,16 @@ import { confirmMonthlyPixChargeReceived, confirmMonthlyPixManualDelivery, sendM
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPixCharge, MonthlyBillingPixRequest } from '@/services/MonthlyBillingPreviewService';
 
-export function MonthlyPixChargeCard({ charge, patientName, timeZone, request = null }: {
-    charge: MonthlyBillingPixCharge; patientName: string; timeZone: string; request?: MonthlyBillingPixRequest | null;
+/** A charge replaced by what was just done is issued again; staff must send the new code. */
+export function announceRebuild({ rebuilt, pending }: { rebuilt: number; pending: number }) {
+    if (rebuilt) toast.warning('A cobrança do que continua em aberto foi refeita. Envie o novo Pix ao paciente.');
+    if (pending) toast.warning('Há cobrança substituída para refazer. Confira em Cobranças.');
+}
+
+export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
+    charge: MonthlyBillingPixCharge; patientName: string; timeZone: string;
 }) {
+    const request: MonthlyBillingPixRequest | null = charge.request;
     const router = useRouter();
     const { can } = usePermissions();
     const [copied, setCopied] = useState(false);
@@ -78,6 +86,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone, request = 
             const result = await confirmMonthlyPixChargeReceived(charge.id);
             if (!result.success) { setError(result.error); return; }
             setConfirmOpen(false);
+            announceRebuild(result);
             router.refresh();
         } catch {
             setError('Não foi possível confirmar. Atualize o relatório e confira o crédito no banco.');
@@ -134,7 +143,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone, request = 
         finally { setConfirmingManual(false); }
     };
 
-    return <section aria-label={`Pix mensal de ${patientName}`} className="mt-4 rounded-[var(--radius-control)] border border-primary/30 bg-primary/5 p-3">
+    return <section aria-label={`Pix de ${patientName}`} className="mt-4 rounded-[var(--radius-control)] border border-primary/30 bg-primary/5 p-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="ds-type-body font-semibold text-foreground">Pix preparado para esta cobrança</h3>
             <span className="ds-type-label text-muted-foreground">Vence em {dueOn}</span>

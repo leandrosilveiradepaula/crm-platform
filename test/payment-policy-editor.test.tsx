@@ -38,9 +38,9 @@ describe('plan editor fields', () => {
         for (const id of ['policy-day', 'policy-due']) expect(html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0]).not.toContain('disabled=""');
     });
 
-    it('warns that other plans are not charged yet', () => {
-        expect(fields({})).not.toContain('Por enquanto');
-        expect(fields({ due_offset_days: 3 })).toContain('Por enquanto');
-        expect(fields({ interval_count: 2 })).toContain('Por enquanto');
+    it('treats no plan as special', () => {
+        for (const patch of [{}, { due_offset_days: 3 }, { interval_count: 2 }, { interval_unit: 'weeks' as const, weekday: 1, monthly_day: null }]) {
+            expect(fields(patch)).not.toContain('Por enquanto');
+        }
     });
 });

@@ -10,8 +10,8 @@ import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 
-export function ConfirmMonthlyBalanceButton({ patientId, patientName, appointmentIds, totalCents }: {
-    patientId: string; patientName: string; appointmentIds: string[]; totalCents: number;
+export function ConfirmMonthlyBalanceButton({ patientId, patientName, listedIds, appointmentIds, totalCents, disabled = false }: {
+    patientId: string; patientName: string; listedIds: string[]; appointmentIds: string[]; totalCents: number; disabled?: boolean;
 }) {
     const router = useRouter();
     const { can } = usePermissions();
@@ -24,7 +24,7 @@ export function ConfirmMonthlyBalanceButton({ patientId, patientName, appointmen
         setSaving(true);
         setError(null);
         try {
-            const result = await confirmMonthlyBalanceReceived(patientId, appointmentIds, totalCents);
+            const result = await confirmMonthlyBalanceReceived(patientId, listedIds, appointmentIds, totalCents);
             if (!result.success) { setError(result.error); return; }
             setOpen(false);
             router.refresh();
@@ -36,13 +36,13 @@ export function ConfirmMonthlyBalanceButton({ patientId, patientName, appointmen
     };
 
     return <>
-        <Button type="button" className="mt-3" onClick={() => { setError(null); setOpen(true); }}>Confirmar saldo recebido</Button>
+        <Button type="button" variant="outline" disabled={disabled} onClick={() => { setError(null); setOpen(true); }}>Registrar pagamento já recebido</Button>
         <Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Confirmar pagamento mensal</DialogTitle>
+                    <DialogTitle>Registrar pagamento já recebido</DialogTitle>
                     <DialogDescription>
-                        Só confirme se o valor integral estiver creditado no banco. Esta ação marcará todas as consultas listadas como pagas e registrará seu usuário e horário.
+                        Só confirme se o valor integral estiver creditado no banco. Esta ação marcará as consultas selecionadas como pagas e registrará seu usuário e horário.
                     </DialogDescription>
                 </DialogHeader>
                 <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label">
