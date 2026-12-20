@@ -7,8 +7,8 @@ import { formatPrice } from '@/config/scheduling';
 import { Button } from '@/components/ui/button';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 
-/** Explicitly records a price for one completed consultation; this is not a payment. */
-export function AppointmentPriceEditor({ appointmentId }: { appointmentId: string }) {
+/** Explicitly records a price for one consultation; this is not a payment. */
+export function AppointmentPriceEditor({ appointmentId, onSaved }: { appointmentId: string; onSaved?: () => void }) {
     const id = useId();
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -46,6 +46,7 @@ export function AppointmentPriceEditor({ appointmentId }: { appointmentId: strin
             const result = await recordAppointmentPrice(appointmentId, option.key, option.amountCents, option.clinicSessionPriceCents, view.latestRevision, view.serviceId, view.patientId);
             if (!result.success) { setError(result.error); return; }
             refresh();
+            onSaved?.();
         } catch {
             setError('Não foi possível registrar o valor da consulta.');
         } finally { setSaving(false); }

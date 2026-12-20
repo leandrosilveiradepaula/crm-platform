@@ -32,6 +32,20 @@ export async function saveMonthlyDueDay(leadId: string, value: unknown): Promise
     }
 }
 
+export async function savePlanWeekday(leadId: string, value: unknown): Promise<{ success: true } | { success: false; error: string }> {
+    try {
+        const { organizationId, userId } = await requirePermission('billing:confirm');
+        if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
+        if (value !== null && !(typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 7)) {
+            return { success: false, error: 'Escolha um dia da semana ou use o do plano.' };
+        }
+        await PaymentService.setLeadPlanWeekday(organizationId, userId, leadId, value);
+        return { success: true };
+    } catch {
+        return { success: false, error: 'Não foi possível salvar o dia da semana ou acesso negado.' };
+    }
+}
+
 export async function getMonthlyWhatsAppConsent(leadId: string): Promise<{
     success: true; value: Awaited<ReturnType<typeof PaymentService.monthlyWhatsAppConsent>>;
 } | { success: false; error: string }> {

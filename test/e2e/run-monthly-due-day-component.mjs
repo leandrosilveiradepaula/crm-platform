@@ -36,7 +36,7 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
     await page.goto(base + '/monthly-due-day.html');
-    const select = page.getByLabel('Dia de vencimento mensal');
+    const select = page.getByLabel('Dia da cobrança deste paciente');
     const save = page.getByRole('button', { name: 'Salvar dia' });
     const saved = text => page.getByText(text, { exact: true }).waitFor();
     const reopen = async () => { await page.getByRole('button', { name: 'Fechar ficha' }).click(); await page.getByRole('button', { name: 'Abrir ficha' }).click(); };

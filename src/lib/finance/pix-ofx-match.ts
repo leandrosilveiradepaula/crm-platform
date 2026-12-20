@@ -80,7 +80,8 @@ export function matchPixOfxCredit(
 }
 
 /**
- * `offer` is the only open charge a credit may be confirmed against: exactly one
+ * `offer` is the only unpaid charge (open, or replaced and still payable) a credit
+ * may be confirmed against: exactly one
  * candidate, and no other available credit pointing at the same charge.
  * `linkable` are hand-confirmed charges the credit may be attached to; a person
  * picks one, and nothing is settled again.
@@ -94,7 +95,7 @@ export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
     for (const { credit, match } of entries) {
         if (credit.unavailable || credit.linkOnly || (match.kind !== 'txid' && match.kind !== 'amount')) continue;
         for (const row of match.rows) {
-            if (row.status === 'open') candidateCounts.set(row.id, (candidateCounts.get(row.id) ?? 0) + 1);
+            if (row.status !== 'paid') candidateCounts.set(row.id, (candidateCounts.get(row.id) ?? 0) + 1);
         }
     }
     return entries.map(({ credit, match }) => {
@@ -103,7 +104,7 @@ export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
         const confirmable = match.rows.filter((row) => !registeredAfterCredit(row, credit.postedOn, timeZone));
         const only = confirmable.length === 1 ? confirmable[0] : null;
         const offer = !credit.unavailable && !credit.linkOnly && (match.kind === 'txid' || match.kind === 'amount')
-            && only?.status === 'open' && candidateCounts.get(only.id) === 1
+            && only && only.status !== 'paid' && candidateCounts.get(only.id) === 1
             ? only : null;
         const linkable = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
             ? match.rows.filter((row) => canLink(row, credit.postedOn, timeZone) && !linkedChargeIds.has(row.id))

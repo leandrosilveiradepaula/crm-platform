@@ -1,20 +1,16 @@
 # Tarefa atual
 
-Resumo atualizado em 19/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
+Resumo atualizado em 20/12/2026, após a publicação da #86. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Último bloco: politicas-pagamento (história 1), entregue
+## Último bloco: planos de pagamento, entregas 1 e 2, publicado
 
-- **#82 e #83 no `main`** (19/12/2026), com autorização do proprietário. Site publicado pela Vercel.
-- **Banco hospedado:** migration `20270109000000` aplicada pelo conector e conferida (14 funções iguais ao arquivo, RLS ativo, sem acesso de `anon`/`authenticated`). Nenhuma organização ativou políticas.
-- **Telas aprovadas (18/12/2026):** histórias 1 e 2.
-- **Não verificado:** QA autenticado no site publicado, celular, tema escuro e aceite visual.
-- **Menores da revisão, não corrigidos:** trava de `leads` na ativação, mensagens de erro, acessibilidade, textos "saldos mensais" e testes fracos.
-
-## Próximo bloco: planos de pagamento configuráveis
-
-- Regra aprovada pelo proprietário em 19/12/2026: todos os planos têm o mesmo peso e são cadastráveis. Desenho em `_bmad-output/epic-politicas-de-pagamento/desenho-planos-de-pagamento.md` (técnico ainda a aprovar).
-- Não ativar políticas no site até a cobrança funcionar para qualquer plano.
-- PR #85 segue a lógica antiga (mensal como caso especial); não fazer merge.
+- **#86 no `main`** (20/12/2026, commit `9d13556`), merge feito pelo proprietário. Site publicado pela Vercel.
+- **Banco hospedado:** `20270110000000` e `20270111000000` aplicadas pelo conector e conferidas (29 funções iguais aos arquivos, RLS nas 3 tabelas novas, sem acesso de `anon`/`authenticated`). 0 ativações, 0 planos, 0 cobranças.
+- **Regra** (19/12/2026, `desenho-planos-de-pagamento.md`): todo plano cadastrado gera cobrança e nenhum é especial. A PR #85 segue a lógica antiga; não fazer merge.
+- **Não verificado:** telas em navegador real no site publicado, celular, tema escuro e aceite visual. Não ativar planos antes de o proprietário testar.
+- **Menores da revisão, não corrigidos:** antes da ativação, mensal automática emitida com atraso vence no mês seguinte; em plano "só aquela consulta", consulta desmarcada volta na próxima emissão automática (desligada).
+- **Limites:** cobrança por código do banco não é refeita sozinha; refazer após cancelamento não mostra aviso na tela.
+- **Próxima entrega:** 3, envio por WhatsApp para qualquer plano.
 
 ## Estado em 18/12/2026
 
@@ -22,7 +18,7 @@ Resumo conferido contra o GitHub nesta data.
 
 - **No `main`:** #76 (OFX, migration `20270102`), #66, #67 e #68 (migrations `20270105` a `20270107`), #77 (regra de consulta cobrável A1, migration `20270108`), #79 e #80 (time de agentes enxuto, regra de reserva por limite de uso, Codex em `gpt-6.1-terra`).
 - **Banco hospedado (`crm-homologacao`):** em 18/12/2026, a pedido do proprietário, foram aplicadas pelo conector as migrations `20270102`, `20270105`, `20270106`, `20270107` e `20270108`, na ordem, com leitura de conferência (RLS ativo, execução negada a `anon`/`authenticated`, `appointments` sem linhas). O histórico foi renomeado para as versões dos arquivos. `20270103` e `20270104` seguem reservadas e não aplicadas. Alerta herdado: proteção de senhas vazadas desligada (só o proprietário liga).
-- **Abertas:** #27, #7 e #3 (antigas).
+- **Abertas:** #84 (documentação), #85 (superada pela #86) e as antigas #27, #7 e #3.
 - **Pendências do A1:** o banco aceita administrador e Financeiro para crédito/devolução; a tela só mostra ao administrador (decisão: somente administrador). Aviso de remarcação sem expiração automática nem tela de histórico; motivo da clínica sem lista no Financeiro. A2 (aplicar crédito automaticamente) não iniciado.
 - **Reservadas:** `20270103` (privacidade de IA clínica, precisa de aceite do proprietário) e `20270104` (recibo/lembrete).
 - **OFX:** decisão de LGPD sobre o nome do pagador em `bank_reference` pendente; menores R1 e R2 para uma PR futura.
@@ -34,7 +30,7 @@ Resumo conferido contra o GitHub nesta data.
 - Cobrar consultas realizadas e ainda em aberto; as anteriores ao marco de adoção da agenda CRM são cobradas manualmente.
 - Vencimento individual, dia 5 por padrão; em mês curto, vence no último dia.
 - Convênio: o Pix do paciente inclui o valor por sessão do serviço/plano somente se a coparticipação do plano estiver ligada (desligada por padrão). É o mesmo valor que a clínica recebe do convênio.
-- Uma cobrança Pix aberta por paciente; reenvio reutiliza o código.
+- Uma consulta nunca fica em duas cobranças ativas; o paciente pode ter mais de uma aberta. Reenvio reutiliza o código.
 
 ## Pendências
 

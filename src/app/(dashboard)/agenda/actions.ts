@@ -3,6 +3,7 @@
 import { requirePermission } from '@/lib/server-authorization';
 import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import { SchedulingService } from '@/services/SchedulingService';
+import { MonthlyBillingPreviewService, type RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { PaymentService } from '@/services/PaymentService';
 import type { WaitlistEntry } from '../../../config/waitlist';
@@ -160,7 +161,7 @@ export async function removeWaitlistEntry(entryId: string): Promise<{ success: t
  * organization and have started.
  */
 export async function markAppointmentAttendance(appointmentId: string, attendance: AppointmentAttendance | null):
-    Promise<{ success: true; leadMoved: boolean } | { success: false; error: string }> {
+    Promise<{ success: true; leadMoved: boolean; charges?: RebuildResult } | { success: false; error: string }> {
     const { organizationId, userId } = await requirePermission('leads:edit');
     if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
     if (attendance !== null && !(APPOINTMENT_ATTENDANCE as readonly string[]).includes(attendance)) return { success: false, error: 'Opção inválida.' };
@@ -169,7 +170,20 @@ export async function markAppointmentAttendance(appointmentId: string, attendanc
     revalidatePath('/agenda');
     revalidatePath('/leads');
     revalidatePath('/hoje');
-    return { success: true, leadMoved: result.leadMoved };
+    if (result.charges) revalidatePath('/financeiro/saldos');
+    return { success: true, leadMoved: result.leadMoved, ...(result.charges ? { charges: result.charges } : {}) };
+}
+
+/** Whether undoing this attendance touches a charge; no amounts are returned. */
+export async function getAttendanceCharge(appointmentId: string):
+    Promise<{ success: true; charge: 'open' | 'paid' | null } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
+    try {
+        return { success: true, charge: await MonthlyBillingPreviewService.attendanceCharge(organizationId, appointmentId) };
+    } catch {
+        return { success: false, error: 'Não foi possível conferir a cobrança desta consulta.' };
+    }
 }
 
 /** Finance or an administrator confirms a payment already checked against the bank. */

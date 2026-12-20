@@ -178,7 +178,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">
-                <legend className="ds-type-body font-medium text-foreground">Início da cobrança mensal</legend>
+                <legend className="ds-type-body font-medium text-foreground">Início das cobranças</legend>
                 <p className="text-metadata-ui text-muted-foreground">
                     Defina o primeiro dia elegível depois da troca para a agenda do CRM. Antes dele, as consultas continuam sendo cobradas manualmente. Salvar essa data não gera cobranças, Pix nem mensagens; a automação ainda não está ativa.
                 </p>
@@ -196,7 +196,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">
-                <legend className="ds-type-body font-medium text-foreground">Dados para Pix mensal</legend>
+                <legend className="ds-type-body font-medium text-foreground">Dados para Pix</legend>
                 <p className="text-metadata-ui text-muted-foreground">
                     Informe a chave que recebe os valores da clínica, o nome do favorecido e a cidade. Esses dados serão usados para preparar um Pix copia e cola e QR Code; a equipe continua conferindo o crédito no banco antes de dar baixa.
                 </p>
@@ -226,12 +226,12 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">
-                <legend className="sr-only">Emissão automática de Pix mensal</legend>
+                <legend className="sr-only">Emissão automática de Pix</legend>
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                        <Label htmlFor="monthly-billing-automatic-pix" className="ds-type-body font-medium text-foreground">Preparar Pix automaticamente no vencimento</Label>
+                        <Label htmlFor="monthly-billing-automatic-pix" className="ds-type-body font-medium text-foreground">Preparar Pix automaticamente</Label>
                         <p id="monthly-billing-automatic-pix-help" className="text-metadata-ui text-muted-foreground">
-                            A partir do vencimento de cada paciente, o sistema prepara um Pix com todas as consultas realizadas e ainda em aberto desde a data inicial. Não envia WhatsApp nem dá baixa; a equipe envia o código e confere o crédito no banco. Um Pix já aberto impede a emissão de outro.
+                            Quando chega o momento de cobrar de cada plano, o sistema prepara o Pix das consultas em aberto desde a data inicial. Não envia WhatsApp nem dá baixa; a equipe envia o código e confere o crédito no banco. Uma consulta que já está em uma cobrança aberta não entra em outra.
                         </p>
                     </div>
                     <Switch id="monthly-billing-automatic-pix" aria-describedby="monthly-billing-automatic-pix-help"
@@ -247,7 +247,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
             </fieldset>
 
             <fieldset className="space-y-3 border-t border-border pt-4">
-                <legend className="sr-only">Envio automático de cobrança mensal por WhatsApp</legend>
+                <legend className="sr-only">Envio automático de cobranças por WhatsApp</legend>
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                         <Label htmlFor="monthly-billing-automatic-whatsapp" className="ds-type-body font-medium text-foreground">Enviar novas cobranças automaticamente pelo WhatsApp</Label>
@@ -270,7 +270,7 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                         <Input id="monthly-pix-whatsapp-template" autoComplete="off" maxLength={512}
                             value={settings.monthlyBilling.pixWhatsAppTemplateName ?? ''}
                             onChange={(event) => setMonthlyBilling({ pixWhatsAppTemplateName: event.target.value || null })}
-                            placeholder="Ex.: cobranca_pix_mensal" />
+                            placeholder="Ex.: cobranca_pix" />
                     </div>
                     <div className="space-y-1">
                         <Label htmlFor="monthly-pix-whatsapp-template-language" className={labelClass}>Idioma do modelo</Label>

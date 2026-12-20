@@ -571,6 +571,17 @@ def check_review_index(admin, db) -> None:
     assert "monthly_billing_charges_paid_amount" in plan, plan
 
 
+def check_replaced_charge(admin, db) -> None:
+    """A statement credit paid on a replaced code settles that code's sessions."""
+    org = Org(admin, "replaced")
+    old = org.charge()
+    admin.execute("SELECT public.replace_billing_charge(%s, %s, 'new_charge', %s)", (org.id, old, org.user))
+    assert status(admin, old) == "replaced" and unpaid_appointments(admin, old) == 1
+    import_file(db, org, [credit("replaced")])
+    assert confirm(db, org, old, credit_id_of(db, org, "replaced")) is True
+    assert status(admin, old) == "paid" and unpaid_appointments(admin, old) == 0
+
+
 def check_manual_link(admin, db) -> None:
     org, other = Org(admin, "link"), Org(admin, "link-other")
     paid, open_charge, foreign = org.charge(), org.charge(), other.charge()
@@ -776,7 +787,7 @@ def main() -> None:
         check_grants(admin)
         print("PASS check_grants")
         for check in (check_charge_dates, check_early_payment, check_time_zone, check_link_window,
-                      check_reused_fitid_link, check_manual_confirmation_lock, check_review_index, check_manual_link, check_shifted_date, check_mixed_fitid, check_guard,
+                      check_reused_fitid_link, check_manual_confirmation_lock, check_review_index, check_manual_link, check_replaced_charge, check_shifted_date, check_mixed_fitid, check_guard,
                       check_import, check_overlap_and_identity, check_missing_fitid, check_fitid_reuse,
                       check_second_account, check_rejections_and_isolation, check_manual_confirmation,
                       check_concurrency):

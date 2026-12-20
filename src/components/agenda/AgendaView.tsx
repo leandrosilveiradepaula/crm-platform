@@ -7,13 +7,15 @@ import Link from 'next/link';
 import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { endWeeklySeries, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { appointmentChargeable } from '@/config/payment';
 import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
+import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
+import { announceRebuild } from '@/components/financeiro/announce-rebuild';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
 import { parseAmountCents } from '@/config/payment';
@@ -335,6 +337,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
     const [received, setReceived] = useState<string | null>(null);
     // What ending the fixed time would do, read from the database; sent back unchanged so any difference aborts.
     const [endPlan, setEndPlan] = useState<{ decisions: Record<string, boolean>; free: number; charged: number } | null>(null);
+    const [undoCharge, setUndoCharge] = useState<'open' | 'paid' | null>(null);
     const { can } = usePermissions();
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
@@ -380,10 +383,23 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 ? (result.leadMoved ? 'Presença registrada. A pessoa avançou na jornada.' : 'Presença registrada.')
                 : attendance === 'no_show' ? 'Falta registrada.' : (result.leadMoved ? 'Marcação desfeita. A pessoa voltou para a etapa anterior.' : 'Marcação desfeita.');
             // A wrong tap is undone from the same message, without looking for the button.
-            toast.success(message, attendance ? { duration: 10_000, action: { label: 'Desfazer', onClick: () => void mark(null) } } : undefined);
+            toast.success(message, attendance ? { duration: 10_000, action: { label: 'Desfazer', onClick: () => void undo() } } : undefined);
+            if (result.charges) announceRebuild(result.charges);
             onChanged();
         } catch {
             toast.error('Não foi possível registrar agora.');
+        } finally { setSaving(false); }
+    };
+    // Undoing a marked presence asks first when the consultation is already in a charge.
+    const undo = async () => {
+        setSaving(true);
+        try {
+            const result = await getAttendanceCharge(appointment.id);
+            if (!result.success) { toast.error(result.error); return; }
+            if (result.charge) setUndoCharge(result.charge);
+            else await mark(null);
+        } catch {
+            toast.error('Não foi possível conferir agora.');
         } finally { setSaving(false); }
     };
     const planEnd = async () => {
@@ -492,7 +508,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 </div>
             )}
             {appointment.attendance && !external && (
-                <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void mark(null)}>
+                <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void undo()}>
                     Desfazer marcação
                 </button>
             )}
@@ -529,6 +545,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     </button>
                 )
             )}
+            <UndoAttendanceDialog charge={undoCharge} onClose={() => setUndoCharge(null)} onConfirm={() => { setUndoCharge(null); void mark(null); }} />
         </article>
     );
 }

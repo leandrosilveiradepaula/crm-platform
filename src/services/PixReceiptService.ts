@@ -38,7 +38,7 @@ export type PixReceiptListItem = {
     patientName: string;
     chargeAmountCents: number;
     dueOn: string;
-    chargeStatus: 'open' | 'paid';
+    chargeStatus: 'open' | 'paid' | 'replaced';
     mimeType: WhatsAppReceiptAttachment['mimeType'];
     fileSize: number | null;
     ingestStatus: StoredProof['ingest_status'];
@@ -107,7 +107,8 @@ export class PixReceiptService {
         const db = createAdminClient();
         const { data: charge, error: chargeError } = await db.from('monthly_billing_charges')
             .select('id').eq('organization_id', input.organizationId).eq('patient_id', input.patientId)
-            .eq('status', 'open').maybeSingle();
+            // With more than one open charge, the receipt goes to the latest one; finance checks it anyway.
+            .eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle();
         if (chargeError) throw new Error('Não foi possível conferir a cobrança Pix aberta.');
         if (!charge || typeof charge.id !== 'string') return null;
 
@@ -170,7 +171,7 @@ export class PixReceiptService {
         const { data: charges, error: chargeError } = await db.from('monthly_billing_charges')
             .select('id,patient_id,amount_cents,due_on,status').eq('organization_id', organizationId).in('id', chargeIds);
         if (chargeError || !Array.isArray(charges)) throw new Error('Não foi possível conferir as cobranças dos comprovantes.');
-        const chargeRows = charges as { id: string; patient_id: string; amount_cents: number; due_on: string; status: 'open' | 'paid' }[];
+        const chargeRows = charges as { id: string; patient_id: string; amount_cents: number; due_on: string; status: 'open' | 'paid' | 'replaced' }[];
         const patientIds = Array.from(new Set(chargeRows.map((charge) => charge.patient_id)));
         const { data: leads, error: leadError } = await db.from('leads').select('id,contact_name,company')
             .eq('organization_id', organizationId).in('id', patientIds);

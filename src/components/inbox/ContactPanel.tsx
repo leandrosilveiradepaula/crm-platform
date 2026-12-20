@@ -6,7 +6,6 @@ import { CalendarCheck, CalendarClock, CalendarPlus, Check, ChevronRight, Extern
 import { Button } from '@/components/ui/button';
 import { getConversationFlow, getInboxLeadProfile, updateInboxLeadDetails, type InboxLeadProfile } from '@/app/(dashboard)/atendimento/actions';
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
-import { MonthlyDueDay } from '@/components/leads/MonthlyDueDay';
 import { PatientPaymentPolicy } from '@/components/leads/PatientPaymentPolicy';
 import { ThemeInput, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { toast } from 'sonner';
@@ -144,7 +143,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                         {(['unit', 'interest', 'paymentMethod'] as const).filter((field) => field !== 'paymentMethod' || data?.paymentPoliciesActive === false).map((field) => (
                             <EditableFact
                                 key={`${leadId}-${field}-${data?.[field] ?? ''}`}
-                                label={field === 'paymentMethod' && data?.paymentPoliciesActive ? 'Política de pagamento' : FACT_LABELS[field]}
+                                label={FACT_LABELS[field]}
                                 value={data?.[field] ?? null}
                                 options={(field === 'unit' ? data?.unitOptions : field === 'interest' ? data?.interestOptions : data?.paymentOptions) ?? []}
                                 disabled={loading || !data}
@@ -153,7 +152,8 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                         ))}
                     </dl>
 
-                    {data?.paymentPoliciesActive === true ? <PatientPaymentPolicy key={lead.id} leadId={lead.id} showDueDay /> : data?.paymentPoliciesActive === false ? <MonthlyDueDay key={lead.id} leadId={lead.id} /> : <p role="status">Política de pagamento indisponível.</p>}
+                    {/* Reloads when the legacy payment method changes; the section itself hides what the person may not do. */}
+                    {data && <PatientPaymentPolicy key={`${lead.id}-${data.paymentMethod ?? ''}`} leadId={lead.id} showDueDay showWhatsApp showLegacyMethod={false} />}
 
                     <Button asChild variant="outline" size="sm" className="w-full">
                         <Link href={`/leads?lead=${lead.id}`}><ExternalLink className="h-4 w-4" /> Abrir ficha completa</Link>

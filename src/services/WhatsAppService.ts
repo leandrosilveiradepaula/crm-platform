@@ -596,7 +596,7 @@ export class WhatsAppService {
         const { data: chargeData, error: chargeError } = await db.from('monthly_billing_charges')
             .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids,source_request_id')
             .eq('organization_id', organizationId).eq('id', chargeId).eq('status', 'open').maybeSingle();
-        if (chargeError || !chargeData) return { ok: false, message: 'Esta cobrança não está aberta. Atualize os saldos mensais.' };
+        if (chargeError || !chargeData) return { ok: false, message: 'Esta cobrança não está aberta. Atualize as cobranças.' };
         const charge = chargeData as {
             id: unknown; patient_id: unknown; amount_cents: unknown; due_on: unknown;
             pix_payload: unknown; appointment_ids: unknown; status: unknown; source_request_id: unknown;

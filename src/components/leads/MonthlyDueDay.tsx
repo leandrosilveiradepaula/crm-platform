@@ -4,8 +4,8 @@ import { useEffect, useId, useState } from 'react';
 import { getMonthlyDueDay, saveMonthlyDueDay } from '@/app/(dashboard)/leads/payment-preference-actions';
 import { Button } from '@/components/ui/button';
 
-/** The same independent patient preference in both the drawer and conversation. */
-export function MonthlyDueDay({ leadId }: { leadId: string }) {
+/** The patient's own day of month, the same in the drawer, conversation and billing screen. */
+export function MonthlyDueDay({ leadId, onSaved }: { leadId: string; onSaved?: () => void }) {
     const id = useId();
     const [saved, setSaved] = useState<number | null | undefined>(undefined);
     const [draft, setDraft] = useState('');
@@ -40,6 +40,7 @@ export function MonthlyDueDay({ leadId }: { leadId: string }) {
             const result = await saveMonthlyDueDay(leadId, value);
             if (!result.success) throw new Error(result.error);
             setSaved(value);
+            onSaved?.();
         } catch (failure) {
             setDraft(saved == null ? '' : String(saved));
             setError(failure instanceof Error ? failure.message : 'Não foi possível salvar o dia de vencimento.');
@@ -48,7 +49,7 @@ export function MonthlyDueDay({ leadId }: { leadId: string }) {
 
     return (
         <div className="space-y-2 border-b border-border py-2.5 ds-type-label">
-            <label htmlFor={id} className="block text-muted-foreground">Dia de vencimento mensal</label>
+            <label htmlFor={id} className="block text-muted-foreground">Dia da cobrança deste paciente</label>
             {loading ? <p role="status">Carregando…</p> : saved === undefined ? (
                 <Button type="button" variant="outline" size="sm" onClick={() => { setLoading(true); setVersion((n) => n + 1); }}>Tentar novamente</Button>
             ) : (

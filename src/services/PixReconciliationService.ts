@@ -17,7 +17,8 @@ export type PixReconciliationRow = {
     amountCents: number;
     dueOn: string;
     txid: string;
-    status: 'open' | 'paid';
+    /** A replaced code still works at the bank, so it can still be matched and confirmed. */
+    status: 'open' | 'paid' | 'replaced';
     createdVia: 'manual' | 'automatic' | 'bank';
     createdAt: string;
     createdBy: string;
@@ -132,7 +133,7 @@ export class PixReconciliationService {
                 || typeof row.patient_id !== 'string' || !UUID.test(row.patient_id)
                 || !validDate(row.due_on)
                 || typeof row.pix_txid !== 'string' || !/^[A-Za-z0-9]{1,25}$/.test(row.pix_txid)
-                || !['open', 'paid'].includes(row.status as string)
+                || !['open', 'paid', 'replaced'].includes(row.status as string)
                 || !['manual', 'automatic', 'bank'].includes(row.created_via as string)
                 || !validTime(row.created_at)
                 || (row.created_by !== null && (typeof row.created_by !== 'string' || !UUID.test(row.created_by)))
@@ -188,7 +189,7 @@ export class PixReconciliationService {
                 amountCents: amount(row.amount_cents),
                 dueOn: row.due_on as string,
                 txid: row.pix_txid as string,
-                status: row.status as 'open' | 'paid',
+                status: row.status as PixReconciliationRow['status'],
                 createdVia: row.created_via as 'manual' | 'automatic' | 'bank',
                 createdAt: row.created_at as string,
                 createdBy: row.created_via === 'automatic' ? 'Rotina automática'
@@ -199,6 +200,8 @@ export class PixReconciliationService {
             };
         });
         const summary = allRows.reduce<PixReconciliationSummary>((value, row) => {
+            // A replaced charge would count the same consultations twice.
+            if (row.status === 'replaced') return value;
             value.count += 1;
             value.amountCents += row.amountCents;
             if (!Number.isSafeInteger(value.amountCents)) throw new Error('PIX_RECONCILIATION_INVALID_DATA');
@@ -239,7 +242,7 @@ export function pixReconciliationCsv(report: PixReconciliationReport): string {
     for (const row of report.rows) {
         lines.push([
             row.patientName, row.dueOn, brl(row.amountCents), row.txid, String(row.appointmentCount), row.createdAt,
-            row.status === 'paid' ? 'Confirmada pela equipe no CRM' : 'Aguardando conferência no banco',
+            row.status === 'paid' ? 'Confirmada pela equipe no CRM' : row.status === 'replaced' ? 'Substituída' : 'Aguardando conferência no banco',
             row.confirmedAt ?? '', row.confirmedBy ?? '', row.createdVia === 'automatic' ? 'Automática' : row.createdVia === 'bank' ? 'Pix bancário' : 'Manual', row.createdBy,
         ].map(csvCell).join(';'));
     }
