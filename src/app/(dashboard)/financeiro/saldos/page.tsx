@@ -18,7 +18,7 @@ export default async function MonthlyBalancesPage({ searchParams }: { searchPara
     let missing = policyState?.active ? await PaymentPolicyService.missing(organizationId, page, preview).catch(() => null) : { patients: [], total: 0, page: 1 };
     if (missing && page > 1 && missing.total === 0) missing = await PaymentPolicyService.missing(organizationId, 1, preview).catch(() => null);
     return <>
-        {(!policyState || !missing) && <p role="alert">Não foi possível verificar pacientes sem política.</p>}
+        {(!policyState || !missing) && <p role="alert">Não foi possível verificar pacientes sem plano.</p>}
         {missing && <MissingPaymentPolicies {...missing} canEdit={canManageWhatsApp} policies={policyState?.policies ?? []} />}
         <MonthlyBalanceContent preview={preview} canManageWhatsApp={canManageWhatsApp} />
     </>;

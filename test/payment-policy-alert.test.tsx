@@ -11,11 +11,11 @@ describe('finance warning for patients without a policy', () => {
         const editor = renderToStaticMarkup(<MissingPaymentPolicies patients={patients} total={1} page={1} policies={[]} canEdit />);
         expect(editor).toContain('Paciente sintético');
         expect(editor).toContain('não geram cobrança');
-        expect(editor).toContain('Escolher política');
-        expect(editor).toContain('Política de Paciente sintético');
+        expect(editor).toContain('Escolher plano');
+        expect(editor).toContain('Plano de Paciente sintético');
         expect(editor).toContain('Valor indisponível');
         const viewer = renderToStaticMarkup(<MissingPaymentPolicies patients={patients} total={1} page={1} policies={[]} canEdit={false} />);
-        expect(viewer).not.toContain('Escolher política');
+        expect(viewer).not.toContain('Escolher plano');
         expect(renderToStaticMarkup(<MissingPaymentPolicies patients={[]} total={0} page={1} policies={[]} canEdit />)).toBe('');
     });
 });

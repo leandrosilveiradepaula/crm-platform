@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import type { ChangeConfirmation } from '@/config/payment';
 import { PaymentService } from './PaymentService';
+import { MonthlyBillingPreviewService, type RebuildResult } from './MonthlyBillingPreviewService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
 import { AgendaBlockService } from './AgendaBlockService';
@@ -394,7 +395,7 @@ export class SchedulingService {
      * ("Em acompanhamento" at clinics); a no-show stays put, recorded.
      */
     static async markAttendance(organizationId: string, appointmentId: string, attendance: AppointmentAttendance | null, userId: string, now = Date.now()):
-        Promise<{ ok: true; leadMoved: boolean } | { ok: false; message: string }> {
+        Promise<{ ok: true; leadMoved: boolean; charges?: RebuildResult } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
@@ -402,6 +403,7 @@ export class SchedulingService {
         if (!row) return { ok: false, message: 'Agendamento não encontrado.' };
         if (!canMarkAttendance({ status: row.status, start: row.starts_at }, now)) return { ok: false, message: 'Só dá para marcar presença depois do início de um horário confirmado.' };
         const at = new Date(now).toISOString();
+        const since = Date.now();
         const { data: saved, error } = await supabase.from('appointments').update({
             attendance, attendance_at: attendance ? at : null, attendance_by: attendance ? userId : null, updated_at: at,
         }).eq('id', appointmentId).eq('organization_id', organizationId).eq('status', 'confirmed').select('id').maybeSingle();
@@ -438,7 +440,9 @@ export class SchedulingService {
                 content: attendanceLine(attendance, view(row), settings.timeZone),
             }]);
         }
-        return { ok: true, leadMoved };
+        // A charge that included this consultation was replaced by the database; issue the rest again.
+        const charges = await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
+        return { ok: true, leadMoved, ...(charges.rebuilt || charges.pending ? { charges } : {}) };
     }
 
     /**
@@ -812,6 +816,7 @@ export class SchedulingService {
      */
     static async endSeries(organizationId: string, seriesId: string, userId: string, expected: Record<string, boolean> | null = null):
         Promise<{ ok: true; decisions: Record<string, boolean> } | { ok: false; message: string }> {
+        const since = Date.now();
         const { data, error } = await createAdminClient().rpc('end_appointment_series', {
             p_org: organizationId, p_series: seriesId, p_user: userId, p_expected: expected,
         });
@@ -822,6 +827,7 @@ export class SchedulingService {
                 : 'Não foi possível encerrar o horário fixo. Nada foi alterado.';
             return { ok: false, message };
         }
+        if (expected) await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
         queueAgendaAlertCheck(organizationId, { soon: true });
         return { ok: true, decisions: data as Record<string, boolean> };
     }

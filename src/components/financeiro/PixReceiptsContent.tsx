@@ -93,7 +93,7 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
             <div>
                 <h1 className="ds-type-heading text-foreground">Comprovantes Pix</h1>
                 <p className="mt-1 max-w-3xl ds-type-body text-muted-foreground">
-                    Comprovantes enviados por WhatsApp com uma cobrança mensal aberta. A leitura da IA é somente uma sugestão; confirme o crédito no extrato antes de dar baixa no Pix.
+                    Comprovantes enviados por WhatsApp com uma cobrança Pix aberta. A leitura da IA é somente uma sugestão; confirme o crédito no extrato antes de dar baixa no Pix.
                 </p>
             </div>
             <Button asChild variant="outline"><Link href="/financeiro/conciliacao">Abrir conciliação Pix</Link></Button>
@@ -126,7 +126,7 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
                         </div>
                         <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-medium ${item.chargeStatus === 'paid' ? 'bg-success-subtle text-success-readable' : 'bg-warning-subtle text-warning-readable'}`}>
                             {item.chargeStatus === 'paid' ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> : <AlertCircle aria-hidden="true" className="size-3.5" />}
-                            {item.chargeStatus === 'paid' ? 'Pix confirmado no CRM' : 'Cobrança ainda aberta'}
+                            {item.chargeStatus === 'paid' ? 'Pix confirmado no CRM' : item.chargeStatus === 'replaced' ? 'Cobrança substituída' : 'Cobrança ainda aberta'}
                         </span>
                     </div>
 

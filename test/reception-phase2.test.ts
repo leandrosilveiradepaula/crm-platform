@@ -171,7 +171,8 @@ describe('Pix na mensagem do agendamento (A10), desfazer (T7) e aviso com som (T
     });
 
     it('offers Desfazer right after Veio or Faltou and moves the person back only when that marking moved them', () => {
-        expect(source('src/components/agenda/AgendaView.tsx')).toContain("action: { label: 'Desfazer', onClick: () => void mark(null) }");
+        // Undo goes through the charge warning before clearing the mark.
+        expect(source('src/components/agenda/AgendaView.tsx')).toContain("action: { label: 'Desfazer', onClick: () => void undo() }");
         const scheduling = source('src/services/SchedulingService.ts');
         expect(scheduling).toContain("row.attendance === 'attended' && attendance !== 'attended'");
         expect(scheduling).toContain('last.to_status !== status');

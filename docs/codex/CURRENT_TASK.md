@@ -1,16 +1,17 @@
 # Tarefa atual
 
-Resumo atualizado em 19/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
+Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Bloco em andamento: politicas-pagamento (crítico)
+## Bloco em andamento: planos de pagamento, entregas 1 e 2 (crítico)
 
-Dev: codex. História 1 do épico `epic-politicas-de-pagamento`, branch `codex/payment-policies`, migration `20270109000000`. Telas aprovadas e emissão automática desligada no início (18/12/2026).
+Branch `claude/payment-plans`, PR #86 em rascunho, migrations `20270110000000` e `20270111000000`. Regra aprovada em 19/12/2026 (`desenho-planos-de-pagamento.md`, branch `claude/state-after-82`), que substitui o épico onde houver conflito. A PR #85 fica superada por esta.
 
-- **PR #82** (rascunho, código em `68fa6c9`). Revisão Opus: nenhum bloqueante no código. Replay das 125 migrations em PostgreSQL 16 descartável passou em cópia temporária ajustada; o `replay.py` commitado falha (trigger `on_auth_user_created` e revogação de escrita em `patient_monthly_due_preferences`).
-- **Antes do merge:** corrigir o `replay.py` e repetir o replay.
-- **Na publicação:** aplicar `20270109000000` junto com o deploy do código. Separados, salvar dia de vencimento e consentimento de WhatsApp quebra.
-- **Não verificado:** QA autenticado, celular, tema escuro e aceite visual.
-- **Telas aprovadas (18/12/2026):** histórias 1 e 2, em `_bmad-output/epic-politicas-de-pagamento/ux-epic-telas-politicas-e-cobranca/`.
+- **Feito:** plano configurável; cobrança para qualquer plano (todos os gatilhos e unidades); tela única **Cobranças** com desmarcação, substituição e revisão; presença desfeita; emissão automática igual para todos, desligada; registro de ciclo (sem painel).
+- **Verificado:** replay completo em PostgreSQL 16 descartável e teste OFX, tipos, lint, build e testes. 6 testes e 9 arquivos falham no Windows, iguais aos de antes da entrega 2.
+- **Na publicação:** a `20270109000000` já está aplicada; aplicar `20270110000000` e depois `20270111000000` logo após o merge, junto com o deploy.
+- **Não verificado:** interface em navegador real, QA autenticado, celular, tema escuro e aceite visual.
+- **Limites:** cobrança por código do banco não é refeita sozinha; refazer após cancelamento não mostra aviso na tela.
+- **Próxima entrega:** 3, envio por WhatsApp.
 
 ## Estado em 18/12/2026
 
@@ -30,7 +31,7 @@ Resumo conferido contra o GitHub nesta data.
 - Cobrar consultas realizadas e ainda em aberto; as anteriores ao marco de adoção da agenda CRM são cobradas manualmente.
 - Vencimento individual, dia 5 por padrão; em mês curto, vence no último dia.
 - Convênio: o Pix do paciente inclui o valor por sessão do serviço/plano somente se a coparticipação do plano estiver ligada (desligada por padrão). É o mesmo valor que a clínica recebe do convênio.
-- Uma cobrança Pix aberta por paciente; reenvio reutiliza o código.
+- Uma consulta nunca fica em duas cobranças ativas; o paciente pode ter mais de uma aberta. Reenvio reutiliza o código.
 
 ## Pendências
 

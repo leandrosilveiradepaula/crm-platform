@@ -10,6 +10,15 @@ export type AppointmentPriceView = { serviceId: string; patientId: string; optio
 type AppointmentRow = { id: string; lead_id: string | null; service_id: string; status: string; attendance: string | null; no_show_chargeable: boolean | null; cancel_charged: boolean | null; change_kind: string | null; provider: string };
 type PriceRow = { revision: number; lead_id: string; service_id: string; coverage_kind: string; plan_name: string | null; amount_cents: number; clinic_session_price_cents: number | null };
 
+/** A plan charged at booking needs the price before the session happens. */
+async function chargedAtBooking(organizationId: string, leadId: string): Promise<boolean> {
+    const db = createAdminClient();
+    const assigned = await db.from('patient_payment_policies').select('policy_id').eq('organization_id', organizationId).eq('lead_id', leadId).maybeSingle();
+    if (assigned.error || !assigned.data) return false;
+    const plan = await db.from('payment_policies').select('trigger_kind,active').eq('organization_id', organizationId).eq('id', assigned.data.policy_id).maybeSingle();
+    return !plan.error && plan.data?.active === true && plan.data.trigger_kind === 'booking';
+}
+
 /** Server-only access: caller must verify permission, and every query is tenant-scoped. */
 export class AppointmentPriceService {
     /** Complete, tenant-scoped data for an authorized patient data export. */
@@ -32,8 +41,11 @@ export class AppointmentPriceService {
         const { data, error } = await db.from('appointments').select('id,lead_id,service_id,status,attendance,no_show_chargeable,cancel_charged,change_kind,provider')
             .eq('organization_id', organizationId).eq('id', appointmentId).maybeSingle();
         const appointment = data as AppointmentRow | null;
-        if (error || !appointment || appointment.provider !== 'crm'
-            || !appointmentChargeable(appointment.status, appointment.attendance === 'no_show' && appointment.no_show_chargeable !== true ? null : appointment.attendance, appointment.cancel_charged, appointment.change_kind) || !appointment.lead_id) throw new Error('APPOINTMENT_NOT_ELIGIBLE');
+        if (error || !appointment || appointment.provider !== 'crm' || !appointment.lead_id) throw new Error('APPOINTMENT_NOT_ELIGIBLE');
+        if (!appointmentChargeable(appointment.status, appointment.attendance === 'no_show' && appointment.no_show_chargeable !== true ? null : appointment.attendance, appointment.cancel_charged, appointment.change_kind)
+            && !(appointment.status === 'confirmed' && appointment.attendance === null && await chargedAtBooking(organizationId, appointment.lead_id))) {
+            throw new Error('APPOINTMENT_NOT_ELIGIBLE');
+        }
         const [settingsResult, latestResult] = await Promise.all([
             db.from('app_settings').select('value').eq('organization_id', organizationId).eq('key', SCHEDULING_SETTINGS_KEY).maybeSingle(),
             db.from('appointment_price_snapshots').select('revision,lead_id,service_id,coverage_kind,plan_name,amount_cents,clinic_session_price_cents')

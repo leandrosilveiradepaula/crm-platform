@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/button';
 import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
-import { markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
+import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
+import { announceRebuild } from '@/components/financeiro/announce-rebuild';
+import { getMyAttendanceCharge, markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
 import {
     MY_AGENDA_SITUATION_HELP, MY_AGENDA_SITUATION_LABELS, daySummary, longDayLabel, shiftDay, shortDayLabel, situationOf,
     type MyAgendaSituation,
@@ -41,6 +43,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
     const appointments = useMemo(() => day.appointments ?? [], [day.appointments]);
     const counts = useMemo(() => daySummary(appointments), [appointments]);
     const [busy, setBusy] = useState<string | null>(null);
+    const [undoing, setUndoing] = useState<{ item: MyAgendaAppointment; charge: 'open' | 'paid' } | null>(null);
     const [, startTransition] = useTransition();
     const professional = day.professionals.find((item) => item.id === day.professionalId) ?? null;
     const strip = useMemo(() => Array.from({ length: 7 }, (_, index) => shiftDay(day.date, index - 3)), [day.date]);
@@ -55,7 +58,20 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
         startTransition(() => router.refresh());
     };
     const attendance = (item: MyAgendaAppointment, value: AppointmentAttendance | null) =>
-        run(`${item.id}:attendance`, () => markMyAttendance(item.id, value), value === 'attended' ? 'Marcado: veio.' : value === 'no_show' ? 'Marcado: faltou.' : 'Marcação desfeita.');
+        run(`${item.id}:attendance`, async () => {
+            const result = await markMyAttendance(item.id, value);
+            if (result.success && result.charges) announceRebuild(result.charges);
+            return result;
+        }, value === 'attended' ? 'Marcado: veio.' : value === 'no_show' ? 'Marcado: faltou.' : 'Marcação desfeita.');
+    // Undoing a marked presence asks first when the consultation is already in a charge.
+    const undo = async (item: MyAgendaAppointment) => {
+        setBusy(`${item.id}:attendance`);
+        const result = await getMyAttendanceCharge(item.id).catch(() => ({ success: false as const, error: 'Não foi possível conferir agora.' }));
+        setBusy(null);
+        if (!result.success) { toast.error(result.error); return; }
+        if (result.charge) setUndoing({ item, charge: result.charge });
+        else void attendance(item, null);
+    };
     const modality = (item: MyAgendaAppointment, value: AppointmentModality | null) =>
         run(`${item.id}:modality`, () => setMyAppointmentModality(item.id, value), value ? `Marcado como ${APPOINTMENT_MODALITY_LABELS[value].toLowerCase()}.` : 'Modalidade apagada.');
 
@@ -170,7 +186,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                         <div className="mt-3 flex flex-wrap gap-2">
                                             {item.attendance ? (
                                                 <Button type="button" variant="outline" className="min-h-11 flex-1 border-current bg-transparent" disabled={working}
-                                                    onClick={() => attendance(item, null)}>
+                                                    onClick={() => void undo(item)}>
                                                     {busy === `${item.id}:attendance` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Desfazer
                                                 </Button>
                                             ) : started ? (
@@ -198,6 +214,9 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                     </ul>
                 </>
             )}
+
+            <UndoAttendanceDialog charge={undoing?.charge ?? null} onClose={() => setUndoing(null)}
+                onConfirm={() => { const item = undoing!.item; setUndoing(null); void attendance(item, null); }} />
 
             {day.professionalId && <MyAgendaClosedTimes professionalId={day.professionalId} date={day.date} isOwn={day.isOwn} />}
 

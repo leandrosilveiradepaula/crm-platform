@@ -62,7 +62,9 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                         <TableCell>
                             {row.status === 'open'
                                 ? <Badge variant="outline" className="border-warning bg-warning-subtle text-warning-readable">Aguardando conferência</Badge>
-                                : <Badge variant="outline" className="border-primary bg-primary/10 text-primary">Confirmada no CRM</Badge>}
+                                : row.status === 'replaced'
+                                    ? <Badge variant="outline" className="border-border bg-muted text-muted-foreground">Substituída</Badge>
+                                    : <Badge variant="outline" className="border-primary bg-primary/10 text-primary">Confirmada no CRM</Badge>}
                         </TableCell>
                         <TableCell>
                             {row.confirmedAt
@@ -71,7 +73,7 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                         </TableCell>
                         <TableCell>{row.createdVia === 'automatic' ? 'Automática' : row.createdVia === 'bank' ? 'Pix bancário' : 'Manual'}</TableCell>
                         <TableCell>
-                            {row.status === 'open'
+                            {row.status !== 'paid'
                                 ? <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
                                     amountCents={row.amountCents} txid={row.txid} dueOn={dates.format(new Date(`${row.dueOn}T12:00:00Z`))} />
                                 : <span className="text-muted-foreground">—</span>}
@@ -103,7 +105,7 @@ export function PixReconciliationContent({ report, error, ofx, ofxError }: {
     const download = report ? csvHref(report) : null;
     const number = (value: number) => value.toLocaleString('pt-BR');
     return <div className="flex-1 space-y-4 pb-10">
-        <PageHeader title="Conciliação Pix" description="Cobranças Pix mensais para conferir com o extrato bancário.">
+        <PageHeader title="Conciliação Pix" description="Cobranças Pix para conferir com o extrato bancário.">
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/saldos">Cobranças</Link></Button>
             {can('billing:confirm') && <Button asChild variant="outline" size="sm"><Link href="/financeiro/comprovantes">Comprovantes Pix</Link></Button>}
@@ -111,7 +113,7 @@ export function PixReconciliationContent({ report, error, ofx, ofxError }: {
         </PageHeader>
 
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
-            Compare paciente, valor, vencimento e TxID com o extrato. “Confirmada no CRM” registra a conferência manual da equipe; não é uma confirmação recebida do banco. Este relatório cobre somente cobranças Pix mensais emitidas pelo CRM.
+            Compare paciente, valor, vencimento e TxID com o extrato. “Confirmada no CRM” registra a conferência manual da equipe; não é uma confirmação recebida do banco. Este relatório cobre somente cobranças Pix emitidas pelo CRM.
         </p>
 
         <form method="get" action="/financeiro/conciliacao" className="flex flex-wrap items-end gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-4">
@@ -164,7 +166,7 @@ export function PixReconciliationContent({ report, error, ofx, ofxError }: {
             {can('billing:confirm') && <PixOfxStatementAssistant report={report} ofx={ofx} loadError={ofxError} />}
             {report.rows.length
                 ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} />
-                : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix mensal encontrada para esta seleção.</p>}
+                : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix encontrada para esta seleção.</p>}
             <p className="ds-type-label text-muted-foreground">Período por vencimento: {report.filters.from} a {report.filters.to}. O CSV exporta a seleção atual, sem o código Pix nem dados bancários.</p>
         </>}
     </div>;

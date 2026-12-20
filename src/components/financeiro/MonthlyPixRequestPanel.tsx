@@ -21,8 +21,8 @@ const STATUS: Record<MonthlyBillingPixRequest['status'], string> = {
     needs_review: 'Envio precisa de conferência', paid: 'Crédito conferido pelo Financeiro', cancelled: 'Solicitação encerrada',
 };
 
-export function MonthlyPixRequestPanel({ patientId, appointmentIds, totalCents, request, profiles }: {
-    patientId: string; appointmentIds: string[]; totalCents: number | null;
+export function MonthlyPixRequestPanel({ patientId, listedIds = [], appointmentIds = [], totalCents, request, profiles }: {
+    patientId: string; listedIds?: string[]; appointmentIds?: string[]; totalCents: number | null;
     request: MonthlyBillingPixRequest | null; profiles: PixRecipientProfile[];
 }) {
     const router = useRouter();
@@ -37,7 +37,7 @@ export function MonthlyPixRequestPanel({ patientId, appointmentIds, totalCents, 
     const create = async () => {
         setBusy(true); setError(null);
         try {
-            const result = await createMonthlyPixRequest(patientId, appointmentIds, totalCents, profileId);
+            const result = await createMonthlyPixRequest(patientId, listedIds, appointmentIds, totalCents, profileId);
             if (!result.success) { setError(result.error); return; }
             setPayload('');
             router.refresh();
@@ -82,7 +82,7 @@ export function MonthlyPixRequestPanel({ patientId, appointmentIds, totalCents, 
                 </ThemeSelect>
             </div>
             <Button type="button" variant="outline" size="sm" disabled={busy || !profileId} onClick={() => void create()}>
-                {busy ? 'Abrindo solicitação…' : `Enviar ao Financeiro · ${formatPrice((totalCents ?? 0) / 100)}`}
+                {busy ? 'Abrindo solicitação…' : `Pedir código ao banco · ${formatPrice((totalCents ?? 0) / 100)}`}
             </Button>
         </> : <>
             <div className="flex flex-wrap items-start justify-between gap-2">
