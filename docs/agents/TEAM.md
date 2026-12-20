@@ -59,8 +59,8 @@ Antes de começar, o Coordenador classifica o trabalho:
 | Bloco normal | Funcionalidade sem os critérios abaixo | Coordenador, Desenvolvedor e Revisor |
 | Bloco crítico | Toca migrations, RLS/RBAC/RPC ou cálculos financeiros | Coordenador, Desenvolvedor (esforço `high`) e Revisor; o Verificador só se o bloco criar migration nova |
 
-1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir escopo, tipo, critérios de aceite e o desenvolvedor. Não ler `docs/history/` sem necessidade.
-2. **Desenvolver** (Dev): worker Orca em worktree nova (`--worktree new-child`), spec de `docs/agents/specs/dev.md`. Roda lint, lint do Design System, tipos e testes.
+1. **Planejar** (Coordenador): ler `AGENTS.md`, `MEMORY.md`, `docs/codex/CURRENT_TASK.md`; definir tipo, desenvolvedor e a história que o bloco implementa (ver "BMAD e Orca"). Não ler `docs/history/` sem necessidade.
+2. **Desenvolver** (Dev): worker Orca em worktree nova (`--worktree new-child`). A spec do worker é a história refinada do BMAD, mais os limites de `docs/agents/specs/dev.md`. Roda lint, lint do Design System, tipos e testes.
 3. **Abrir PR draft** (Coordenador): o CI roda tipos, testes, build, Postgres e E2E.
 4. **Verificar** (só se o bloco criar ou alterar migration; nos demais o CI basta): spec de `docs/agents/specs/qa.md`, cobrindo o que o CI não cobre (critérios de aceite, replay de migrations, RLS e grants).
 5. **Revisar** (Revisor): depois do CI verde, spec de `docs/agents/specs/review.md`, somente leitura.
@@ -69,6 +69,16 @@ Antes de começar, o Coordenador classifica o trabalho:
 8. **Merge**: sempre humano.
 
 O time executa os passos 1 a 7 sem pedir confirmação a cada etapa. Entre blocos, limpar o contexto da sessão do Coordenador (`/clear`).
+
+## BMAD e Orca
+
+Um fluxo só: o BMAD planeja, o Orca executa, o repositório registra.
+
+1. **Planejar com o BMAD.** Todo bloco novo, exceto ajuste pequeno, nasce de uma história refinada (`refined: true`) em `_bmad-output/<épico>/tickets/`, feita pela Sofia (`bmad-agent-po`). Interface nova passa antes pela Sally (`bmad-agent-ux-designer`), e bloco com migration ou cálculo financeiro, pelo Winston (`bmad-agent-architect`), cada um em conversa nova. O resultado fica em `_bmad-output/`.
+2. **Executar com o Orca.** O Orca implementa: o Coordenador abre o worker (Codex por padrão, ver `team.json`) e usa a história como spec, citando o caminho do arquivo e os critérios `REQ-*` e `INV-*`. A Amelia (`bmad-build`) não implementa neste repositório, salvo pedido do proprietário.
+3. **Revisar contra a história.** O Revisor confere o diff contra os critérios de verificação e as invariantes da história. Constatação fora delas é registrada como menor.
+4. **Registrar num lugar só.** Ao fim do bloco o Coordenador atualiza `docs/codex/CURRENT_TASK.md` com a história, a PR e as pendências, e marca a história como entregue na PR. Decisão nova do proprietário vai à história ou ao épico (`Decision:`), nunca só ao chat.
+5. **Sem história, sem bloco.** Se a história não existir, o Coordenador chama a Sofia antes de despachar. Blocos já entregues antes desta regra não precisam de história retroativa.
 
 ## Paradas obrigatórias (pedir ao proprietário)
 
