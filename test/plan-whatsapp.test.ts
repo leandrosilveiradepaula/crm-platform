@@ -271,6 +271,21 @@ describe('billing notice sent by the team', () => {
     });
 
     it.each([
+        ['no record', [], 'registre'],
+        ['revoked', [consent(0, { whatsapp_billing_opt_in: false, whatsapp_billing_opt_in_phone: null })], 'registre'],
+        ['another number', [consent(0, { whatsapp_billing_opt_in_phone: '5511900000000' })], 'telefone mudou'],
+        ['given to another organization', [consent(0, { organization_id: 'other' })], 'registre'],
+    ])('refuses without the recorded authorization, even confirmed: %s', async (_case, preferences, reason) => {
+        for (const evolution of [true, false]) {
+            seed([charge(0)], { patient_monthly_due_preferences: preferences });
+            fixture.evolution = evolution;
+            expect(await manual(0)).toMatchObject({ ok: false, message: expect.stringContaining(reason) });
+        }
+        expect(fixture.sent).toHaveLength(0);
+        expect(stored(0).whatsapp_notification_status).toBe('not_queued');
+    });
+
+    it.each([
         ['replaced', { status: 'replaced' }],
         ['paid', { status: 'paid' }],
         ['already sent automatically', { whatsapp_notification_status: 'sent_automatic' }],

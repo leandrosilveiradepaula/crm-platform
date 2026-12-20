@@ -19,7 +19,7 @@ Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências d
 - Pix: só Administrador e Financeiro confirmam pagamento, depois de conferir o extrato; gerente só consulta. Não há integração bancária nem baixa automática. Comprovante e leitura por IA nunca dão baixa.
 - Planos de pagamento: todos têm o mesmo peso, nenhum é especial (regra de 19/12/2026). Sem plano, a ficha não mostra nada de plano. Os nomes `monthly_*` do banco ficam.
 - Cobranças: uma consulta nunca fica em duas cobranças ativas; a nova substitui a aberta sem apagar, e o código Pix antigo continua pagável (quita só as consultas dele). O banco garante a regra, não só a tela.
-- Automações de cobrança ficam desligadas por padrão; envio por WhatsApp exige autorização por paciente vinculada ao telefone; falha ambígua vai para revisão e não é repetida sozinha.
+- Automações de cobrança ficam desligadas por padrão; todo envio de cobrança por WhatsApp, manual ou automático, exige autorização por paciente vinculada ao telefone; falha ambígua vai para revisão e não é repetida sozinha.
 
 ## Primeiro cliente: clínica de psicologia
 

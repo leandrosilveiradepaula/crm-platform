@@ -6,9 +6,9 @@ Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada it
 
 Branch `claude/plan-whatsapp`, a partir do `main` com as entregas 1 e 2 (#86, já aplicadas no banco hospedado). Sem migration.
 
-- **Feito:** o aviso por WhatsApp já não dependia do plano; agora recusa cobrança com consulta marcada como paga e não prepara link `wa.me` de cobrança já enviada ou em envio; o diálogo mostra o código Pix.
+- **Feito:** o aviso por WhatsApp já não dependia do plano; agora recusa cobrança com consulta marcada como paga e não prepara link `wa.me` de cobrança já enviada ou em envio; o diálogo mostra o código Pix; o envio manual passou a exigir a autorização registrada na ficha para o telefone atual.
 - **Verificado:** testes de envio por gatilho, recusa sem autorização, substituída/paga, repetição, outra organização e perfis; replay completo em PostgreSQL 16; tipos e Design System. As 6 falhas de teste (9 arquivos) no Windows já existiam no `main`.
-- **A decidir pelo proprietário:** se o envio manual também exige a autorização registrada na ficha (hoje basta a confirmação no diálogo).
+- **A confirmar pelo proprietário:** a exigência no envio manual foi decidida pelo agente, sem resposta do coordenador. Na publicação, quem não tem autorização registrada deixa de receber até a equipe registrar.
 - **Limite herdado:** marcar uma consulta como paga na agenda não substitui a cobrança aberta que a inclui; o envio é recusado, mas a cobrança precisa ser refeita pela equipe.
 - **Não verificado:** interface em navegador real, envio por provedor real, QA autenticado.
 

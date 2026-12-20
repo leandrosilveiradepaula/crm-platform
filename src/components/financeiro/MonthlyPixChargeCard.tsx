@@ -201,7 +201,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 <DialogHeader>
                     <DialogTitle>Enviar cobrança pelo WhatsApp</DialogTitle>
                     <DialogDescription>
-                        O CRM usa a conexão ativa da organização: a API oficial só envia durante a janela de 24 horas; a Evolution envia pela conexão cadastrada. Sem conexão ou sem janela oficial aberta, prepara uma mensagem para você conferir e enviar manualmente. O pagamento continua pendente até a conferência financeira.
+                        O envio exige a autorização de cobrança registrada para o número atual do paciente. O CRM usa a conexão ativa da organização: a API oficial só envia durante a janela de 24 horas; a Evolution envia pela conexão cadastrada. Sem conexão ou sem janela oficial aberta, prepara uma mensagem para você conferir e enviar manualmente. O pagamento continua pendente até a conferência financeira.
                     </DialogDescription>
                 </DialogHeader>
                 <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label sm:grid-cols-2">

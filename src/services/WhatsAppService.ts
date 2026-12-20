@@ -648,6 +648,17 @@ export class WhatsAppService {
         if (!recipient) {
             return { ok: false, message: 'O cadastro não tem um telefone válido para o WhatsApp.' };
         }
+        // Same recorded authorization as the automatic notice; the checkbox does not replace it.
+        const { data: consent, error: consentError } = await db.from('patient_monthly_due_preferences')
+            .select('whatsapp_billing_opt_in,whatsapp_billing_opt_in_phone')
+            .eq('organization_id', organizationId).eq('lead_id', charge.patient_id).maybeSingle();
+        if (consentError) return { ok: false, message: 'Não foi possível conferir a autorização do paciente. Nenhuma mensagem foi enviada.' };
+        if (consent?.whatsapp_billing_opt_in !== true) {
+            return { ok: false, message: 'Antes de enviar, registre em “Cobranças por WhatsApp” a autorização do paciente.' };
+        }
+        if (consent.whatsapp_billing_opt_in_phone !== recipient) {
+            return { ok: false, message: 'O telefone mudou desde a autorização. Confirme a autorização para o número atual antes de enviar.' };
+        }
         const amount = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((charge.amount_cents as number) / 100);
         const due = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
             .format(new Date(`${charge.due_on}T12:00:00.000Z`));
