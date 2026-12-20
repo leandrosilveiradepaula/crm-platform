@@ -84,7 +84,7 @@ GRANT EXECUTE ON FUNCTION public.set_patient_whatsapp_consent(uuid, uuid, uuid, 
 
 CREATE FUNCTION public.activate_payment_policies(p_org uuid, p_user uuid, p_expected jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE actual jsonb;
+DECLARE actual jsonb; inserted_count bigint;
 BEGIN
     PERFORM public.payment_policy_authorize(p_org, p_user, true);
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_org::text, 98123));
@@ -105,6 +105,10 @@ BEGIN
         AND p.initial_key = CASE lower(btrim(l.payment_method)) WHEN 'mensal' THEN 'monthly'
             WHEN 'ao final de cada consulta' THEN 'after_session' WHEN 'no agendamento' THEN 'booking' END
     WHERE l.organization_id = p_org;
+    GET DIAGNOSTICS inserted_count = ROW_COUNT;
+    IF inserted_count <> (actual->>'monthly')::bigint + (actual->>'after_session')::bigint + (actual->>'booking')::bigint THEN
+        RAISE EXCEPTION 'PAYMENT_POLICY_CONVERSION_CHANGED';
+    END IF;
     INSERT INTO public.payment_policy_activation (organization_id, activated_by) VALUES (p_org, p_user);
 END;
 $$;

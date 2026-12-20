@@ -33,6 +33,14 @@ beforeAll(async () => {
 afterAll(async () => { await db.close(); });
 
 describe('payment policy conversion and tenant authorization', () => {
+    it('rolls back activation if a conversion insert is suppressed', async () => {
+        await db.exec(`create function suppress_policy_assignment() returns trigger language plpgsql as $$ begin return null; end $$;
+            create trigger suppress_policy_assignment before insert on patient_payment_policies for each row execute function suppress_policy_assignment();`);
+        await expect(db.query('select activate_payment_policies($1,$2,$3::jsonb)', [org, admin, JSON.stringify({ monthly: 1, after_session: 1, booking: 1, unmatched: 1 })])).rejects.toThrow('PAYMENT_POLICY_CONVERSION_CHANGED');
+        expect((await db.query('select * from payment_policy_activation where organization_id=$1', [org])).rows).toHaveLength(0);
+        expect((await db.query('select * from payment_policies where organization_id=$1', [org])).rows).toHaveLength(0);
+        await db.exec('drop trigger suppress_policy_assignment on patient_payment_policies; drop function suppress_policy_assignment();');
+    });
     it('previews without changing patients and converts once with retained text', async () => {
         const expected = { monthly: 1, after_session: 1, booking: 1, unmatched: 1 };
         const before = await db.query('select payment_method from leads where organization_id=$1 order by id', [org]);

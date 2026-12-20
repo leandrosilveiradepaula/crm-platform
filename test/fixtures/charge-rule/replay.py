@@ -134,7 +134,7 @@ try:
     # only after replay, and compare every bucket and the total before/after.
     policy_org, policy_admin, policy_manager = [uuid4() for _ in range(3)]
     c.execute('insert into auth.users(id) values (%s),(%s)', (policy_admin, policy_manager))
-    c.execute("insert into profiles(id,organization_id,role,status) values (%s,%s,'admin','active'),(%s,%s,'manager','active')",
+    c.execute("insert into profiles(id,organization_id,role,status) values (%s,%s,'admin','active'),(%s,%s,'manager','active') on conflict(id) do update set organization_id=excluded.organization_id,role=excluded.role,status=excluded.status",
               (policy_admin, policy_org, policy_manager, policy_org))
     policy_patients = [uuid4() for _ in range(4)]
     for patient, method in zip(policy_patients, ['Mensal', 'Ao final de cada consulta', 'No agendamento', 'outro texto']):
@@ -686,8 +686,8 @@ try:
 
     # The due guard and bank code registration delegate to the same lock and total.
     c.execute(
-        "insert into patient_monthly_due_preferences(organization_id,lead_id,monthly_due_day) values(%s,%s,1)",
-        (org, lead),
+        "select set_patient_monthly_due_day(%s,%s,%s,1)",
+        (org, user, lead),
     )
     auto = appointment("no_show", hours=-1)
     price(auto)

@@ -330,12 +330,12 @@ export async function testServiceAgentConversation(settings: unknown, messages: 
             SettingsService.getOrgSettings(organizationId).catch(() => null),
             ServiceAgentDocumentService.enabledContents(organizationId),
             PaymentService.settings(organizationId).catch(() => null),
-            PaymentService.policyNames(organizationId).catch(() => null),
+            PaymentService.policyNames(organizationId).catch(() => undefined),
         ]);
         const config = sanitizeServiceAgentSettings(settings, funnel.preset === 'psychology_clinic');
         const instructions = buildServiceAgentInstructions(config, (org as { name?: string } | null)?.name || '', documents) + '\n\n' + SERVICE_AGENT_TEST_NOTE
             + (isOngoingAgentConversation(conversation) ? '\n' + AGENT_ONGOING_NOTE : '') + '\n' + AGENT_HANDOFF_NOTE
-            + (payment ? '\n' + paymentAgentNote(payment, policyNames) : '');
+            + (payment && policyNames !== undefined ? '\n' + paymentAgentNote(payment, policyNames) : '');
         return await ServiceAgentLlmService.reply(organizationId, instructions, conversation);
     } catch {
         return { ok: false as const, message: 'Não foi possível testar agora.' };

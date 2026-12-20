@@ -986,7 +986,7 @@ export class WhatsAppService {
             ServiceAgentDocumentService.enabledContents(organizationId),
             SchedulingService.settings(organizationId),
             PaymentService.settings(organizationId).catch(() => null),
-            PaymentService.policyNames(organizationId).catch(() => null),
+            PaymentService.policyNames(organizationId).catch(() => undefined),
         ]);
         const schedulingTools = SchedulingService.agentTools(organizationId, scheduling, { id: conversation.id, leadId: conversation.lead_id, isSimulated: conversation.is_simulated });
         // The organization's Fluxo de atendimento, when one is on for this person: it adds the current step and its recording tool.
@@ -999,7 +999,7 @@ export class WhatsAppService {
         const instructions = buildServiceAgentInstructions(settings, (org as { name?: string } | null)?.name || '', documents)
             + '\n\n' + whatsappAgentNote(schedulingTools ? schedulingAgentNote(scheduling) : null, { ongoing: isOngoingAgentConversation(history) })
             + (flow ? `\n${flow.note}` : '')
-            + (payment ? `\n${paymentAgentNote(payment, policyNames)}` : '')
+            + (payment && policyNames !== undefined ? `\n${paymentAgentNote(payment, policyNames)}` : '')
             + (changes?.note ? `\n${changes.note}` : '');
         const answer = await ServiceAgentLlmService.reply(organizationId, instructions, history, tools ?? undefined);
         if (!answer.ok) {
