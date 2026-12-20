@@ -493,6 +493,25 @@ def run(c, connect):
         assert automatic(lead, key), key
         assert not automatic(lead, key)
         assert value("select count(*) from monthly_billing_charges where patient_id=%s and created_via='automatic'", (lead,)) == 1
+    # WhatsApp notice: every plan's charge starts unqueued, takes the same authorization,
+    # and a queued notice ends when its charge is replaced.
+    def consent(lead, by=finance, tenant=org):
+        value("select set_patient_whatsapp_consent(%s,%s,%s,true,'5511988887777')", (tenant, by, lead))
+
+    for lead, _ in auto_patients:
+        open_charge = open_charges(lead)[0]
+        assert value("select whatsapp_notification_status from monthly_billing_charges where id=%s", (open_charge,)) == "not_queued"
+        for role in ["manager", "vendedor"]:
+            fails(lambda: consent(lead, users[role]), "PAYMENT_POLICY_FORBIDDEN")
+        fails(lambda: consent(lead, outsider), "PAYMENT_POLICY_FORBIDDEN")
+        fails(lambda: consent(lead, outsider, other), "foreign key")
+        consent(lead)
+        with c.transaction(force_rollback=True):
+            c.execute("update monthly_billing_charges set whatsapp_notification_status='pending' where id=%s", (open_charge,))
+            value("select replace_billing_charge(%s,%s,'new_charge',%s)", (org, open_charge, finance))
+            assert value("""select status='replaced' and whatsapp_notification_status='suppressed'
+                from monthly_billing_charges where id=%s""", (open_charge,))
+
     # A rebuilt automatic charge stays automatic.
     pair = patient(after_all)
     p1, p2 = session(pair, 2), session(pair, 1)
