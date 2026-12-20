@@ -2,16 +2,25 @@
 
 Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Bloco em andamento: planos de pagamento, entregas 1 e 2 (crítico)
+## Bloco em andamento: planos de pagamento, entrega 3 (crítico)
 
-Branch `claude/payment-plans`, PR #86 em rascunho, migrations `20270110000000` e `20270111000000`. Regra aprovada em 19/12/2026 (`desenho-planos-de-pagamento.md`, branch `claude/state-after-82`), que substitui o épico onde houver conflito. A PR #85 fica superada por esta.
+Branch `claude/plan-whatsapp`, a partir do `main` com as entregas 1 e 2 (#86, já aplicadas no banco hospedado). Sem migration.
+
+- **Feito:** o aviso por WhatsApp já não dependia do plano; agora recusa cobrança com consulta marcada como paga e não prepara link `wa.me` de cobrança já enviada ou em envio; o diálogo mostra o código Pix; o envio manual passou a exigir a autorização registrada na ficha para o telefone atual.
+- **Verificado:** testes de envio por gatilho, recusa sem autorização, substituída/paga, repetição, outra organização e perfis; replay completo em PostgreSQL 16; tipos e Design System. As 6 falhas de teste (9 arquivos) no Windows já existiam no `main`.
+- **A confirmar pelo proprietário:** a exigência no envio manual foi decidida pelo agente, sem resposta do coordenador. Na publicação, quem não tem autorização registrada deixa de receber até a equipe registrar.
+- **Limite herdado:** marcar uma consulta como paga na agenda não substitui a cobrança aberta que a inclui; o envio é recusado, mas a cobrança precisa ser refeita pela equipe.
+- **Não verificado:** interface em navegador real, envio por provedor real, QA autenticado.
+
+## Entregas 1 e 2 (no `main`)
+
+Branch `claude/payment-plans`, PR #86 mergeada, migrations `20270110000000` e `20270111000000`. Regra aprovada em 19/12/2026 (`desenho-planos-de-pagamento.md`, branch `claude/state-after-82`), que substitui o épico onde houver conflito. A PR #85 fica superada por esta.
 
 - **Feito:** plano configurável; cobrança para qualquer plano (todos os gatilhos e unidades); tela única **Cobranças** com desmarcação, substituição e revisão; presença desfeita; emissão automática igual para todos, desligada; registro de ciclo (sem painel).
 - **Verificado:** replay completo em PostgreSQL 16 descartável e teste OFX, tipos, lint, build e testes. 6 testes e 9 arquivos falham no Windows, iguais aos de antes da entrega 2.
-- **Na publicação:** a `20270109000000` já está aplicada; aplicar `20270110000000` e depois `20270111000000` logo após o merge, junto com o deploy.
+- **Banco hospedado:** `20270110000000` e `20270111000000` aplicadas.
 - **Não verificado:** interface em navegador real, QA autenticado, celular, tema escuro e aceite visual.
 - **Limites:** cobrança por código do banco não é refeita sozinha; refazer após cancelamento não mostra aviso na tela.
-- **Próxima entrega:** 3, envio por WhatsApp.
 
 ## Estado em 18/12/2026
 

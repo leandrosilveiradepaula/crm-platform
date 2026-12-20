@@ -61,7 +61,9 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 ? 'Não enviada: o telefone mudou desde a autorização. Confirme novamente a autorização para este número.'
                 : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'consent_missing_or_revoked'
                     ? 'Não enviada: a autorização do paciente foi revogada ou não está ativa.'
-                    : whatsappNotice[charge.whatsappNotificationStatus];
+                    : charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'charge_has_paid_sessions'
+                        ? 'Não enviada: há consulta desta cobrança já marcada como paga. Confira com o Financeiro antes de cobrar.'
+                        : whatsappNotice[charge.whatsappNotificationStatus];
 
     const copy = async () => {
         try {
@@ -199,7 +201,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 <DialogHeader>
                     <DialogTitle>Enviar cobrança pelo WhatsApp</DialogTitle>
                     <DialogDescription>
-                        O CRM usa a conexão ativa da organização: a API oficial só envia durante a janela de 24 horas; a Evolution envia pela conexão cadastrada. Sem conexão ou sem janela oficial aberta, prepara uma mensagem para você conferir e enviar manualmente. O pagamento continua pendente até a conferência financeira.
+                        O envio exige a autorização de cobrança registrada para o número atual do paciente. O CRM usa a conexão ativa da organização: a API oficial só envia durante a janela de 24 horas; a Evolution envia pela conexão cadastrada. Sem conexão ou sem janela oficial aberta, prepara uma mensagem para você conferir e enviar manualmente. O pagamento continua pendente até a conferência financeira.
                     </DialogDescription>
                 </DialogHeader>
                 <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label sm:grid-cols-2">
@@ -207,6 +209,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                     <div><dt className="text-muted-foreground">Valor</dt><dd className="font-semibold text-foreground">{formatPrice(charge.amountCents / 100)}</dd></div>
                     <div><dt className="text-muted-foreground">Vencimento</dt><dd className="font-medium text-foreground">{dueOn}</dd></div>
                     <div><dt className="text-muted-foreground">Consultas incluídas</dt><dd className="font-medium text-foreground">{charge.items.length}</dd></div>
+                    <div className="sm:col-span-2"><dt className="text-muted-foreground">Código Pix copia e cola</dt><dd className="max-h-24 overflow-y-auto break-all font-mono text-foreground">{charge.payload}</dd></div>
                 </dl>
                 <label htmlFor={`pix-whatsapp-confirm-${charge.id}`} className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border p-3 ds-type-label text-foreground">
                     <Checkbox id={`pix-whatsapp-confirm-${charge.id}`} checked={sendConfirmed}
