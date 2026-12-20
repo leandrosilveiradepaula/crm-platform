@@ -105,7 +105,7 @@ export async function confirmMonthlyPixChargeReceived(chargeId: unknown) {
 export async function sendMonthlyPixChargeWhatsApp(chargeId: unknown, contactAuthorized: unknown, checkedConversation: unknown = false) {
     const { organizationId, userId } = await requirePermission('billing:confirm');
     if (typeof chargeId !== 'string' || !ID.test(chargeId)) {
-        return { ok: false as const, message: 'Cobrança inválida. Atualize os saldos mensais.' };
+        return { ok: false as const, message: 'Cobrança inválida. Atualize as cobranças.' };
     }
     if (contactAuthorized !== true) {
         return { ok: false as const, message: 'Confirme o número e a autorização do contato antes do envio.' };

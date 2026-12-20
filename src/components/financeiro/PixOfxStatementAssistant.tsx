@@ -215,7 +215,7 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                             <div className="min-w-0">
                                                 <p className="truncate ds-type-label font-medium text-foreground">{row.patientName}</p>
                                                 <p className="ds-type-label text-muted-foreground">
-                                                    Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : 'Já confirmada no CRM'} · TxID {row.txid}
+                                                    Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : row.status === 'replaced' ? 'Substituída; o código ainda funciona no banco' : 'Já confirmada no CRM'} · TxID {row.txid}
                                                     {registeredAfterCredit(row, credit.postedOn, report.timeZone) && ' · registrada depois deste crédito'}
                                                 </p>
                                             </div>

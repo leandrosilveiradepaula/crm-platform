@@ -18,7 +18,7 @@ export function MissingPaymentPolicies({ patients, total, page, canEdit, policie
     if (!total) return null;
     return <section className="space-y-2 rounded-[var(--radius-panel)] border border-warning bg-warning-subtle p-4">
         <h2 role="alert" className="font-semibold">{total} {total === 1 ? 'paciente sem plano de pagamento' : 'pacientes sem plano de pagamento'}</h2>
-        <p className="ds-type-label">Esses pacientes não geram cobrança mensal até receberem um plano. O pagamento antecipado da primeira consulta continua disponível.</p>
+        <p className="ds-type-label">Esses pacientes não geram cobrança até receberem um plano. O pagamento antecipado da primeira consulta continua disponível.</p>
         <Button type="button" variant="outline" size="sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Ocultar lista' : 'Mostrar lista'}</Button>
         {error && <p role="status">{error}</p>}
         {expanded && <><ul className="space-y-2">{patients.map((patient) => <li key={patient.lead_id} className="min-w-0 rounded-[var(--radius-control)] border border-border bg-card p-3">
