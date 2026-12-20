@@ -179,6 +179,14 @@ def run(c, connect):
     assert issue(lead, [first, second]) == one
     assert open_charges(lead) == [one]
 
+    # Nothing owed (a plan without copay): never charged, and it does not move the due date.
+    covered = patient(after_all)
+    owed, gratis = session(covered, 3), session(covered, 1, priced=False)
+    price(gratis, covered, 0)
+    assert set(items(covered)) == {owed}
+    assert items(covered)[owed]["charge_on"] == today - timedelta(days=3)
+    assert charge(issue(covered, [owed]))[:2] == ("open", 7000)
+
     # After each consultation, only that consultation: one charge each.
     single = patient(plan("after_session", "triggering_appointment"))
     a, b = session(single, 3), session(single, 1)

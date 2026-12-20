@@ -212,7 +212,12 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
                 CASE WHEN a.attendance = 'no_show' AND a.no_show_chargeable IS NOT TRUE THEN NULL ELSE a.attendance END,
                 a.cancel_charged, a.change_kind) AS chargeable,
             a.status = 'confirmed' AND a.attendance IS NULL AS unmarked,
-            a.payment_status IS NOT DISTINCT FROM 'paid' AS paid
+            a.payment_status IS NOT DISTINCT FROM 'paid' AS paid,
+            -- Nothing is owed (a plan without copay): never charged, still a consultation.
+            COALESCE((SELECT snap.lead_id = a.lead_id AND snap.service_id = a.service_id AND snap.amount_cents = 0
+                FROM public.appointment_price_snapshots snap
+                WHERE snap.organization_id = a.organization_id AND snap.appointment_id = a.id
+                ORDER BY snap.revision DESC LIMIT 1), false) AS free
         FROM cfg
         CROSS JOIN plans pl
         JOIN public.appointments a ON a.organization_id = p_org AND a.lead_id = pl.lead_id
@@ -252,7 +257,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
             d.cycle AS cycle_key, CASE WHEN d.automatic THEN d.cycle END AS automatic_key, d.name, d.scope
         FROM dated d
         JOIN history h ON h.lead_id = d.lead_id
-        WHERE h.started AND NOT h.paid AND (h.chargeable OR h.unmarked) AND h.day <= d.cycle_day
+        WHERE h.started AND NOT h.paid AND NOT h.free AND (h.chargeable OR h.unmarked) AND h.day <= d.cycle_day
     ), events AS (
         SELECT pl.lead_id, h.id, h.starts_at, pl.name, pl.scope, pl.due_offset_days,
             h.chargeable OR (pl.trigger_kind = 'booking' AND h.unmarked) AS selectable,
@@ -261,7 +266,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
                 WHEN h.booked_day >= pl.started_on THEN h.booked_day ELSE h.day END AS event_on
         FROM plans pl
         JOIN history h ON h.lead_id = pl.lead_id
-        WHERE pl.trigger_kind IN ('booking', 'after_session') AND NOT h.paid AND (
+        WHERE pl.trigger_kind IN ('booking', 'after_session') AND NOT h.paid AND NOT h.free AND (
             (h.chargeable AND h.started)
             -- At booking: what was booked under the plan is charged before it happens.
             OR (pl.trigger_kind = 'booking' AND h.unmarked AND h.booked_day >= pl.started_on)
