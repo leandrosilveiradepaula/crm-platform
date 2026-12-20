@@ -15,6 +15,7 @@ import { announceRebuild } from './announce-rebuild';
 const REASON: Record<NonNullable<MonthlyBillingPixCharge['replacedReason']>, string> = {
     new_charge: 'Trocada por uma cobrança nova',
     appointment_no_longer_chargeable: 'Uma consulta deixou de ser cobrável',
+    appointment_paid: 'Uma consulta foi marcada como paga',
     old_code_paid: 'Consultas já pagas por um código antigo',
 };
 

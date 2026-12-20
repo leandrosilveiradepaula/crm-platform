@@ -439,6 +439,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 toast.error(result.error);
                 return;
             }
+            if (result.charges) announceRebuild(result.charges);
             toast.success('Pagamento confirmado.');
             onChanged();
         } catch {

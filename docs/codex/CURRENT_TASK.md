@@ -2,6 +2,10 @@
 
 Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
+## Bloco em andamento: pagamento na agenda e cobran?a substitu?da
+
+Dev: codex. A migration `20270112000000` substitui a cobran?a aberta quando uma consulta ? marcada como paga; o aplicativo tenta refazer as demais e preserva o c?digo antigo para confer?ncia. Pedidos banc?rios sem c?digo s?o cancelados ao mudar o saldo; cobran?as com c?digo banc?rio n?o s?o refeitas automaticamente e exigem a??o da equipe. Replay, CI, revis?o independente e merge humano devem ser acompanhados na PR draft.
+
 ## Bloco em andamento: planos de pagamento, entrega 3 (crítico)
 
 Branch `claude/plan-whatsapp`, a partir do `main` com as entregas 1 e 2 (#86, já aplicadas no banco hospedado). Sem migration.

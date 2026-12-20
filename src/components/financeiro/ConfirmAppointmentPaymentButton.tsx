@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { announceRebuild } from '@/components/financeiro/announce-rebuild';
 import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
 import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ export function ConfirmAppointmentPaymentButton({ appointmentId, appointment, am
                 setError(result.error);
                 return;
             }
+            if (result.charges) announceRebuild(result.charges);
             setOpen(false);
             router.refresh();
         } catch {
