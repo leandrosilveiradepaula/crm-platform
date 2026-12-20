@@ -44,7 +44,7 @@ export function MonthlyWhatsAppConsent({ leadId }: { leadId: string }) {
             const result = await saveMonthlyWhatsAppConsent(leadId, false);
             if (!result.success) throw new Error(result.error);
             await refresh();
-            toast.success('Envio automático de cobrança desativado para esta pessoa.');
+            toast.success('Cobranças por WhatsApp desativadas para esta pessoa.');
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : 'Não foi possível atualizar a autorização.');
         } finally { setSaving(false); }
@@ -82,7 +82,7 @@ export function MonthlyWhatsAppConsent({ leadId }: { leadId: string }) {
         </div>
         {consent?.optedIn && !consent.phoneMatches && (
             <div role="status" className="space-y-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 text-metadata-ui text-warning-readable">
-                <p>O telefone mudou desde a autorização. O sistema não enviará automaticamente para o novo número.</p>
+                <p>O telefone mudou desde a autorização. Nenhuma cobrança será enviada ao novo número até a confirmação.</p>
                 <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => { setConfirmed(false); setConfirmOpen(true); }}>
                     Confirmar autorização para o número atual
                 </Button>
@@ -97,7 +97,7 @@ export function MonthlyWhatsAppConsent({ leadId }: { leadId: string }) {
                     <DialogTitle>Registrar autorização de cobrança por WhatsApp</DialogTitle>
                     <DialogDescription>
                         A autorização vale somente para o número cadastrado que termina em {consent?.phoneLastFour ?? '…'}.
-                        Se o telefone mudar, será necessária uma nova confirmação. O envio automático da clínica também precisa estar ativado nas configurações.
+                        Se o telefone mudar, será necessária uma nova confirmação. Ela vale para o envio pela equipe e para o automático, que também precisa estar ativado nas configurações.
                     </DialogDescription>
                 </DialogHeader>
                 <label htmlFor={`${id}-confirm`} className="flex items-start gap-3 rounded-[var(--radius-control)] border border-border p-3 ds-type-label text-foreground">

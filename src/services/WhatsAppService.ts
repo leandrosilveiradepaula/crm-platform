@@ -155,7 +155,7 @@ export type InboundResult = {
     conversationId: string; leadCreated: boolean; duplicate: boolean; handledBy: 'agent' | 'human';
     /** An audio of a professional became an anotação de atendimento: process it (download, transcription, patient). */
     sessionNoteId?: string | null;
-    /** A possible Pix receipt attached to an open monthly charge. */
+    /** A possible Pix receipt attached to an open charge. */
     pixReceiptId?: string | null;
 };
 
@@ -594,12 +594,12 @@ export class WhatsAppService {
         if (contactAuthorized !== true) return { ok: false, message: 'Confirme o número e a autorização do contato antes do envio.' };
         const db = createAdminClient();
         const { data: chargeData, error: chargeError } = await db.from('monthly_billing_charges')
-            .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids,source_request_id')
+            .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids,source_request_id,whatsapp_notification_status')
             .eq('organization_id', organizationId).eq('id', chargeId).eq('status', 'open').maybeSingle();
         if (chargeError || !chargeData) return { ok: false, message: 'Esta cobrança não está aberta. Atualize as cobranças.' };
         const charge = chargeData as {
             id: unknown; patient_id: unknown; amount_cents: unknown; due_on: unknown;
-            pix_payload: unknown; appointment_ids: unknown; status: unknown; source_request_id: unknown;
+            pix_payload: unknown; appointment_ids: unknown; status: unknown; source_request_id: unknown; whatsapp_notification_status: unknown;
         };
         if (typeof charge.id !== 'string' || charge.id !== chargeId
             || typeof charge.patient_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(charge.patient_id)
@@ -611,6 +611,13 @@ export class WhatsAppService {
             || !Array.isArray(charge.appointment_ids) || charge.appointment_ids.length < 1 || charge.appointment_ids.length > 5000) {
             return { ok: false, message: 'Os dados desta cobrança estão inconsistentes. Peça a revisão financeira antes de enviar.' };
         }
+        // The wa.me draft does not claim the charge, so this is its only protection against a second send.
+        if (['sending', 'sent_manual', 'sent_automatic'].includes(charge.whatsapp_notification_status as string)) {
+            return { ok: false, message: 'Esta cobrança já foi enviada ou está em envio. Confira a conversa antes de qualquer novo envio.' };
+        }
+        const paid = await WhatsAppService.chargeHasPaidSession(organizationId, charge.appointment_ids as string[]);
+        if (paid === null) return { ok: false, message: 'Não foi possível conferir os pagamentos desta cobrança. Nenhuma mensagem foi enviada.' };
+        if (paid) return { ok: false, message: 'Há consulta desta cobrança já marcada como paga. Confira com o Financeiro antes de enviar.' };
         const requestId = typeof charge.source_request_id === 'string' ? charge.source_request_id : null;
         let requestStatus: string | null = null;
         if (requestId) {
@@ -640,6 +647,17 @@ export class WhatsAppService {
             .map(whatsappDigits).find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
         if (!recipient) {
             return { ok: false, message: 'O cadastro não tem um telefone válido para o WhatsApp.' };
+        }
+        // Same recorded authorization as the automatic notice; the checkbox does not replace it.
+        const { data: consent, error: consentError } = await db.from('patient_monthly_due_preferences')
+            .select('whatsapp_billing_opt_in,whatsapp_billing_opt_in_phone')
+            .eq('organization_id', organizationId).eq('lead_id', charge.patient_id).maybeSingle();
+        if (consentError) return { ok: false, message: 'Não foi possível conferir a autorização do paciente. Nenhuma mensagem foi enviada.' };
+        if (consent?.whatsapp_billing_opt_in !== true) {
+            return { ok: false, message: 'Antes de enviar, registre em “Cobranças por WhatsApp” a autorização do paciente.' };
+        }
+        if (consent.whatsapp_billing_opt_in_phone !== recipient) {
+            return { ok: false, message: 'O telefone mudou desde a autorização. Confirme a autorização para o número atual antes de enviar.' };
         }
         const amount = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((charge.amount_cents as number) / 100);
         const due = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
@@ -818,6 +836,21 @@ export class WhatsAppService {
         return { ok: true, mode: 'crm' };
     }
 
+    /**
+     * A consultation can be marked paid on the agenda while its charge stays
+     * open; such a charge is never sent. NULL when it could not be checked.
+     */
+    private static async chargeHasPaidSession(organizationId: string, appointmentIds: string[]): Promise<boolean | null> {
+        const db = createAdminClient();
+        for (let index = 0; index < appointmentIds.length; index += 200) {
+            const { data, error } = await db.from('appointments').select('id').eq('organization_id', organizationId)
+                .eq('payment_status', 'paid').in('id', appointmentIds.slice(index, index + 200)).limit(1);
+            if (error || !Array.isArray(data)) return null;
+            if (data.length) return true;
+        }
+        return false;
+    }
+
     /** Explicit operator acknowledgement closes a manual delivery task, never its payment. */
     static async confirmManualPixDelivery(organizationId: string, userId: string, chargeId: string): Promise<boolean> {
         const db = createAdminClient();
@@ -903,6 +936,10 @@ export class WhatsAppService {
             .contains('metadata', { monthly_pix_charge_id: chargeId }).limit(1).maybeSingle();
         if (previousError) return { ok: false, code: 'duplicate_check_failed' };
         if (previous) return { ok: false, code: 'charge_message_already_exists' };
+
+        const paid = await WhatsAppService.chargeHasPaidSession(organizationId, charge.appointment_ids);
+        if (paid === null) return { ok: false, code: 'payment_check_failed' };
+        if (paid) return { ok: false, code: 'charge_has_paid_sessions' };
 
         let conversation = existing;
         if (!conversation) {

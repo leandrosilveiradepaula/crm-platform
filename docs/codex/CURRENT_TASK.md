@@ -1,16 +1,17 @@
 # Tarefa atual
 
-Resumo atualizado em 20/12/2026, após a publicação da #86. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
+Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
-## Último bloco: planos de pagamento, entregas 1 e 2, publicado
+## Último bloco: planos de pagamento, entregas 1 a 3, publicado
 
-- **#86 no `main`** (20/12/2026, commit `9d13556`), merge feito pelo proprietário. Site publicado pela Vercel.
-- **Banco hospedado:** `20270110000000` e `20270111000000` aplicadas pelo conector e conferidas (29 funções iguais aos arquivos, RLS nas 3 tabelas novas, sem acesso de `anon`/`authenticated`). 0 ativações, 0 planos, 0 cobranças.
+- **#86 e #87 no `main`** (20/12/2026, commits `9d13556` e `a3e77e8`). Site publicado pela Vercel.
+- **Banco hospedado:** `20270110000000` e `20270111000000` aplicadas pelo conector e conferidas (29 funções iguais aos arquivos, RLS nas 3 tabelas novas, sem acesso de `anon`/`authenticated`). A #87 não tem migration. Na conferência: 0 ativações, 0 planos, 0 cobranças.
 - **Regra** (19/12/2026, `desenho-planos-de-pagamento.md`): todo plano cadastrado gera cobrança e nenhum é especial. A PR #85 segue a lógica antiga; não fazer merge.
-- **Não verificado:** telas em navegador real no site publicado, celular, tema escuro e aceite visual. Não ativar planos antes de o proprietário testar.
-- **Menores da revisão, não corrigidos:** antes da ativação, mensal automática emitida com atraso vence no mês seguinte; em plano "só aquela consulta", consulta desmarcada volta na próxima emissão automática (desligada).
+- **Confirmado pelo proprietário (20/12/2026):** o envio manual de cobrança por WhatsApp também exige a autorização registrada na ficha para o telefone atual.
+- **Defeito a corrigir (próxima tarefa sugerida, exige migration):** marcar uma consulta como paga na agenda deixa a cobrança aberta travada; ela não é enviada nem confirmada em dobro, mas não pode ser refeita e prende as outras consultas.
+- **Menores das revisões, não corrigidos:** antes da ativação, mensal automática emitida com atraso vence no mês seguinte; em plano "só aquela consulta", consulta desmarcada volta na próxima emissão automática (desligada); o rascunho `wa.me` sem código do banco não deixa registro e permite repetir o envio; falta teste do código do banco com a autorização.
 - **Limites:** cobrança por código do banco não é refeita sozinha; refazer após cancelamento não mostra aviso na tela.
-- **Próxima entrega:** 3, envio por WhatsApp para qualquer plano.
+- **Não verificado:** telas em navegador real no site publicado, envio por provedor real, celular, tema escuro e aceite visual.
 
 ## Estado em 18/12/2026
 
