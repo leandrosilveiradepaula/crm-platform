@@ -41,15 +41,18 @@ function PlanWeekday({ leadId, saved, planDay, canEdit, onSaved }: {
     </div>;
 }
 
-/** Everything the record says about the patient's plan; without a plan, only the choice of one. */
-export function PatientPlanSection({ leadId, state, showDueDay, showWhatsApp, onChanged }: {
-    leadId: string; state: PatientPlanState; showDueDay: boolean; showWhatsApp: boolean; onChanged: () => void;
+/**
+ * Everything the record says about the patient's plan; without a plan, only the choice of one.
+ * Before plans are activated, every legacy payment text is treated the same way.
+ */
+export function PatientPlanSection({ leadId, state, showDueDay, showWhatsApp, showLegacyMethod = true, onChanged }: {
+    leadId: string; state: PatientPlanState; showDueDay: boolean; showWhatsApp: boolean; showLegacyMethod?: boolean; onChanged: () => void;
 }) {
     const { plan } = state;
     const [draft, setDraft] = useState(state.policyId && plan ? state.policyId : '');
     const [busy, setBusy] = useState(false);
     const canChoose = state.active && state.canAssign && state.policies.length > 0;
-    if (!plan && !canChoose) return null;
+    if (state.active && !plan && !canChoose) return null;
     const kind = plan ? planDayKind(plan.rule) : null;
     const assign = async () => {
         setBusy(true);
@@ -59,27 +62,26 @@ export function PatientPlanSection({ leadId, state, showDueDay, showWhatsApp, on
             onChanged();
         } catch { toast.error('Não foi possível salvar o plano.'); } finally { setBusy(false); }
     };
+    if (!state.active) return <>
+        {showLegacyMethod && state.legacyMethod && <p className="border-b border-border py-2.5 ds-type-body text-muted-foreground">Forma de pagamento: {state.legacyMethod}</p>}
+        {showDueDay && <MonthlyDueDay leadId={leadId} />}
+        {showWhatsApp && state.canAssign && <MonthlyWhatsAppConsent leadId={leadId} />}
+    </>;
     return <>
         <div className="flex flex-wrap items-center gap-2 border-b border-border py-2.5">
-            {state.active ? <>
-                <label htmlFor={`patient-policy-${leadId}`} className="w-32 shrink-0 ds-type-body text-muted-foreground">Plano de pagamento</label>
-                <select id={`patient-policy-${leadId}`} disabled={busy || !state.canAssign} value={draft} className={selectClass} onChange={(event) => setDraft(event.target.value)}>
-                    {!plan && <option value="" disabled>Escolher plano</option>}
-                    {state.policies.map((policy) => <option key={policy.id} value={policy.id}>{policy.name}</option>)}
-                </select>
-                {state.canAssign && <Button type="button" size="sm" disabled={busy || !draft || draft === state.policyId} onClick={() => void assign()}>Salvar</Button>}
-            </> : plan && <>
-                <span className="w-32 shrink-0 ds-type-body text-muted-foreground">Plano de pagamento</span>
-                <span className="ds-type-body text-foreground">{plan.name}</span>
-            </>}
+            <label htmlFor={`patient-policy-${leadId}`} className="w-32 shrink-0 ds-type-body text-muted-foreground">Plano de pagamento</label>
+            <select id={`patient-policy-${leadId}`} disabled={busy || !state.canAssign} value={draft} className={selectClass} onChange={(event) => setDraft(event.target.value)}>
+                {!plan && <option value="" disabled>Escolher plano</option>}
+                {state.policies.map((policy) => <option key={policy.id} value={policy.id}>{policy.name}</option>)}
+            </select>
+            {state.canAssign && <Button type="button" size="sm" disabled={busy || !draft || draft === state.policyId} onClick={() => void assign()}>Salvar</Button>}
         </div>
         {plan && <div className="space-y-1 border-b border-border py-2.5 ds-type-label">
             <p><span className="text-muted-foreground">Regra: </span>{planSummary(plan.rule)}</p>
             <p><span className="text-muted-foreground">Próxima cobrança: </span>
                 {plan.next ? `${formatPlanDate(plan.next.date)}${plan.next.dueDate === plan.next.date ? '' : `, vence em ${formatPlanDate(plan.next.dueDate)}`}` : plan.event}
             </p>
-            {!plan.chargedAutomatically && <p className="text-muted-foreground">As cobranças deste plano ainda não aparecem na tela Cobranças; faça a cobrança manualmente.</p>}
-            {state.active && state.canAssign && <p className="text-muted-foreground">A troca de plano vale a partir da próxima cobrança. As consultas em aberto continuam em aberto.</p>}
+            {state.canAssign && <p className="text-muted-foreground">A troca de plano vale a partir da próxima cobrança. As consultas em aberto continuam em aberto.</p>}
         </div>}
         {kind === 'month' && showDueDay && <MonthlyDueDay leadId={leadId} onSaved={onChanged} />}
         {plan && kind === 'week' && showDueDay && plan.rule.weekday && <PlanWeekday key={plan.weekday ?? 'plan'} leadId={leadId} saved={plan.weekday} planDay={plan.rule.weekday} canEdit={state.canAssign} onSaved={onChanged} />}
@@ -87,7 +89,9 @@ export function PatientPlanSection({ leadId, state, showDueDay, showWhatsApp, on
     </>;
 }
 
-export function PatientPaymentPolicy({ leadId, showDueDay = false, showWhatsApp = false }: { leadId: string; showDueDay?: boolean; showWhatsApp?: boolean }) {
+export function PatientPaymentPolicy({ leadId, showDueDay = false, showWhatsApp = false, showLegacyMethod }: {
+    leadId: string; showDueDay?: boolean; showWhatsApp?: boolean; showLegacyMethod?: boolean;
+}) {
     const router = useRouter();
     const [state, setState] = useState<PatientPlanState | null>(null);
     const [failed, setFailed] = useState(false);
@@ -100,8 +104,8 @@ export function PatientPaymentPolicy({ leadId, showDueDay = false, showWhatsApp 
         return () => { alive = false; };
     }, [leadId, version]);
     if (failed) return <p role="alert">Não foi possível carregar o plano de pagamento.</p>;
-    // Nothing is shown until we know the patient has a plan.
+    // Nothing is shown until we know what the patient has.
     if (!state) return null;
-    return <PatientPlanSection key={state.policyId ?? 'none'} leadId={leadId} state={state} showDueDay={showDueDay} showWhatsApp={showWhatsApp}
+    return <PatientPlanSection key={state.policyId ?? 'none'} leadId={leadId} state={state} showDueDay={showDueDay} showWhatsApp={showWhatsApp} showLegacyMethod={showLegacyMethod}
         onChanged={() => { setVersion((value) => value + 1); router.refresh(); }} />;
 }

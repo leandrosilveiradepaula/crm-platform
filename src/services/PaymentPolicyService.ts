@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { appointmentItem, type MonthlyBillingPreview } from '@/services/MonthlyBillingPreviewService';
 import { prepareMonthlyBalance, type MonthlyBillingItem } from '@/config/monthly-billing';
 import { zonedParts, zonedTimeToUtc } from '@/config/scheduling';
-import { isLegacyMonthlyMethod, LEGACY_MONTHLY_PLAN, patientPlanView, type PatientPlanView, type PaymentPlanRule } from '@/config/payment-plan';
+import { patientPlanView, type PatientPlanView, type PaymentPlanRule } from '@/config/payment-plan';
 
 export type PaymentPolicy = PaymentPlanRule & { id: string; name: string; active: boolean };
 export type PaymentPolicyInput = Omit<PaymentPolicy, 'id'> & { id: string | null; confirmedCount?: number | null };
@@ -60,18 +60,19 @@ export class PaymentPolicyService {
         };
     }
 
-    /** What the record shows: the patient's plan, or nothing. Before activation only the legacy "Mensal" is a plan. */
+    /** What the record shows: the patient's plan, or nothing. Before activation every legacy payment text is just shown. */
     static async patientPlan(organizationId: string, leadId: string, now = Date.now()): Promise<{
-        active: boolean; policies: PaymentPolicy[]; policyId: string | null; plan: PatientPlanView | null;
+        active: boolean; policies: PaymentPolicy[]; policyId: string | null; legacyMethod: string | null; plan: PatientPlanView | null;
     }> {
         const patient = await this.patient(organizationId, leadId);
         const selected = patient.active
             ? patient.policies.find((item) => item.id === patient.policyId && item.active) ?? null
-            : isLegacyMonthlyMethod(patient.legacyMethod) ? LEGACY_MONTHLY_PLAN : null;
+            : null;
         const base = {
             active: patient.active,
             policies: patient.active ? patient.policies.filter((item) => item.active) : [],
             policyId: patient.active ? patient.policyId : null,
+            legacyMethod: patient.active ? null : patient.legacyMethod?.trim() || null,
         };
         if (!selected) return { ...base, plan: null };
         const db = createAdminClient();
@@ -88,7 +89,7 @@ export class PaymentPolicyService {
         return {
             ...base,
             plan: patientPlanView(selected, {
-                today, startedOn: patient.active ? patient.startedOn : null,
+                today, startedOn: patient.startedOn,
                 monthDay: preference.data?.monthly_due_day == null ? null : Number(preference.data.monthly_due_day),
                 weekday: preference.data?.weekly_due_weekday ?? null,
                 chargeable: count ? Number(count.data) : null,

@@ -31,13 +31,6 @@ export const PLAN_UNIT_LABELS: Record<PlanUnit, [one: string, many: string]> = {
 };
 export const WEEKDAY_LABELS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
 
-/** The plan the legacy text "Mensal" stands for while plans are not activated. */
-export const LEGACY_MONTHLY_PLAN: PaymentPlanRule & { name: string } = Object.freeze({
-    name: 'Mensal', trigger_kind: 'periodic', scope: 'all_open', interval_count: 1, interval_unit: 'months',
-    weekday: null, monthly_day: 5, due_offset_days: 0,
-});
-export const isLegacyMonthlyMethod = (method: string | null | undefined): boolean => method?.trim().toLocaleLowerCase('pt-BR') === 'mensal';
-
 /** A rule with the fields that do not apply to its moment and unit removed, and defaults for the ones that do. */
 export function shapePlanRule(rule: PaymentPlanRule): PaymentPlanRule {
     const periodic = rule.trigger_kind === 'periodic';
@@ -76,11 +69,6 @@ export function planRuleError(rule: PaymentPlanRule): string | null {
 /** Which day of the plan a patient can change for themselves. */
 export function planDayKind(rule: PaymentPlanRule): 'month' | 'week' | null {
     return rule.interval_unit === 'months' ? 'month' : rule.interval_unit === 'weeks' ? 'week' : null;
-}
-
-/** The only plan the system issues charges for today: every 1 month, due on the charge day. */
-export function isChargedAutomatically(rule: PaymentPlanRule): boolean {
-    return rule.trigger_kind === 'periodic' && rule.interval_unit === 'months' && rule.interval_count === 1 && rule.due_offset_days === 0;
 }
 
 export function planSummary(rule: PaymentPlanRule): string {
@@ -176,7 +164,6 @@ export interface PatientPlanView {
     next: NextCharge | null;
     /** Text of the triggering event, when there is no next date. */
     event: string | null;
-    chargedAutomatically: boolean;
 }
 
 export function patientPlanView(plan: PaymentPlanRule & { name: string }, context: {
@@ -189,6 +176,5 @@ export function patientPlanView(plan: PaymentPlanRule & { name: string }, contex
     return {
         name: plan.name, rule: plan, monthDay, weekday, next,
         event: next ? null : planTriggerText(plan, context.chargeable),
-        chargedAutomatically: isChargedAutomatically(plan),
     };
 }

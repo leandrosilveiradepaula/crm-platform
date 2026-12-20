@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-    consultationsUntilCharge, isChargedAutomatically, LEGACY_MONTHLY_PLAN, nextPlanCharge, patientPlanView, planRuleError, planSummary, planTriggerText,
+    consultationsUntilCharge, nextPlanCharge, patientPlanView, planRuleError, planSummary, planTriggerText,
     shapePlanRule, type PaymentPlanRule,
 } from '../src/config/payment-plan';
 
@@ -37,14 +37,6 @@ describe('plan combinations', () => {
         expect(shapePlanRule({ ...rule(), trigger_kind: 'booking', scope: 'triggering_appointment' })).toEqual(event('booking', { scope: 'triggering_appointment' }));
         expect(shapePlanRule({ ...rule(), interval_unit: 'weeks' })).toEqual(weeks({ weekday: 1 }));
         expect(planRuleError(shapePlanRule({ ...weeks(), interval_unit: 'days' }))).toBeNull();
-    });
-
-    it('issues charges automatically only every 1 month, due the same day', () => {
-        expect(isChargedAutomatically(rule())).toBe(true);
-        expect(isChargedAutomatically(LEGACY_MONTHLY_PLAN)).toBe(true);
-        for (const value of [rule({ interval_count: 2 }), rule({ due_offset_days: 1 }), weeks(), days(30), consultations(1), event('booking'), event('after_session')]) {
-            expect(isChargedAutomatically(value)).toBe(false);
-        }
     });
 
     it('describes the rule', () => {

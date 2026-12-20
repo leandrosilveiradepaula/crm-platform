@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { activatePaymentPolicies, getPaymentPolicies, previewPaymentPolicyConversion, savePaymentPolicy } from '@/app/(dashboard)/settings/payment-policy-actions';
 import type { PaymentPolicy, PaymentPolicyInput } from '@/services/PaymentPolicyService';
-import { isChargedAutomatically, PLAN_LIMITS, PLAN_TRIGGER_LABELS, PLAN_TRIGGERS, PLAN_UNIT_LABELS, PLAN_UNITS, planRuleError, planSummary, shapePlanRule, WEEKDAY_LABELS, type PlanScope, type PlanTrigger, type PlanUnit } from '@/config/payment-plan';
+import { PLAN_LIMITS, PLAN_TRIGGER_LABELS, PLAN_TRIGGERS, PLAN_UNIT_LABELS, PLAN_UNITS, planRuleError, planSummary, shapePlanRule, WEEKDAY_LABELS, type PlanScope, type PlanTrigger, type PlanUnit } from '@/config/payment-plan';
 
 type State = Awaited<ReturnType<typeof getPaymentPolicies>>;
 const names: Record<string, string> = { monthly: 'Mensal', after_session: 'Após a sessão', booking: 'No agendamento', unmatched: 'Sem correspondência' };
@@ -52,7 +52,6 @@ export function PlanFields({ value, locked, onChange }: { value: PaymentPolicyIn
         <Label htmlFor="policy-due">Vencimento (dias depois da cobrança)</Label>
         <Input id="policy-due" type="number" min={0} max={PLAN_LIMITS.dueOffsetDays} value={numberValue(value.due_offset_days)} onChange={(e) => change({ due_offset_days: e.target.value === '' ? Number.NaN : Number(e.target.value) })} />
         <p className="ds-type-label text-muted-foreground">0 vence no mesmo dia.</p>
-        {!isChargedAutomatically(value) && <p className="ds-type-label text-muted-foreground">Por enquanto, a tela Cobranças só gera cobranças do plano a cada 1 mês com vencimento no mesmo dia.</p>}
     </>;
 }
 
@@ -93,7 +92,7 @@ export function PaymentPolicies({ onActivationChange }: { onActivationChange: (a
                     <h6 className="font-semibold">Conferir conversão</h6>
                     <ul>{preview.map((row, index) => <li key={`${row.policy_key}-${index}`}>{row.previous_method?.trim() || 'Sem texto'} → {names[row.policy_key]}: {row.patient_count}</li>)}</ul>
                     <p>{preview.filter((row) => row.policy_key !== 'unmatched').reduce((sum, row) => sum + Number(row.patient_count), 0)} com plano · {preview.filter((row) => row.policy_key === 'unmatched').reduce((sum, row) => sum + Number(row.patient_count), 0)} sem plano / {preview.reduce((sum, row) => sum + Number(row.patient_count), 0)} no total</p>
-                    <p className="ds-type-label text-muted-foreground">Pacientes sem correspondência ficarão sem plano e não receberão cobrança mensal; o pagamento antecipado continua disponível.</p>
+                    <p className="ds-type-label text-muted-foreground">Pacientes sem correspondência ficarão sem plano e não receberão cobranças; o pagamento antecipado continua disponível.</p>
                     <Button type="button" disabled={busy} onClick={() => void run(async () => { await activatePaymentPolicies(Object.fromEntries(['after_session', 'monthly', 'booking', 'unmatched'].map((key) => [key, preview.filter((row) => row.policy_key === key).reduce((sum, row) => sum + Number(row.patient_count), 0)]))); await reload(); setPreview(null); })}>Ativar planos</Button>
                     <Button type="button" variant="outline" disabled={busy} onClick={() => void run(async () => setPreview(await previewPaymentPolicyConversion()))}>Atualizar conferência</Button>
                     <Button type="button" variant="outline" onClick={() => setPreview(null)}>Agora não</Button>

@@ -54,7 +54,7 @@ beforeEach(() => {
 describe('patient record with a plan', () => {
     it('shows the plan, its rule, the next charge and the fields that fit it', async () => {
         const html = record(await load());
-        for (const text of ['Plano de pagamento', 'Semanal', 'A cada semana, quarta-feira', '06/01/2027, vence em 08/01/2027', 'Usar o do plano (Quarta-feira)', 'Cobranças por WhatsApp', 'faça a cobrança manualmente']) {
+        for (const text of ['Plano de pagamento', 'Semanal', 'A cada semana, quarta-feira', '06/01/2027, vence em 08/01/2027', 'Usar o do plano (Quarta-feira)', 'Cobranças por WhatsApp']) {
             expect(html).toContain(text);
         }
         expect(html).not.toMatch(/mensa(l|is)/i);
@@ -73,30 +73,30 @@ describe('patient record with a plan', () => {
         expect(html).not.toContain('Dia da cobrança deste paciente');
     });
 
-    it('treats the legacy text "Mensal" as the plan before activation', async () => {
+    it('treats every legacy payment text the same way before activation', async () => {
         fixture.tables.payment_policy_activation = [];
-        const state = await load();
-        expect(state.plan).toMatchObject({ name: 'Mensal', next: { date: '2027-01-05' }, chargedAutomatically: true });
-        const html = record(state);
-        expect(html).toContain('Mensal');
-        expect(html).toContain('Dia da cobrança deste paciente');
-        expect(html).toContain('Cobranças por WhatsApp');
-        expect(html).not.toContain('<select id="patient-policy');
-        expect(html).not.toContain('manualmente');
+        for (const method of ['Mensal', 'No agendamento', 'Ao final de cada consulta', 'Quinzenal']) {
+            fixture.tables.leads = [{ organization_id: 'org', id: 'lead', payment_method: method }];
+            const state = await load();
+            expect(state).toMatchObject({ plan: null, legacyMethod: method });
+            const html = record(state);
+            expect(html).toContain(`Forma de pagamento: ${method}`);
+            expect(html).toContain('Dia da cobrança deste paciente');
+            expect(html).toContain('Cobranças por WhatsApp');
+            for (const text of ['Regra', 'Próxima cobrança', 'Plano de pagamento', '<select id="patient-policy']) expect(html).not.toContain(text);
+        }
+    });
+
+    it('shows no legacy text when the patient has none', async () => {
+        fixture.tables.payment_policy_activation = [];
+        for (const method of [null, '']) {
+            fixture.tables.leads = [{ organization_id: 'org', id: 'lead', payment_method: method }];
+            expect(record(await load())).not.toContain('Forma de pagamento');
+        }
     });
 });
 
 describe('patient record without a plan', () => {
-    it('shows nothing about plans before activation', async () => {
-        fixture.tables.payment_policy_activation = [];
-        for (const method of [null, '', 'No agendamento', 'Ao final de cada consulta']) {
-            fixture.tables.leads = [{ organization_id: 'org', id: 'lead', payment_method: method }];
-            const state = await load();
-            expect(state.plan).toBeNull();
-            expect(record(state)).toBe('');
-        }
-    });
-
     it('offers only the choice of a plan after activation, and nothing to who cannot choose', async () => {
         const state = await load('empty');
         expect(state.plan).toBeNull();

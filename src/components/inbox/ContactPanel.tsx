@@ -153,7 +153,7 @@ export function ContactPanel({ conversation, funnel, onSchedule }: ContactPanelP
                     </dl>
 
                     {/* Reloads when the legacy payment method changes; the section itself hides what the person may not do. */}
-                    {data && <PatientPaymentPolicy key={`${lead.id}-${data.paymentMethod ?? ''}`} leadId={lead.id} showDueDay showWhatsApp />}
+                    {data && <PatientPaymentPolicy key={`${lead.id}-${data.paymentMethod ?? ''}`} leadId={lead.id} showDueDay showWhatsApp showLegacyMethod={false} />}
 
                     <Button asChild variant="outline" size="sm" className="w-full">
                         <Link href={`/leads?lead=${lead.id}`}><ExternalLink className="h-4 w-4" /> Abrir ficha completa</Link>
