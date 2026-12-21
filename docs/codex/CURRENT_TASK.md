@@ -2,6 +2,10 @@
 
 Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
+## Bloco visual clínico concluído — termos da Jornada
+
+Na branch `codex/clinical-journey-source-labels`, o Bloco 1 do plano UX mapeia o marcador legado `Kommo` para “Origem importada” apenas na apresentação clínica (Jornada em quadro/lista, ficha, filtros e relatórios). As comparações de filtro e os valores armazenados não mudam. Textos visíveis de “leads” no resumo e na busca clínica passaram a usar “pessoas”; o espaço comercial mantém seus rótulos. Não houve alteração de dados, migration, deploy ou teste automatizado.
+
 ## Bloco em andamento: consulta paga na agenda com cobrança aberta (PR #88)
 
 A migration `20270112000000` substitui a cobrança aberta quando uma consulta é marcada como paga; o aplicativo refaz as demais e o código antigo continua pagável. Pedido ao banco sem código é cancelado quando o saldo muda; cobrança com código do banco não é refeita sozinha e exige ação da equipe. O agendamento não sobrescreve uma consulta já paga. Aplicar a migration logo após o merge.

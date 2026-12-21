@@ -5,7 +5,7 @@ import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-p
 import { AlarmClock, CalendarCheck, CalendarClock, ChevronRight, Megaphone, MapPin } from 'lucide-react';
 import type { Lead } from '@/types/lead';
 import { groupLeadsByStage, type LeadFunnel, type LeadStage } from '@/config/lead-funnel';
-import { leadOwnerName, leadSourceOf, type LeadMember } from '@/config/lead-journey';
+import { leadOwnerName, leadSourceLabel, leadSourceOf, type LeadMember } from '@/config/lead-journey';
 import { formatAppointmentShort, formatDaysAgo, journeyPhaseGroups, type JourneyCardState } from '@/config/journey-board';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { LEAD_STAGE_TONE_RING } from './LeadKanban';
@@ -135,7 +135,7 @@ function JourneyCard({ lead, index, ownerName, state, timeZone, now, onOpen }: {
                         )}
                         {(source || lead.unit) && (
                             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 ds-type-label text-muted-foreground">
-                                {source && <span className="inline-flex items-center gap-1 [overflow-wrap:anywhere]"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{source}</span>}
+                                {source && <span className="inline-flex items-center gap-1 [overflow-wrap:anywhere]"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{leadSourceLabel(source, true)}</span>}
                                 {lead.unit && <span className="inline-flex items-center gap-1 [overflow-wrap:anywhere]"><MapPin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{lead.unit}</span>}
                             </p>
                         )}

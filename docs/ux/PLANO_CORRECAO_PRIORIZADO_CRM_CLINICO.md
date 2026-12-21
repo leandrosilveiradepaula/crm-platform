@@ -1,6 +1,14 @@
 # Plano priorizado de correção do CRM clínico
 
-Este plano organiza os problemas descritos em [Avaliação visual do CRM clínico](AVALIACAO_VISUAL_CRM_CLINICO.md). É um roteiro para implementação futura; **não altera a interface nem o comportamento do sistema**.
+Este plano organiza os problemas descritos em [Avaliação visual do CRM clínico](AVALIACAO_VISUAL_CRM_CLINICO.md). O Bloco 1 foi implementado como ajuste de apresentação; os demais blocos seguem como roteiro.
+
+## Situação do Bloco 1 — implementado
+
+- O marcador legado `Kommo` é exibido como **Origem importada** somente no espaço clínico: cartões, lista, ficha, resumo, filtros e relatórios.
+- Os filtros continuam comparando o valor original armazenado; nenhum registro foi atualizado ou reclassificado.
+- Outros valores de origem mantêm o texto recebido. Não havia confirmação para convertê-los em canais clínicos.
+- Os textos visíveis da Jornada clínica que chamavam pessoas de “leads” foram ajustados para “pessoas”; o espaço comercial mantém seu vocabulário.
+- A inspeção e os dados disponíveis não confirmam quais canais representam origens reais da clínica. Essa confirmação continua necessária antes de qualquer mapeamento adicional.
 
 ## Ordem recomendada
 
@@ -16,12 +24,12 @@ Este plano organiza os problemas descritos em [Avaliação visual do CRM clínic
 
 **Achados relacionados:** origem “Kommo” e rótulos importados nos cartões da Jornada.
 
-**Trabalho proposto:**
+**Trabalho realizado:**
 
-- Inventariar os valores de origem e os rótulos hoje apresentados no espaço clínico.
-- Confirmar quais valores representam canais reais da clínica, quais são legado/importação e quais não têm interpretação confirmada.
-- Definir nomes clínicos para valores confirmados. Para valores sem confirmação, apresentar “Origem não informada” ou um aviso explícito de revisão pendente, sem inventar uma origem.
-- Conferir a apresentação em cartão, ficha, filtros e relatórios para manter o mesmo vocabulário.
+- O valor observado `Kommo` corresponde a um marcador legado de importação já identificado no código.
+- O marcador é apresentado como “Origem importada” em cartão, ficha, filtros e relatórios clínicos, sem modificar a chave do filtro.
+- Valores sem confirmação mantêm sua distinção e texto original. Não foram convertidos em canal fictício.
+- A confirmação dos canais reais da clínica depende de informação da clínica; não foi presumida a partir de dados ou da marca importadora.
 
 **Critérios de aceite:**
 
@@ -30,7 +38,7 @@ Este plano organiza os problemas descritos em [Avaliação visual do CRM clínic
 - Filtros e relatórios usam os mesmos rótulos dos cartões.
 - A correção altera apresentação/mapeamento aprovado sem apagar ou reclassificar registros históricos em lote.
 
-**Dependência:** confirmação de significado dos valores importados antes de alterar mapeamentos. Não iniciar limpeza de dados como parte de um ajuste visual.
+**Dependência para mapeamentos futuros:** confirmação de significado dos valores importados antes de adicionar novos rótulos. Não iniciar limpeza de dados como parte de um ajuste visual.
 
 ## Bloco 2 — Estados do Agente IA e contagens da Agenda
 

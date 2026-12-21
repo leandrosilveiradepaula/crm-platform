@@ -89,6 +89,13 @@ export const EMPTY_LEAD_JOURNEY_FILTERS: LeadJourneyFilters = { source: 'all', u
 
 export const leadSourceOf = (lead: Pick<Lead, 'source' | 'origin'>) => (lead.source || lead.origin || '').trim();
 
+/** Clinical display label for the known legacy import marker; stored values stay unchanged. */
+export function leadSourceLabel(source: string | null | undefined, care = false): string {
+    const value = (source || '').trim();
+    if (care && value.toLocaleLowerCase('pt-BR') === 'kommo') return 'Origem importada';
+    return value;
+}
+
 export function matchesLeadJourneyFilters(lead: Lead, filters: LeadJourneyFilters, now = Date.now()): boolean {
     if (filters.source !== 'all' && leadSourceOf(lead) !== filters.source) return false;
     if (filters.unit !== 'all' && (lead.unit || '').trim() !== filters.unit) return false;

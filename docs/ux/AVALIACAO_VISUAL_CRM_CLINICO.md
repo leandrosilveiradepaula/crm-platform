@@ -20,6 +20,8 @@ Os achados mais fortes aparecem na Jornada e na Agenda em desktop. Em uma janela
 **Impacto:** confunde a recepção sobre a origem real do paciente e deixa a experiência clínica com aparência de CRM comercial parcialmente adaptado.  
 **Recomendação:** revisar o mapeamento de origem usado pela clínica e os rótulos de dados importados; apresentar uma origem clínica compreensível ou indicar claramente que o valor ainda precisa de revisão.
 
+**Correção implementada:** o marcador legado “Kommo” agora aparece como “Origem importada” na apresentação clínica da Jornada, ficha, filtros e relatórios. O valor gravado e a lógica de filtro não mudam. Outros valores permanecem sem conversão até haver confirmação de seu significado clínico.
+
 ### 2. Quadro da Jornada fica comprimido em desktop — alto
 
 **Tela:** Jornada (`/leads`).  
