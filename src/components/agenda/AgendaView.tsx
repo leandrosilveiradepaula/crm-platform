@@ -253,7 +253,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                 </>
             ) : (
                 <div data-qa-region="agenda-week" className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:auto-cols-fr xl:items-stretch xl:grid-flow-col xl:grid-cols-none">
-                    {shown.map((day) => {
+                    {days.map((day) => {
                         const items = itemsOf(day);
                         const dayNumber = Number(day.date.slice(8));
                         return (

@@ -38,3 +38,4 @@ npm-debug.log*
 
 # Python test fixtures
 __pycache__/
+.vercel/
