@@ -4,7 +4,7 @@ import {
     CANCEL_REASON_FIXED_END, CANCEL_REASON_UNKNOWN, cancelReasonCounts, cleanCancelReason, nextLocalDate, noShowTaskTitle, professionalLoad, type AgendaReportAppointment,
 } from '../src/config/agenda-insights';
 import { sanitizeSchedulingSettings } from '../src/config/scheduling';
-import { tomorrowReminders, type TodayAppointment } from '../src/config/today';
+import { tomorrowPreview, tomorrowReminders, type TodayAppointment } from '../src/config/today';
 
 const read = (file: string) => readFileSync(file, 'utf8');
 
@@ -44,6 +44,22 @@ describe('Reminders of tomorrow with one button', () => {
         expect(reminders).toContain(".eq('id', row.id).eq('organization_id', organizationId).is('reminder_sent_at', null).select('id')");
         expect(reminders).toContain('LeadService.latestConversationId(organizationId, row.lead_id)');
         expect(read('src/components/today/TodayView.tsx')).toContain('Enviar lembretes');
+    });
+});
+
+describe('Tomorrow preview on Today', () => {
+    it('shows the five earliest rows and reports how many remain for the full Agenda', () => {
+        const items = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, start: `2026-12-22T${String(8 + index).padStart(2, '0')}:00:00.000Z` })).reverse();
+        const preview = tomorrowPreview(items);
+        expect(preview.appointments.map((item) => item.id)).toEqual([1, 2, 3, 4, 5]);
+        expect(preview.remainingCount).toBe(7);
+    });
+
+    it('shows all rows when there are five or fewer and nothing when empty', () => {
+        expect(tomorrowPreview([{ start: '2026-12-22T09:00:00.000Z' }, { start: '2026-12-22T08:00:00.000Z' }])).toEqual({
+            appointments: [{ start: '2026-12-22T08:00:00.000Z' }, { start: '2026-12-22T09:00:00.000Z' }], remainingCount: 0,
+        });
+        expect(tomorrowPreview([])).toEqual({ appointments: [], remainingCount: 0 });
     });
 });
 

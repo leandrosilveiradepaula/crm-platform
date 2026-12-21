@@ -8,7 +8,7 @@ import { inboxSlaState, type InboxConversation } from './service-inbox';
 import { leadStageKeyFor, type LeadFunnel } from './lead-funnel';
 import { zonedParts, zonedTimeToUtc, type AppointmentView } from './scheduling';
 
-export const TODAY_LIMITS = { waiting: 8, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10, returning: 10 } as const;
+export const TODAY_LIMITS = { waiting: 8, tomorrowPreview: 5, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10, returning: 10 } as const;
 
 export interface WaitingConversation {
     id: string;
@@ -205,6 +205,13 @@ export interface TomorrowAppointment {
     serviceName: string;
     professionalName: string;
     state: TomorrowReminderState;
+}
+
+/** Keep the Today panel compact while retaining the full list for totals and actions. */
+export function tomorrowPreview<T extends { start: string }>(appointments: readonly T[]): { appointments: T[]; remainingCount: number } {
+    const chronological = [...appointments].sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.start.localeCompare(b.start));
+    const visible = chronological.slice(0, TODAY_LIMITS.tomorrowPreview);
+    return { appointments: visible, remainingCount: chronological.length - visible.length };
 }
 
 /**

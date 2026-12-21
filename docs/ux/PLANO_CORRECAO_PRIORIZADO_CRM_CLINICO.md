@@ -111,6 +111,12 @@ Este plano organiza os problemas descritos em [Avaliação visual do CRM clínic
 - “Sem itens” e “não carregou” têm mensagens diferentes.
 - Sinais que pedem resposta da equipe ficam visíveis antes das listas informativas longas.
 
+### Estado em 21/12/2026
+
+- Configurações clínicas já organiza a Agenda por subtópicos e mostra lacunas contextuais com atalhos para a área correspondente; foi preservado no ajuste.
+- O Hoje limita a prévia de amanhã a cinco horários, conserva o total e aponta a Agenda completa quando há mais itens.
+- Verificação local do ajuste: `git diff --check` e `test/clinic-agenda-followups.test.ts` passaram. A revisão visual na Preview ficou bloqueada: o ambiente Vercel Preview tem as mesmas variáveis Supabase de Production; falta Preview descartável com dados sintéticos.
+
 ## Bloco 5 — Conversas, Minha agenda e filtros móveis
 
 **Trabalho proposto:**

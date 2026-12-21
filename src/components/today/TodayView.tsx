@@ -11,7 +11,7 @@ import { SurveyTodayPanel } from './SurveyTodayPanel';
 import { OnlineSwitchPanel } from './OnlineSwitchPanel';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
-import { TODAY_LIMITS, doNowList, type DoNowItem, type TomorrowReminderState } from '@/config/today';
+import { TODAY_LIMITS, doNowList, tomorrowPreview, type DoNowItem, type TomorrowReminderState } from '@/config/today';
 import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
 import { sendTomorrowReminders, setNoShowReason } from '@/app/(dashboard)/hoje/actions';
 import { NO_SHOW_REASONS } from '@/config/agenda-insights';
@@ -64,6 +64,7 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
     const router = useRouter();
     const [sending, setSending] = useState(false);
     const items = overview.tomorrow;
+    const preview = items ? tomorrowPreview(items) : null;
     const pending = items?.filter((item) => item.state === 'pending').length ?? 0;
     const external = overview.agendaSource === 'clinica_total';
     const send = async () => {
@@ -96,8 +97,13 @@ function TomorrowPanel({ overview, time }: { overview: TodayOverview; time: (iso
                             </Button>
                         </div>
                         )}
-                        <ul className="max-h-[26rem] overflow-y-auto">
-                            {items.map((item) => (
+                        {preview && preview.remainingCount > 0 && (
+                            <p className="border-t border-border px-4 py-2 ds-type-label text-muted-foreground">
+                                Mostrando os {preview.appointments.length} primeiros de {items.length} horários. Abra a agenda para ver os demais.
+                            </p>
+                        )}
+                        <ul>
+                            {preview?.appointments.map((item) => (
                                 <li key={item.appointmentId} className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-3 border-t border-border px-4 py-2.5">
                                     <span className="ds-type-body font-semibold tabular-nums text-muted-foreground">{time(item.start)}</span>
                                     <span className="min-w-0">
