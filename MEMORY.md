@@ -2,7 +2,7 @@
 
 ## Visual Bloco 4 (21/12/2026)
 
-Agenda do painel Hoje mostra até cinco horários de amanhã, mantendo o total e o link para abrir a lista completa. Não publicar nem fazer QA em navegador no projeto Vercel atual: Preview e Production compartilham a configuração Supabase. Exigir infraestrutura descartável com dados sintéticos.
+Agenda do painel Hoje limita as prévias de hoje e amanhã a cinco horários, mantendo totais e acesso à Agenda completa. A Preview foi publicada a pedido do proprietário; Preview e Production compartilham a configuração Supabase, então QA autenticado em navegador continua exigindo infraestrutura descartável com dados sintéticos.
 
 Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências de cada bloco, está em `docs/history/2026-12-16-MEMORY.md`: consulte só quando precisar do detalhe. Mantenha este arquivo curto (fatos duráveis, não relato de execução).
 

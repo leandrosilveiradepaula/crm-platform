@@ -2,9 +2,9 @@
 
 ## Bloco visual clínico 4 — Hoje e Configurações (21/12/2026)
 
-No branch `codex/clinical-block4-settings-today`, a prévia de amanhã foi limitada a cinco horários; o total, a indicação de itens restantes e o link para a Agenda completa foram preservados. Configurações já agrupa a Agenda por subtópicos e oferece atalhos contextuais para pendências, portanto a estrutura foi mantida.
+No branch `codex/clinical-block4-settings-today`, a prévia de amanhã e a lista de hoje mostram no máximo cinco horários cada, mantendo o total, o resumo do recorte e o acesso à Agenda completa. A lista de hoje prioriza os próximos horários e, quando todos já passaram, mostra os cinco mais recentes. Configurações mantém os subtópicos da Agenda e atalhos contextuais.
 
-`git diff --check`, `npm test -- --run test/clinic-agenda-followups.test.ts` (10 testes) e `npm run build` passaram. Publicação e revisão visual estão bloqueadas: o ambiente Vercel Preview compartilha as mesmas configurações Supabase de Production. Retomar quando houver Preview isolada com dados sintéticos e usuário clínico de teste.
+`npm test -- --run test/clinic-agenda-followups.test.ts` (13 testes), `npm run build` e `git diff --check` passaram. Commit da compactação: `bdfc950ddec649658ffc684bf9022bd35348ddbd`. Preview publicada e READY: https://crm-platform-cgz9q6p23-leandros-projects-102e32ab.vercel.app. A revisão autenticada no navegador não foi repetida: a configuração Vercel compartilha Supabase, e os testes de navegador do repositório exigem infraestrutura descartável com dados sintéticos.
 
 Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
 
