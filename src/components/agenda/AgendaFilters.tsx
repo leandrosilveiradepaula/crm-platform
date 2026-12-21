@@ -84,7 +84,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
     const [open, setOpen] = useState(false);
     const folded = open ? '' : 'max-sm:hidden';
     return (
-        <section aria-label="Filtros da agenda" data-qa-region="agenda-filters" className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
+        <section aria-label="Filtros da agenda" data-qa-region="agenda-filters" className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-2.5 shadow-[var(--shadow-card)] lg:space-y-1.5 lg:p-2">
             <div className="flex items-center justify-between gap-2 sm:hidden">
                 <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-controls="agenda-filter-fields" onClick={() => setOpen(!open)}>
                     <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Filtros{active > 0 ? ` (${active})` : ''}
@@ -94,8 +94,8 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(() => NO_AGENDA_FILTERS)}><X className="h-4 w-4" /> Limpar</Button>
                 )}
             </div>
-            <div id="agenda-filter-fields" className="flex flex-col gap-3 lg:flex-row lg:items-end">
-                <div className={`grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] ${folded}`}>
+            <div id="agenda-filter-fields" className="flex flex-col gap-2 lg:flex-row lg:items-end lg:gap-2">
+                <div className={`grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] ${folded}`}>
                     <ProfessionalPicker options={professionals} value={filters.professional} dotOf={(key) => toneOf(key).dot}
                         onChange={(professional) => setFilters((current) => ({ ...current, professional }))} />
                     {units.length > 0 && (
@@ -131,7 +131,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     </div>
                 </div>
             </div>
-            <p className="border-t border-border pt-2 ds-type-label text-muted-foreground">
+            <p className="border-t border-border pt-1.5 ds-type-label text-muted-foreground">
                 Contagens para {scopeLabel}; aplicam filtros de profissional, unidade e serviço. Independem de “Mostrar”.
                 {!filtersLoaded && ' Contagens indisponíveis: a agenda não carregou.'}
             </p>
@@ -173,7 +173,7 @@ function AgendaNoteList({ notes, unit }: { notes: AgendaNotes; unit: string | nu
     }
     if (!lines.length) return null;
     return (
-        <ul role="note" aria-label="Avisos da agenda" className="space-y-1 border-t border-border pt-2 ds-type-label text-muted-foreground">
+        <ul role="note" aria-label="Avisos da agenda" className="space-y-1 border-t border-border pt-1.5 ds-type-label text-muted-foreground">
             {lines.map((line, index) => <li key={index}>{line}</li>)}
         </ul>
     );

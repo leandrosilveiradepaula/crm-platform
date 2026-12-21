@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
 import { AlarmClock, CalendarCheck, CalendarClock, ChevronRight, Megaphone, MapPin } from 'lucide-react';
 import type { Lead } from '@/types/lead';
@@ -32,6 +32,8 @@ interface JourneyBoardProps {
  * has not moved for days. Exits are not columns; see JourneyExits.
  */
 export function JourneyBoard({ funnel, leads, members, cardState, timeZone, now, onOpen, onMove }: JourneyBoardProps) {
+    const boardRef = useRef<HTMLDivElement>(null);
+    const [hasOverflow, setHasOverflow] = useState(false);
     const columns = useMemo(() => groupLeadsByStage(funnel, leads), [funnel, leads]);
     const phases = useMemo(() => journeyPhaseGroups(funnel), [funnel]);
 
@@ -41,9 +43,21 @@ export function JourneyBoard({ funnel, leads, members, cardState, timeZone, now,
         onMove(draggableId, destination.droppableId);
     };
 
+    useEffect(() => {
+        const board = boardRef.current;
+        if (!board) return;
+        const update = () => setHasOverflow(board.scrollWidth > board.clientWidth + board.scrollLeft + 1);
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(board);
+        Array.from(board.children).forEach((child) => observer.observe(child));
+        board.addEventListener('scroll', update, { passive: true });
+        return () => { observer.disconnect(); board.removeEventListener('scroll', update); };
+    }, [phases]);
+
     return (
         <DragDropContext onDragEnd={onDragEnd}>
-            <div role="region" aria-label="Quadro da jornada" tabIndex={0} data-qa-region="journey-board" className="focus-ring min-w-0 overflow-visible pb-4 xl:overflow-x-auto">
+            <div ref={boardRef} role="region" aria-label="Quadro da jornada" tabIndex={0} data-qa-region="journey-board" data-more-horizontal={hasOverflow || undefined} className="focus-ring min-w-0 overflow-visible pb-4 xl:overflow-x-auto">
                 <div className="flex flex-col gap-5 xl:flex-row xl:gap-4">
                     {phases.map((phase) => {
                         const total = phase.stages.reduce((sum, stage) => sum + (columns[stage.key]?.length || 0), 0);
@@ -78,7 +92,7 @@ function StageColumn({ stage, leads, members, cardState, timeZone, now, onOpen }
             className="flex w-full flex-col rounded-[var(--radius-panel)] bg-muted/50 p-2 xl:w-[var(--ds-journey-column-width)] xl:shrink-0">
             <header className="flex min-w-0 items-center gap-2 px-1.5 pb-2 pt-1" title={stage.description}>
                 <span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-[3px] bg-card ${LEAD_STAGE_TONE_RING[stage.tone]}`} />
-                <h3 className="min-w-0 truncate ds-type-body font-semibold text-foreground">{stage.label}</h3>
+                <h3 className="min-w-0 flex-1 [overflow-wrap:anywhere] ds-type-body font-semibold leading-snug text-foreground">{stage.label}</h3>
                 <span className="rounded-full bg-card px-2 py-0.5 ds-type-label font-medium text-muted-foreground">{leads.length}</span>
             </header>
             <Droppable droppableId={stage.key}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import Link from 'next/link';
@@ -42,6 +42,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     // Day: one column per professional, to see side by side who is free. Week: one column per day.
     const [view, setView] = useState<'day' | 'week'>(initialView);
     const [pickedDay, setPickedDay] = useState<string | null>(initialDay);
+    const dayColumnsRef = useRef<HTMLDivElement>(null);
+    const [dayColumnsOverflow, setDayColumnsOverflow] = useState(false);
     const { filters, setFilters, show, setShow } = useAgendaFilters();
     const router = useRouter();
     // Appointment being moved to another time, through the booking sheet of its lead.
@@ -61,6 +63,17 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
         .filter((item) => matchesAgendaFilters(item, settings, filters))])), [shown, settings, appointments, now, week.free, week.blocks, filters]);
     const kindOf = (item: Extract<AgendaItem, { kind: 'free' }>): SlotKind | undefined => freeKindOf(item, series, settings.timeZone, external);
     const activeDay = shown.find((day) => day.date === pickedDay) ?? shown.find((day) => day.isToday) ?? shown[0] ?? null;
+    useEffect(() => {
+        const container = dayColumnsRef.current;
+        if (!container) return;
+        const update = () => setDayColumnsOverflow(container.scrollWidth > container.clientWidth + container.scrollLeft + 1);
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(container);
+        Array.from(container.children).forEach((child) => observer.observe(child));
+        container.addEventListener('scroll', update, { passive: true });
+        return () => { observer.disconnect(); container.removeEventListener('scroll', update); };
+    }, [activeDay?.date, professionals.length, filters, show]);
     const scope = view === 'day' ? (activeDay ? byDay.get(activeDay.date) ?? [] : []) : [...byDay.values()].flat();
     // Under the unit filter, times whose unit is unknown are shown but not counted (they would count in every unit).
     const uncertainOf = (item: AgendaItem) => unitUncertain({ professionalKey: item.professionalKey, unit: item.kind === 'appointment' ? item.appointment.unit : item.window.unit }, settings, filters);
@@ -169,8 +182,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                     {activeDay && (() => {
                         const columns = agendaColumns(itemsOf(activeDay), professionals);
                         return (
-                            <div data-qa-region="agenda-day" aria-label={`Profissionais em ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}`}
-                                className="flex flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto md:pb-2">
+                            <div ref={dayColumnsRef} role="region" tabIndex={0} data-qa-region="agenda-day" data-more-horizontal={dayColumnsOverflow || undefined} aria-label={`Profissionais em ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}`}
+                                className="focus-ring flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto md:pb-2">
                                 {columns.map((column) => {
                                     const about = professionals.find((item) => item.key === column.key)?.about;
                                     const booked = column.items.filter((item) => item.kind === 'appointment').length;
