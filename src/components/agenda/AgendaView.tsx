@@ -108,9 +108,9 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     };
     const notes = { uncertain: scope.length - counted.length, unlinked: unlinkedProfessionals(settings), truncated: week.truncated };
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
-    const entry = (item: AgendaItem, hideProfessional = false) => (
+    const entry = (item: AgendaItem, hideProfessional = false, compact = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
-            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} onChanged={() => router.refresh()} onReschedule={setMoving} />
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} />
     );
     const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
@@ -229,7 +229,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                                         return (
                                             <section key={column.key} aria-labelledby={`agenda-col-${column.key}`}
                                                 className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-muted/40 p-2 md:w-64 md:shrink-0">
-                                                <header className="px-1.5 pb-2 pt-1">
+                                                <header className="px-1.5 pb-1.5 pt-1">
                                                     <h2 id={`agenda-col-${column.key}`} className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
                                                         <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${toneOf(column.key).dot}`} />
                                                         <span className="truncate" title={column.name}>{column.name}</span>
@@ -239,8 +239,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                                                         {about ? <span className="block truncate" title={about}>{about}</span> : null}
                                                     </p>
                                                 </header>
-                                                <ol className="space-y-2">
-                                                    {column.items.map((item) => <li key={itemKey(item)}>{entry(item, true)}</li>)}
+                                                <ol className="space-y-2 md:space-y-1.5">
+                                                    {column.items.map((item) => <li key={itemKey(item)}>{entry(item, true, true)}</li>)}
                                                 </ol>
                                             </section>
                                         );
@@ -384,9 +384,9 @@ const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
     every_week: 'border-success border-l-success bg-success-subtle',
 });
 
-function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, onChanged, onReschedule }: {
+function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule }: {
     item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
-    hideProfessional?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+    hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
@@ -504,7 +504,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         } finally { setSaving(false); }
     };
     return (
-        <article className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card px-2.5 py-2 shadow-[var(--shadow-card)] ${tone}`}>
+        <article className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'} shadow-[var(--shadow-card)] ${tone}`}>
             <p className="flex items-baseline justify-between gap-2 ds-type-label">
                 <span className="font-semibold text-foreground">{time}</span>
                 {past && !appointment.attendance && <span className="text-muted-foreground">passou</span>}
@@ -533,7 +533,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 </p>
             )}
             {(appointment.contactConfirmed || appointment.bookedBy === 'agent') && (
-                <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label">
+                <p className={`${compact ? 'mt-0.5' : 'mt-1'} flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label`}>
                     {appointment.contactConfirmed && <span className="inline-flex items-center gap-1 text-success-readable"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />confirmou</span>}
                     {appointment.bookedBy === 'agent' && <span className="inline-flex items-center gap-1 text-muted-foreground"><Bot aria-hidden="true" className="h-3.5 w-3.5" />pelo assistente</span>}
                 </p>
