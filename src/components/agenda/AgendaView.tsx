@@ -77,7 +77,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
         Array.from(container.children).forEach((child) => observer.observe(child));
         container.addEventListener('scroll', update, { passive: true });
         return () => { observer.disconnect(); container.removeEventListener('scroll', update); };
-    }, [activeDay?.date, professionals.length, filters, show]);
+    }, [view, activeDay?.date, professionals.length, filters, show]);
     const scrollAgendaProfessionals = (direction: -1 | 1) => {
         const container = dayColumnsRef.current;
         if (!container) return;
