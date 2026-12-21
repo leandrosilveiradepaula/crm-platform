@@ -81,7 +81,21 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const scrollAgendaProfessionals = (direction: -1 | 1) => {
         const container = dayColumnsRef.current;
         if (!container) return;
-        container.scrollBy({ left: direction * Math.max(256, Math.round(container.clientWidth * 0.8)), behavior: 'smooth' });
+        const current = container.scrollLeft;
+        const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+        const step = Math.max(256, Math.round(container.clientWidth * 0.8));
+        const target = Math.max(0, Math.min(maxScrollLeft, current + direction * step));
+        const containerLeft = container.getBoundingClientRect().left;
+        const columnStarts = Array.from(container.children, (column) =>
+            (column as HTMLElement).getBoundingClientRect().left - containerLeft + current,
+        );
+        const aligned = columnStarts
+            .filter((left) => direction > 0 ? left > current + 1 && left <= maxScrollLeft : left < current - 1)
+            .reduce<number | null>((closest, left) => {
+                if (closest === null || Math.abs(left - target) < Math.abs(closest - target)) return left;
+                return closest;
+            }, null);
+        container.scrollTo({ left: aligned ?? target, behavior: 'smooth' });
     };
     const scope = view === 'day' ? (activeDay ? byDay.get(activeDay.date) ?? [] : []) : [...byDay.values()].flat();
     // Under the unit filter, times whose unit is unknown are shown but not counted (they would count in every unit).
