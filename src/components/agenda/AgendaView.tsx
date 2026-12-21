@@ -174,36 +174,38 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
 
             {view === 'day' ? (
                 <>
-                    <nav aria-label="Dias da semana" className="-mx-1 flex gap-1 overflow-x-auto px-1 py-1">
-                        {shown.map((day) => {
-                            const on = day.date === activeDay?.date;
-                            return (
-                                <button key={day.date} type="button" aria-pressed={on} onClick={() => setPickedDay(day.date)}
-                                    className={`focus-ring flex shrink-0 items-baseline gap-1.5 rounded-[var(--radius-control)] border px-3 py-1.5 transition-colors ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
-                                    <span className="ds-type-label font-semibold uppercase">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
-                                    <span className="ds-type-body font-semibold">{Number(day.date.slice(8))}</span>
-                                    {day.isToday && <span className={`ds-type-label ${on ? '' : 'text-primary'}`}>hoje</span>}
-                                </button>
-                            );
-                        })}
-                    </nav>
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                        <nav aria-label="Dias da semana" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1 py-1">
+                            {shown.map((day) => {
+                                const on = day.date === activeDay?.date;
+                                return (
+                                    <button key={day.date} type="button" aria-pressed={on} onClick={() => setPickedDay(day.date)}
+                                        className={`focus-ring flex shrink-0 items-baseline gap-1.5 rounded-[var(--radius-control)] border px-3 py-1.5 transition-colors ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+                                        <span className="ds-type-label font-semibold uppercase">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
+                                        <span className="ds-type-body font-semibold">{Number(day.date.slice(8))}</span>
+                                        {day.isToday && <span className={`ds-type-label ${on ? '' : 'text-primary'}`}>hoje</span>}
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                        {(dayColumnsNavigation.hasPrevious || dayColumnsNavigation.hasNext) && (
+                            <nav aria-label="Navegação entre profissionais" className="flex shrink-0 items-center gap-1">
+                                <Button type="button" variant="outline" size="icon-sm" aria-controls="agenda-professional-columns" aria-label="Profissionais anteriores" title="Profissionais anteriores"
+                                    disabled={!dayColumnsNavigation.hasPrevious} onClick={() => scrollAgendaProfessionals(-1)}>
+                                    <ChevronLeft aria-hidden="true" />
+                                </Button>
+                                <Button type="button" variant="outline" size="icon-sm" aria-controls="agenda-professional-columns" aria-label="Próximos profissionais" title="Próximos profissionais"
+                                    disabled={!dayColumnsNavigation.hasNext} onClick={() => scrollAgendaProfessionals(1)}>
+                                    <ChevronRight aria-hidden="true" />
+                                </Button>
+                            </nav>
+                        )}
+                    </div>
                     {activeDay && <AgendaClosedTimes blocks={week.blocks} from={activeDay.from} to={activeDay.to} timeZone={settings.timeZone} professional={filters.professional} />}
                     {activeDay && (() => {
                         const columns = agendaColumns(itemsOf(activeDay), professionals);
                         return (
                             <>
-                                {(dayColumnsNavigation.hasPrevious || dayColumnsNavigation.hasNext) && (
-                                    <nav aria-label="Navegação entre profissionais" className="flex justify-end gap-2">
-                                        <Button type="button" variant="outline" size="sm" aria-controls="agenda-professional-columns" aria-label="Profissionais anteriores"
-                                            disabled={!dayColumnsNavigation.hasPrevious} onClick={() => scrollAgendaProfessionals(-1)}>
-                                            <ChevronLeft aria-hidden="true" /> Anteriores
-                                        </Button>
-                                        <Button type="button" variant="outline" size="sm" aria-controls="agenda-professional-columns" aria-label="Próximos profissionais"
-                                            disabled={!dayColumnsNavigation.hasNext} onClick={() => scrollAgendaProfessionals(1)}>
-                                            Próximos <ChevronRight aria-hidden="true" />
-                                        </Button>
-                                    </nav>
-                                )}
                                 <div id="agenda-professional-columns" ref={dayColumnsRef} role="region" tabIndex={0} data-qa-region="agenda-day" data-more-horizontal={dayColumnsNavigation.hasNext || undefined} aria-label={`Profissionais em ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}`}
                                     className="focus-ring flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto md:pb-2">
                                     {columns.map((column) => {
