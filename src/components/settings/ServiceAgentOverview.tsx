@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, BarChart3, CalendarCheck, CheckCircle2, Circle, FlaskConical, MessagesSquare, Radio, UserCheck } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarCheck, CheckCircle2, Circle, FlaskConical, Info, MessagesSquare, Radio, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ServiceAgentLlmView } from '@/config/service-agent-llm';
 import {
@@ -18,7 +18,7 @@ const ITEM_LINKS: Partial<Record<string, string>> = {
 };
 
 export interface ServiceAgentOverviewFacts {
-    channelConnected: boolean;
+    channelConnected: boolean | null;
     agentCanBook: boolean;
     /** The assistant's numbers in the last 30 days, when they could be loaded. */
     assistant?: ServiceStats['assistant'] | null;
@@ -37,7 +37,7 @@ function ReadinessRing({ percent }: { percent: number }) {
             </svg>
             <p className="leading-none">
                 <span className="block ds-type-page-title font-semibold tabular-nums text-foreground">{percent}%</span>
-                <span className="ds-type-label text-muted-foreground">pronto</span>
+                <span className="ds-type-label text-muted-foreground">prontidão</span>
             </p>
         </div>
     );
@@ -63,10 +63,10 @@ export function ServiceAgentOverview({ settings, documents, llm, facts, onOpen }
     const llmReady = Boolean(llm?.hasKey && llm.encryptionReady);
     const { items, percent } = serviceAgentReadiness({
         settings, documents, llmReady, llmTested: Boolean(llm?.lastTest?.ok),
-        channelConnected: Boolean(facts?.channelConnected), agentCanBook: Boolean(facts?.agentCanBook),
+        channelConnected: facts?.channelConnected ?? null, agentCanBook: Boolean(facts?.agentCanBook),
     });
     const done = items.filter((item) => item.done).length;
-    const live = Boolean(facts?.channelConnected) && llmReady;
+    const channelConnected = facts?.channelConnected ?? null;
     const next = items.find((item) => !item.done);
 
     return (
@@ -74,18 +74,18 @@ export function ServiceAgentOverview({ settings, documents, llm, facts, onOpen }
             <section aria-labelledby="agent-status-title" className="flex flex-col gap-4 rounded-[var(--radius-panel)] border border-border bg-card p-4 sm:flex-row sm:items-center">
                 <ReadinessRing percent={percent} />
                 <div className="min-w-0 flex-1 space-y-1">
-                    <p className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ds-type-label font-semibold ${live ? 'bg-success/10 text-success-readable' : 'bg-warning/10 text-warning-readable'}`}>
-                        {live ? <Radio aria-hidden="true" className="size-3.5" /> : <FlaskConical aria-hidden="true" className="size-3.5" />}
-                        {live ? 'Atendendo no WhatsApp' : 'Em teste: responde no simulador'}
+                    <p className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ds-type-label font-semibold ${channelConnected === true ? 'bg-success/10 text-success-readable' : channelConnected === null ? 'bg-muted text-muted-foreground' : 'bg-warning/10 text-warning-readable'}`}>
+                        {channelConnected === true ? <Radio aria-hidden="true" className="size-3.5" /> : channelConnected === null ? <Info aria-hidden="true" className="size-3.5" /> : <FlaskConical aria-hidden="true" className="size-3.5" />}
+                        {channelConnected === true ? 'WhatsApp oficial configurado' : channelConnected === false ? 'WhatsApp oficial inativo ou incompleto' : 'Estado da conexão indisponível'}
                     </p>
                     <h2 id="agent-status-title" className="ds-type-section-title font-semibold text-foreground">{settings.assistantName || 'Assistente virtual'}</h2>
-                    <p className="ds-type-body text-muted-foreground">{done} de {items.length} itens prontos.{next ? ` Próximo passo: ${next.label.toLowerCase()}.` : ' Tudo pronto.'}</p>
+                    <p className="ds-type-body text-muted-foreground">Prontidão: {done} de {items.length} itens ({percent}%).{next ? ` Próximo passo: ${next.label.toLowerCase()}.` : ' Checklist completo.'}</p>
                 </div>
                 {next && <Button onClick={() => onOpen(next.area)} className="shrink-0">Continuar <ArrowRight /></Button>}
             </section>
 
             <section aria-labelledby="agent-checklist-title" className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
-                <h2 id="agent-checklist-title" className="ds-type-body font-semibold text-foreground">O que falta para o agente atender</h2>
+                <h2 id="agent-checklist-title" className="ds-type-body font-semibold text-foreground">Configuração e prontidão do agente</h2>
                 <ul className="mt-3 divide-y divide-border">
                     {items.map((item) => (
                         <li key={item.key} data-qa-agent-ready={item.key} className="flex items-center gap-3 py-2.5">

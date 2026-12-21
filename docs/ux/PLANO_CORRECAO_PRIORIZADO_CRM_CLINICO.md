@@ -143,3 +143,9 @@ Este plano organiza os problemas descritos em [Avaliação visual do CRM clínic
 - Mudanças de RBAC, migrations, regras financeiras ou reclassificação massiva de dados.
 - Redesign de todas as telas secundárias sem evidência adicional; elas podem ser priorizadas depois de uma rodada visual específica.
 
+## Bloco 2 — implementação em 20/12/2026
+
+- A visão geral do Agente IA apresenta a configuração do WhatsApp separada da prontidão calculada pelo checklist. Uma falha de leitura aparece como estado indisponível. Não afirma atendimento ativo nem pausa geral.
+- Os chips da Agenda descrevem período e filtros de profissional, unidade e serviço; deixam explícito que não dependem de “Mostrar”. O total de cabeçalho é identificado como semanal/mensal e continua com sua definição anterior.
+- Falha de leitura da agenda mostra totais e chips como indisponíveis; não converte ausência de dados em zero. Os cálculos e integrações existentes foram preservados.
+- Verificação desta implementação: inspeção de fontes e `git diff --check`. Sem sessão autenticada descartável, não houve verificação visual renderizada nem jornada de navegador.

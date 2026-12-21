@@ -80,10 +80,15 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
 
     const thisWeek = agendaWeekStart(now, settings.timeZone);
     const label = agendaWeekLabel(days);
-    const booked = appointments.filter((item) => item.status === 'confirmed').length;
+    const booked = week.appointments === null ? null : appointments.filter((item) => item.status === 'confirmed').length;
     const filtersBar = (
         <AgendaFiltersBar professionals={professionals} units={units} services={services} filters={filters} setFilters={setFilters} show={show} setShow={setShow}
-            counts={counts} view={view} toneOf={toneOf} notes={notes} views={[
+            counts={week.appointments === null ? { booked: null, single_date: null, every_week: null } : counts}
+            scopeLabel={view === 'day'
+                ? activeDay ? `o dia ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}/${activeDay.date.slice(5, 7)}` : 'dia selecionado'
+                : `a semana ${label}`}
+            filtersLoaded={week.appointments !== null}
+            view={view} toneOf={toneOf} notes={notes} views={[
                 { value: 'day', label: VIEW_LABELS.day, Icon: VIEW_ICONS.day, onSelect: () => setView('day') },
                 { value: 'week', label: VIEW_LABELS.week, Icon: VIEW_ICONS.week, onSelect: () => setView('week') },
                 { value: 'month', label: VIEW_LABELS.month, Icon: VIEW_ICONS.month, href: `/agenda?mes=${(activeDay?.date ?? week.weekStart).slice(0, 7)}` },
@@ -114,7 +119,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
 
     return (
         <>
-            <PageHeader title="Agenda" description={`${label} · ${booked === 1 ? '1 horário marcado' : `${booked} horários marcados`}`}>
+            <PageHeader title="Agenda" description={`${label} · total da semana: ${booked === null ? 'indisponível' : `${booked} ${booked === 1 ? 'horário marcado' : 'horários marcados'}`}`}>
                 <div className="flex flex-wrap items-center gap-2">
                     <BillingReviewLink />
                     <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>

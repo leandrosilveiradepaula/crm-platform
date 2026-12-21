@@ -54,3 +54,7 @@ Resumo conferido contra o GitHub nesta data.
 ## Não autorizado
 
 Escrita no CRM Infodive, novo projeto hospedado ou custo, deploy de produção, merge automático, integrações ou mensagens reais, dados reais de clientes. Exceções vigentes: ver `CLAUDE.md`.
+
+## Bloco visual clínico — agente e escopos da Agenda
+
+Implementação local na branch `codex/clinical-agent-agenda-states`: configuração do WhatsApp, inclusive estado de consulta indisponível, e prontidão do assistente aparecem separadas; os totais semanais/mensais são identificados e chips explicam período, filtros e independência de “Mostrar”. Quando a leitura falha, totais/chips são indisponíveis em vez de zero. Cálculos existentes preservados. Verificado por inspeção de fontes e `git diff --check`; sem navegador autenticado descartável, QA visual ou confirmação de perfis.

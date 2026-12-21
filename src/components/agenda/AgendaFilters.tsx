@@ -66,11 +66,13 @@ export interface AgendaNotes {
     truncated: boolean;
 }
 
-export function AgendaFiltersBar({ professionals, units, services, filters, setFilters, show, setShow, counts, view, views, toneOf, notes }: {
+export function AgendaFiltersBar({ professionals, units, services, filters, setFilters, show, setShow, counts, scopeLabel, filtersLoaded, view, views, toneOf, notes }: {
     professionals: AgendaProfessionalOption[]; units: string[]; services: string[];
     filters: AgendaFilters; setFilters: (update: (current: AgendaFilters) => AgendaFilters) => void;
     show: AgendaShow; setShow: (show: AgendaShow) => void;
-    counts: { booked: number; single_date: number; every_week: number };
+    counts: { booked: number | null; single_date: number | null; every_week: number | null };
+    scopeLabel: string;
+    filtersLoaded: boolean;
     view: AgendaViewMode;
     views: { value: AgendaViewMode; label: string; Icon: (typeof VIEW_ICONS)[AgendaViewMode]; href?: string; onSelect?: () => void }[];
     toneOf: (key: string) => (typeof PROFESSIONAL_TONES)[number];
@@ -129,6 +131,10 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     </div>
                 </div>
             </div>
+            <p className="border-t border-border pt-2 ds-type-label text-muted-foreground">
+                Contagens para {scopeLabel}; aplicam filtros de profissional, unidade e serviço. Independem de “Mostrar”.
+                {!filtersLoaded && ' Contagens indisponíveis: a agenda não carregou.'}
+            </p>
             <div role="group" aria-label="Mostrar" className={`flex flex-wrap items-center gap-1.5 ${folded}`}>
                 <span className="mr-1 ds-type-label font-medium text-muted-foreground">Mostrar:</span>
                 <ShowChip active={show === 'all'} onClick={() => setShow('all')}>Tudo</ShowChip>
@@ -182,8 +188,8 @@ export function FilterField({ id, label, children }: { id: string; label: string
     );
 }
 
-export function Count({ value }: { value: number }) {
-    return <span className="rounded-full bg-background/80 px-1.5 ds-type-label font-semibold tabular-nums text-foreground">{value}</span>;
+export function Count({ value }: { value: number | null }) {
+    return <span className="rounded-full bg-background/80 px-1.5 ds-type-label font-semibold tabular-nums text-foreground">{value === null ? '—' : value}</span>;
 }
 
 export function ShowChip({ active, onClick, title, tone, children }: { active: boolean; onClick: () => void; title?: string; tone?: string; children: ReactNode }) {

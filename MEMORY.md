@@ -14,6 +14,7 @@ Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências d
 - Ação de servidor nunca repassa objeto do navegador a `.update()`/`.insert()`: use `pickFields`/`withoutProtected` (`src/lib/pick-fields.ts`) e `requirePermission`. `LeadService.updateLead` não aceita `organization_id` do cliente.
 - Testes de server actions carregam módulos sem o alias `@/`: módulos importados por `settings/actions.ts`, `SettingsService` e `productClassification` usam import relativo para `config/vocabulary`.
 - Segmento é configuração da organização (vocabulário, funil, workspace), nunca nome de cliente no código. Só rótulos mudam; valores armazenados ficam.
+- Na tela clínica do Agente IA, configuração do canal não comprova atendimento ativo; mantenha-a separada da prontidão e preserve leitura indisponível como estado próprio. Na Agenda, rótulos de totais identificam período e filtros; falha de leitura nunca vira zero.
 - Textos, logo, prints e chaves de clientes nunca entram no repositório. A chave do Clínica Total é de produção.
 - Clínica Total: o CRM só lê (GET). Marcar e desmarcar seguem desligados até o teste com a clínica.
 - Pix: só Administrador e Financeiro confirmam pagamento, depois de conferir o extrato; gerente só consulta. Não há integração bancária nem baixa automática. Comprovante e leitura por IA nunca dão baixa.

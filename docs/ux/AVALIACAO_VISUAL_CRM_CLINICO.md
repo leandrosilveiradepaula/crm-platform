@@ -115,3 +115,6 @@ Notas de 1 a 5, baseadas somente nas telas observadas; não substituem auditoria
 4. Dividir e hierarquizar Configurações → Agenda.
 5. Reduzir o peso visual das listas longas em Hoje e melhorar filtros/estados vazios em móvel.
 
+## Bloco 2 — estados e contagens (20/12/2026)
+
+A visão do agente separa a configuração do canal WhatsApp da prontidão derivada dos mesmos itens do checklist; uma falha ao consultar a configuração fica como indisponível. A Agenda identifica total da semana/mês e descreve o escopo dos chips (dia selecionado ou período visível, filtros profissionais/unidade/serviço; independente de “Mostrar”). Dados indisponíveis são apresentados como indisponíveis, não como zero. Cálculos, permissões e integrações não foram alterados. Verificação limitada a inspeção de código e `git diff --check`; não houve navegador autenticado descartável nem inspeção de captura renderizada.
