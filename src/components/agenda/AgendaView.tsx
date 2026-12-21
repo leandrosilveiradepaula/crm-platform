@@ -215,6 +215,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                             </nav>
                         )}
                     </div>
+                    <p className="ds-type-label text-muted-foreground md:hidden">Deslize os dias para ver outras datas.</p>
                     {activeDay && <AgendaClosedTimes blocks={week.blocks} from={activeDay.from} to={activeDay.to} timeZone={settings.timeZone} professional={filters.professional} />}
                     {activeDay && (() => {
                         const columns = agendaColumns(itemsOf(activeDay), professionals);
@@ -402,27 +403,32 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         const kind = item.window.kind;
         const oneOff = kind === 'single_date';
         return (
-            <div title={kind ? SLOT_KIND_HELP[kind] : undefined} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${kind ? FREE_TONE[kind] : `bg-card/60 ${tone}`}`}>
+            <details className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${kind ? FREE_TONE[kind] : `bg-card/60 ${tone}`}`}>
+                <summary className="focus-ring cursor-pointer font-semibold">Livre {time} · Ver detalhes</summary>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
                 <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : kind ? 'font-medium text-success-readable' : 'text-muted-foreground'}`}>
                     {kind && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />}
                     {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
                 </p>
-            </div>
+                <p>Vaga do Clínica Total. O agendamento é feito no sistema de origem.</p>
+            </details>
         );
     }
     if (item.kind === 'free') {
         const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
-            <div title={SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${FREE_TONE[holes.length ? 'single_date' : 'every_week']}`}>
+            <details className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${FREE_TONE[holes.length ? 'single_date' : 'every_week']}`}>
+                <summary className="focus-ring cursor-pointer font-semibold">Livre {time} · Ver detalhes</summary>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
                 <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'font-medium text-success-readable'}`}>
                     <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
                     {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
                 </p>
-            </div>
+                <p>{SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]}</p>
+                <p>Para agendar, abra a ficha da pessoa ou uma conversa.</p>
+            </details>
         );
     }
     const appointment = item.appointment;
@@ -504,7 +510,18 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         } finally { setSaving(false); }
     };
     return (
-        <article className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'} shadow-[var(--shadow-card)] ${tone}`}>
+        <details className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card shadow-[var(--shadow-card)] ${tone}`}>
+            <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-control)] px-2.5 py-2" aria-label={`Abrir detalhes de ${person}, ${time}`}>
+                <span className="block ds-type-label font-semibold">{time}</span>
+                <span className="block ds-type-body font-semibold [overflow-wrap:anywhere]">{person}</span>
+                <span className="block ds-type-label text-muted-foreground">{hideProfessional ? appointment.serviceName : `${appointment.serviceName} · ${appointment.professionalName}`}</span>
+                <span className="block ds-type-label text-muted-foreground">{appointment.attendance ? APPOINTMENT_ATTENDANCE_LABELS[appointment.attendance] : appointment.status === 'cancelled' ? 'Cancelado' : 'Marcado'}</span>
+                {appointment.status === 'confirmed' && appointment.payment === 'pending' && <span className="block ds-type-label text-warning-readable">Aguardando pagamento</span>}
+                {appointment.status === 'confirmed' && appointment.payment === 'paid' && <span className="block ds-type-label text-success-readable">Pago</span>}
+                {appointment.status === 'cancelled' && appointment.cancelCharged && <span className="block ds-type-label text-destructive">Cancelado com cobrança</span>}
+                <span className="block ds-type-label text-primary">Detalhes e ações</span>
+            </summary>
+        <article className={`border-t border-border px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'}`}>
             <p className="flex items-baseline justify-between gap-2 ds-type-label">
                 <span className="font-semibold text-foreground">{time}</span>
                 {past && !appointment.attendance && <span className="text-muted-foreground">passou</span>}
@@ -605,5 +622,6 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
             )}
             <UndoAttendanceDialog charge={undoCharge} onClose={() => setUndoCharge(null)} onConfirm={() => { setUndoCharge(null); void mark(null); }} />
         </article>
+        </details>
     );
 }

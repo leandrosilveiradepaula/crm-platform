@@ -88,7 +88,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
     }
 
     return (
-        <div className="mx-auto w-full max-w-2xl space-y-4" data-qa-region="my-agenda">
+        <div className="mx-auto w-full max-w-5xl space-y-4" data-qa-region="my-agenda">
             <header className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -131,6 +131,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                     </ol>
                     <Button asChild variant="outline" size="icon" className="shrink-0"><Link href={dayHref(shiftDay(day.date, 1), day.professionalId)} aria-label="Próximo dia"><ChevronRight className="h-5 w-5" /></Link></Button>
                 </nav>
+                <p className="text-metadata-ui text-muted-foreground md:hidden">Deslize os dias ou use as setas para mudar de data.</p>
                 {day.date !== day.today && (
                     <Button asChild variant="ghost" size="sm"><Link href={dayHref(day.today, day.professionalId)}>Voltar para hoje</Link></Button>
                 )}
@@ -146,6 +147,18 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                             : 'Agenda lida do Clínica Total. Presença, remarcação e cancelamento continuam sendo feitos lá.'}
                 </p>
             )}
+
+            <section aria-labelledby="my-agenda-legend" className="space-y-2 pt-2">
+                <h2 id="my-agenda-legend" className="text-metadata-ui font-semibold text-muted-foreground">O que cada cor quer dizer</h2>
+                <ul className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
+                    {SITUATION_ORDER.map((situation) => (
+                        <li key={situation} className={`rounded-[var(--radius-control)] px-3 py-2 ${SITUATION_CLASS[situation]}`}>
+                            <span className="block text-metadata-ui font-bold">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
+                            <span className="block text-metadata-ui">{MY_AGENDA_SITUATION_HELP[situation]}</span>
+                        </li>
+                    ))}
+                </ul>
+            </section>
 
             {day.appointments === null ? (
                 <p role="status" className="rounded-[var(--radius-panel)] border border-border bg-card p-6 ds-type-body text-muted-foreground">Não foi possível carregar a agenda agora. Tente de novo em instantes.</p>
@@ -164,7 +177,13 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                             const started = canMarkAttendance(item, now);
                             const working = busy?.startsWith(item.id) ?? false;
                             return (
-                                <li key={item.id} className={`rounded-[var(--radius-panel)] p-4 ${SITUATION_CLASS[situation]}`} data-qa-situation={situation}>
+                                <li key={item.id} className={`rounded-[var(--radius-panel)] ${SITUATION_CLASS[situation]}`} data-qa-situation={situation}>
+                                  <details>
+                                    <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-panel)] p-4" aria-label={`Abrir detalhes de ${item.leadName ?? 'paciente sem cadastro'}, ${formatSlotHour(item.start, day.timeZone)}`}>
+                                      <span className="font-bold">{formatSlotHour(item.start, day.timeZone)} · {item.leadName ?? 'Paciente sem cadastro'}</span>
+                                      <span className="ml-2 text-metadata-ui">{MY_AGENDA_SITUATION_LABELS[situation]} · Detalhes e ações</span>
+                                    </summary>
+                                    <div className="border-t border-current/20 p-4">
                                     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
                                         <span className="ds-type-section-title font-bold tabular-nums">{formatSlotHour(item.start, day.timeZone)}</span>
                                         <span className={`min-w-0 ds-type-section-title font-bold ${situation === 'cancelled' ? 'line-through opacity-70' : ''}`}>
@@ -208,6 +227,9 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                             </div>
                                         </div>
                                     )}
+                                    {item.source === 'clinica_total' && <p className="mt-3 text-metadata-ui">Horário do Clínica Total: alterações são feitas no sistema de origem.</p>}
+                                    </div>
+                                  </details>
                                 </li>
                             );
                         })}
@@ -220,17 +242,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
 
             {day.professionalId && <MyAgendaClosedTimes professionalId={day.professionalId} date={day.date} isOwn={day.isOwn} />}
 
-            <section aria-labelledby="my-agenda-legend" className="space-y-2 pt-2">
-                <h2 id="my-agenda-legend" className="text-metadata-ui font-semibold text-muted-foreground">O que cada cor quer dizer</h2>
-                <ul className="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
-                    {SITUATION_ORDER.map((situation) => (
-                        <li key={situation} className={`rounded-[var(--radius-control)] px-3 py-2 ${SITUATION_CLASS[situation]}`}>
-                            <span className="block text-metadata-ui font-bold">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
-                            <span className="block text-metadata-ui">{MY_AGENDA_SITUATION_HELP[situation]}</span>
-                        </li>
-                    ))}
-                </ul>
-            </section>
+
         </div>
     );
 }

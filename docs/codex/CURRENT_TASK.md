@@ -1,5 +1,11 @@
 # Tarefa atual
 
+## Bloco visual clínico 5 — em validação (21/12/2026)
+
+Dev: codex. História: `_bmad-output/backlog/story-clinical-block5-cards.md`. Por decisão do proprietário, os cartões abrem detalhes e ações disponíveis. A implementação local inclui cartões expansíveis, estados de Conversas, filtros móveis da Jornada, indicação da navegação por dias e ajustes em Minha agenda. A leitura do Clínica Total continua sem ações de escrita.
+
+Os 50 testes focados, build, tipos, política do Design System e lint dos componentes da Agenda passaram. A suíte completa falhou em dez arquivos (sete testes e três falhas de coleta); os mesmos casos falharam no commit anterior `db49837`, em worktree separada. Os cinco erros de lint dos arquivos de Conversas e Jornada também foram reproduzidos na base. Faltam teste autenticado em infraestrutura descartável, inspeção visual por tamanho/perfil/tema, CI e revisão independente. Não houve publicação desta alteração.
+
 ## Bloco visual clínico 4 — Hoje e Configurações (21/12/2026)
 
 No branch `codex/clinical-block4-settings-today`, a prévia de amanhã e a lista de hoje mostram no máximo cinco horários cada, mantendo o total, o resumo do recorte e o acesso à Agenda completa. A lista de hoje prioriza os próximos horários e, quando todos já passaram, mostra os cinco mais recentes. Configurações mantém os subtópicos da Agenda e atalhos contextuais.

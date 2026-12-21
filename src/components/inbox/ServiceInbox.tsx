@@ -80,6 +80,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const [queue, setQueue] = useState<string | null>(null);
     const [tab, setTab] = useState<InboxListTab>('all');
     const [search, setSearch] = useState('');
+    const [listUnavailable, setListUnavailable] = useState(false);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [messages, setMessages] = useState<Record<string, InboxMessage[]>>({});
     const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -105,7 +106,8 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             if (ticks % 2 === 0) {
                 getInboxConversations().then((list) => {
                     setConversations(list.conversations.map((item) => (item.id === selectedRef.current ? { ...item, unreadCount: 0 } : item)));
-                }).catch(() => undefined);
+                    setListUnavailable(false);
+                }).catch(() => setListUnavailable(true));
             }
         }, 30_000);
         return () => window.clearInterval(timer);
@@ -344,7 +346,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             </nav>}
 
             {/* Column 2: conversation list */}
-            <div className={`min-h-0 flex-col border-r border-border ${selected ? 'hidden lg:flex' : 'flex'}`}>
+            <div className={`min-h-0 flex-col border-r border-border ${selected ? 'hidden lg:flex' : 'flex'} ${!selected && visible.length === 0 ? 'lg:col-span-2 2xl:col-span-3' : ''}`}>
                 <div className="space-y-2 border-b border-border p-3">
                     <div className="flex items-center gap-2">
                         <div className="relative min-w-0 flex-1">
@@ -419,6 +421,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         </button>
                     )}
                 </div>
+                {listUnavailable && <p role="status" className="px-4 py-2 ds-type-label text-destructive">Não foi possível atualizar as conversas. A lista pode estar desatualizada.</p>}
                 <ul aria-label={`${reception ? RECEPTION_INBOX_TAB_LABELS[receptionTab] : queue ? `Fila ${queue}` : INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 overflow-y-auto p-1.5">
                     {visible.map((conversation) => (
                         <li key={conversation.id}>
@@ -427,14 +430,14 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                     ))}
                     {visible.length === 0 && (
                         <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">
-                            {reception && receptionTab === 'waiting' ? 'Ninguém esperando você agora. A IA está cuidando das conversas.' : 'Nenhuma conversa aqui.'}
+                            {listUnavailable ? 'Não foi possível atualizar a lista.' : search.trim() || onlyLate || queue || (!reception && (view !== 'all' || tab !== 'all')) ? 'Nenhuma conversa encontrada com esta busca ou filtros.' : reception && receptionTab === 'waiting' ? 'Ninguém esperando você agora.' : 'Nenhuma conversa aqui.'}
                         </li>
                     )}
                 </ul>
             </div>
 
             {/* Column 3: open conversation */}
-            <div className={`min-h-0 flex-col ${selected ? 'flex' : 'hidden lg:flex'}`}>
+            <div className={`min-h-0 flex-col ${selected ? 'flex' : visible.length === 0 ? 'hidden' : 'hidden lg:flex'}`}>
                 {selected ? (
                     <ConversationPane
                         key={selected.id}
@@ -468,7 +471,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
             </div>
 
             {/* Column 3: the person's card (wide screens); a sheet on smaller ones */}
-            <aside aria-label="Ficha da pessoa" className="hidden min-h-0 flex-col border-l border-border bg-muted/30 2xl:flex">
+            <aside aria-label="Ficha da pessoa" className={`hidden min-h-0 flex-col border-l border-border bg-muted/30 ${selected || visible.length > 0 ? '2xl:flex' : ''}`}>
                 {selected ? (
                     <ContactPanel key={selected.id} conversation={selected} funnel={funnel} onSchedule={() => setSchedulingId(selected.id)} />
                 ) : (

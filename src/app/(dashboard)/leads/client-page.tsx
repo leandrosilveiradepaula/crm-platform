@@ -77,6 +77,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     const personModel = funnel.contactModel === 'person';
     const [view, setView] = useState<BoardViewMode>('board');
     const [quick, setQuick] = useState<JourneyQuickFilter>('all');
+    const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
     const [exitsOpen, setExitsOpen] = useState(false);
     const [careView, setCareView] = useState<'board' | 'list'>('board');
     const [qualifiers, setQualifiers] = useState({ temperature: 'all', tag: 'all' });
@@ -337,7 +338,16 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                             </button>
                         ))}
                     </div>
-                    <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
+                    <button type="button" className="focus-ring rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 text-left ds-type-label font-semibold md:hidden" aria-expanded={mobileFiltersOpen} aria-controls="journey-extra-filters" onClick={() => setMobileFiltersOpen(open => !open)}>
+                        Filtros {mobileFiltersOpen ? '−' : '+'}
+                    </button>
+                    <div className="flex flex-wrap gap-2 ds-type-label text-muted-foreground md:hidden" aria-label="Filtros ativos">
+                        {journey.source !== 'all' && <span>Origem: {leadSourceLabel(journey.source, personModel)}</span>}
+                        {journey.unit !== 'all' && <span>Unidade: {journey.unit}</span>}
+                        {journey.owner !== 'all' && <span>Responsável: {members.find(member => member.id === journey.owner)?.name ?? (journey.owner === LEAD_NO_OWNER ? 'Sem responsável' : journey.owner)}</span>}
+                        {qualifiers.tag !== 'all' && <span>Etiqueta: {qualifiers.tag}</span>}
+                    </div>
+                    <div id="journey-extra-filters" className={`${mobileFiltersOpen ? 'flex' : 'hidden'} min-w-0 flex-wrap items-center gap-2 md:flex xl:flex-nowrap`}>
                         {sourceOptions.length > 0 && (
                             <ThemeSelect aria-label="Filtrar por origem" value={journey.source} onChange={e => setJourneyFilter({ source: e.target.value })} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
                                 <option value="all">Origem: todas</option>
