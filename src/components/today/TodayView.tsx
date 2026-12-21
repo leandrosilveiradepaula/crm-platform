@@ -11,7 +11,7 @@ import { SurveyTodayPanel } from './SurveyTodayPanel';
 import { OnlineSwitchPanel } from './OnlineSwitchPanel';
 import { cn } from '@/lib/utils';
 import { INBOX_CHANNEL_LABELS, formatWaiting } from '@/config/service-inbox';
-import { TODAY_LIMITS, doNowList, tomorrowPreview, type DoNowItem, type TomorrowReminderState } from '@/config/today';
+import { TODAY_LIMITS, doNowList, todayAgendaPreview, tomorrowPreview, type DoNowItem, type TomorrowReminderState } from '@/config/today';
 import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider';
 import { sendTomorrowReminders, setNoShowReason } from '@/app/(dashboard)/hoje/actions';
 import { NO_SHOW_REASONS } from '@/config/agenda-insights';
@@ -280,7 +280,7 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
     const time = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: overview.timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
     const conversations = overview.conversations;
     const appointments = overview.appointments;
-    const firstUpcoming = appointments?.findIndex((item) => Date.parse(item.end) > now) ?? -1;
+    const agendaPreview = todayAgendaPreview(appointments ?? [], now);
 
     const pulse = [
         { label: 'esperando a equipe', value: conversations?.waitingCount, tone: conversations && conversations.lateCount > 0 ? 'late' : 'plain' },
@@ -344,17 +344,25 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                         )}
                 </Panel>
 
-                <Panel region="agenda" title="Agenda de hoje" meta={appointments && overview.agendaConfigured ? `${appointments.length} ${appointments.length === 1 ? 'horário' : 'horários'}` : undefined}>
+                <Panel region="agenda" title="Agenda de hoje" meta={appointments && overview.agendaConfigured ? `${appointments.length} ${appointments.length === 1 ? 'horário' : 'horários'}` : undefined} href={overview.agendaConfigured ? '/agenda' : undefined} linkLabel={overview.agendaConfigured ? 'Agenda completa' : undefined}>
                     {!overview.agendaConfigured ? (
                         <Empty>A agenda ainda não está ligada. Um administrador liga em <Link className="font-semibold text-primary hover:underline" href="/settings">Configurações, Agenda</Link>.</Empty>
                     ) : !appointments ? <Empty>Não foi possível carregar a agenda agora.</Empty>
                         : appointments.length === 0 ? <Empty>Nenhum horário marcado para hoje.</Empty> : (
-                            <ol className="max-h-[32rem] space-y-2 overflow-y-auto px-4 pb-4">
-                                {appointments.map((item, index) => {
+                            <>
+                                {(agendaPreview.hasUpcoming && agendaPreview.remainingCount > 0) || !agendaPreview.hasUpcoming ? (
+                                    <p className="border-t border-border px-4 py-2.5 ds-type-label text-muted-foreground" role="status">
+                                        {agendaPreview.hasUpcoming
+                                            ? `Mostrando os ${agendaPreview.appointments.length} próximos de ${appointments.length} horários.`
+                                            : `Não há próximos horários. Mostrando os ${agendaPreview.appointments.length} últimos do dia.`}
+                                    </p>
+                                ) : null}
+                                <ol className="space-y-2 px-4 pb-4">
+                                {agendaPreview.appointments.map((item, index) => {
                                     const past = Date.parse(item.end) <= now;
                                     return (
                                         <li key={item.id}>
-                                            {index === firstUpcoming && index > 0 && (
+                                            {index === 0 && agendaPreview.showNowMarker && (
                                                 <p className="mb-2 flex items-center gap-2 ds-type-metadata font-bold text-destructive-readable" aria-hidden="true">
                                                     AGORA {time(new Date(now).toISOString())}<span className="h-px flex-1 bg-destructive/60" />
                                                 </p>
@@ -381,7 +389,8 @@ export function TodayView({ overview }: { overview: TodayOverview }) {
                                         </li>
                                     );
                                 })}
-                            </ol>
+                                </ol>
+                            </>
                         )}
                 </Panel>
 

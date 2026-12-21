@@ -8,7 +8,7 @@ import { inboxSlaState, type InboxConversation } from './service-inbox';
 import { leadStageKeyFor, type LeadFunnel } from './lead-funnel';
 import { zonedParts, zonedTimeToUtc, type AppointmentView } from './scheduling';
 
-export const TODAY_LIMITS = { waiting: 8, tomorrowPreview: 5, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10, returning: 10 } as const;
+export const TODAY_LIMITS = { waiting: 8, agendaPreview: 5, tomorrowPreview: 5, stalledDays: 3, sourceDays: 7, noShowDays: 30, noShows: 10, returning: 10 } as const;
 
 export interface WaitingConversation {
     id: string;
@@ -66,6 +66,26 @@ export type TodayAppointment = AppointmentView & { leadId: string | null; leadNa
 /** Confirmed appointments of the day in start order; cancelled ones are left out. */
 export function todaysAppointments(appointments: TodayAppointment[]): TodayAppointment[] {
     return appointments.filter((item) => item.status === 'confirmed').sort((a, b) => a.start.localeCompare(b.start));
+}
+
+export interface TodayAgendaPreview {
+    appointments: TodayAppointment[];
+    remainingCount: number;
+    hasUpcoming: boolean;
+    showNowMarker: boolean;
+}
+
+/** Keep Today's list short and relevant while preserving the full list for totals and the Agenda link. */
+export function todayAgendaPreview(appointments: TodayAppointment[], now: number): TodayAgendaPreview {
+    const ordered = [...appointments].sort((a, b) => a.start.localeCompare(b.start));
+    const upcoming = ordered.filter((item) => Date.parse(item.end) > now);
+    const visible = upcoming.length > 0 ? upcoming.slice(0, TODAY_LIMITS.agendaPreview) : ordered.slice(-TODAY_LIMITS.agendaPreview);
+    return {
+        appointments: visible,
+        remainingCount: ordered.length - visible.length,
+        hasUpcoming: upcoming.length > 0,
+        showNowMarker: upcoming.length > 0 && ordered.some((item) => Date.parse(item.end) <= now),
+    };
 }
 
 export interface JourneyLeadRow { id: string; status: string; source: string | null; created_at: string; contact_name?: string | null; company?: string | null }
