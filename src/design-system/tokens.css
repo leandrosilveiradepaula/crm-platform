@@ -962,7 +962,13 @@
 }
 @media (min-width: 768px) {
   [data-qa-region="agenda-day"][data-more-horizontal] {
-    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 2.25rem), transparent 100%);
+    mask-image: linear-gradient(
+      to right,
+      #000 0%,
+      #000 calc(100% - 4rem),
+      rgb(0 0 0 / 0.55) calc(100% - 2rem),
+      transparent 100%
+    );
   }
 }
 /* Service layout page titles are quieter: the icon tile carries the weight. */
