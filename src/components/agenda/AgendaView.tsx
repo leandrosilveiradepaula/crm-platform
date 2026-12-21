@@ -38,7 +38,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const now = useMemo(() => Date.parse(week.serverNow), [week.serverNow]);
     const appointments = useMemo(() => week.appointments ?? [], [week.appointments]);
     const days = useMemo(() => agendaDays(week.weekStart, settings, now), [week.weekStart, settings, now]);
-    const shown = useMemo(() => visibleAgendaDays(days, appointments), [days, appointments]);
+    const shown = useMemo(() => visibleAgendaDays(days, appointments, week.free), [days, appointments, week.free]);
     // Day: one column per professional, to see side by side who is free. Week: one column per day.
     const [view, setView] = useState<'day' | 'week'>(initialView);
     const [pickedDay, setPickedDay] = useState<string | null>(initialDay);

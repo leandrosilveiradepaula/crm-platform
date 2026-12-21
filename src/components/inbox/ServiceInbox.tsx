@@ -81,6 +81,7 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const [tab, setTab] = useState<InboxListTab>('all');
     const [search, setSearch] = useState('');
     const [listUnavailable, setListUnavailable] = useState(false);
+    const [refreshingList, setRefreshingList] = useState(false);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [messages, setMessages] = useState<Record<string, InboxMessage[]>>({});
     const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -129,6 +130,26 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
     const selected = selectedId ? conversations.find((conversation) => conversation.id === selectedId) || null : null;
     const selectedRef = useRef<string | null>(null);
     useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
+
+    const retryList = async () => {
+        setRefreshingList(true);
+        try {
+            const list = await getInboxConversations();
+            setConversations(list.conversations.map((item) => item.id === selectedRef.current ? { ...item, unreadCount: 0 } : item));
+            setListUnavailable(false);
+        } catch {
+            setListUnavailable(true);
+        } finally {
+            setRefreshingList(false);
+        }
+    };
+    const clearListFilters = () => {
+        setSearch('');
+        setQueue(null);
+        setOnlyLate(false);
+        setView('all');
+        setTab('all');
+    };
 
     const patch = (id: string, changes: Partial<InboxConversation>) =>
         setConversations((current) => current.map((conversation) => (conversation.id === id ? { ...conversation, ...changes } : conversation)));
@@ -421,7 +442,10 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                         </button>
                     )}
                 </div>
-                {listUnavailable && <p role="status" className="px-4 py-2 ds-type-label text-destructive">Não foi possível atualizar as conversas. A lista pode estar desatualizada.</p>}
+                {listUnavailable && <div role="status" className="flex flex-wrap items-center gap-2 px-4 py-2 ds-type-label text-destructive-readable">
+                    <span>Não foi possível atualizar as conversas. A lista pode estar desatualizada.</span>
+                    <Button type="button" variant="outline" size="sm" disabled={refreshingList} onClick={() => void retryList()}>{refreshingList ? 'Atualizando…' : 'Tentar novamente'}</Button>
+                </div>}
                 <ul aria-label={`${reception ? RECEPTION_INBOX_TAB_LABELS[receptionTab] : queue ? `Fila ${queue}` : INBOX_VIEW_LABELS[view]}: ${visible.length} conversas`} className="min-h-0 flex-1 overflow-y-auto p-1.5">
                     {visible.map((conversation) => (
                         <li key={conversation.id}>
@@ -431,6 +455,9 @@ export function ServiceInbox({ initialConversations, userId, userName, funnel, s
                     {visible.length === 0 && (
                         <li className="px-4 py-10 text-center ds-type-label text-muted-foreground">
                             {listUnavailable ? 'Não foi possível atualizar a lista.' : search.trim() || onlyLate || queue || (!reception && (view !== 'all' || tab !== 'all')) ? 'Nenhuma conversa encontrada com esta busca ou filtros.' : reception && receptionTab === 'waiting' ? 'Ninguém esperando você agora.' : 'Nenhuma conversa aqui.'}
+                            {!listUnavailable && Boolean(search.trim() || onlyLate || queue || (!reception && (view !== 'all' || tab !== 'all'))) && (
+                                <div className="mt-2"><Button type="button" variant="outline" size="sm" onClick={clearListFilters}>Limpar busca e filtros</Button></div>
+                            )}
                         </li>
                     )}
                 </ul>

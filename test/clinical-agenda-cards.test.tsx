@@ -35,4 +35,13 @@ describe('detalhes dos horários em Minha agenda', () => {
         expect(html).not.toContain('Faltou (cobrável)');
         expect(html).not.toContain('Online ou presencial');
     });
+
+    it('shows the service, modality and unit before the card is opened', () => {
+        const withDetails = { ...day, appointments: day.appointments!.map(item => ({ ...item, modality: 'online', unit: 'Centro' })) } as MyAgendaDay;
+        const html = renderToStaticMarkup(<MyAgendaView day={withDetails} />);
+        const summary = html.match(/<summary[^>]*aria-label="Abrir detalhes de Paciente teste[^>]*>[\s\S]*?<\/summary>/)?.[0];
+        expect(summary).toContain('Sessão');
+        expect(summary).toContain('Online');
+        expect(summary).toContain('Centro');
+    });
 });

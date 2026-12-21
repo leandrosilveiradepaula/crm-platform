@@ -51,6 +51,14 @@ describe('agenda week', () => {
         expect(visibleAgendaDays(days, [thursday]).map((day) => day.date)).toEqual(['2026-11-30', '2026-12-01', '2026-12-03']);
         expect(visibleAgendaDays(days, [{ ...thursday, status: 'cancelled' }]).map((day) => day.date)).toEqual(['2026-11-30', '2026-12-01']);
     });
+
+    it('includes a closed local day when the external agenda supplies an available time', () => {
+        const days = agendaDays('2026-11-30', settings, now);
+        const free = [{ start: '2026-12-05T13:00:00Z' }];
+        expect(visibleAgendaDays(days, [], free).map((day) => day.date)).toEqual(['2026-11-30', '2026-12-01', '2026-12-05']);
+        expect(visibleAgendaDays(days, [], null).map((day) => day.date)).toEqual(['2026-11-30', '2026-12-01']);
+        expect(visibleAgendaDays(days, [], [{ start: 'not-a-date' }]).map((day) => day.date)).toEqual(['2026-11-30', '2026-12-01']);
+    });
 });
 
 describe('agenda free windows', () => {

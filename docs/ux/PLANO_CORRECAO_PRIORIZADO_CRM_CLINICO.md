@@ -133,6 +133,13 @@ Este plano organiza os problemas descritos em [Avaliação visual do CRM clínic
 - Filtros ativos permanecem identificáveis quando o painel está recolhido.
 - Não há rolagem horizontal acidental do documento; faixas intencionalmente roláveis indicam que continuam.
 
+### Continuação integrada
+
+- A Agenda inclui no seletor e na semana dias fechados localmente que possuem vagas devolvidas pela agenda externa, sem criar horários novos.
+- Em Minha agenda, a legenda fica próxima da lista e pode ser aberta quando necessário; os cartões mostram serviço, modalidade e unidade antes de expandir. No celular, o dia selecionado é mantido visível.
+- Conversas oferece nova tentativa quando a atualização falha e limpeza direta quando a busca ou filtros não encontram itens.
+- Na Jornada móvel, filtros rápidos ocupam uma faixa rolável e as seleções secundárias continuam identificadas.
+
 ## Validação recomendada para cada bloco
 
 - Conferir a implementação no navegador autenticado em desktop (1440 e 1920 px) e móvel (390 px), com tema claro e escuro.

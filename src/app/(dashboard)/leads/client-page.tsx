@@ -330,14 +330,15 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                         <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <ThemeInput aria-label="Buscar pessoa" placeholder="Buscar pessoa" className="h-10 w-full pl-9" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
                     </div>
-                    <div role="group" aria-label="Mostrar" className="flex flex-wrap gap-1.5">
+                    <div role="group" aria-label="Mostrar" tabIndex={0} className="focus-ring flex min-w-0 gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
                         {JOURNEY_QUICK_FILTERS.map(item => (
                             <button key={item} type="button" aria-pressed={quick === item} onClick={() => setQuick(item)}
-                                className={`focus-ring rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${quick === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+                                className={`focus-ring shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${quick === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
                                 {JOURNEY_QUICK_FILTER_LABELS[item]}
                             </button>
                         ))}
                     </div>
+                    <p className="ds-type-label text-muted-foreground md:hidden">Deslize as opções para ver mais filtros rápidos.</p>
                     <button type="button" className="focus-ring rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 text-left ds-type-label font-semibold md:hidden" aria-expanded={mobileFiltersOpen} aria-controls="journey-extra-filters" onClick={() => setMobileFiltersOpen(open => !open)}>
                         Filtros {mobileFiltersOpen ? '−' : '+'}
                     </button>

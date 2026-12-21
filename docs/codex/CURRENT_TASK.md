@@ -4,7 +4,9 @@
 
 Dev: codex. História: `_bmad-output/backlog/story-clinical-block5-cards.md`. Por decisão do proprietário, os cartões abrem detalhes e ações disponíveis. A implementação local inclui cartões expansíveis, estados de Conversas, filtros móveis da Jornada, indicação da navegação por dias e ajustes em Minha agenda. A leitura do Clínica Total continua sem ações de escrita.
 
-Os 50 testes focados, build, tipos, política do Design System e lint dos componentes da Agenda passaram. A suíte completa falhou em dez arquivos (sete testes e três falhas de coleta); os mesmos casos falharam no commit anterior `db49837`, em worktree separada. Os cinco erros de lint dos arquivos de Conversas e Jornada também foram reproduzidos na base. Faltam teste autenticado em infraestrutura descartável, inspeção visual por tamanho/perfil/tema, CI e revisão independente. Não houve publicação desta alteração.
+Continuação integrada: vagas retornadas pela agenda externa aparecem mesmo em dia fechado localmente; Minha agenda mantém o dia visível e resume serviço, modalidade e unidade; Conversas permite recuperar uma leitura com erro ou limpar filtros; filtros rápidos da Jornada passam a rolar no celular. Sem nova Preview por preferência do proprietário.
+
+O commit anterior `1f089a7` passou no CI geral e no QA autenticado com infraestrutura descartável. A revisão independente anterior foi feita em sessão Codex separada; o revisor Claude estava indisponível. O teste permanente de navegação passou após a correção e falhou na base anterior. Essas evidências não certificam alterações posteriores.
 
 ## Bloco visual clínico 4 — Hoje e Configurações (21/12/2026)
 

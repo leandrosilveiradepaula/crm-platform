@@ -1,6 +1,6 @@
 # QA E2E autenticado (B4)
 
-O teste isolado `node test/e2e/run-agenda-navigation-component.mjs` exercita o componente real da Agenda com seis profissionais fictícios e ações simuladas. Ele abre a visualização semanal, alterna para dia, percorre as duas extremidades e repete após dia → semana → dia. É um gate do CI geral, não uma jornada autenticada; requer `PLAYWRIGHT_CORE_PATH` e `CHROME_PATH` da ferramenta de QA.
+O teste isolado `node test/e2e/run-agenda-navigation-component.mjs` exercita o componente real da Agenda com seis profissionais fictícios e ações simuladas. Ele alterna entre semana e dia, percorre as duas extremidades e verifica uma vaga externa em um dia fechado localmente. É um gate do CI geral, não uma jornada autenticada; requer `PLAYWRIGHT_CORE_PATH` e `CHROME_PATH` da ferramenta de QA.
 
 `npm run test:e2e` testa a aplicação Next real, com o middleware de produção preservado. A suíte só aceita uma sessão obtida pelo formulário de login com uma conta de teste já existente; ela não cria cookies, não injeta sessão e não chama ações de escrita.
 

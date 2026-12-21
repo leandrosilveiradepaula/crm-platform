@@ -78,8 +78,13 @@ try {
     await page.getByRole('button', { name: 'Semana', exact: true }).click();
     await page.getByRole('button', { name: 'Dia', exact: true }).click();
     await checkBoundaries('day -> week -> day');
+    await page.goto(base + '/?mode=week&closedDay=1');
+    await page.locator('summary').filter({ hasText: /Livre 15:15/ }).waitFor();
+    await page.getByRole('button', { name: 'Dia', exact: true }).click();
+    await page.getByRole('button', { name: /sáb\s*26/i }).click();
+    await page.locator('summary').filter({ hasText: /Livre 15:15/ }).waitFor();
     assert.deepEqual(errors, []);
-    console.log('PASS: agenda navigation after view switches and both horizontal limits');
+    console.log('PASS: agenda view switches, horizontal limits and external availability on a closed day');
 } finally {
     if (browser) await browser.close();
     if (server.exitCode === null && server.signalCode === null) {
