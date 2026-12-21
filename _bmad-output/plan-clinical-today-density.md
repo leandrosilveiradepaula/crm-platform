@@ -49,5 +49,3 @@ A redução atua somente na lista visual de Hoje. Os horários completos continu
 - `npm test -- --run test/clinic-agenda-followups.test.ts` — focused preview behavior passes.
 - `npm run build` — production build passes.
 - `git diff --check` — clean diff.
-
-
