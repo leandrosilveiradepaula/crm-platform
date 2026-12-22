@@ -251,7 +251,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
     return (
         <>
                 <SheetHeader className="border-b border-border p-4">
-                    <SheetTitle>{movingItem ? 'Remarcar' : 'Agendar'}</SheetTitle>
+                    <SheetTitle>{cancelId ? 'Cancelar agendamento' : movingItem ? 'Remarcar' : 'Agendar'}</SheetTitle>
                     <SheetDescription>{contactName}{data ? ` · ${data.providerLabel}` : ''}</SheetDescription>
                 </SheetHeader>
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
