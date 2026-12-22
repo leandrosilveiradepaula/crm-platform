@@ -107,6 +107,9 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                 Importe um extrato OFX por conta (até 2 MB e 500 lançamentos, em reais). O arquivo não é armazenado e os débitos são descartados:
                 o CRM grava só os créditos (data, valor, tipo e referência do banco). As sugestões nunca confirmam pagamento; confira o crédito no banco antes de registrar a baixa.
             </p>
+            <p role="note" className={WARNING}>
+                Confira se o extrato pertence à conta escolhida e se o mesmo recebimento já foi usado em outra baixa, inclusive uma confirmação manual. O CRM não identifica todos os pagamentos duplicados. A referência do banco pode conter dados pessoais do pagador.
+            </p>
             {loadError && <p role="alert" className={WARNING}>{loadError}</p>}
             {error && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{error}</p>}
             {message && <p role="status" className="rounded-[var(--radius-control)] border border-primary/30 bg-primary/5 p-3 ds-type-label text-foreground">{message}</p>}

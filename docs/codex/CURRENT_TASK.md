@@ -21,8 +21,8 @@ Atualizado em 22/12/2026. Este arquivo registra o estado conferido nesta data; o
 
 O documento anterior registrou os itens abaixo; eles não foram revalidados na revisão das PRs e não devem ser considerados resolvidos apenas por não aparecerem nos blocos recentes:
 
-- Aplicação automática de créditos (A2), histórico e expiração dos avisos de remarcação, e apresentação do motivo da clínica ao Financeiro.
-- Decisão de privacidade sobre o nome do pagador em `bank_reference` na importação OFX e os itens menores R1/R2 dessa revisão.
+- Aplicação automática de créditos (A2): a decisão de crédito/devolução é registrada, mas não há baixa ou compensação automática. Antes de implementar, definir utilização parcial, ordem, vínculo com cobranças e pagamentos antigos e tratamento de devoluções. Histórico e expiração dos avisos de remarcação e apresentação do motivo da clínica ao Financeiro também seguem para conferência.
+- OFX: a conciliação persistida substituiu a versão só no navegador. A referência importada pode conter nome do pagador; a decisão de privacidade e retenção permanece pendente. Os itens R1/R2 anotados anteriormente não foram identificados com detalhe suficiente; localizar suas evidências antes de considerá-los corrigidos.
 - Proteção de senhas vazadas, dependência `xlsx`, índices de chaves estrangeiras e políticas lentas; estoque simulado herdado.
 - Decisões e compatibilidade das versões de migration reservadas `20270103` (privacidade de IA clínica) e `20270104` (recibo/lembrete), antes de qualquer uso.
 
