@@ -32,6 +32,8 @@ interface SchedulingSheetProps {
     contactName: string;
     /** Opens already moving this appointment to another time. */
     rescheduleId?: string | null;
+    /** Opens the existing cancellation confirmation for this appointment. */
+    cancelId?: string | null;
     /** When opened from an agenda vacancy, keep its professional and time as the initial choice. */
     preferredSlot?: { professionalId: string; start: string };
     /** Called after a booking or cancellation so the conversation reloads. */
@@ -58,7 +60,7 @@ export function SchedulingSheet({ open, onOpenChange, ...props }: SchedulingShee
     );
 }
 
-function SchedulingBody({ target, contactName, rescheduleId = null, preferredSlot, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
+function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = null, preferredSlot, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
     const { can } = usePermissions();
     const [data, setData] = useState<ConversationScheduling | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -73,7 +75,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, preferredSlo
     const [weekly, setWeekly] = useState(false);
     const [modality, setModality] = useState<AppointmentModality | ''>('');
     const [busy, setBusy] = useState(false);
-    const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+    const [confirmCancel, setConfirmCancel] = useState<string | null>(cancelId);
     const [cancelForm, setCancelForm] = useState(emptyChange);
     const [moveForm, setMoveForm] = useState(emptyChange);
     const [cancelReason, setCancelReason] = useState('');
@@ -255,6 +257,8 @@ function SchedulingBody({ target, contactName, rescheduleId = null, preferredSlo
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
                     {!data && !error && <p className="ds-type-label text-muted-foreground">Carregando a agenda...</p>}
                     {error && <p role="alert" className="ds-type-body text-destructive">{error}</p>}
+                    {data && cancelId && confirmCancel === cancelId && !upcoming.some((item) => item.id === cancelId) && <p role="alert" className="ds-type-label text-destructive">Este horário não está mais disponível para cancelamento.</p>}
+                    {data && rescheduleId && rescheduling === rescheduleId && !upcoming.some((item) => item.id === rescheduleId) && <p role="alert" className="ds-type-label text-destructive">Este horário não está mais disponível para remarcação.</p>}
 
                     {data?.simulated && (
                         <p className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-muted/40 p-3 ds-type-label text-muted-foreground">

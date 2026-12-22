@@ -11,6 +11,7 @@ import { endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, markAp
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaBooking } from '@/components/agenda/AgendaBooking';
+import { ExternalAgendaActions, ExternalAgendaBooking } from '@/components/agenda/ExternalAgendaActions';
 import { appointmentChargeable } from '@/config/payment';
 import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
@@ -51,6 +52,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const [moving, setMoving] = useState<AgendaAppointment | null>(null);
     const [bookingSlot, setBookingSlot] = useState<FreeWindow | null>(null);
     const [managing, setManaging] = useState<AgendaAppointment | null>(null);
+    const [cancelling, setCancelling] = useState<AgendaAppointment | null>(null);
 
     // Professionals from the settings, plus any name found only on older records.
     const professionals = useMemo(() => agendaProfessionalOptions(settings, appointments.map((item) => ({ key: professionalKeyOf(item, settings), name: item.professionalName }))), [settings, appointments]);
@@ -113,7 +115,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
     const entry = (item: AgendaItem, hideProfessional = false, compact = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
-            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} onManage={setManaging} onBook={setBookingSlot} />
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} onCancel={setCancelling} onManage={setManaging} onBook={setBookingSlot} />
     );
     const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
@@ -297,6 +299,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
             )}
             {managing?.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setManaging(null); }}
                 target={{ leadId: managing.leadId }} contactName={managing.leadName || 'Contato'} onChanged={() => router.refresh()} />}
+            {cancelling?.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setCancelling(null); }}
+                target={{ leadId: cancelling.leadId }} contactName={cancelling.leadName || 'Contato'} cancelId={cancelling.id} onChanged={() => router.refresh()} />}
             {bookingSlot && <AgendaBooking slot={bookingSlot} onClose={() => setBookingSlot(null)} onChanged={() => router.refresh()} />}
             <WaitlistPanel week={week} settings={settings} days={days} appointments={appointments} now={now} onChanged={() => router.refresh()} />
         </>
@@ -391,9 +395,9 @@ const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
     every_week: 'border-success border-l-success bg-success-subtle',
 });
 
-function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onManage, onBook }: {
+function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onCancel, onManage, onBook }: {
     item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
-    hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void; onManage: (appointment: AgendaAppointment) => void; onBook: (slot: FreeWindow) => void;
+    hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void; onCancel: (appointment: AgendaAppointment) => void; onManage: (appointment: AgendaAppointment) => void; onBook: (slot: FreeWindow) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
@@ -417,7 +421,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
                     </span>
                 </summary>
-                <p>Vaga do Clínica Total. O agendamento é feito no sistema de origem.</p>
+                <ExternalAgendaBooking />
             </details>
         );
     }
@@ -548,7 +552,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         <article className={`border-t border-border px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'}`}>
             {appointment.leadId && <Button asChild size="sm" variant="outline" className="h-7 px-2"><Link href={`/leads?lead=${appointment.leadId}`}>Abrir ficha</Link></Button>}
             {appointment.leadId && !external && <Button type="button" size="sm" variant="outline" className="ml-1 h-7 px-2" onClick={() => onManage(appointment)}>Gerenciar agendamento</Button>}
-            {external && <p className="ds-type-label text-muted-foreground">As ações deste horário ainda são feitas no Clínica Total.</p>}
+            {external && <ExternalAgendaActions canManage />}
             {appointment.status === 'confirmed' && appointment.payment === 'pending' && (
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ds-type-label">
                     <span className="font-medium text-warning-readable">
@@ -560,12 +564,12 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     </Button>}
                 </div>
             )}
-            {markable && !appointment.attendance && (
+            {!external && appointment.status === 'confirmed' && !appointment.attendance && (
                 <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Presença de ${person}`}>
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('attended')}>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving || !markable} title={!markable ? 'Disponível após o início do horário.' : undefined} onClick={() => void mark('attended')}>
                         <Check className="h-3.5 w-3.5" /> Veio
                     </Button>
-                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void mark('no_show')}>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving || !markable} title={!markable ? 'Disponível após o início do horário.' : undefined} onClick={() => void mark('no_show')}>
                         <UserX className="h-3.5 w-3.5" /> Faltou{appointment.noShowChargeable && !appointment.isSimulated && ' (cobrável)'}
                     </Button>
                 </div>
@@ -579,9 +583,12 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
-                <Button type="button" size="sm" variant="ghost" className="mt-1 -ml-2 h-7 px-2" onClick={() => onReschedule(appointment)}>
-                    <CalendarClock className="h-3.5 w-3.5" /> Remarcar
-                </Button>
+                <div className="mt-1 flex flex-wrap gap-1">
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" onClick={() => onReschedule(appointment)}>
+                        <CalendarClock className="h-3.5 w-3.5" /> Remarcar
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" className="h-7 px-2" onClick={() => onCancel(appointment)}>Cancelar</Button>
+                </div>
             )}
             {appointment.seriesId && !external && appointment.status === 'confirmed' && !past && (
                 confirmEnd && endPlan ? (

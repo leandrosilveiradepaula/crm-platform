@@ -28,11 +28,13 @@ describe('detalhes dos horários em Minha agenda', () => {
         expect(html).toContain('Faltou');
     });
 
-    it('does not offer attendance actions for a read-only Clínica Total appointment', () => {
-        const external = { ...day, source: 'clinica_total', appointments: day.appointments!.map(item => ({ ...item, source: 'clinica_total' })) } as MyAgendaDay;
+    it('shows disabled actions for a read-only Clínica Total appointment', () => {
+        const external = { ...day, canManageAgenda: true, source: 'clinica_total', appointments: day.appointments!.map(item => ({ ...item, source: 'clinica_total' })) } as MyAgendaDay;
         const html = renderToStaticMarkup(<MyAgendaView day={external} />);
-        expect(html).toContain('alterações são feitas no sistema de origem');
-        expect(html).not.toContain('Faltou (cobrável)');
+        for (const action of ['Veio', 'Faltou', 'Remarcar', 'Cancelar']) {
+            expect(html).toMatch(new RegExp(`<button[^>]*disabled[^>]*>${action}</button>`));
+        }
+        expect(html).toContain('Disponíveis na agenda do CRM');
         expect(html).not.toContain('Online ou presencial');
     });
 
@@ -54,5 +56,13 @@ describe('detalhes dos horários em Minha agenda', () => {
         const professionalHtml = renderToStaticMarkup(<MyAgendaView day={{ ...managerDay, canManageAgenda: false }} />);
         expect(professionalHtml).not.toContain('Gerenciar agendamento');
         expect(professionalHtml).not.toContain('Abrir ficha');
+    });
+
+    it('provides direct reschedule and cancel actions for a future CRM appointment', () => {
+        const future = { ...day, canManageAgenda: true, appointments: day.appointments!.map(item => ({ ...item, start: '2026-12-21T18:00:00Z', leadId: 'lead-1' })) } as MyAgendaDay;
+        const html = renderToStaticMarkup(<MyAgendaView day={future} />);
+        expect(html).toContain('>Remarcar</button>');
+        expect(html).toContain('>Cancelar</button>');
+        expect(html).toMatch(/<button[^>]*disabled[^>]*>Veio<\/button>/);
     });
 });

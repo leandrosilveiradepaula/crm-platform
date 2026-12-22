@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Building2, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2, Undo2, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { ExternalAgendaActions } from '@/components/agenda/ExternalAgendaActions';
 import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
@@ -46,6 +47,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [undoing, setUndoing] = useState<{ item: MyAgendaAppointment; charge: 'open' | 'paid' } | null>(null);
     const [managing, setManaging] = useState<MyAgendaAppointment | null>(null);
+    const [changing, setChanging] = useState<{ item: MyAgendaAppointment; kind: 'cancel' | 'reschedule' } | null>(null);
     const dayStripRef = useRef<HTMLOListElement>(null);
     const [, startTransition] = useTransition();
     const professional = day.professionals.find((item) => item.id === day.professionalId) ?? null;
@@ -207,14 +209,14 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                                     onClick={() => void undo(item)}>
                                                     {busy === `${item.id}:attendance` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />} Desfazer
                                                 </Button>
-                                            ) : started ? (
+                                            ) : (
                                                 <>
-                                                    <button type="button" disabled={working} onClick={() => attendance(item, 'attended')}
+                                                    <button type="button" disabled={working || !started} title={!started ? 'Disponível após o início do horário.' : undefined} onClick={() => attendance(item, 'attended')}
                                                         className="ds-situation-solid-attended min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Veio</button>
-                                                    <button type="button" disabled={working} onClick={() => attendance(item, 'no_show')}
+                                                    <button type="button" disabled={working || !started} title={!started ? 'Disponível após o início do horário.' : undefined} onClick={() => attendance(item, 'no_show')}
                                                         className="ds-situation-solid-no_show min-h-11 flex-1 rounded-[var(--radius-control)] px-4 ds-type-body font-bold disabled:opacity-60">Faltou{!item.isSimulated && ' (cobrável)'}</button>
                                                 </>
-                                            ) : null}
+                                            )}
                                             <div role="group" aria-label="Online ou presencial" className="flex flex-1 basis-56 gap-1 rounded-[var(--radius-control)] bg-background/60 p-1">
                                                 {(['in_person', 'online'] as const).map((value) => (
                                                     <button key={value} type="button" disabled={working} aria-pressed={item.modality === value}
@@ -230,9 +232,13 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                         <div className="mt-2 flex flex-wrap gap-2">
                                             <Button asChild type="button" variant="outline"><Link href={`/leads?lead=${item.leadId}`}>Abrir ficha</Link></Button>
                                             <Button type="button" variant="outline" onClick={() => setManaging(item)}>Gerenciar agendamento</Button>
+                                            {item.status === 'confirmed' && Date.parse(item.start) > now && <>
+                                                <Button type="button" variant="outline" onClick={() => setChanging({ item, kind: 'reschedule' })}>Remarcar</Button>
+                                                <Button type="button" variant="outline" onClick={() => setChanging({ item, kind: 'cancel' })}>Cancelar</Button>
+                                            </>}
                                         </div>
                                     )}
-                                    {item.source === 'clinica_total' && <p className="mt-3 text-metadata-ui">Horário do Clínica Total: alterações são feitas no sistema de origem.</p>}
+                                    {item.source === 'clinica_total' && <ExternalAgendaActions canManage={day.canManageAgenda} />}
                                     </div>
                                   </details>
                                 </li>
@@ -247,6 +253,9 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
 
             {managing?.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setManaging(null); }}
                 target={{ leadId: managing.leadId }} contactName={managing.leadName || 'Contato'} onChanged={() => router.refresh()} />}
+            {changing?.item.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setChanging(null); }}
+                target={{ leadId: changing.item.leadId }} contactName={changing.item.leadName || 'Contato'}
+                cancelId={changing.kind === 'cancel' ? changing.item.id : null} rescheduleId={changing.kind === 'reschedule' ? changing.item.id : null} onChanged={() => router.refresh()} />}
 
             {day.professionalId && <MyAgendaClosedTimes professionalId={day.professionalId} date={day.date} isOwn={day.isOwn} />}
 
