@@ -7,7 +7,6 @@ const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf
 describe('CRM #214 B4 authenticated accessibility remediation regressions', () => {
     it('names the real filter controls rather than inferring from an option value', () => {
         const cases: Record<string, string[]> = {
-            'src/app/(dashboard)/leads/client-page.tsx': ['Filtrar leads por status', 'Filtrar leads por interesse'],
             'src/app/(dashboard)/contacts/client-page.tsx': ['Filtrar contatos por empresa', 'Filtrar contatos por cargo'],
             'src/app/(dashboard)/activities/client-page.tsx': ['Filtrar atividades por status', 'Filtrar atividades por tipo'],
             'src/app/(dashboard)/contracts/client-page.tsx': ['Filtrar contratos por status'],
@@ -21,6 +20,9 @@ describe('CRM #214 B4 authenticated accessibility remediation regressions', () =
             const file = source(path);
             for (const name of names) expect(file).toContain('aria-label="' + name + '"');
         }
+        const leads = source('src/app/(dashboard)/leads/client-page.tsx');
+        expect(leads).toContain("aria-label={personModel ? 'Filtrar pessoas por etapa' : 'Filtrar leads por status'}");
+        expect(leads).toContain('aria-label="Filtrar leads por interesse"');
     });
 
     it('provides accessible names for actual icon controls and color inputs', () => {

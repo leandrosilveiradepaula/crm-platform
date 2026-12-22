@@ -31,6 +31,7 @@ import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { LeadTagsEditor, LeadTemperaturePicker } from './LeadQualifiers';
 import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+import { leadSourceLabel } from '@/config/lead-journey';
 import { cn } from '@/lib/utils';
 import { SUGGESTED_LEAD_TAGS } from '@/config/lead-tags';
 
@@ -286,7 +287,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     </DetailSection>
 
                     <DetailSection title="Origem e detalhes">
-                        <DetailRow icon={Link2} label="Origem" value={lead.source || lead.origin} />
+                        <DetailRow icon={Link2} label="Origem" value={leadSourceLabel(lead.source || lead.origin, care)} />
                         {hasUtm && (
                             <div className="flex gap-3 border-b border-border py-2.5">
                                 <Megaphone aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -526,7 +527,7 @@ function LeadHistory({ lead, version }: { lead: Lead; version: number }) {
                         </span>
                         <div className="min-w-0">
                             <p className="ds-type-body font-medium text-foreground">{care ? 'Chegou' : 'Lead criado'}</p>
-                            <p className="ds-type-label text-muted-foreground">{lead.source ? `Origem: ${lead.source} · ` : ''}{formatDate(lead.created_at, true)}</p>
+                            <p className="ds-type-label text-muted-foreground">{(lead.source || lead.origin) ? `Origem: ${leadSourceLabel(lead.source || lead.origin, care)} · ` : ''}{formatDate(lead.created_at, true)}</p>
                         </div>
                     </li>
                 )}

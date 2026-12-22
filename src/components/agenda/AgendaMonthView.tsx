@@ -69,11 +69,11 @@ export function AgendaMonthView({ month }: { month: AgendaMonth }) {
     const today = agendaWeekStart(now, settings.timeZone);
     const firstOfMonth = `${month.month}-01`;
     const goTo = month.month === thisMonth ? today : firstOfMonth;
-    const allBooked = (month.entries ?? []).filter((entry) => entry.kind === 'booked' && entry.date.startsWith(month.month)).length;
+    const allBooked = month.entries === null ? null : month.entries.filter((entry) => entry.kind === 'booked' && entry.date.startsWith(month.month)).length;
 
     return (
         <>
-            <PageHeader title="Agenda" description={`${agendaMonthLabel(month.month)} · ${allBooked === 1 ? '1 horário marcado' : `${allBooked} horários marcados`}`}>
+            <PageHeader title="Agenda" description={`${agendaMonthLabel(month.month)} · total do mês: ${allBooked === null ? 'indisponível' : `${allBooked} ${allBooked === 1 ? 'horário marcado' : 'horários marcados'}`}`}>
                 <div className="flex flex-wrap items-center gap-2">
                     <BillingReviewLink />
                     <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>
@@ -93,7 +93,9 @@ export function AgendaMonthView({ month }: { month: AgendaMonth }) {
             )}
 
             <AgendaFiltersBar professionals={professionals} units={units} services={services} filters={filters} setFilters={setFilters} show={show} setShow={setShow}
-                counts={totals} view="month" toneOf={toneOf} notes={notes} views={[
+                counts={month.entries === null ? { booked: null, single_date: null, every_week: null } : totals}
+                scopeLabel={`o mês de ${agendaMonthLabel(month.month)}`} filtersLoaded={month.entries !== null}
+                view="month" toneOf={toneOf} notes={notes} views={[
                     { value: 'day', label: VIEW_LABELS.day, Icon: VIEW_ICONS.day, href: dayHref(goTo) },
                     { value: 'week', label: VIEW_LABELS.week, Icon: VIEW_ICONS.week, href: dayHref(goTo, 'week') },
                     { value: 'month', label: VIEW_LABELS.month, Icon: VIEW_ICONS.month },

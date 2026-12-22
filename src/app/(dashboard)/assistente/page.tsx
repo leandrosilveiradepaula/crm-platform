@@ -29,7 +29,7 @@ export default async function AgentPage({ searchParams }: { searchParams?: Promi
             <PageHeader title="Agente de IA" description="O que o assistente virtual sabe, como ele atende e o que falta para ligar." />
             <ServiceAgentSettings layout="page" initialArea={area} initial={settings} initialDocuments={documents} initialLlm={llm} organizationName={orgSettings.name}
                 facts={{
-                    channelConnected: Boolean(channel?.enabled && channel.hasAccessToken && channel.externalId),
+                    channelConnected: channel ? Boolean(channel.enabled && channel.hasAccessToken && channel.externalId) : null,
                     agentCanBook: Boolean(scheduling?.agentCanBook),
                     assistant: stats?.assistant ?? null,
                 }} />

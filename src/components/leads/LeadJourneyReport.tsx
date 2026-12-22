@@ -12,6 +12,7 @@ import { getLeadJourneyReport } from '@/app/(dashboard)/leads/actions';
 import { LEAD_REPORT_PERIODS, type CareReportRow, type LeadJourneyReport as Report, type LeadReportPeriod, type LeadReportRow } from '@/config/lead-journey-report';
 import { LOAD_DAYS, type ProfessionalLoadRow } from '@/config/agenda-insights';
 import { useWorkspaceLayout } from '@/components/providers/WorkspaceLayoutProvider';
+import { leadSourceLabel } from '@/config/lead-journey';
 
 /** The care layout counts people; the sales layout counts leads. */
 function useNoun() {
@@ -326,7 +327,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
 
             {report.care !== undefined && (
                 <Panel region="care" title="Do primeiro contato à consulta, por canal" description="De quem chegou por cada canal: quantos agendaram, vieram, faltaram, saíram sem responder e seguem em acompanhamento.">
-                    {report.care === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <CareTable rows={report.care} wonLabel={wonLabel} />}
+                    {report.care === null ? <Empty>Não foi possível carregar os agendamentos agora.</Empty> : <CareTable rows={report.care.map((row) => ({ ...row, label: leadSourceLabel(row.label, true) }))} wonLabel={wonLabel} />}
                     <p className="text-metadata-ui text-muted-foreground">Vieram e Faltaram contam as marcações feitas na Agenda e aparecem em relação a quem agendou; as outras colunas, em relação a quem chegou.</p>
                 </Panel>
             )}
@@ -362,7 +363,7 @@ export function LeadJourneyReport({ initial }: { initial: Report }) {
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
                 <Panel region="sources" title={care ? 'Origem das pessoas' : 'Origem dos leads'} description={`Quantos vieram de cada canal e quantos chegaram a “${wonLabel}”.`}>
-                    <GroupTable rows={report.sources} label="Origem" wonLabel={wonLabel} caption={`${noun.Many} por origem`} />
+                    <GroupTable rows={care ? report.sources.map((row) => ({ ...row, label: leadSourceLabel(row.label, true) })) : report.sources} label="Origem" wonLabel={wonLabel} caption={`${noun.Many} por origem`} />
                 </Panel>
 
                 <Panel region="reasons" title="Motivos de saída" description={lostStage ? `Por que ${care ? 'as pessoas foram' : 'os leads foram'} para “${lostStage.label}”.` : 'Por que saíram.'}>

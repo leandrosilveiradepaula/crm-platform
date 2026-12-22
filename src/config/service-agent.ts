@@ -273,7 +273,7 @@ export function serviceAgentReadiness(input: {
     documents: Pick<ServiceAgentDocument, 'enabled'>[];
     llmReady: boolean;
     llmTested: boolean;
-    channelConnected: boolean;
+    channelConnected: boolean | null;
     agentCanBook: boolean;
 }): { items: ServiceAgentReadinessItem[]; percent: number } {
     const { settings } = input;
@@ -299,7 +299,12 @@ export function serviceAgentReadiness(input: {
         { key: 'handoff', area: 'guidelines', label: 'Quando passar para a equipe', hint: 'Assuntos que vão para uma pessoa.', done: settings.handoffTopics.length > 0 },
         { key: 'llm', area: 'connection', label: 'Conexão com a IA testada', hint: 'Chave salva e teste com sucesso.', done: input.llmReady && input.llmTested },
         { key: 'agenda', area: 'guidelines', label: 'Agenda liberada para o assistente', hint: 'Ele consulta horários e marca sozinho (Diretrizes).', done: input.agentCanBook },
-        { key: 'channel', area: 'connection', label: 'WhatsApp oficial conectado', hint: 'Sem ele, o assistente responde só no simulador.', done: input.channelConnected },
+        {
+            key: 'channel', area: 'connection', label: 'WhatsApp oficial configurado',
+            hint: input.channelConnected === null ? 'Não foi possível verificar a configuração do WhatsApp agora.'
+                : input.channelConnected ? 'Canal oficial configurado para receber mensagens.' : 'Canal oficial inativo ou incompleto; teste o atendimento pelo simulador.',
+            done: input.channelConnected === true,
+        },
     ];
     const done = items.filter((item) => item.done).length;
     return { items, percent: Math.round((done / items.length) * 100) };

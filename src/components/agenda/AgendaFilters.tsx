@@ -66,11 +66,13 @@ export interface AgendaNotes {
     truncated: boolean;
 }
 
-export function AgendaFiltersBar({ professionals, units, services, filters, setFilters, show, setShow, counts, view, views, toneOf, notes }: {
+export function AgendaFiltersBar({ professionals, units, services, filters, setFilters, show, setShow, counts, scopeLabel, filtersLoaded, view, views, toneOf, notes }: {
     professionals: AgendaProfessionalOption[]; units: string[]; services: string[];
     filters: AgendaFilters; setFilters: (update: (current: AgendaFilters) => AgendaFilters) => void;
     show: AgendaShow; setShow: (show: AgendaShow) => void;
-    counts: { booked: number; single_date: number; every_week: number };
+    counts: { booked: number | null; single_date: number | null; every_week: number | null };
+    scopeLabel: string;
+    filtersLoaded: boolean;
     view: AgendaViewMode;
     views: { value: AgendaViewMode; label: string; Icon: (typeof VIEW_ICONS)[AgendaViewMode]; href?: string; onSelect?: () => void }[];
     toneOf: (key: string) => (typeof PROFESSIONAL_TONES)[number];
@@ -82,7 +84,7 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
     const [open, setOpen] = useState(false);
     const folded = open ? '' : 'max-sm:hidden';
     return (
-        <section aria-label="Filtros da agenda" data-qa-region="agenda-filters" className="space-y-3 rounded-[var(--radius-panel)] border border-border bg-card p-3 shadow-[var(--shadow-card)]">
+        <section aria-label="Filtros da agenda" data-qa-region="agenda-filters" className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-2.5 shadow-[var(--shadow-card)] lg:space-y-1.5 lg:p-2">
             <div className="flex items-center justify-between gap-2 sm:hidden">
                 <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-controls="agenda-filter-fields" onClick={() => setOpen(!open)}>
                     <SlidersHorizontal className="h-4 w-4" aria-hidden="true" /> Filtros{active > 0 ? ` (${active})` : ''}
@@ -92,8 +94,8 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(() => NO_AGENDA_FILTERS)}><X className="h-4 w-4" /> Limpar</Button>
                 )}
             </div>
-            <div id="agenda-filter-fields" className="flex flex-col gap-3 lg:flex-row lg:items-end">
-                <div className={`grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] ${folded}`}>
+            <div id="agenda-filter-fields" className="flex flex-col gap-2 lg:flex-row lg:items-end lg:gap-2">
+                <div className={`grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1.4fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] ${folded}`}>
                     <ProfessionalPicker options={professionals} value={filters.professional} dotOf={(key) => toneOf(key).dot}
                         onChange={(professional) => setFilters((current) => ({ ...current, professional }))} />
                     {units.length > 0 && (
@@ -129,6 +131,10 @@ export function AgendaFiltersBar({ professionals, units, services, filters, setF
                     </div>
                 </div>
             </div>
+            <p className="border-t border-border pt-1.5 ds-type-label text-muted-foreground">
+                Contagens para {scopeLabel}; aplicam filtros de profissional, unidade e serviço. Independem de “Mostrar”.
+                {!filtersLoaded && ' Contagens indisponíveis: a agenda não carregou.'}
+            </p>
             <div role="group" aria-label="Mostrar" className={`flex flex-wrap items-center gap-1.5 ${folded}`}>
                 <span className="mr-1 ds-type-label font-medium text-muted-foreground">Mostrar:</span>
                 <ShowChip active={show === 'all'} onClick={() => setShow('all')}>Tudo</ShowChip>
@@ -167,7 +173,7 @@ function AgendaNoteList({ notes, unit }: { notes: AgendaNotes; unit: string | nu
     }
     if (!lines.length) return null;
     return (
-        <ul role="note" aria-label="Avisos da agenda" className="space-y-1 border-t border-border pt-2 ds-type-label text-muted-foreground">
+        <ul role="note" aria-label="Avisos da agenda" className="space-y-1 border-t border-border pt-1.5 ds-type-label text-muted-foreground">
             {lines.map((line, index) => <li key={index}>{line}</li>)}
         </ul>
     );
@@ -182,8 +188,8 @@ export function FilterField({ id, label, children }: { id: string; label: string
     );
 }
 
-export function Count({ value }: { value: number }) {
-    return <span className="rounded-full bg-background/80 px-1.5 ds-type-label font-semibold tabular-nums text-foreground">{value}</span>;
+export function Count({ value }: { value: number | null }) {
+    return <span className="rounded-full bg-background/80 px-1.5 ds-type-label font-semibold tabular-nums text-foreground">{value === null ? '—' : value}</span>;
 }
 
 export function ShowChip({ active, onClick, title, tone, children }: { active: boolean; onClick: () => void; title?: string; tone?: string; children: ReactNode }) {

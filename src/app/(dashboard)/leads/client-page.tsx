@@ -12,7 +12,7 @@ import { LeadKanban, createLeadMover } from '@/components/leads/LeadKanban';
 import { LeadDrawer } from '@/components/leads/LeadDrawer';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
 import {
-    EMPTY_LEAD_JOURNEY_FILTERS, LEAD_NO_OWNER, LEAD_PERIODS, leadFilterOptions, leadSourceOf, matchesLeadJourneyFilters,
+    EMPTY_LEAD_JOURNEY_FILTERS, LEAD_NO_OWNER, LEAD_PERIODS, leadFilterOptions, leadSourceLabel, leadSourceOf, matchesLeadJourneyFilters,
     type LeadJourneyFilters, type LeadMember, type LeadPeriodKey,
 } from '@/config/lead-journey';
 import { toast } from 'sonner';
@@ -77,6 +77,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
     const personModel = funnel.contactModel === 'person';
     const [view, setView] = useState<BoardViewMode>('board');
     const [quick, setQuick] = useState<JourneyQuickFilter>('all');
+    const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
     const [exitsOpen, setExitsOpen] = useState(false);
     const [careView, setCareView] = useState<'board' | 'list'>('board');
     const [qualifiers, setQualifiers] = useState({ temperature: 'all', tag: 'all' });
@@ -136,6 +137,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
             return acc;
         }, {} as Record<string, number>)
     ).sort((a, b) => b[1] - a[1])[0]?.[0] || 'N/A';
+    const topSourceLabel = leadSourceLabel(topSource, personModel);
 
     // Unique Interests for filter
     const uniqueInterests = Array.from(new Set(leads.map(l => l.interest).filter(Boolean))).sort();
@@ -210,16 +212,16 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
 
     const stats: StatItem[] = [
         {
-            label: "Total de Leads",
+            label: personModel ? "Total de pessoas" : "Total de Leads",
             value: leads.length,
-            description: "Base completa",
+            description: personModel ? "Pessoas na jornada" : "Base completa",
             icon: Users,
             tone: 'primary',
         },
         personModel ? {
             label: "Sem Responsável",
             value: currentLeads.filter(l => !l.owner_id && !l.owner?.trim()).length,
-            description: "Leads sem ninguém cuidando",
+            description: "Pessoas sem responsável",
             icon: Target,
             tone: 'success',
         } : {
@@ -231,8 +233,8 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
         },
         personModel ? {
             label: "Origem Principal",
-            value: topSource,
-            description: "Canal com mais leads",
+            value: topSourceLabel,
+            description: "Canal com mais pessoas",
             icon: TrendingUp,
             tone: 'info',
         } : {
@@ -243,13 +245,13 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
             tone: 'info',
         },
         {
-            label: "Novos (Mês)",
+            label: personModel ? "Chegadas (mês)" : "Novos (Mês)",
             value: leads.filter(l => {
                 const d = new Date(l.created_at);
                 const now = new Date();
                 return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
             }).length,
-            description: "Aquisição recente",
+            description: personModel ? "Pessoas que chegaram neste mês" : "Aquisição recente",
             icon: Zap,
             tone: 'primary',
         }
@@ -328,19 +330,29 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                         <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <ThemeInput aria-label="Buscar pessoa" placeholder="Buscar pessoa" className="h-10 w-full pl-9" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
                     </div>
-                    <div role="group" aria-label="Mostrar" className="flex flex-wrap gap-1.5">
+                    <div role="group" aria-label="Mostrar" tabIndex={0} className="focus-ring flex min-w-0 gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
                         {JOURNEY_QUICK_FILTERS.map(item => (
                             <button key={item} type="button" aria-pressed={quick === item} onClick={() => setQuick(item)}
-                                className={`focus-ring rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${quick === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
+                                className={`focus-ring shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 ds-type-label font-semibold transition-colors ${quick === item ? 'border-foreground bg-foreground text-background' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}>
                                 {JOURNEY_QUICK_FILTER_LABELS[item]}
                             </button>
                         ))}
                     </div>
-                    <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
+                    <p className="ds-type-label text-muted-foreground md:hidden">Deslize as opções para ver mais filtros rápidos.</p>
+                    <button type="button" className="focus-ring rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 text-left ds-type-label font-semibold md:hidden" aria-expanded={mobileFiltersOpen} aria-controls="journey-extra-filters" onClick={() => setMobileFiltersOpen(open => !open)}>
+                        Filtros {mobileFiltersOpen ? '−' : '+'}
+                    </button>
+                    <div className="flex flex-wrap gap-2 ds-type-label text-muted-foreground md:hidden" aria-label="Filtros ativos">
+                        {journey.source !== 'all' && <span>Origem: {leadSourceLabel(journey.source, personModel)}</span>}
+                        {journey.unit !== 'all' && <span>Unidade: {journey.unit}</span>}
+                        {journey.owner !== 'all' && <span>Responsável: {members.find(member => member.id === journey.owner)?.name ?? (journey.owner === LEAD_NO_OWNER ? 'Sem responsável' : journey.owner)}</span>}
+                        {qualifiers.tag !== 'all' && <span>Etiqueta: {qualifiers.tag}</span>}
+                    </div>
+                    <div id="journey-extra-filters" className={`${mobileFiltersOpen ? 'flex' : 'hidden'} min-w-0 flex-wrap items-center gap-2 md:flex xl:flex-nowrap`}>
                         {sourceOptions.length > 0 && (
                             <ThemeSelect aria-label="Filtrar por origem" value={journey.source} onChange={e => setJourneyFilter({ source: e.target.value })} fullWidth={false} className="h-10 min-w-0 flex-1 basis-[8rem] md:flex-none md:w-auto">
                                 <option value="all">Origem: todas</option>
-                                {sourceOptions.map(source => <option key={source} value={source}>{source}</option>)}
+                                {sourceOptions.map(source => <option key={source} value={source}>{leadSourceLabel(source, personModel)}</option>)}
                             </ThemeSelect>
                         )}
                         {unitOptions.length > 0 && (
@@ -417,8 +429,8 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 <div className="relative flex-1 w-full group">
                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                     <ThemeInput
-                        aria-label="Buscar leads"
-                        placeholder="Buscar leads por nome, empresa ou email..."
+                        aria-label={personModel ? 'Buscar pessoas' : 'Buscar leads'}
+                        placeholder={personModel ? 'Buscar pessoas por nome, telefone ou e-mail...' : 'Buscar leads por nome, empresa ou email...'}
                         className="h-10 w-full pl-11"
                         value={searchTerm}
                         onChange={e => setSearchTerm(e.target.value)}
@@ -426,7 +438,7 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                 </div>
                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
                     <ThemeSelect
-                        aria-label="Filtrar leads por status"
+                        aria-label={personModel ? 'Filtrar pessoas por etapa' : 'Filtrar leads por status'}
                         value={filterStatus}
                         onChange={e => setFilterStatus(e.target.value)}
                         className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none"
@@ -452,9 +464,9 @@ export function LeadsClientPage({ initialLeads, funnel, members = [], initialLea
                     )}
 
                     {sourceOptions.length > 0 && (
-                        <ThemeSelect aria-label="Filtrar leads por origem" value={journey.source} onChange={e => setJourneyFilter({ source: e.target.value })} className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none">
+                        <ThemeSelect aria-label={personModel ? 'Filtrar pessoas por origem' : 'Filtrar leads por origem'} value={journey.source} onChange={e => setJourneyFilter({ source: e.target.value })} className="h-10 min-w-0 flex-1 basis-[8rem] md:w-auto md:flex-none">
                             <option value="all">Origem: Todas</option>
-                            {sourceOptions.map(source => <option key={source} value={source}>{source}</option>)}
+                            {sourceOptions.map(source => <option key={source} value={source}>{leadSourceLabel(source, personModel)}</option>)}
                         </ThemeSelect>
                     )}
 

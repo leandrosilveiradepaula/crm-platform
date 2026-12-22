@@ -1,6 +1,24 @@
 # Tarefa atual
 
+## Bloco visual clínico 5 — em validação (21/12/2026)
+
+Dev: codex. História: `_bmad-output/backlog/story-clinical-block5-cards.md`. Por decisão do proprietário, os cartões abrem detalhes e ações disponíveis. A implementação local inclui cartões expansíveis, estados de Conversas, filtros móveis da Jornada, indicação da navegação por dias e ajustes em Minha agenda. A leitura do Clínica Total continua sem ações de escrita.
+
+Continuação integrada: vagas retornadas pela agenda externa aparecem mesmo em dia fechado localmente; Minha agenda mantém o dia visível e resume serviço, modalidade e unidade; Conversas permite recuperar uma leitura com erro ou limpar filtros; filtros rápidos da Jornada passam a rolar no celular. Sem nova Preview por preferência do proprietário.
+
+O commit anterior `1f089a7` passou no CI geral e no QA autenticado com infraestrutura descartável. A revisão independente anterior foi feita em sessão Codex separada; o revisor Claude estava indisponível. O teste permanente de navegação passou após a correção e falhou na base anterior. Essas evidências não certificam alterações posteriores.
+
+## Bloco visual clínico 4 — Hoje e Configurações (21/12/2026)
+
+No branch `codex/clinical-block4-settings-today`, a prévia de amanhã e a lista de hoje mostram no máximo cinco horários cada, mantendo o total, o resumo do recorte e o acesso à Agenda completa. A lista de hoje prioriza os próximos horários e, quando todos já passaram, mostra os cinco mais recentes. Configurações mantém os subtópicos da Agenda e atalhos contextuais.
+
+`npm test -- --run test/clinic-agenda-followups.test.ts` (13 testes), `npm run build` e `git diff --check` passaram. Commit da compactação: `bdfc950ddec649658ffc684bf9022bd35348ddbd`. Preview publicada e READY: https://crm-platform-cgz9q6p23-leandros-projects-102e32ab.vercel.app. A revisão autenticada no navegador não foi repetida: a configuração Vercel compartilha Supabase, e os testes de navegador do repositório exigem infraestrutura descartável com dados sintéticos.
+
 Resumo atualizado em 20/12/2026. O texto anterior, com as evidências de cada item, está em `docs/history/2026-12-16-CURRENT_TASK.md`.
+
+## Bloco visual clínico concluído — termos da Jornada
+
+Na branch `codex/clinical-journey-source-labels`, o Bloco 1 do plano UX mapeia o marcador legado `Kommo` para “Origem importada” apenas na apresentação clínica (Jornada em quadro/lista, ficha, filtros e relatórios). As comparações de filtro e os valores armazenados não mudam. Textos visíveis de “leads” no resumo e na busca clínica passaram a usar “pessoas”; o espaço comercial mantém seus rótulos. Não houve alteração de dados, migration, deploy ou teste automatizado.
 
 ## Bloco em andamento: consulta paga na agenda com cobrança aberta (PR #88)
 
@@ -50,3 +68,7 @@ Resumo conferido contra o GitHub nesta data.
 ## Não autorizado
 
 Escrita no CRM Infodive, novo projeto hospedado ou custo, deploy de produção, merge automático, integrações ou mensagens reais, dados reais de clientes. Exceções vigentes: ver `CLAUDE.md`.
+
+## Bloco visual clínico — agente e escopos da Agenda
+
+Implementação local na branch `codex/clinical-agent-agenda-states`: configuração do WhatsApp, inclusive estado de consulta indisponível, e prontidão do assistente aparecem separadas; os totais semanais/mensais são identificados e chips explicam período, filtros e independência de “Mostrar”. Quando a leitura falha, totais/chips são indisponíveis em vez de zero. Cálculos existentes preservados. Verificado por inspeção de fontes e `git diff --check`; sem navegador autenticado descartável, QA visual ou confirmação de perfis.

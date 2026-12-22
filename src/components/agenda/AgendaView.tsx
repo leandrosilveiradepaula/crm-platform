@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import Link from 'next/link';
@@ -38,10 +38,12 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const now = useMemo(() => Date.parse(week.serverNow), [week.serverNow]);
     const appointments = useMemo(() => week.appointments ?? [], [week.appointments]);
     const days = useMemo(() => agendaDays(week.weekStart, settings, now), [week.weekStart, settings, now]);
-    const shown = useMemo(() => visibleAgendaDays(days, appointments), [days, appointments]);
+    const shown = useMemo(() => visibleAgendaDays(days, appointments, week.free), [days, appointments, week.free]);
     // Day: one column per professional, to see side by side who is free. Week: one column per day.
     const [view, setView] = useState<'day' | 'week'>(initialView);
     const [pickedDay, setPickedDay] = useState<string | null>(initialDay);
+    const dayColumnsRef = useRef<HTMLDivElement>(null);
+    const [dayColumnsNavigation, setDayColumnsNavigation] = useState({ hasPrevious: false, hasNext: false });
     const { filters, setFilters, show, setShow } = useAgendaFilters();
     const router = useRouter();
     // Appointment being moved to another time, through the booking sheet of its lead.
@@ -61,6 +63,40 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
         .filter((item) => matchesAgendaFilters(item, settings, filters))])), [shown, settings, appointments, now, week.free, week.blocks, filters]);
     const kindOf = (item: Extract<AgendaItem, { kind: 'free' }>): SlotKind | undefined => freeKindOf(item, series, settings.timeZone, external);
     const activeDay = shown.find((day) => day.date === pickedDay) ?? shown.find((day) => day.isToday) ?? shown[0] ?? null;
+    useEffect(() => {
+        const container = dayColumnsRef.current;
+        if (!container) return;
+        const update = () => {
+            const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+            const next = { hasPrevious: container.scrollLeft > 1, hasNext: container.scrollLeft < maxScrollLeft - 1 };
+            setDayColumnsNavigation((current) => current.hasPrevious === next.hasPrevious && current.hasNext === next.hasNext ? current : next);
+        };
+        update();
+        const observer = new ResizeObserver(update);
+        observer.observe(container);
+        Array.from(container.children).forEach((child) => observer.observe(child));
+        container.addEventListener('scroll', update, { passive: true });
+        return () => { observer.disconnect(); container.removeEventListener('scroll', update); };
+    }, [view, activeDay?.date, professionals.length, filters, show]);
+    const scrollAgendaProfessionals = (direction: -1 | 1) => {
+        const container = dayColumnsRef.current;
+        if (!container) return;
+        const current = container.scrollLeft;
+        const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+        const step = Math.max(256, Math.round(container.clientWidth * 0.8));
+        const target = Math.max(0, Math.min(maxScrollLeft, current + direction * step));
+        const containerLeft = container.getBoundingClientRect().left;
+        const columnStarts = Array.from(container.children, (column) =>
+            (column as HTMLElement).getBoundingClientRect().left - containerLeft + current,
+        );
+        const aligned = columnStarts
+            .filter((left) => direction > 0 ? left > current + 1 && left <= maxScrollLeft : left < current - 1)
+            .reduce<number | null>((closest, left) => {
+                if (closest === null || Math.abs(left - target) < Math.abs(closest - target)) return left;
+                return closest;
+            }, null);
+        container.scrollTo({ left: aligned ?? target, behavior: 'smooth' });
+    };
     const scope = view === 'day' ? (activeDay ? byDay.get(activeDay.date) ?? [] : []) : [...byDay.values()].flat();
     // Under the unit filter, times whose unit is unknown are shown but not counted (they would count in every unit).
     const uncertainOf = (item: AgendaItem) => unitUncertain({ professionalKey: item.professionalKey, unit: item.kind === 'appointment' ? item.appointment.unit : item.window.unit }, settings, filters);
@@ -72,18 +108,23 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     };
     const notes = { uncertain: scope.length - counted.length, unlinked: unlinkedProfessionals(settings), truncated: week.truncated };
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
-    const entry = (item: AgendaItem, hideProfessional = false) => (
+    const entry = (item: AgendaItem, hideProfessional = false, compact = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
-            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} onChanged={() => router.refresh()} onReschedule={setMoving} />
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} />
     );
     const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
     const thisWeek = agendaWeekStart(now, settings.timeZone);
     const label = agendaWeekLabel(days);
-    const booked = appointments.filter((item) => item.status === 'confirmed').length;
+    const booked = week.appointments === null ? null : appointments.filter((item) => item.status === 'confirmed').length;
     const filtersBar = (
         <AgendaFiltersBar professionals={professionals} units={units} services={services} filters={filters} setFilters={setFilters} show={show} setShow={setShow}
-            counts={counts} view={view} toneOf={toneOf} notes={notes} views={[
+            counts={week.appointments === null ? { booked: null, single_date: null, every_week: null } : counts}
+            scopeLabel={view === 'day'
+                ? activeDay ? `o dia ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}/${activeDay.date.slice(5, 7)}` : 'dia selecionado'
+                : `a semana ${label}`}
+            filtersLoaded={week.appointments !== null}
+            view={view} toneOf={toneOf} notes={notes} views={[
                 { value: 'day', label: VIEW_LABELS.day, Icon: VIEW_ICONS.day, onSelect: () => setView('day') },
                 { value: 'week', label: VIEW_LABELS.week, Icon: VIEW_ICONS.week, onSelect: () => setView('week') },
                 { value: 'month', label: VIEW_LABELS.month, Icon: VIEW_ICONS.month, href: `/agenda?mes=${(activeDay?.date ?? week.weekStart).slice(0, 7)}` },
@@ -114,7 +155,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
 
     return (
         <>
-            <PageHeader title="Agenda" description={`${label} · ${booked === 1 ? '1 horário marcado' : `${booked} horários marcados`}`}>
+            <PageHeader title="Agenda" description={`${label} · total da semana: ${booked === null ? 'indisponível' : `${booked} ${booked === 1 ? 'horário marcado' : 'horários marcados'}`}`}>
                 <div className="flex flex-wrap items-center gap-2">
                     <BillingReviewLink />
                     <Button asChild variant="outline" size="sm"><Link href="/minha-agenda"><UserRound className="h-4 w-4" /> Dia do profissional</Link></Button>
@@ -147,56 +188,73 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
 
             {view === 'day' ? (
                 <>
-                    <nav aria-label="Dias da semana" className="-mx-1 flex gap-1 overflow-x-auto px-1 py-1">
-                        {shown.map((day) => {
-                            const on = day.date === activeDay?.date;
-                            return (
-                                <button key={day.date} type="button" aria-pressed={on} onClick={() => setPickedDay(day.date)}
-                                    className={`focus-ring flex shrink-0 items-baseline gap-1.5 rounded-[var(--radius-control)] border px-3 py-1.5 transition-colors ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
-                                    <span className="ds-type-label font-semibold uppercase">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
-                                    <span className="ds-type-body font-semibold">{Number(day.date.slice(8))}</span>
-                                    {day.isToday && <span className={`ds-type-label ${on ? '' : 'text-primary'}`}>hoje</span>}
-                                </button>
-                            );
-                        })}
-                    </nav>
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                        <nav aria-label="Dias da semana" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1 py-1">
+                            {shown.map((day) => {
+                                const on = day.date === activeDay?.date;
+                                return (
+                                    <button key={day.date} type="button" aria-pressed={on} onClick={() => setPickedDay(day.date)}
+                                        className={`focus-ring flex shrink-0 items-baseline gap-1.5 rounded-[var(--radius-control)] border px-3 py-1.5 transition-colors ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted'}`}>
+                                        <span className="ds-type-label font-semibold uppercase">{AGENDA_WEEKDAY_SHORT[day.weekday]}</span>
+                                        <span className="ds-type-body font-semibold">{Number(day.date.slice(8))}</span>
+                                        {day.isToday && <span className={`ds-type-label ${on ? '' : 'text-primary'}`}>hoje</span>}
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                        {(dayColumnsNavigation.hasPrevious || dayColumnsNavigation.hasNext) && (
+                            <nav aria-label="Navegação entre profissionais" className="flex shrink-0 items-center gap-1">
+                                <Button type="button" variant="outline" size="icon-sm" aria-controls="agenda-professional-columns" aria-label="Profissionais anteriores" title="Profissionais anteriores"
+                                    disabled={!dayColumnsNavigation.hasPrevious} onClick={() => scrollAgendaProfessionals(-1)}>
+                                    <ChevronLeft aria-hidden="true" />
+                                </Button>
+                                <Button type="button" variant="outline" size="icon-sm" aria-controls="agenda-professional-columns" aria-label="Próximos profissionais" title="Próximos profissionais"
+                                    disabled={!dayColumnsNavigation.hasNext} onClick={() => scrollAgendaProfessionals(1)}>
+                                    <ChevronRight aria-hidden="true" />
+                                </Button>
+                            </nav>
+                        )}
+                    </div>
+                    <p className="ds-type-label text-muted-foreground md:hidden">Deslize os dias para ver outras datas.</p>
                     {activeDay && <AgendaClosedTimes blocks={week.blocks} from={activeDay.from} to={activeDay.to} timeZone={settings.timeZone} professional={filters.professional} />}
                     {activeDay && (() => {
                         const columns = agendaColumns(itemsOf(activeDay), professionals);
                         return (
-                            <div data-qa-region="agenda-day" aria-label={`Profissionais em ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}`}
-                                className="flex flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto md:pb-2">
-                                {columns.map((column) => {
-                                    const about = professionals.find((item) => item.key === column.key)?.about;
-                                    const booked = column.items.filter((item) => item.kind === 'appointment').length;
-                                    const free = column.items.length - booked;
-                                    return (
-                                        <section key={column.key} aria-labelledby={`agenda-col-${column.key}`}
-                                            className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-muted/40 p-2 md:w-64 md:shrink-0">
-                                            <header className="px-1.5 pb-2 pt-1">
-                                                <h2 id={`agenda-col-${column.key}`} className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
-                                                    <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${toneOf(column.key).dot}`} />
-                                                    <span className="truncate" title={column.name}>{column.name}</span>
-                                                </h2>
-                                                <p className="ds-type-label text-muted-foreground">
-                                                    {[booked ? `${booked} ${booked === 1 ? 'marcado' : 'marcados'}` : '', free ? `${free} ${free === 1 ? 'vaga' : 'vagas'}` : ''].filter(Boolean).join(' · ')}
-                                                    {about ? <span className="block truncate" title={about}>{about}</span> : null}
-                                                </p>
-                                            </header>
-                                            <ol className="space-y-2">
-                                                {column.items.map((item) => <li key={itemKey(item)}>{entry(item, true)}</li>)}
-                                            </ol>
-                                        </section>
-                                    );
-                                })}
-                                {columns.length === 0 && <EmptyAgenda filtered={filtered || show !== 'all'} closed={!activeDay.open} onClear={() => { setFilters(() => NO_AGENDA_FILTERS); setShow('all'); }} />}
-                            </div>
+                            <>
+                                <div id="agenda-professional-columns" ref={dayColumnsRef} role="region" tabIndex={0} data-qa-region="agenda-day" data-more-horizontal={dayColumnsNavigation.hasNext || undefined} aria-label={`Profissionais em ${AGENDA_WEEKDAY_SHORT[activeDay.weekday]} ${Number(activeDay.date.slice(8))}`}
+                                    className="focus-ring flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:overflow-x-auto md:pb-2">
+                                    {columns.map((column) => {
+                                        const about = professionals.find((item) => item.key === column.key)?.about;
+                                        const booked = column.items.filter((item) => item.kind === 'appointment').length;
+                                        const free = column.items.length - booked;
+                                        return (
+                                            <section key={column.key} aria-labelledby={`agenda-col-${column.key}`}
+                                                className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-muted/40 p-2 md:w-64 md:shrink-0">
+                                                <header className="px-1.5 pb-1.5 pt-1">
+                                                    <h2 id={`agenda-col-${column.key}`} className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
+                                                        <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-full ${toneOf(column.key).dot}`} />
+                                                        <span className="truncate" title={column.name}>{column.name}</span>
+                                                    </h2>
+                                                    <p className="ds-type-label text-muted-foreground">
+                                                        {[booked ? `${booked} ${booked === 1 ? 'marcado' : 'marcados'}` : '', free ? `${free} ${free === 1 ? 'vaga' : 'vagas'}` : ''].filter(Boolean).join(' · ')}
+                                                        {about ? <span className="block truncate" title={about}>{about}</span> : null}
+                                                    </p>
+                                                </header>
+                                                <ol className="space-y-2 md:space-y-1.5">
+                                                    {column.items.map((item) => <li key={itemKey(item)}>{entry(item, true, true)}</li>)}
+                                                </ol>
+                                            </section>
+                                        );
+                                    })}
+                                    {columns.length === 0 && <EmptyAgenda filtered={filtered || show !== 'all'} closed={!activeDay.open} onClear={() => { setFilters(() => NO_AGENDA_FILTERS); setShow('all'); }} />}
+                                </div>
+                            </>
                         );
                     })()}
                 </>
             ) : (
                 <div data-qa-region="agenda-week" className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:auto-cols-fr xl:items-stretch xl:grid-flow-col xl:grid-cols-none">
-                    {shown.map((day) => {
+                    {days.map((day) => {
                         const items = itemsOf(day);
                         const dayNumber = Number(day.date.slice(8));
                         return (
@@ -327,9 +385,9 @@ const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
     every_week: 'border-success border-l-success bg-success-subtle',
 });
 
-function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, onChanged, onReschedule }: {
+function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule }: {
     item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
-    hideProfessional?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+    hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
@@ -345,27 +403,32 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         const kind = item.window.kind;
         const oneOff = kind === 'single_date';
         return (
-            <div title={kind ? SLOT_KIND_HELP[kind] : undefined} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${kind ? FREE_TONE[kind] : `bg-card/60 ${tone}`}`}>
+            <details className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${kind ? FREE_TONE[kind] : `bg-card/60 ${tone}`}`}>
+                <summary className="focus-ring cursor-pointer font-semibold">Livre {time} · Ver detalhes</summary>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
                 <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : kind ? 'font-medium text-success-readable' : 'text-muted-foreground'}`}>
                     {kind && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />}
                     {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
                 </p>
-            </div>
+                <p>Vaga do Clínica Total. O agendamento é feito no sistema de origem.</p>
+            </details>
         );
     }
     if (item.kind === 'free') {
         const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
-            <div title={SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]} className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${FREE_TONE[holes.length ? 'single_date' : 'every_week']}`}>
+            <details className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${FREE_TONE[holes.length ? 'single_date' : 'every_week']}`}>
+                <summary className="focus-ring cursor-pointer font-semibold">Livre {time} · Ver detalhes</summary>
                 <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
                 {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
                 <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'font-medium text-success-readable'}`}>
                     <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
                     {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
                 </p>
-            </div>
+                <p>{SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]}</p>
+                <p>Para agendar, abra a ficha da pessoa ou uma conversa.</p>
+            </details>
         );
     }
     const appointment = item.appointment;
@@ -447,7 +510,18 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         } finally { setSaving(false); }
     };
     return (
-        <article className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card px-2.5 py-2 shadow-[var(--shadow-card)] ${tone}`}>
+        <details className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card shadow-[var(--shadow-card)] ${tone}`}>
+            <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-control)] px-2.5 py-2" aria-label={`Abrir detalhes de ${person}, ${time}`}>
+                <span className="block ds-type-label font-semibold">{time}</span>
+                <span className="block ds-type-body font-semibold [overflow-wrap:anywhere]">{person}</span>
+                <span className="block ds-type-label text-muted-foreground">{hideProfessional ? appointment.serviceName : `${appointment.serviceName} · ${appointment.professionalName}`}</span>
+                <span className="block ds-type-label text-muted-foreground">{appointment.attendance ? APPOINTMENT_ATTENDANCE_LABELS[appointment.attendance] : appointment.status === 'cancelled' ? 'Cancelado' : 'Marcado'}</span>
+                {appointment.status === 'confirmed' && appointment.payment === 'pending' && <span className="block ds-type-label text-warning-readable">Aguardando pagamento</span>}
+                {appointment.status === 'confirmed' && appointment.payment === 'paid' && <span className="block ds-type-label text-success-readable">Pago</span>}
+                {appointment.status === 'cancelled' && appointment.cancelCharged && <span className="block ds-type-label text-destructive">Cancelado com cobrança</span>}
+                <span className="block ds-type-label text-primary">Detalhes e ações</span>
+            </summary>
+        <article className={`border-t border-border px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'}`}>
             <p className="flex items-baseline justify-between gap-2 ds-type-label">
                 <span className="font-semibold text-foreground">{time}</span>
                 {past && !appointment.attendance && <span className="text-muted-foreground">passou</span>}
@@ -476,7 +550,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 </p>
             )}
             {(appointment.contactConfirmed || appointment.bookedBy === 'agent') && (
-                <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label">
+                <p className={`${compact ? 'mt-0.5' : 'mt-1'} flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label`}>
                     {appointment.contactConfirmed && <span className="inline-flex items-center gap-1 text-success-readable"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />confirmou</span>}
                     {appointment.bookedBy === 'agent' && <span className="inline-flex items-center gap-1 text-muted-foreground"><Bot aria-hidden="true" className="h-3.5 w-3.5" />pelo assistente</span>}
                 </p>
@@ -548,5 +622,6 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
             )}
             <UndoAttendanceDialog charge={undoCharge} onClose={() => setUndoCharge(null)} onConfirm={() => { setUndoCharge(null); void mark(null); }} />
         </article>
+        </details>
     );
 }

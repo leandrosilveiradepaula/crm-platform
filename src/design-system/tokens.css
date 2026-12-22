@@ -953,6 +953,24 @@
   background-color: var(--card);
 }
 .dark [data-slot="crm-dashboard-shell"][data-layout="care"] { --ds-care-canvas: oklch(0.15 0.008 255); }
+/* Horizontal clinical boards use a soft edge only while content continues;
+   the scroll region itself remains keyboard focusable. */
+@media (min-width: 1280px) {
+  [data-qa-region="journey-board"][data-more-horizontal] {
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 2.25rem), transparent 100%);
+  }
+}
+@media (min-width: 768px) {
+  [data-qa-region="agenda-day"][data-more-horizontal] {
+    mask-image: linear-gradient(
+      to right,
+      #000 0%,
+      #000 calc(100% - 4rem),
+      rgb(0 0 0 / 0.55) calc(100% - 2rem),
+      transparent 100%
+    );
+  }
+}
 /* Service layout page titles are quieter: the icon tile carries the weight. */
 .ds-care-page-title {
   font-size: var(--ds-type-care-page-title-size, 1.25rem);

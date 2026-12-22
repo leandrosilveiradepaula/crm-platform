@@ -4,7 +4,7 @@ import {
     CANCEL_REASON_FIXED_END, CANCEL_REASON_UNKNOWN, cancelReasonCounts, cleanCancelReason, nextLocalDate, noShowTaskTitle, professionalLoad, type AgendaReportAppointment,
 } from '../src/config/agenda-insights';
 import { sanitizeSchedulingSettings } from '../src/config/scheduling';
-import { tomorrowReminders, type TodayAppointment } from '../src/config/today';
+import { todayAgendaPreview, tomorrowPreview, tomorrowReminders, type TodayAppointment } from '../src/config/today';
 
 const read = (file: string) => readFileSync(file, 'utf8');
 
@@ -44,6 +44,59 @@ describe('Reminders of tomorrow with one button', () => {
         expect(reminders).toContain(".eq('id', row.id).eq('organization_id', organizationId).is('reminder_sent_at', null).select('id')");
         expect(reminders).toContain('LeadService.latestConversationId(organizationId, row.lead_id)');
         expect(read('src/components/today/TodayView.tsx')).toContain('Enviar lembretes');
+    });
+});
+
+describe('Tomorrow preview on Today', () => {
+    it('shows the five earliest rows and reports how many remain for the full Agenda', () => {
+        const items = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, start: `2026-12-22T${String(8 + index).padStart(2, '0')}:00:00.000Z` })).reverse();
+        const preview = tomorrowPreview(items);
+        expect(preview.appointments.map((item) => item.id)).toEqual([1, 2, 3, 4, 5]);
+        expect(preview.remainingCount).toBe(7);
+    });
+
+    it('shows all rows when there are five or fewer and nothing when empty', () => {
+        expect(tomorrowPreview([{ start: '2026-12-22T09:00:00.000Z' }, { start: '2026-12-22T08:00:00.000Z' }])).toEqual({
+            appointments: [{ start: '2026-12-22T08:00:00.000Z' }, { start: '2026-12-22T09:00:00.000Z' }], remainingCount: 0,
+        });
+        expect(tomorrowPreview([])).toEqual({ appointments: [], remainingCount: 0 });
+    });
+});
+
+describe('Today agenda preview', () => {
+    const item = (id: string, start: string, end: string): TodayAppointment => ({
+        id, start, end, serviceName: 'Sessão', professionalName: 'Profissional', professionalId: id,
+        serviceId: 'service', status: 'confirmed', isSimulated: false, bookedBy: 'user', reminder: null,
+        contactConfirmed: false, attendance: null, leadId: id, leadName: `Pessoa ${id}`,
+    } as TodayAppointment);
+
+    it('shows the five soonest upcoming appointments, retaining their chronology', () => {
+        const appointments = Array.from({ length: 8 }, (_, index) => item(
+            String(index + 1), `2026-12-21T${String(12 + index).padStart(2, '0')}:00:00.000Z`,
+            `2026-12-21T${String(12 + index).padStart(2, '0')}:50:00.000Z`,
+        )).reverse();
+        const preview = todayAgendaPreview(appointments, Date.parse('2026-12-21T11:30:00.000Z'));
+        expect(preview.appointments.map((row) => row.id)).toEqual(['1', '2', '3', '4', '5']);
+        expect(preview).toMatchObject({ remainingCount: 3, hasUpcoming: true, showNowMarker: false });
+        expect(appointments[0].id).toBe('8');
+    });
+
+    it('shows the five most recent appointments when none are upcoming', () => {
+        const appointments = Array.from({ length: 7 }, (_, index) => item(
+            String(index + 1), `2026-12-21T${String(6 + index).padStart(2, '0')}:00:00.000Z`,
+            `2026-12-21T${String(6 + index).padStart(2, '0')}:50:00.000Z`,
+        ));
+        const preview = todayAgendaPreview(appointments, Date.parse('2026-12-21T13:00:00.000Z'));
+        expect(preview.appointments.map((row) => row.id)).toEqual(['3', '4', '5', '6', '7']);
+        expect(preview).toMatchObject({ remainingCount: 2, hasUpcoming: false, showNowMarker: false });
+    });
+
+    it('marks the transition from completed to upcoming appointments', () => {
+        const appointments = [
+            item('past', '2026-12-21T09:00:00.000Z', '2026-12-21T09:50:00.000Z'),
+            item('next', '2026-12-21T12:00:00.000Z', '2026-12-21T12:50:00.000Z'),
+        ];
+        expect(todayAgendaPreview(appointments, Date.parse('2026-12-21T11:00:00.000Z')).showNowMarker).toBe(true);
     });
 });
 

@@ -5,7 +5,7 @@ import { AlarmClock, CalendarCheck, CalendarClock, Loader2, Tag, X } from 'lucid
 import { toast } from 'sonner';
 import type { Lead } from '@/types/lead';
 import { leadStageKeyFor, type LeadFunnel } from '@/config/lead-funnel';
-import { leadOwnerName, leadSourceOf, type LeadMember } from '@/config/lead-journey';
+import { leadOwnerName, leadSourceLabel, leadSourceOf, type LeadMember } from '@/config/lead-journey';
 import { formatAppointmentShort, formatDaysAgo, type JourneyCardState } from '@/config/journey-board';
 import { cleanLeadTag, type LeadBulkChange } from '@/config/lead-tags';
 import { bulkUpdateLeads } from '@/app/(dashboard)/leads/actions';
@@ -155,7 +155,7 @@ export function JourneyList({ funnel, leads, members, cardState, timeZone, now, 
                                         {stage.kind === 'lost' && lead.lost_reason && <span className="block ds-type-label text-muted-foreground">{lead.lost_reason}</span>}
                                     </td>
                                     <td className="px-3 py-2.5"><TagChips tags={lead.tags} max={3} /></td>
-                                    <td className="hidden px-3 py-2.5 text-muted-foreground lg:table-cell">{leadSourceOf(lead) || '—'}</td>
+                                    <td className="hidden px-3 py-2.5 text-muted-foreground lg:table-cell">{leadSourceLabel(leadSourceOf(lead), true) || '—'}</td>
                                     <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">{leadOwnerName(lead, members) || 'Sem responsável'}</td>
                                     <td className="px-3 py-2.5 ds-type-label">
                                         {state.appointment ? (

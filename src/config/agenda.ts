@@ -168,11 +168,14 @@ export function agendaWeekLabel(days: AgendaDay[]): string {
 
 export const AGENDA_WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
 
-/** Days shown: the open ones, plus any closed day that still has an appointment. */
-export function visibleAgendaDays(days: AgendaDay[], appointments: readonly AgendaAppointment[]): AgendaDay[] {
+/** Open days and closed days with a confirmed appointment or an externally supplied free slot. */
+export function visibleAgendaDays(days: AgendaDay[], appointments: readonly AgendaAppointment[], free?: readonly Pick<FreeWindow, 'start'>[] | null): AgendaDay[] {
     return days.filter((day) => day.open || appointments.some((item) => {
         const at = Date.parse(item.start);
         return item.status === 'confirmed' && at >= day.from && at < day.to;
+    }) || (free ?? []).some((item) => {
+        const at = Date.parse(item.start);
+        return at >= day.from && at < day.to;
     }));
 }
 
