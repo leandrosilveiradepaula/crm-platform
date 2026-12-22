@@ -58,3 +58,25 @@ it('scopes the notice, cancellation and move and surfaces database conflicts', a
     expect(await rescheduleSlot({ leadId }, appointmentId, input)).toEqual({ success: false, error: 'Atualize' });
     expect(move).toHaveBeenCalledWith('organization', appointmentId, { serviceId: 'svc', slotRef: 'slot', actor, leadId, confirmation: decision, reason: 'Profissional desmarcou' });
 });
+
+it('reports rebuilt charges after cancellation and rescheduling only to billing viewers', async () => {
+    const charges = { rebuilt: 1, pending: 1 };
+    const decision = { expectedCharged: false };
+    cancel.mockResolvedValue({ ok: true, charged: false, charges });
+    move.mockResolvedValue({ ok: true, appointment: {}, slot: {}, timeZone: 'UTC', charges });
+    expect(await cancelAppointment({ leadId }, appointmentId, 'Viagem', decision))
+        .toMatchObject({ success: true, data: { charges } });
+    expect(await rescheduleSlot({ leadId }, appointmentId, { serviceId: 's', slotRef: 'slot', notifyContact: false, confirmation: decision }))
+        .toMatchObject({ success: true, data: { charges } });
+    cancel.mockResolvedValueOnce({ ok: true, charged: false, charges: { rebuilt: 0, pending: 0, unavailable: true } });
+    expect(await cancelAppointment({ leadId }, appointmentId, 'Viagem', decision))
+        .toMatchObject({ success: true, data: { charges: { unavailable: true } } });
+    auth.mockImplementation(async (permission: string) => {
+        if (permission === 'billing:view') throw new Error('Forbidden');
+        return { organizationId: 'organization', userId: 'operator' };
+    });
+    expect(await cancelAppointment({ leadId }, appointmentId, 'Viagem', decision))
+        .toMatchObject({ success: true, data: { charges: undefined } });
+    expect(await rescheduleSlot({ leadId }, appointmentId, { serviceId: 's', slotRef: 'slot', notifyContact: false, confirmation: decision }))
+        .toMatchObject({ success: true, data: { charges: undefined } });
+});

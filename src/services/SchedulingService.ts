@@ -130,7 +130,7 @@ const view = (row: AppointmentRow): AppointmentView => ({
 export type BookingActor = { type: 'user'; userId: string } | { type: 'agent' };
 /** Who cancelled: a team member, the assistant on WhatsApp or the system (payment rule). */
 export type CancelActor = BookingActor | { type: 'system' };
-export type BookingResult = { ok: true; appointment: AppointmentView; slot: Slot; timeZone: string; leadMoved: boolean; paymentNote: string | null } | { ok: false; message: string };
+export type BookingResult = { ok: true; appointment: AppointmentView; slot: Slot; timeZone: string; leadMoved: boolean; paymentNote: string | null; charges?: RebuildResult } | { ok: false; message: string };
 
 /**
  * Agenda of an organization. The admin client bypasses RLS, so every
@@ -223,6 +223,7 @@ export class SchedulingService {
             modality: isAppointmentModality(input.modality) ? input.modality : null, unit: leadUnit,
         };
         let row: AppointmentRow;
+        let charges: RebuildResult | undefined;
         if (move) {
             const result = await PaymentService.recordCancellation(organizationId, move.originalId, input.leadId,
                 input.actor, move.reason, move.confirmation, null, booking);
@@ -232,6 +233,7 @@ export class SchedulingService {
                 return result;
             }
             row = result.replacement as AppointmentRow;
+            charges = result.charges;
         } else {
             const { data, error } = await supabase.from('appointments').insert([{ ...booking, organization_id: organizationId }]).select(COLUMNS).single();
             if (error || !data) {
@@ -258,7 +260,7 @@ export class SchedulingService {
         }
         // The professional's phone hears about it now, not on the next scheduled check.
         queueAgendaAlertCheck(organizationId, { soon: true });
-        return { ok: true, appointment, slot, timeZone: found.settings.timeZone, leadMoved, paymentNote };
+        return { ok: true, appointment, slot, timeZone: found.settings.timeZone, leadMoved, paymentNote, charges };
     }
 
     private static async moveLead(organizationId: string, lead: { id: string; status: string }, actor: BookingActor): Promise<boolean> {
@@ -358,7 +360,7 @@ export class SchedulingService {
      * by administrators).
      */
     static async cancel(organizationId: string, appointmentId: string, reason: string,
-        options: { by: CancelActor; leadId: string | null; decision?: ChangeConfirmation; note?: string | null }): Promise<{ ok: true; charged?: boolean } | { ok: false; message: string }> {
+        options: { by: CancelActor; leadId: string | null; decision?: ChangeConfirmation; note?: string | null }): Promise<{ ok: true; charged?: boolean; charges?: RebuildResult } | { ok: false; message: string }> {
         const supabase = createAdminClient();
         const { data } = await supabase.from('appointments').select(COLUMNS)
             .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
@@ -377,7 +379,7 @@ export class SchedulingService {
         const { charged } = result;
         if (row.conversation_id) {
             const settings = await SchedulingService.settings(organizationId).catch(() => null);
-            if (!settings) return { ok: true, charged };
+            if (!settings) return { ok: true, charged, charges: result.charges };
             await supabase.from('omnichannel_messages').insert([{
                 organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
                 content: appointmentLine('cancelled', view(row), settings.timeZone, row.provider === 'simulated'),
@@ -385,7 +387,7 @@ export class SchedulingService {
         }
         // The professional's phone hears about it now, not on the next scheduled check.
         queueAgendaAlertCheck(organizationId, { soon: true });
-        return { ok: true, charged };
+        return { ok: true, charged, charges: result.charges };
     }
 
     /**
@@ -442,7 +444,7 @@ export class SchedulingService {
         }
         // A charge that included this consultation was replaced by the database; issue the rest again.
         const charges = await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
-        return { ok: true, leadMoved, ...(charges.rebuilt || charges.pending ? { charges } : {}) };
+        return { ok: true, leadMoved, ...(charges.rebuilt || charges.pending || charges.unavailable ? { charges } : {}) };
     }
 
     /**

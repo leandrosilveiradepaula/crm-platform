@@ -123,7 +123,7 @@ export type MonthlyBillingPreview = {
     reviews: MonthlyBillingReview[];
 };
 type Result = { success: true } | { success: false; error: string };
-export type RebuildResult = { rebuilt: number; pending: number };
+export type RebuildResult = { rebuilt: number; pending: number; unavailable?: boolean };
 
 const BALANCE_CHANGED = 'O saldo mudou. Confira a lista atualizada antes de continuar.';
 const PIX_CONFIGURATION = 'Configure a chave Pix, o favorecido e a cidade em Configurações → Agenda → Pagamento.';
@@ -750,7 +750,7 @@ export class MonthlyBillingPreviewService {
                 .eq('organization_id', organizationId).eq('status', 'replaced').is('replaced_by', null)
                 .in('replaced_reason', ['appointment_no_longer_chargeable', 'old_code_paid', 'appointment_paid'])
                 .gte('replaced_at', new Date(since - REBUILD_WINDOW_MS).toISOString()).limit(AUTOMATIC_ISSUANCE_BATCH);
-            if (error || !Array.isArray(data)) return result;
+            if (error || !Array.isArray(data)) return { ...result, unavailable: true };
             for (const old of data as { id: string; patient_id: string; appointment_ids: string[]; created_via: string }[]) {
                 // A fresh reading per charge: an earlier rebuild changes what is free.
                 const preview = await MonthlyBillingPreviewService.preview(organizationId);
@@ -774,7 +774,7 @@ export class MonthlyBillingPreviewService {
             }
         } catch {
             console.error('[MonthlyBillingPreviewService] could not rebuild a replaced charge');
-            result.pending++;
+            result.unavailable = true;
         }
         return result;
     }

@@ -1,5 +1,9 @@
 # Tarefa atual
 
+## Validação de planos com Pix de teste — adiada
+
+O proprietário informou que ainda não há data para o marco de início, dados Pix de teste nem paciente de teste definidos. Retomar a configuração e a validação no site quando esses dados estiverem disponíveis; não enviar mensagens reais. Os três planos cadastrados foram conferidos e reproduzidos com dados sintéticos em PostgreSQL descartável. A verificação não substitui a jornada autenticada no site.
+
 ## Planos e cobranças — correções em andamento (22/12/2026)
 
 Na branch `codex/payment-billing-followups`, a migration `20270113000000` mantém no ciclo mensal legado o vencimento do mês da emissão automática atrasada, sem alterar a prévia manual. Para plano de uma consulta, uma consulta cancelada e já incluída em cobrança anterior continua selecionável manualmente, mas não inicia nova emissão automática. O teste de WhatsApp cobre autorização vinculada ao número no rascunho de código bancário; não realiza envio real.
