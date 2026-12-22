@@ -285,6 +285,19 @@ describe('billing notice sent by the team', () => {
         expect(stored(0).whatsapp_notification_status).toBe('not_queued');
     });
 
+    it('requires authorization for the current number before preparing a bank-code draft', async () => {
+        const requestId = id(400);
+        fixture.evolution = false;
+        seed([charge(0, { created_via: 'bank', source_request_id: requestId })], {
+            monthly_billing_pix_requests: [{ id: requestId, organization_id: 'org', status: 'ready' }],
+            patient_monthly_due_preferences: [consent(0, { whatsapp_billing_opt_in_phone: '5511900000000' })],
+        });
+        expect(await manual(0)).toMatchObject({ ok: false, message: expect.stringContaining('telefone mudou') });
+        fixture.tables.patient_monthly_due_preferences = [consent(0)];
+        expect(await manual(0)).toMatchObject({ ok: true, mode: 'manual' });
+        expect(fixture.sent).toHaveLength(0);
+    });
+
     it.each([
         ['replaced', { status: 'replaced' }],
         ['paid', { status: 'paid' }],

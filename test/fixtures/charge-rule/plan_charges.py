@@ -548,6 +548,15 @@ def run(c, connect):
         assert automatic(lead, key), key
         assert not automatic(lead, key)
         assert value("select count(*) from monthly_billing_charges where patient_id=%s and created_via='automatic'", (lead,)) == 1
+    # A late cancellation previously charged under a single-appointment plan
+    # stays available to finance, but must not start a second automatic cycle.
+    cancelled_lead = patient(booker_plan)
+    cancelled_slot = booking(cancelled_lead, hours=2)
+    previous_charge = issue(cancelled_lead, [cancelled_slot])
+    assert cancel(cancelled_slot, cancelled_lead, True)["charged"]
+    value("select replace_billing_charge(%s,%s,'new_charge',%s)", (org, previous_charge, finance))
+    cancelled_item = items(cancelled_lead, "clock_timestamp() + interval '3 hours'")[cancelled_slot]
+    assert cancelled_item['selectable'] and cancelled_item['auto'] is None
     # WhatsApp notice: every plan's charge starts unqueued, takes the same authorization,
     # and a queued notice ends when its charge is replaced.
     def consent(lead, by=finance, tenant=org):
@@ -604,4 +613,17 @@ def run(c, connect):
     listed = rows("select patient_id,charge_on,due_on from plan_charge_items(%s,null,clock_timestamp())", (legacy_org,))
     assert [row[0] for row in listed] == [legacy["Mensal"]]
     assert listed[0][1] == today and listed[0][2].day == 5 and listed[0][2] >= today
+    # A delayed legacy automatic run must retain this month's due day; the
+    # manual preview continues to offer the next due day as before.
+    if today.day > 1:
+        legacy_slot = value("select id from appointments where organization_id=%s and lead_id=%s", (legacy_org, legacy['Mensal']))
+        c.execute("insert into patient_monthly_due_preferences(organization_id,lead_id,monthly_due_day) values(%s,%s,1)",
+                  (legacy_org, legacy['Mensal']))
+        value("select record_appointment_price_snapshot(%s,%s,%s,null,'s','plan','p','Plano',7000,7000,%s,%s)",
+              (legacy_org, legacy_slot, legacy['Mensal'], legacy_admin, Jsonb(settings)))
+        c.execute("update app_settings set value=jsonb_set(value,'{monthlyBilling,automaticPixIssuanceEnabled}','true') where organization_id=%s and key='payment_policy'", (legacy_org,))
+        cycle = f'date:{today.replace(day=1)}'
+        assert value("select create_automatic_monthly_billing_pix_charge(%s,%s,%s,%s::uuid[],7000,%s,%s,'fixture','TEST','TEST')",
+                     (legacy_org, legacy['Mensal'], cycle, [legacy_slot], uuid4().hex[:25], PAYLOAD))
+        assert value("select due_on from monthly_billing_charges where organization_id=%s and patient_id=%s", (legacy_org, legacy['Mensal'])) == today.replace(day=1)
     print("PASS: automatic issuance for every plan, once per cycle; legacy monthly before activation")
