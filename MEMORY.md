@@ -25,6 +25,7 @@ Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências d
 - Planos de pagamento: todos têm o mesmo peso, nenhum é especial (regra de 19/12/2026). Sem plano, a ficha não mostra nada de plano. Os nomes `monthly_*` do banco ficam.
 - Cobranças: uma consulta nunca fica em duas cobranças ativas; a nova substitui a aberta sem apagar, e o código Pix antigo continua pagável (quita só as consultas dele). O banco garante a regra, não só a tela.
 - Automações de cobrança ficam desligadas por padrão; todo envio de cobrança por WhatsApp, manual ou automático, exige autorização por paciente vinculada ao telefone; falha ambígua vai para revisão e não é repetida sozinha.
+- Um link manual de cobrança representa tentativa pendente; somente a confirmação explícita da equipe registra envio. Registrar que não enviou exige conferir a conversa e não altera o pagamento.
 
 ## Primeiro cliente: clínica de psicologia
 

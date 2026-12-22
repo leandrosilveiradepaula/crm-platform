@@ -50,6 +50,7 @@ import { MonthlyBillingPreviewService } from '../src/services/MonthlyBillingPrev
 import { confirmMonthlyBalanceReceived, createMonthlyPixRequest, issueMonthlyPixCharge, resolveBillingReview } from '../src/app/(dashboard)/financeiro/saldos/actions';
 import { BillingSelection, selectionDueOn } from '../src/components/financeiro/BillingSelection';
 import { MonthlyBalanceContent } from '../src/components/financeiro/MonthlyBalanceContent';
+import { MonthlyPixChargeCard } from '../src/components/financeiro/MonthlyPixChargeCard';
 import { suggestPixOfxMatches } from '../src/lib/finance/pix-ofx-match';
 import type { PixReconciliationRow } from '../src/services/PixReconciliationService';
 
@@ -102,6 +103,18 @@ beforeEach(() => {
 const preview = () => MonthlyBillingPreviewService.preview('org', Date.parse('2027-01-08T12:00:00Z'));
 
 describe('charges of any plan', () => {
+    it('shows an unconfirmed manual draft and recovery actions only to finance', async () => {
+        const result = await preview();
+        const pending = { ...result.patients[0].charges[0], whatsappNotificationStatus: 'needs_review' as const, whatsappNotificationDetail: 'manual_link_pending' };
+        const finance = renderToStaticMarkup(<MonthlyPixChargeCard charge={pending} patientName="Paciente Teste" timeZone={result.timeZone} />);
+        expect(finance).toContain('Ainda não há confirmação de envio');
+        expect(finance).toContain('Confirmei o envio manual');
+        expect(finance).toContain('Não enviei a mensagem');
+        fixture.role = 'manager';
+        const manager = renderToStaticMarkup(<MonthlyPixChargeCard charge={pending} patientName="Paciente Teste" timeZone={result.timeZone} />);
+        expect(manager).not.toContain('Confirmei o envio manual');
+        expect(manager).not.toContain('Não enviei a mensagem');
+    });
     it('lists what is owed, the open charge, the replaced code and the payment to review, for one organization only', async () => {
         const result = await preview();
         const [entry] = result.patients;

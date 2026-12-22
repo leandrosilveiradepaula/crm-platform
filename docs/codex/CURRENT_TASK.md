@@ -4,7 +4,7 @@
 
 Na branch `codex/payment-billing-followups`, a migration `20270113000000` mantém no ciclo mensal legado o vencimento do mês da emissão automática atrasada, sem alterar a prévia manual. Para plano de uma consulta, uma consulta cancelada e já incluída em cobrança anterior continua selecionável manualmente, mas não inicia nova emissão automática. O teste de WhatsApp cobre autorização vinculada ao número no rascunho de código bancário; não realiza envio real.
 
-O rascunho `wa.me` de cobrança sem solicitação bancária ainda não tem registro de tentativa nem confirmação persistida. Essa pendência exige fluxo de confirmação e recuperação de tentativa não enviada; não confundir abertura de link com entrega. As alterações deste bloco ainda exigem revisão, CI e merge humano; a migration não foi aplicada no banco hospedado.
+O rascunho `wa.me` de cobrança sem solicitação bancária registra uma tentativa pendente antes de liberar o link; a equipe pode confirmar o envio ou registrar que não enviou após conferir a conversa. A solicitação bancária também permite registrar tentativa não enviada e exige revisão antes de repetir. Abrir o link não confirma entrega nem pagamento. As alterações deste bloco ainda exigem revisão, CI e merge humano; as migrations não foram aplicadas no banco hospedado.
 
 PRs #88, #91 e #92 estão integradas. A #92 teve CI geral e QA autenticado local aprovados no commit `df331ef`; o workflow separado de aceite foi ignorado.
 

@@ -41,7 +41,22 @@ vi.mock('@/services/ChannelConnectionService', () => ({
     },
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
-    rpc: async () => ({ data: true, error: null }),
+    rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === 'confirm_monthly_billing_pix_manual_delivery') return { data: false, error: null };
+        if (name === 'begin_charge_manual_delivery' || name === 'resolve_charge_manual_delivery') {
+            const row = (fixture.tables.monthly_billing_charges ?? []).find((c) => c.id === args.p_charge && c.organization_id === args.p_org && c.status === 'open' && !c.source_request_id);
+            if (!row) return { data: false, error: null };
+            if (name === 'begin_charge_manual_delivery') {
+                if (['sending', 'sent_manual', 'sent_automatic'].includes(String(row.whatsapp_notification_status)) || row.whatsapp_notification_detail === 'manual_link_pending') return { data: false, error: null };
+                Object.assign(row, { whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_link_pending' });
+            } else {
+                if (row.whatsapp_notification_detail !== 'manual_link_pending') return { data: false, error: null };
+                Object.assign(row, { whatsapp_notification_status: args.p_sent ? 'sent_manual' : 'suppressed', whatsapp_notification_detail: args.p_sent ? 'operator_confirmed_manual_send' : 'operator_confirmed_not_sent' });
+            }
+            return { data: true, error: null };
+        }
+        return { data: true, error: null };
+    },
     from: (table: string) => {
         const filters: ((row: Record<string, unknown>) => boolean)[] = [];
         let patch: Record<string, unknown> | null = null;
@@ -71,6 +86,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
             lte: (column: string, value: string) => where(column, (current) => current !== null && String(current) <= value),
             contains: (column: string, value: Record<string, unknown>) => where(column, (current) =>
                 Object.entries(value).every(([key, expected]) => (current as Record<string, unknown> | null)?.[key] === expected)),
+            or: () => where('whatsapp_notification_detail', (current) => current !== 'manual_link_pending'),
             order: () => query,
             limit: (count: number) => { limit = count; return query; },
             single: async () => ({ data: run()[0] ?? null, error: null }),
@@ -83,7 +99,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
 
 import { MonthlyPixWhatsAppService } from '../src/services/MonthlyPixWhatsAppService';
 import { cloudApiProvider, WhatsAppService } from '../src/services/WhatsAppService';
-import { confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '../src/app/(dashboard)/financeiro/saldos/actions';
+import { cancelMonthlyPixManualDelivery, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '../src/app/(dashboard)/financeiro/saldos/actions';
 import { whatsappDigits } from '../src/utils/whatsapp';
 
 const NOW = Date.parse('2027-01-05T15:00:00Z');
@@ -327,6 +343,35 @@ describe('billing notice sent by the team', () => {
         for (const text of [payload(0), money(7000), '7 de janeiro de 2027']) expect(draft).toContain(text);
     });
 
+    it('records a pending draft once and only marks it sent after the operator confirms', async () => {
+        fixture.evolution = false;
+        const attempts = await Promise.all([manual(0), manual(0)]);
+        expect(attempts.filter((result) => result.ok)).toHaveLength(1);
+        expect(stored(0)).toMatchObject({ whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_link_pending', status: 'open' });
+        fixture.evolution = true;
+        expect((await manual(0)).ok).toBe(false);
+        expect(fixture.sent).toHaveLength(0);
+        expect(await confirmMonthlyPixManualDelivery(chargeId(0))).toEqual({ success: true });
+        expect(stored(0)).toMatchObject({ whatsapp_notification_status: 'sent_manual', status: 'open' });
+        expect((await manual(0)).ok).toBe(false);
+    });
+
+    it('allows an explicitly not-sent draft to be prepared again', async () => {
+        fixture.evolution = false;
+        expect((await manual(0)).ok).toBe(true);
+        expect(await cancelMonthlyPixManualDelivery(chargeId(0))).toEqual({ success: true });
+        expect(stored(0)).toMatchObject({ whatsapp_notification_status: 'suppressed', whatsapp_notification_detail: 'operator_confirmed_not_sent', status: 'open' });
+        expect((await manual(0)).ok).toBe(true);
+        expect(fixture.sent).toHaveLength(0);
+    });
+
+    it('requires conversation review before retrying an uncertain prior send', async () => {
+        fixture.evolution = false;
+        seed([charge(0, { whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_send_state_uncertain' })]);
+        expect(await manual(0)).toMatchObject({ ok: false, message: expect.stringContaining('Confira a conversa') });
+        expect(await WhatsAppService.sendPixCharge('org', 'actor', chargeId(0), true, true)).toMatchObject({ ok: true, mode: 'manual' });
+    });
+
     it('does not reach the charge of another organization', async () => {
         expect((await manual(0, 'other')).ok).toBe(false);
         expect(fixture.sent).toHaveLength(0);
@@ -342,6 +387,7 @@ describe('billing notice sent by the team', () => {
         fixture.role = role;
         await expect(sendMonthlyPixChargeWhatsApp(chargeId(0), true)).rejects.toThrow('Forbidden');
         await expect(confirmMonthlyPixManualDelivery(chargeId(0))).rejects.toThrow('Forbidden');
+        await expect(cancelMonthlyPixManualDelivery(chargeId(0))).rejects.toThrow('Forbidden');
         expect(fixture.sent).toHaveLength(0);
     });
 });
