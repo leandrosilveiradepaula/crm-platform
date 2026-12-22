@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
@@ -66,6 +66,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, preferredSlo
     const [professionalId, setProfessionalId] = useState('');
     const [slots, setSlots] = useState<Slot[] | null>(null);
     const [searching, setSearching] = useState(false);
+    const searchSequence = useRef(0);
     const [selected, setSelected] = useState<Slot | null>(null);
     const [notify, setNotify] = useState(true);
     /** Book as a fixed weekly time ("toda terça às 16h"). */
@@ -124,18 +125,24 @@ function SchedulingBody({ target, contactName, rescheduleId = null, preferredSlo
     const groups = useMemo(() => (shown && data ? groupSlotsByDay(shown, data.timeZone) : []), [shown, data]);
 
     const search = async () => {
-        if (!serviceId || searching) return;
+        if (!serviceId) return;
+        const sequence = ++searchSequence.current;
         setSearching(true); setSelected(null); setShowAll(false);
-        const result = await searchSlots(target, serviceId, professionalId || null, Boolean(preferredSlot));
-        setSearching(false);
-        if (result.success) {
-            setSlots(result.data);
-            const chosen = preferredSlot && professionalId === preferredSlot.professionalId
-                ? preferredAgendaSlot(result.data, preferredSlot)
-                : undefined;
-            if (chosen) { setSelected(chosen); setShowAll(true); }
+        try {
+            const result = await searchSlots(target, serviceId, professionalId || null, Boolean(preferredSlot));
+            if (sequence !== searchSequence.current) return;
+            if (result.success) {
+                setSlots(result.data);
+                const chosen = preferredSlot && professionalId === preferredSlot.professionalId
+                    ? preferredAgendaSlot(result.data, preferredSlot)
+                    : undefined;
+                if (chosen) { setSelected(chosen); setShowAll(true); }
+            } else { setSlots(null); toast.error(result.error); }
+        } catch {
+            if (sequence === searchSequence.current) { setSlots(null); toast.error('Não foi possível buscar horários. Tente novamente.'); }
+        } finally {
+            if (sequence === searchSequence.current) setSearching(false);
         }
-        else { setSlots(null); toast.error(result.error); }
     };
 
     // The next free times show by themselves: no "search" click needed.
@@ -377,14 +384,20 @@ function SchedulingBody({ target, contactName, rescheduleId = null, preferredSlo
                             <div className="grid gap-3">
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Serviço</span>
-                                    <ThemeSelect value={serviceId} onChange={(event) => { setServiceId(event.target.value); setProfessionalId(''); setSlots(null); setSelected(null); }} className="h-10 w-full">
+                                    <ThemeSelect value={serviceId} onChange={(event) => {
+                                        const nextService = event.target.value;
+                                        searchSequence.current++;
+                                        setServiceId(nextService);
+                                        setProfessionalId(preferredSlot && data.professionals.some((professional) => professional.id === preferredSlot.professionalId && professional.serviceIds.includes(nextService)) ? preferredSlot.professionalId : '');
+                                        setSlots(null); setSelected(null);
+                                    }} className="h-10 w-full">
                                         {data.services.map((service) => <option key={service.id} value={service.id}>{`${service.name} (${service.durationMinutes} min)`}</option>)}
                                     </ThemeSelect>
                                 </label>
                                 <ServicePrices service={data.services.find((service) => service.id === serviceId) ?? null} plans={data.healthPlans} contactPlanId={data.contactPlanId} />
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Profissional</span>
-                                    <ThemeSelect value={professionalId} onChange={(event) => { setProfessionalId(event.target.value); setSlots(null); setSelected(null); }} className="h-10 w-full">
+                                    <ThemeSelect value={professionalId} onChange={(event) => { searchSequence.current++; setProfessionalId(event.target.value); setSlots(null); setSelected(null); }} className="h-10 w-full">
                                         <option value="">Qualquer profissional</option>
                                         {professionals.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                                     </ThemeSelect>
