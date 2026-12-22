@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
+import { AgendaBooking } from '@/components/agenda/AgendaBooking';
 import { appointmentChargeable } from '@/config/payment';
 import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
@@ -48,6 +49,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const router = useRouter();
     // Appointment being moved to another time, through the booking sheet of its lead.
     const [moving, setMoving] = useState<AgendaAppointment | null>(null);
+    const [bookingSlot, setBookingSlot] = useState<FreeWindow | null>(null);
+    const [managing, setManaging] = useState<AgendaAppointment | null>(null);
 
     // Professionals from the settings, plus any name found only on older records.
     const professionals = useMemo(() => agendaProfessionalOptions(settings, appointments.map((item) => ({ key: professionalKeyOf(item, settings), name: item.professionalName }))), [settings, appointments]);
@@ -110,7 +113,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
     const entry = (item: AgendaItem, hideProfessional = false, compact = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
-            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} />
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} onManage={setManaging} onBook={setBookingSlot} />
     );
     const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
@@ -292,6 +295,9 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                     onChanged={() => router.refresh()}
                 />
             )}
+            {managing?.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setManaging(null); }}
+                target={{ leadId: managing.leadId }} contactName={managing.leadName || 'Contato'} onChanged={() => router.refresh()} />}
+            {bookingSlot && <AgendaBooking slot={bookingSlot} onClose={() => setBookingSlot(null)} onChanged={() => router.refresh()} />}
             <WaitlistPanel week={week} settings={settings} days={days} appointments={appointments} now={now} onChanged={() => router.refresh()} />
         </>
     );
@@ -385,9 +391,9 @@ const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
     every_week: 'border-success border-l-success bg-success-subtle',
 });
 
-function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule }: {
+function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onManage, onBook }: {
     item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
-    hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void;
+    hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void; onManage: (appointment: AgendaAppointment) => void; onBook: (slot: FreeWindow) => void;
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
@@ -427,7 +433,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
                 </p>
                 <p>{SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]}</p>
-                <p>Para agendar, abra a ficha da pessoa ou uma conversa.</p>
+                <Button type="button" size="sm" className="mt-2" onClick={() => onBook(item.window)}>Agendar neste horário</Button>
             </details>
         );
     }
@@ -511,7 +517,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
     };
     return (
         <details className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card shadow-[var(--shadow-card)] ${tone}`}>
-            <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-control)] px-2.5 py-2" aria-label={`Abrir detalhes de ${person}, ${time}`}>
+            <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-control)] px-2.5 py-2" aria-label={`Abrir ações de ${person}, ${time}`}>
                 <span className="block ds-type-label font-semibold">{time}</span>
                 <span className="block ds-type-body font-semibold [overflow-wrap:anywhere]">{person}</span>
                 <span className="block ds-type-label text-muted-foreground">{hideProfessional ? appointment.serviceName : `${appointment.serviceName} · ${appointment.professionalName}`}</span>
@@ -519,24 +525,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 {appointment.status === 'confirmed' && appointment.payment === 'pending' && <span className="block ds-type-label text-warning-readable">Aguardando pagamento</span>}
                 {appointment.status === 'confirmed' && appointment.payment === 'paid' && <span className="block ds-type-label text-success-readable">Pago</span>}
                 {appointment.status === 'cancelled' && appointment.cancelCharged && <span className="block ds-type-label text-destructive">Cancelado com cobrança</span>}
-                <span className="block ds-type-label text-primary">Detalhes e ações</span>
-            </summary>
-        <article className={`border-t border-border px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'}`}>
-            <p className="flex items-baseline justify-between gap-2 ds-type-label">
-                <span className="font-semibold text-foreground">{time}</span>
-                {past && !appointment.attendance && <span className="text-muted-foreground">passou</span>}
-                {appointment.attendance && (
-                    <span className={appointment.attendance === 'attended' ? 'font-medium text-success-readable' : 'font-medium text-destructive'}>
-                        {APPOINTMENT_ATTENDANCE_LABELS[appointment.attendance]}
-                    </span>
-                )}
-            </p>
-            <p className="mt-0.5 ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">
-                {appointment.leadId
-                    ? <Link href={`/leads?lead=${appointment.leadId}`} className="focus-ring rounded-[var(--radius-control)] hover:underline">{person}</Link>
-                    : person}
-            </p>
-            <p className="ds-type-label text-muted-foreground [overflow-wrap:anywhere]">{hideProfessional ? appointment.serviceName : `${appointment.serviceName} · ${appointment.professionalName}`}</p>
+                {past && !appointment.attendance && <span className="block ds-type-label text-muted-foreground">passou</span>}
             {(appointment.modality || appointment.seriesId || appointment.unit) && (
                 <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label text-muted-foreground">
                     {appointment.modality && (
@@ -555,6 +544,12 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     {appointment.bookedBy === 'agent' && <span className="inline-flex items-center gap-1 text-muted-foreground"><Bot aria-hidden="true" className="h-3.5 w-3.5" />pelo assistente</span>}
                 </p>
             )}
+                <span className="block ds-type-label text-primary">Ações</span>
+            </summary>
+        <article className={`border-t border-border px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'}`}>
+            {appointment.leadId && <Button asChild size="sm" variant="outline" className="h-7 px-2"><Link href={`/leads?lead=${appointment.leadId}`}>Abrir ficha</Link></Button>}
+            {appointment.leadId && !external && <Button type="button" size="sm" variant="outline" className="ml-1 h-7 px-2" onClick={() => onManage(appointment)}>Gerenciar agendamento</Button>}
+            {external && <p className="ds-type-label text-muted-foreground">As ações deste horário ainda são feitas no Clínica Total.</p>}
             {appointment.status === 'confirmed' && appointment.payment === 'pending' && (
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ds-type-label">
                     <span className="font-medium text-warning-readable">
@@ -565,12 +560,6 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
                     </Button>}
                 </div>
-            )}
-            {appointment.status === 'confirmed' && appointment.payment === 'paid' && (
-                <p className="mt-1 ds-type-label font-medium text-success-readable">Pago</p>
-            )}
-            {appointment.status === 'cancelled' && appointment.cancelCharged && (
-                <p className="mt-1 ds-type-label font-medium text-destructive">Horário cancelado com cobrança</p>
             )}
             {markable && !appointment.attendance && (
                 <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label={`Presença de ${person}`}>

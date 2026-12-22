@@ -1,4 +1,5 @@
 // A navigation test must never invoke backend writes or external integrations.
+import React from 'react';
 const forbidden = () => { throw new Error('Synthetic agenda fixture forbids actions'); };
 export const endWeeklySeries = forbidden;
 export const getAttendanceCharge = forbidden;
@@ -8,6 +9,7 @@ export const previewEndWeeklySeries = forbidden;
 export const removeWaitlistEntry = forbidden;
 export const announceRebuild = forbidden;
 export const SchedulingSheet = () => null;
+export const AgendaBooking = ({ slot }) => <div role="dialog" aria-label="Agendar horário" data-professional={slot.professionalId} data-start={slot.start}>Escolher pessoa</div>;
 export const AgendaClosedTimes = () => null;
 export const AppointmentPriceEditor = () => null;
 export const BillingReviewLink = () => null;

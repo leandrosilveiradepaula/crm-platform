@@ -23,7 +23,7 @@ describe('detalhes dos horários em Minha agenda', () => {
     it('offers a keyboard-native disclosure and existing attendance actions for CRM appointments', () => {
         const html = renderToStaticMarkup(<MyAgendaView day={day} />);
         expect(html).toContain('<details>');
-        expect(html).toContain('Abrir detalhes de Paciente teste');
+        expect(html).toContain('Abrir ações de Paciente teste');
         expect(html).toContain('Veio');
         expect(html).toContain('Faltou');
     });
@@ -39,9 +39,20 @@ describe('detalhes dos horários em Minha agenda', () => {
     it('shows the service, modality and unit before the card is opened', () => {
         const withDetails = { ...day, appointments: day.appointments!.map(item => ({ ...item, modality: 'online', unit: 'Centro' })) } as MyAgendaDay;
         const html = renderToStaticMarkup(<MyAgendaView day={withDetails} />);
-        const summary = html.match(/<summary[^>]*aria-label="Abrir detalhes de Paciente teste[^>]*>[\s\S]*?<\/summary>/)?.[0];
+        const summary = html.match(/<summary[^>]*aria-label="Abrir ações de Paciente teste[^>]*>[\s\S]*?<\/summary>/)?.[0];
         expect(summary).toContain('Sessão');
         expect(summary).toContain('Online');
         expect(summary).toContain('Centro');
+    });
+
+    it('offers management actions to users who can manage the agenda without repeating the card', () => {
+        const managerDay = { ...day, canManageAgenda: true, appointments: day.appointments!.map(item => ({ ...item, leadId: 'lead-1' })) } as MyAgendaDay;
+        const html = renderToStaticMarkup(<MyAgendaView day={managerDay} />);
+        expect(html).toContain('Gerenciar agendamento');
+        expect(html).toContain('Abrir ficha');
+        expect(html.match(/Paciente teste/g)).toHaveLength(2); // accessible label and visible card
+        const professionalHtml = renderToStaticMarkup(<MyAgendaView day={{ ...managerDay, canManageAgenda: false }} />);
+        expect(professionalHtml).not.toContain('Gerenciar agendamento');
+        expect(professionalHtml).not.toContain('Abrir ficha');
     });
 });

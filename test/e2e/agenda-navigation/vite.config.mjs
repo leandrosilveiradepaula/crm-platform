@@ -14,6 +14,7 @@ export default defineConfig({
             { find: 'next/navigation', replacement: stub },
             { find: '@/app/(dashboard)/agenda/actions', replacement: stub },
             { find: '@/components/inbox/SchedulingSheet', replacement: stub },
+            { find: '@/components/agenda/AgendaBooking', replacement: stub },
             { find: '@/components/agenda/AgendaClosedTimes', replacement: stub },
             { find: '@/components/agenda/AppointmentPriceEditor', replacement: stub },
             { find: '@/components/agenda/BillingReviewLink', replacement: stub },

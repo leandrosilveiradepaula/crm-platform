@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Building2, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2, Repeat, Undo2, Video } from 'lucide-react';
+import { Building2, CalendarDays, ChevronLeft, ChevronRight, Info, Loader2, Undo2, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
@@ -44,6 +45,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
     const counts = useMemo(() => daySummary(appointments), [appointments]);
     const [busy, setBusy] = useState<string | null>(null);
     const [undoing, setUndoing] = useState<{ item: MyAgendaAppointment; charge: 'open' | 'paid' } | null>(null);
+    const [managing, setManaging] = useState<MyAgendaAppointment | null>(null);
     const dayStripRef = useRef<HTMLOListElement>(null);
     const [, startTransition] = useTransition();
     const professional = day.professionals.find((item) => item.id === day.professionalId) ?? null;
@@ -191,31 +193,15 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                             return (
                                 <li key={item.id} className={`rounded-[var(--radius-panel)] ${SITUATION_CLASS[situation]}`} data-qa-situation={situation}>
                                   <details>
-                                    <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-panel)] p-4" aria-label={`Abrir detalhes de ${item.leadName ?? 'paciente sem cadastro'}, ${formatSlotHour(item.start, day.timeZone)}, ${MY_AGENDA_SITUATION_LABELS[situation]}, ${item.serviceName}${item.modality ? `, ${APPOINTMENT_MODALITY_LABELS[item.modality]}` : ''}${item.unit ? `, ${item.unit}` : ''}`}>
+                                    <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-panel)] p-4" aria-label={`Abrir ações de ${item.leadName ?? 'paciente sem cadastro'}, ${formatSlotHour(item.start, day.timeZone)}, ${MY_AGENDA_SITUATION_LABELS[situation]}, ${item.serviceName}${item.modality ? `, ${APPOINTMENT_MODALITY_LABELS[item.modality]}` : ''}${item.unit ? `, ${item.unit}` : ''}`}>
                                       <span className="font-bold">{formatSlotHour(item.start, day.timeZone)} · {item.leadName ?? 'Paciente sem cadastro'}</span>
-                                      <span className="ml-2 text-metadata-ui">{MY_AGENDA_SITUATION_LABELS[situation]} · Detalhes e ações</span>
+                                      <span className="ml-2 text-metadata-ui">{MY_AGENDA_SITUATION_LABELS[situation]} · Ações</span>
                                       <span className="mt-1 block text-metadata-ui">{[item.serviceName, item.modality ? APPOINTMENT_MODALITY_LABELS[item.modality] : null, item.unit].filter(Boolean).join(' · ')}</span>
+                                      {(item.seriesId || item.isSimulated) && <span className="mt-1 block text-metadata-ui">{[item.seriesId ? 'Toda semana' : null, item.isSimulated ? 'Simulado' : null].filter(Boolean).join(' · ')}</span>}
                                     </summary>
                                     <div className="border-t border-current/20 p-4">
-                                    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-                                        <span className="ds-type-section-title font-bold tabular-nums">{formatSlotHour(item.start, day.timeZone)}</span>
-                                        <span className={`min-w-0 ds-type-section-title font-bold ${situation === 'cancelled' ? 'line-through opacity-70' : ''}`}>
-                                            {item.leadName ?? 'Paciente sem cadastro'}
-                                        </span>
-                                        <span className="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-metadata-ui font-medium">
-                                            <span className="rounded-full bg-background/60 px-2.5 py-0.5 font-bold">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
-                                            {item.modality && (
-                                                <span className="inline-flex items-center gap-1"><ModalityIcon modality={item.modality} className="h-4 w-4" />{APPOINTMENT_MODALITY_LABELS[item.modality]}</span>
-                                            )}
-                                            {item.unit && <span>{item.unit}</span>}
-                                            {item.seriesId && <span className="inline-flex items-center gap-1"><Repeat aria-hidden="true" className="h-4 w-4" />Toda semana</span>}
-                                            <span>{item.serviceName}</span>
-                                            {item.isSimulated && <span className="italic">simulado</span>}
-                                        </span>
-                                    </div>
-
                                     {item.status === 'confirmed' && item.source !== 'clinica_total' && (
-                                        <div className="mt-3 flex flex-wrap gap-2">
+                                        <div className="flex flex-wrap gap-2">
                                             {item.attendance ? (
                                                 <Button type="button" variant="outline" className="min-h-11 flex-1 border-current bg-transparent" disabled={working}
                                                     onClick={() => void undo(item)}>
@@ -240,6 +226,12 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                             </div>
                                         </div>
                                     )}
+                                    {day.canManageAgenda && item.leadId && item.source !== 'clinica_total' && (
+                                        <div className="mt-2 flex flex-wrap gap-2">
+                                            <Button asChild type="button" variant="outline"><Link href={`/leads?lead=${item.leadId}`}>Abrir ficha</Link></Button>
+                                            <Button type="button" variant="outline" onClick={() => setManaging(item)}>Gerenciar agendamento</Button>
+                                        </div>
+                                    )}
                                     {item.source === 'clinica_total' && <p className="mt-3 text-metadata-ui">Horário do Clínica Total: alterações são feitas no sistema de origem.</p>}
                                     </div>
                                   </details>
@@ -252,6 +244,9 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
 
             <UndoAttendanceDialog charge={undoing?.charge ?? null} onClose={() => setUndoing(null)}
                 onConfirm={() => { const item = undoing!.item; setUndoing(null); void attendance(item, null); }} />
+
+            {managing?.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setManaging(null); }}
+                target={{ leadId: managing.leadId }} contactName={managing.leadName || 'Contato'} onChanged={() => router.refresh()} />}
 
             {day.professionalId && <MyAgendaClosedTimes professionalId={day.professionalId} date={day.date} isOwn={day.isOwn} />}
 

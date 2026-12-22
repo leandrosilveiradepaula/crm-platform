@@ -78,6 +78,13 @@ try {
     await page.getByRole('button', { name: 'Semana', exact: true }).click();
     await page.getByRole('button', { name: 'Dia', exact: true }).click();
     await checkBoundaries('day -> week -> day');
+    const free = page.locator('summary').filter({ hasText: 'Livre' }).first();
+    await free.click();
+    await free.locator('..').getByRole('button', { name: 'Agendar neste horário' }).click();
+    const booking = page.getByRole('dialog', { name: 'Agendar horário' });
+    await booking.waitFor();
+    assert.equal(await booking.getAttribute('data-professional'), 'p0');
+    assert.equal(await booking.getAttribute('data-start'), '2026-12-21T14:00:00Z');
     await page.goto(base + '/?mode=week&closedDay=1');
     await page.locator('summary').filter({ hasText: /Livre 15:15/ }).waitFor();
     await page.getByRole('button', { name: 'Dia', exact: true }).click();
