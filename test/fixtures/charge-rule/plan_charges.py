@@ -374,7 +374,11 @@ def run(c, connect):
     bank_req = bank_request(bank_patient, bank_appt)
     bank_charge = value("select register_monthly_billing_bank_pix(%s,%s,%s,%s,%s)",
                         (org, bank_req, uuid4().hex[:25], PAYLOAD, finance))
+    c.execute("update monthly_billing_charges set whatsapp_notification_status='sending' where id=%s", (bank_charge,))
+    assert not value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,false)", (org, bank_req, bank_charge, finance))
+    c.execute("update monthly_billing_charges set whatsapp_notification_status='not_queued' where id=%s", (bank_charge,))
     assert value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,false)", (org, bank_req, bank_charge, finance))
+    assert value("select whatsapp_notification_status='needs_review' and whatsapp_notification_detail='manual_link_pending' from monthly_billing_charges where id=%s", (bank_charge,))
     fails(lambda: value("select cancel_bank_manual_delivery(%s,%s,%s)", (org, bank_charge, users['manager'])), 'BILLING_ACTOR_NOT_ALLOWED')
     assert value("select cancel_bank_manual_delivery(%s,%s,%s)", (org, bank_charge, finance))
     assert not value("select cancel_bank_manual_delivery(%s,%s,%s)", (org, bank_charge, finance))
@@ -382,6 +386,7 @@ def run(c, connect):
     assert not value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,false)", (org, bank_req, bank_charge, finance))
     assert value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,true)", (org, bank_req, bank_charge, finance))
     assert value("select confirm_monthly_billing_pix_manual_delivery(%s,%s,%s)", (org, bank_charge, finance))
+    assert value("select whatsapp_notification_status='sent_manual' and status='open' from monthly_billing_charges where id=%s", (bank_charge,))
     c.execute("update appointments set payment_status='pending' where id=%s", (bank_appt,))
     assert mark_paid(bank_appt) and charge(bank_charge)[0] == 'replaced'
     assert value("select status from monthly_billing_pix_requests where id=%s", (bank_req,)) == 'cancelled'
