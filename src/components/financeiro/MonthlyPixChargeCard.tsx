@@ -11,7 +11,7 @@ import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { formatPrice } from '@/config/scheduling';
-import { confirmMonthlyPixChargeReceived, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
+import { cancelMonthlyPixManualDelivery, confirmMonthlyPixChargeReceived, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPixCharge, MonthlyBillingPixRequest } from '@/services/MonthlyBillingPreviewService';
 
@@ -33,6 +33,8 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     const [manualUrl, setManualUrl] = useState<string | null>(null);
     const [manualQr, setManualQr] = useState<string | null>(null);
     const [confirmingManual, setConfirmingManual] = useState(false);
+    const [manualPrepared, setManualPrepared] = useState(false);
+    const [cancelManualOpen, setCancelManualOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const dueOn = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
@@ -51,9 +53,15 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         needs_review: 'O envio automático precisa de revisão. Confira a conversa antes de tentar novamente.',
         suppressed: 'Não enviada automaticamente: a autorização do paciente não estava ativa quando a cobrança foi preparada.',
     };
-    const manualDeliveryPending = request?.status === 'manual_pending';
+    const localManualPending = !request && (manualPrepared || (charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'manual_link_pending'));
+    const manualDeliveryPending = request?.status === 'manual_pending' || localManualPending;
+    const needsConversationReview = request?.status === 'needs_review' || (charge.whatsappNotificationStatus === 'needs_review' && !localManualPending);
     const alreadySent = sent || request?.status === 'sent' || charge.whatsappNotificationStatus === 'sent_automatic' || charge.whatsappNotificationStatus === 'sent_manual';
-    const notificationMessage = charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'approved_template_required_outside_24h'
+    const notificationMessage = localManualPending
+        ? 'Mensagem preparada para envio manual. Ainda não há confirmação de envio.'
+        : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'operator_confirmed_not_sent'
+            ? 'A equipe registrou que a tentativa anterior não foi enviada.'
+        : charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'approved_template_required_outside_24h'
         ? 'A janela de 24 horas terminou e não há modelo aprovado configurado. Use o envio manual e confira a conversa antes de repetir.'
         : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'automatic_delivery_disabled'
             ? 'Envio automático cancelado porque a automação foi desligada antes do envio. A equipe pode enviar manualmente.'
@@ -99,7 +107,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         setManualQr(null);
         try {
             const result = await sendMonthlyPixChargeWhatsApp(charge.id, sendConfirmed,
-                request?.status === 'needs_review' ? checkedConversation : false);
+                needsConversationReview ? checkedConversation : false);
             if (!result.ok) {
                 setSendError(result.message);
                 setSendConfirmed(false);
@@ -111,6 +119,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 setSent(true);
                 setSendNotice('QR e código Pix enviados pela conexão do CRM e registrados na conversa. O pagamento continua aberto até a conferência bancária.');
             } else {
+                if (!request) setManualPrepared(true);
                 setManualUrl(result.url);
                 setManualQr(result.qrCodeDataUrl);
                 setSendNotice(result.notice);
@@ -132,10 +141,28 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
             const result = await confirmMonthlyPixManualDelivery(charge.id);
             if (!result.success) { setSendError(result.error); return; }
             setSendNotice('Envio manual registrado. O pagamento continua aberto até a conferência do crédito no banco.');
+            setManualPrepared(false);
+            setSent(true);
             setManualUrl(null);
             setManualQr(null);
             router.refresh();
         } catch { setSendError('Não foi possível registrar o envio manual. Atualize a fila.'); }
+        finally { setConfirmingManual(false); }
+    };
+
+    const cancelManualDelivery = async () => {
+        setConfirmingManual(true);
+        setSendError(null);
+        try {
+            const result = await cancelMonthlyPixManualDelivery(charge.id);
+            if (!result.success) { setSendError(result.error); return; }
+            setCancelManualOpen(false);
+            setManualPrepared(false);
+            setManualUrl(null);
+            setManualQr(null);
+            setSendNotice('Tentativa registrada como não enviada. Você pode preparar uma nova mensagem.');
+            router.refresh();
+        } catch { setSendError('Não foi possível registrar a tentativa. Atualize a cobrança.'); }
         finally { setConfirmingManual(false); }
     };
 
@@ -187,13 +214,23 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 <a href={manualUrl} target="_blank" rel="noopener noreferrer">Revisar e enviar no WhatsApp</a>
             </Button>}
         </div>}
-        {manualDeliveryPending && <div role="status" className="mt-3 space-y-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-foreground">
+        {manualDeliveryPending && can('billing:confirm') && <div role="status" className="mt-3 space-y-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-foreground">
             <p>Envie a mensagem e a imagem QR pelo WhatsApp. Confirme aqui depois; isso registra a entrega, mas não confirma o pagamento.</p>
             {charge.qrCodeDataUrl && <a href={charge.qrCodeDataUrl} download={`pix-${charge.txid}.png`} className="inline-flex rounded-[var(--radius-control)] border border-border bg-background p-2 ds-type-label text-foreground">Baixar imagem do QR Pix</a>}
             <Button type="button" size="sm" disabled={confirmingManual} onClick={() => void confirmManualDelivery()}>
                 {confirmingManual ? 'Registrando…' : 'Confirmei o envio manual'}
             </Button>
+            <Button type="button" variant="outline" size="sm" disabled={confirmingManual} onClick={() => setCancelManualOpen(true)}>Não enviei a mensagem</Button>
         </div>}
+        <Dialog open={cancelManualOpen} onOpenChange={setCancelManualOpen}>
+            <DialogContent>
+                <DialogHeader><DialogTitle>Registrar tentativa não enviada</DialogTitle>
+                    <DialogDescription>Confira a conversa no WhatsApp. Só continue se a mensagem desta cobrança não foi enviada; isso permitirá preparar outra tentativa.</DialogDescription>
+                </DialogHeader>
+                <DialogFooter><Button type="button" variant="outline" onClick={() => setCancelManualOpen(false)}>Voltar</Button>
+                    <Button type="button" disabled={confirmingManual} onClick={() => void cancelManualDelivery()}>Conferi: não foi enviada</Button></DialogFooter>
+            </DialogContent>
+        </Dialog>
         {can('billing:confirm') && <Dialog open={sendOpen} onOpenChange={(next) => {
             if (!sending) { setSendOpen(next); if (!next) setSendConfirmed(false); }
         }}>
@@ -216,7 +253,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                         onCheckedChange={(checked) => setSendConfirmed(checked === true)} />
                     <span>Confirmei que este número pertence ao paciente e que ele autorizou receber a cobrança por WhatsApp.</span>
                 </label>
-                {request?.status === 'needs_review' && <label htmlFor={`pix-whatsapp-review-${charge.id}`} className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-foreground">
+                {needsConversationReview && <label htmlFor={`pix-whatsapp-review-${charge.id}`} className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-foreground">
                     <Checkbox id={`pix-whatsapp-review-${charge.id}`} checked={checkedConversation}
                         onCheckedChange={(checked) => setCheckedConversation(checked === true)} />
                     <span>Conferi a conversa e não encontrei o envio anterior inconclusivo. Posso tentar novamente.</span>
@@ -224,7 +261,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 {sendError && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{sendError}</p>}
                 <DialogFooter>
                     <Button type="button" variant="outline" disabled={sending} onClick={() => { setSendOpen(false); setSendConfirmed(false); }}>Voltar</Button>
-                    <Button type="button" disabled={sending || !sendConfirmed || (request?.status === 'needs_review' && !checkedConversation)} onClick={() => void sendWhatsApp()}>
+                    <Button type="button" disabled={sending || !sendConfirmed || (needsConversationReview && !checkedConversation)} onClick={() => void sendWhatsApp()}>
                         {sending ? 'Enviando…' : 'Confirmar e enviar'}
                     </Button>
                 </DialogFooter>

@@ -130,3 +130,12 @@ export async function confirmMonthlyPixManualDelivery(chargeId: unknown) {
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
 }
+
+export async function cancelMonthlyPixManualDelivery(chargeId: unknown) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    if (typeof chargeId !== 'string' || !ID.test(chargeId)) return { success: false as const, error: 'Cobrança inválida.' };
+    const result = await WhatsAppService.cancelManualPixDelivery(organizationId, userId, chargeId);
+    if (!result) return { success: false as const, error: 'Não foi possível registrar que a mensagem não foi enviada. Atualize a cobrança.' };
+    revalidatePath('/financeiro/saldos');
+    return { success: true as const };
+}

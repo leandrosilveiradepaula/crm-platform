@@ -374,6 +374,19 @@ def run(c, connect):
     bank_req = bank_request(bank_patient, bank_appt)
     bank_charge = value("select register_monthly_billing_bank_pix(%s,%s,%s,%s,%s)",
                         (org, bank_req, uuid4().hex[:25], PAYLOAD, finance))
+    c.execute("update monthly_billing_charges set whatsapp_notification_status='sending' where id=%s", (bank_charge,))
+    assert not value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,false)", (org, bank_req, bank_charge, finance))
+    c.execute("update monthly_billing_charges set whatsapp_notification_status='not_queued' where id=%s", (bank_charge,))
+    assert value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,false)", (org, bank_req, bank_charge, finance))
+    assert value("select whatsapp_notification_status='needs_review' and whatsapp_notification_detail='manual_link_pending' from monthly_billing_charges where id=%s", (bank_charge,))
+    fails(lambda: value("select cancel_bank_manual_delivery(%s,%s,%s)", (org, bank_charge, users['manager'])), 'BILLING_ACTOR_NOT_ALLOWED')
+    assert value("select cancel_bank_manual_delivery(%s,%s,%s)", (org, bank_charge, finance))
+    assert not value("select cancel_bank_manual_delivery(%s,%s,%s)", (org, bank_charge, finance))
+    assert value("select status from monthly_billing_pix_requests where id=%s", (bank_req,)) == 'needs_review'
+    assert not value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,false)", (org, bank_req, bank_charge, finance))
+    assert value("select begin_monthly_billing_pix_manual_delivery(%s,%s,%s,%s,true)", (org, bank_req, bank_charge, finance))
+    assert value("select confirm_monthly_billing_pix_manual_delivery(%s,%s,%s)", (org, bank_charge, finance))
+    assert value("select whatsapp_notification_status='sent_manual' and status='open' from monthly_billing_charges where id=%s", (bank_charge,))
     c.execute("update appointments set payment_status='pending' where id=%s", (bank_appt,))
     assert mark_paid(bank_appt) and charge(bank_charge)[0] == 'replaced'
     assert value("select status from monthly_billing_pix_requests where id=%s", (bank_req,)) == 'cancelled'
@@ -548,10 +561,48 @@ def run(c, connect):
         assert automatic(lead, key), key
         assert not automatic(lead, key)
         assert value("select count(*) from monthly_billing_charges where patient_id=%s and created_via='automatic'", (lead,)) == 1
+    # A late cancellation previously charged under a single-appointment plan
+    # stays available to finance, but must not start a second automatic cycle.
+    cancelled_lead = patient(booker_plan)
+    cancelled_slot = booking(cancelled_lead, hours=2)
+    previous_charge = issue(cancelled_lead, [cancelled_slot])
+    assert cancel(cancelled_slot, cancelled_lead, True)["charged"]
+    value("select replace_billing_charge(%s,%s,'new_charge',%s)", (org, previous_charge, finance))
+    cancelled_item = items(cancelled_lead, "clock_timestamp() + interval '3 hours'")[cancelled_slot]
+    assert cancelled_item['selectable'] and cancelled_item['auto'] is None
     # WhatsApp notice: every plan's charge starts unqueued, takes the same authorization,
     # and a queued notice ends when its charge is replaced.
     def consent(lead, by=finance, tenant=org):
         value("select set_patient_whatsapp_consent(%s,%s,%s,true,'5511988887777')", (tenant, by, lead))
+
+    manual_lead = patient(after_all)
+    manual_slot = session(manual_lead, 1)
+    manual_charge = issue(manual_lead, [manual_slot])
+    begin_manual = lambda actor=finance, tenant=org: value("select begin_charge_manual_delivery(%s,%s,%s,'5511988887777',false)", (tenant, manual_charge, actor))
+    resolve_manual = lambda sent, actor=finance, tenant=org: value("select resolve_charge_manual_delivery(%s,%s,%s,%s)", (tenant, manual_charge, actor, sent))
+    assert not begin_manual()  # no patient consent
+    consent(manual_lead)
+    fails(lambda: begin_manual(users['manager']), 'BILLING_ACTOR_NOT_ALLOWED')
+    assert not begin_manual(outsider, other)
+    assert begin_manual() and not begin_manual()
+    assert value("select whatsapp_notification_detail from monthly_billing_charges where id=%s", (manual_charge,)) == 'manual_link_pending'
+    assert resolve_manual(False) and not resolve_manual(False)
+    assert begin_manual() and resolve_manual(True) and not begin_manual()
+    assert value("select status='open' and whatsapp_notification_status='sent_manual' from monthly_billing_charges where id=%s", (manual_charge,))
+    assert value("select count(*) from monthly_billing_manual_deliveries where charge_id=%s and outcome='confirmed_not_sent'", (manual_charge,)) == 1
+    assert value("select count(*) from monthly_billing_manual_deliveries where charge_id=%s and outcome='confirmed_sent'", (manual_charge,)) == 1
+    concurrent_lead = patient(after_all)
+    concurrent_charge = issue(concurrent_lead, [session(concurrent_lead, 1)])
+    consent(concurrent_lead)
+    def claim_manual():
+        with connect() as connection:
+            connection.execute('set role service_role')
+            return connection.execute("select begin_charge_manual_delivery(%s,%s,%s,'5511988887777',false)", (org, concurrent_charge, finance)).fetchone()[0]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(lambda _: claim_manual(), range(2))) == [False, True]
+    for role in ['anon', 'authenticated']:
+        assert not value("select has_function_privilege(%s,'public.begin_charge_manual_delivery(uuid,uuid,uuid,text,boolean)','EXECUTE')", (role,))
+        assert not value("select has_table_privilege(%s,'public.monthly_billing_manual_deliveries','SELECT')", (role,))
 
     for lead, _ in auto_patients:
         open_charge = open_charges(lead)[0]
@@ -604,4 +655,17 @@ def run(c, connect):
     listed = rows("select patient_id,charge_on,due_on from plan_charge_items(%s,null,clock_timestamp())", (legacy_org,))
     assert [row[0] for row in listed] == [legacy["Mensal"]]
     assert listed[0][1] == today and listed[0][2].day == 5 and listed[0][2] >= today
+    # A delayed legacy automatic run must retain this month's due day; the
+    # manual preview continues to offer the next due day as before.
+    if today.day > 1:
+        legacy_slot = value("select id from appointments where organization_id=%s and lead_id=%s", (legacy_org, legacy['Mensal']))
+        c.execute("insert into patient_monthly_due_preferences(organization_id,lead_id,monthly_due_day) values(%s,%s,1)",
+                  (legacy_org, legacy['Mensal']))
+        value("select record_appointment_price_snapshot(%s,%s,%s,null,'s','plan','p','Plano',7000,7000,%s,%s)",
+              (legacy_org, legacy_slot, legacy['Mensal'], legacy_admin, Jsonb(settings)))
+        c.execute("update app_settings set value=jsonb_set(value,'{monthlyBilling,automaticPixIssuanceEnabled}','true') where organization_id=%s and key='payment_policy'", (legacy_org,))
+        cycle = f'date:{today.replace(day=1)}'
+        assert value("select create_automatic_monthly_billing_pix_charge(%s,%s,%s,%s::uuid[],7000,%s,%s,'fixture','TEST','TEST')",
+                     (legacy_org, legacy['Mensal'], cycle, [legacy_slot], uuid4().hex[:25], PAYLOAD))
+        assert value("select due_on from monthly_billing_charges where organization_id=%s and patient_id=%s", (legacy_org, legacy['Mensal'])) == today.replace(day=1)
     print("PASS: automatic issuance for every plan, once per cycle; legacy monthly before activation")
