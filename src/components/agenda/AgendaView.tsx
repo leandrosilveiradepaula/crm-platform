@@ -410,13 +410,13 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         const oneOff = kind === 'single_date';
         return (
             <details className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${kind ? FREE_TONE[kind] : `bg-card/60 ${tone}`}`}>
-                <summary className="focus-ring cursor-pointer font-semibold">Livre {time} · Ver detalhes</summary>
-                <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
-                {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
-                <p className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'font-medium text-warning-readable' : kind ? 'font-medium text-success-readable' : 'text-muted-foreground'}`}>
-                    {kind && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />}
-                    {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
-                </p>
+                <summary className="focus-ring cursor-pointer font-semibold">Livre {time}
+                    {!hideProfessional && <span className="block text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</span>}
+                    <span className={`mt-0.5 flex items-center gap-1 ${oneOff ? 'text-warning-readable' : kind ? 'text-success-readable' : 'text-muted-foreground'}`}>
+                        {kind && <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${oneOff ? 'bg-warning' : 'bg-success'}`} />}
+                        {kind ? SLOT_KIND_LABELS[kind] : 'Vaga no Clínica Total'}
+                    </span>
+                </summary>
                 <p>Vaga do Clínica Total. O agendamento é feito no sistema de origem.</p>
             </details>
         );
@@ -425,14 +425,13 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
         const holes = seriesHolesIn(series, { professionalId: item.window.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }, timeZone);
         return (
             <details className={`rounded-[var(--radius-control)] border border-l-4 border-dashed px-2.5 py-1.5 ds-type-label ${FREE_TONE[holes.length ? 'single_date' : 'every_week']}`}>
-                <summary className="focus-ring cursor-pointer font-semibold">Livre {time} · Ver detalhes</summary>
-                <p className="font-semibold text-foreground">Livre <span className="font-normal text-muted-foreground">{time}</span></p>
-                {!hideProfessional && <p className="text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</p>}
-                <p className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'font-medium text-warning-readable' : 'font-medium text-success-readable'}`}>
-                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
-                    {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
-                </p>
-                <p>{SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]}</p>
+                <summary className="focus-ring cursor-pointer font-semibold">Livre {time}
+                    {!hideProfessional && <span className="block text-muted-foreground [overflow-wrap:anywhere]">{item.window.professionalName}</span>}
+                    <span title={SLOT_KIND_HELP[freeKind ?? (holes.length ? 'single_date' : 'every_week')]} className={`mt-0.5 flex items-center gap-1 ${holes.length ? 'text-warning-readable' : 'text-success-readable'}`}>
+                        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${holes.length ? 'bg-warning' : 'bg-success'}`} />
+                        {holes.length ? `${SLOT_KIND_LABELS.single_date} às ${holes.join(', ')}` : SLOT_KIND_LABELS.every_week}
+                    </span>
+                </summary>
                 <Button type="button" size="sm" className="mt-2" onClick={() => onBook(item.window)}>Agendar neste horário</Button>
             </details>
         );
