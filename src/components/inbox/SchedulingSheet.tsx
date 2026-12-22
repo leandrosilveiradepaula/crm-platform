@@ -199,6 +199,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         if (result.data.notifyError) toast.error(`O aviso ao contato não foi enviado: ${result.data.notifyError}`);
         if ('paymentNote' in result.data && result.data.paymentNote) toast.info('Primeira consulta aguardando pagamento antecipado. Envie as instruções de pagamento ao contato.');
         if ('waitlistFits' in result.data) announceWaitlist(result.data.waitlistFits);
+        if ('charges' in result.data && result.data.charges) announceRebuild(result.data.charges);
         setSelected(null); setSlots(null); setRescheduling(null); setWeekly(false);
         await reload();
         onChanged({ leadMoved });
@@ -224,6 +225,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         setCancelForm(emptyChange);
         if (!result.success) { toast.error(result.error); await reload(); return; }
         toast.success(result.data.charged ? 'Agendamento cancelado. Pela regra da clínica, esta consulta é cobrada.' : 'Agendamento cancelado.');
+        if (result.data.charges) announceRebuild(result.data.charges);
         announceWaitlist(result.data.waitlistFits);
         await reload();
         onChanged({ leadMoved: false });

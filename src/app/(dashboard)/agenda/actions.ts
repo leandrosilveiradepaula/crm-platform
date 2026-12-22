@@ -203,5 +203,5 @@ export async function markAppointmentPaid(appointmentId: string, amountCents?: n
     const charges = await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
     revalidatePath('/financeiro/revisao');
     revalidatePath('/financeiro/saldos');
-    return { success: true, ...(charges.rebuilt || charges.pending ? { charges } : {}) };
+    return { success: true, ...(charges.rebuilt || charges.pending || charges.unavailable ? { charges } : {}) };
 }

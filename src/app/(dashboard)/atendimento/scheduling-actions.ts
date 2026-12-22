@@ -9,6 +9,7 @@ import { WhatsAppService } from '@/services/WhatsAppService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { AppointmentChangeService } from '@/services/AppointmentChangeService';
 import { PaymentService } from '@/services/PaymentService';
+import type { RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { ServiceFlowService } from '@/services/ServiceFlowService';
 import { CHANGE_NOTICE_REASON_MAX, type ChangeConfirmation, type PaymentSettings } from '../../../config/payment';
 import type { WaitlistEntry } from '../../../config/waitlist';
@@ -29,6 +30,14 @@ import {
 type Result<T = undefined> = { success: true; data: T } | { success: false; error: string };
 
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
+
+async function visibleCharges(organizationId: string, charges: RebuildResult | undefined): Promise<RebuildResult | undefined> {
+    if (!charges || (!charges.rebuilt && !charges.pending && !charges.unavailable)) return undefined;
+    try {
+        const context = await requirePermission('billing:view');
+        return context.organizationId === organizationId ? charges : undefined;
+    } catch { return undefined; }
+}
 
 /** Where booking starts: a conversation, or a lead (which may have none). */
 export type SchedulingTarget = { conversationId: string } | { leadId: string };
@@ -199,7 +208,7 @@ export async function registerChangeNotice(target: SchedulingTarget, appointment
 }
 
 /** Cancels one of the target's appointments and says how many people on the waiting list fit the time that opened. */
-export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null, decision?: ChangeConfirmation): Promise<Result<{ waitlistFits: number; charged: boolean }>> {
+export async function cancelAppointment(target: SchedulingTarget, appointmentId: string, reason: string | null = null, decision?: ChangeConfirmation): Promise<Result<{ waitlistFits: number; charged: boolean; charges?: RebuildResult }>> {
     const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
     const own = await SchedulingService.forLead(ready.organizationId, ready.conversation.leadId).catch(() => []);
@@ -213,7 +222,7 @@ export async function cancelAppointment(target: SchedulingTarget, appointmentId:
     });
     revalidatePath('/agenda');
     if (!result.ok) return { success: false, error: result.message };
-    return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId), charged: Boolean(result.charged) } };
+    return { success: true, data: { waitlistFits: await fitsFor(ready.organizationId, ready.settings, appointment, ready.conversation.leadId), charged: Boolean(result.charged), charges: await visibleCharges(ready.organizationId, result.charges) } };
 }
 
 /** How many people of the waiting list fit the freed time; the first one gets an offer task for the team. */
@@ -247,7 +256,7 @@ export async function leaveWaitlist(target: SchedulingTarget): Promise<Result> {
 
 /** Moves one of the target's confirmed appointments to another free slot. */
 export async function rescheduleSlot(target: SchedulingTarget, appointmentId: string, input: { serviceId: string; slotRef: string; notifyContact: boolean; reason?: string | null; confirmation?: ChangeConfirmation }):
-    Promise<Result<{ appointment: AppointmentView; notified: boolean; notifyError: string | null; waitlistFits: number }>> {
+    Promise<Result<{ appointment: AppointmentView; notified: boolean; notifyError: string | null; waitlistFits: number; charges?: RebuildResult }>> {
     const ready = await context(target);
     if (!ready || !isId(appointmentId) || !ready.conversation.leadId) return { success: false, error: 'Agendamento não encontrado.' };
     const { organizationId, userId, conversation, settings } = ready;
@@ -276,5 +285,5 @@ export async function rescheduleSlot(target: SchedulingTarget, appointmentId: st
     revalidatePath('/agenda');
     const old = own.find((item) => item.id === appointmentId);
     const waitlistFits = old ? await fitsFor(organizationId, settings, old, conversation.leadId) : 0;
-    return { success: true, data: { appointment: result.appointment, notified, notifyError, waitlistFits } };
+    return { success: true, data: { appointment: result.appointment, notified, notifyError, waitlistFits, charges: await visibleCharges(organizationId, result.charges) } };
 }

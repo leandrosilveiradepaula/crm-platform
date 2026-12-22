@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({
     items: [] as Record<string, unknown>[],
     calls: [] as { name: string; args: Record<string, unknown> }[],
     filters: [] as [string, string, unknown][],
+    readError: '' as string,
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
@@ -36,11 +37,12 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
             select: () => query,
             eq: (column: string, value: unknown) => { fixture.filters.push([table, column, value]); filters.push((row) => row[column] === value); return query; },
             in: (column: string, values: unknown[]) => { filters.push((row) => values.includes(row[column])); return query; },
+            gte: (column: string, value: string) => { filters.push((row) => String(row[column]) >= value); return query; },
             is: (column: string, value: unknown) => { filters.push((row) => (row[column] ?? null) === value); return query; },
             order: () => query,
             limit: () => query,
             maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
-            then: (resolve: (value: { data: unknown; error: null }) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
+            then: (resolve: (value: { data: unknown; error: unknown }) => unknown) => Promise.resolve({ data: table === fixture.readError ? null : rows(), error: table === fixture.readError ? new Error('unavailable') : null }).then(resolve),
         };
         return query;
     },
@@ -84,7 +86,7 @@ const item = (key: string, appointment: string) => ({
 });
 
 beforeEach(() => {
-    fixture.role = 'finance'; fixture.calls = []; fixture.filters = [];
+    fixture.role = 'finance'; fixture.calls = []; fixture.filters = []; fixture.readError = '';
     fixture.items = [row(marked), row(unpriced, { amount_cents: null, coverage_kind: null, price_revision: null, charge_on: '2027-01-05', due_on: '2027-01-07' }), row(inCharge)];
     fixture.tables = {
         app_settings: [{ organization_id: 'org', key: 'payment_policy', value: { monthlyBilling: { startsOn: '2027-01-01', pixRecipient: { key: 'fixture', name: 'TEST', city: 'TEST' } } } }],
@@ -103,6 +105,11 @@ beforeEach(() => {
 const preview = () => MonthlyBillingPreviewService.preview('org', Date.parse('2027-01-08T12:00:00Z'));
 
 describe('charges of any plan', () => {
+    it('reports an unavailable rebuild check without inventing a pending charge', async () => {
+        fixture.readError = 'monthly_billing_charges';
+        expect(await MonthlyBillingPreviewService.rebuildReplaced('org', Date.now()))
+            .toEqual({ rebuilt: 0, pending: 0, unavailable: true });
+    });
     it('shows an unconfirmed manual draft and recovery actions only to finance', async () => {
         const result = await preview();
         const pending = { ...result.patients[0].charges[0], whatsappNotificationStatus: 'needs_review' as const, whatsappNotificationDetail: 'manual_link_pending' };

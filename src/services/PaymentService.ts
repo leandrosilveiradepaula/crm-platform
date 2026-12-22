@@ -184,8 +184,8 @@ export class PaymentService {
             return { ok: false as const, message };
         }
         // A cancelled consultation that was already charged leaves a charge to issue again.
-        await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
-        return { ok: true as const, charged: data.charged as boolean, replacement: data.replacement as unknown };
+        const charges = await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
+        return { ok: true as const, charged: data.charged as boolean, replacement: data.replacement as unknown, charges };
     }
 
     /** The patient's payment method (field on the record); null before the migration or when unset. */

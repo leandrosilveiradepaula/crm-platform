@@ -4,6 +4,7 @@ import { changePreview, emptyChange } from '../src/components/inbox/ChangeFields
 import { PaymentService } from '../src/services/PaymentService';
 import { cancelReasonGroup, cleanCancelReason, CANCEL_REASON_GROUPS } from '../src/config/agenda-insights';
 import { SchedulingService } from '../src/services/SchedulingService';
+import { MonthlyBillingPreviewService } from '../src/services/MonthlyBillingPreviewService';
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ rpc }) }));
@@ -87,6 +88,15 @@ describe('charge decisions', () => {
             p_cents: 8000, p_replacement: null });
         rpc.mockResolvedValueOnce({ data: {}, error: null });
         expect((await PaymentService.recordCancellation('org', 'id', 'lead', { type: 'agent' }, 'Viagem')).ok).toBe(false);
+    });
+
+    it('returns the rebuilding outcome after a successful cancellation', async () => {
+        const rebuild = vi.spyOn(MonthlyBillingPreviewService, 'rebuildReplaced').mockResolvedValueOnce({ rebuilt: 1, pending: 1 });
+        rpc.mockResolvedValueOnce({ data: { charged: false }, error: null });
+        expect(await PaymentService.recordCancellation('org', 'id', 'lead', { type: 'user', userId: 'staff' }, 'Viagem'))
+            .toMatchObject({ ok: true, charged: false, charges: { rebuilt: 1, pending: 1 } });
+        expect(rebuild).toHaveBeenCalledWith('org', expect.any(Number));
+        rebuild.mockRestore();
     });
 });
 
