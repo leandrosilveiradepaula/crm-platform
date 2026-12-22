@@ -197,7 +197,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                   <details>
                                     <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-panel)] p-4" aria-label={`Abrir ações de ${item.leadName ?? 'paciente sem cadastro'}, ${formatSlotHour(item.start, day.timeZone)}, ${MY_AGENDA_SITUATION_LABELS[situation]}, ${item.serviceName}${item.modality ? `, ${APPOINTMENT_MODALITY_LABELS[item.modality]}` : ''}${item.unit ? `, ${item.unit}` : ''}`}>
                                       <span className="font-bold">{formatSlotHour(item.start, day.timeZone)} · {item.leadName ?? 'Paciente sem cadastro'}</span>
-                                      <span className="ml-2 text-metadata-ui">{MY_AGENDA_SITUATION_LABELS[situation]} · Ações</span>
+                                      <span className="ml-2 text-metadata-ui">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
                                       <span className="mt-1 block text-metadata-ui">{[item.serviceName, item.modality ? APPOINTMENT_MODALITY_LABELS[item.modality] : null, item.unit].filter(Boolean).join(' · ')}</span>
                                       {(item.seriesId || item.isSimulated) && <span className="mt-1 block text-metadata-ui">{[item.seriesId ? 'Toda semana' : null, item.isSimulated ? 'Simulado' : null].filter(Boolean).join(' · ')}</span>}
                                     </summary>

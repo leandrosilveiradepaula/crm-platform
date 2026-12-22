@@ -547,7 +547,6 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                     {appointment.bookedBy === 'agent' && <span className="inline-flex items-center gap-1 text-muted-foreground"><Bot aria-hidden="true" className="h-3.5 w-3.5" />pelo assistente</span>}
                 </p>
             )}
-                <span className="block ds-type-label text-primary">Ações</span>
             </summary>
         <article className={`border-t border-border px-2.5 ${compact ? 'py-2 md:py-1.5 md:px-2' : 'py-2'}`}>
             {appointment.leadId && <Button asChild size="sm" variant="outline" className="h-7 px-2"><Link href={`/leads?lead=${appointment.leadId}`}>Abrir ficha</Link></Button>}
