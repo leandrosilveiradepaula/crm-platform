@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
+import { preferredAgendaSlot } from '@/config/agenda-booking';
 import { Input } from '@/components/ui/input';
 import type { WaitlistEntry } from '@/config/waitlist';
 import { CANCEL_REASON_GROUPS } from '@/config/agenda-insights';
@@ -31,6 +32,10 @@ interface SchedulingSheetProps {
     contactName: string;
     /** Opens already moving this appointment to another time. */
     rescheduleId?: string | null;
+    /** Opens the existing cancellation confirmation for this appointment. */
+    cancelId?: string | null;
+    /** When opened from an agenda vacancy, keep its professional and time as the initial choice. */
+    preferredSlot?: { professionalId: string; start: string };
     /** Called after a booking or cancellation so the conversation reloads. */
     onChanged: (result: { leadMoved: boolean }) => void;
 }
@@ -55,7 +60,7 @@ export function SchedulingSheet({ open, onOpenChange, ...props }: SchedulingShee
     );
 }
 
-function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
+function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = null, preferredSlot, onChanged }: Omit<SchedulingSheetProps, 'open' | 'onOpenChange'>) {
     const { can } = usePermissions();
     const [data, setData] = useState<ConversationScheduling | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -63,13 +68,14 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const [professionalId, setProfessionalId] = useState('');
     const [slots, setSlots] = useState<Slot[] | null>(null);
     const [searching, setSearching] = useState(false);
+    const searchSequence = useRef(0);
     const [selected, setSelected] = useState<Slot | null>(null);
     const [notify, setNotify] = useState(true);
     /** Book as a fixed weekly time ("toda terça às 16h"). */
     const [weekly, setWeekly] = useState(false);
     const [modality, setModality] = useState<AppointmentModality | ''>('');
     const [busy, setBusy] = useState(false);
-    const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+    const [confirmCancel, setConfirmCancel] = useState<string | null>(cancelId);
     const [cancelForm, setCancelForm] = useState(emptyChange);
     const [moveForm, setMoveForm] = useState(emptyChange);
     const [cancelReason, setCancelReason] = useState('');
@@ -97,7 +103,8 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
             const triage = result.data.suggestion;
             const triageService = !moving ? triage?.serviceId ?? undefined : undefined;
             setServiceId((current) => sameService || triageService || (result.data.services.some((service) => service.id === current) ? current : result.data.services[0]?.id || ''));
-            if (!moving && triage?.professionalIds.length === 1) setProfessionalId(triage.professionalIds[0]);
+            if (!moving && preferredSlot) setProfessionalId(preferredSlot.professionalId);
+            else if (!moving && triage?.professionalIds.length === 1) setProfessionalId(triage.professionalIds[0]);
         });
         return () => { alive = false; };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the target changes
@@ -120,12 +127,24 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     const groups = useMemo(() => (shown && data ? groupSlotsByDay(shown, data.timeZone) : []), [shown, data]);
 
     const search = async () => {
-        if (!serviceId || searching) return;
+        if (!serviceId) return;
+        const sequence = ++searchSequence.current;
         setSearching(true); setSelected(null); setShowAll(false);
-        const result = await searchSlots(target, serviceId, professionalId || null);
-        setSearching(false);
-        if (result.success) setSlots(result.data);
-        else { setSlots(null); toast.error(result.error); }
+        try {
+            const result = await searchSlots(target, serviceId, professionalId || null, Boolean(preferredSlot));
+            if (sequence !== searchSequence.current) return;
+            if (result.success) {
+                setSlots(result.data);
+                const chosen = preferredSlot && professionalId === preferredSlot.professionalId
+                    ? preferredAgendaSlot(result.data, preferredSlot)
+                    : undefined;
+                if (chosen) { setSelected(chosen); setShowAll(true); }
+            } else { setSlots(null); toast.error(result.error); }
+        } catch {
+            if (sequence === searchSequence.current) { setSlots(null); toast.error('Não foi possível buscar horários. Tente novamente.'); }
+        } finally {
+            if (sequence === searchSequence.current) setSearching(false);
+        }
     };
 
     // The next free times show by themselves: no "search" click needed.
@@ -232,12 +251,14 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
     return (
         <>
                 <SheetHeader className="border-b border-border p-4">
-                    <SheetTitle>{movingItem ? 'Remarcar' : 'Agendar'}</SheetTitle>
+                    <SheetTitle>{cancelId ? 'Cancelar agendamento' : movingItem ? 'Remarcar' : 'Agendar'}</SheetTitle>
                     <SheetDescription>{contactName}{data ? ` · ${data.providerLabel}` : ''}</SheetDescription>
                 </SheetHeader>
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
                     {!data && !error && <p className="ds-type-label text-muted-foreground">Carregando a agenda...</p>}
                     {error && <p role="alert" className="ds-type-body text-destructive">{error}</p>}
+                    {data && cancelId && confirmCancel === cancelId && !upcoming.some((item) => item.id === cancelId) && <p role="alert" className="ds-type-label text-destructive">Este horário não está mais disponível para cancelamento.</p>}
+                    {data && rescheduleId && rescheduling === rescheduleId && !upcoming.some((item) => item.id === rescheduleId) && <p role="alert" className="ds-type-label text-destructive">Este horário não está mais disponível para remarcação.</p>}
 
                     {data?.simulated && (
                         <p className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-muted/40 p-3 ds-type-label text-muted-foreground">
@@ -367,14 +388,20 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                             <div className="grid gap-3">
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Serviço</span>
-                                    <ThemeSelect value={serviceId} onChange={(event) => { setServiceId(event.target.value); setProfessionalId(''); setSlots(null); setSelected(null); }} className="h-10 w-full">
+                                    <ThemeSelect value={serviceId} onChange={(event) => {
+                                        const nextService = event.target.value;
+                                        searchSequence.current++;
+                                        setServiceId(nextService);
+                                        setProfessionalId(preferredSlot && data.professionals.some((professional) => professional.id === preferredSlot.professionalId && professional.serviceIds.includes(nextService)) ? preferredSlot.professionalId : '');
+                                        setSlots(null); setSelected(null);
+                                    }} className="h-10 w-full">
                                         {data.services.map((service) => <option key={service.id} value={service.id}>{`${service.name} (${service.durationMinutes} min)`}</option>)}
                                     </ThemeSelect>
                                 </label>
                                 <ServicePrices service={data.services.find((service) => service.id === serviceId) ?? null} plans={data.healthPlans} contactPlanId={data.contactPlanId} />
                                 <label className="space-y-1">
                                     <span className="ds-type-label text-muted-foreground">Profissional</span>
-                                    <ThemeSelect value={professionalId} onChange={(event) => { setProfessionalId(event.target.value); setSlots(null); setSelected(null); }} className="h-10 w-full">
+                                    <ThemeSelect value={professionalId} onChange={(event) => { searchSequence.current++; setProfessionalId(event.target.value); setSlots(null); setSelected(null); }} className="h-10 w-full">
                                         <option value="">Qualquer profissional</option>
                                         {professionals.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                                     </ThemeSelect>
@@ -388,6 +415,9 @@ function SchedulingBody({ target, contactName, rescheduleId = null, onChanged }:
                                 <p data-qa-region="scheduling-triage" className="rounded-[var(--radius-control)] bg-info-subtle px-3 py-2 ds-type-label text-foreground">
                                     Serviço e profissional já vêm da triagem. Se precisar, troque acima.
                                 </p>
+                            )}
+                            {preferredSlot && slots && professionalId === preferredSlot.professionalId && !preferredAgendaSlot(slots, preferredSlot) && (
+                                <p role="status" className="ds-type-label text-warning-readable">O horário escolhido não foi encontrado para este serviço. Escolha outro horário ou serviço.</p>
                             )}
                             {fitting && fitting.length === 0 && <p className="ds-type-label text-muted-foreground">Nenhum horário livre no período da agenda.</p>}
                             {fitting && fitting.length > 0 && <p className="ds-type-body font-semibold text-foreground">{showAll ? 'Todos os horários livres' : 'Próximos horários livres'}</p>}

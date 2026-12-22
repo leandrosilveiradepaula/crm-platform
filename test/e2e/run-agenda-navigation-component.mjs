@@ -78,13 +78,37 @@ try {
     await page.getByRole('button', { name: 'Semana', exact: true }).click();
     await page.getByRole('button', { name: 'Dia', exact: true }).click();
     await checkBoundaries('day -> week -> day');
+    const free = page.locator('summary').filter({ hasText: 'Livre' }).first();
+    await free.click();
+    await free.locator('..').getByRole('button', { name: 'Agendar neste horário' }).click();
+    const booking = page.getByRole('dialog', { name: 'Agendar horário' });
+    await booking.waitFor();
+    assert.equal(await booking.getAttribute('data-professional'), 'p0');
+    assert.equal(await booking.getAttribute('data-start'), '2026-12-21T14:00:00Z');
     await page.goto(base + '/?mode=week&closedDay=1');
     await page.locator('summary').filter({ hasText: /Livre 15:15/ }).waitFor();
+    const externalFree = page.locator('summary').filter({ hasText: /Livre 15:15/ });
+    await externalFree.click();
+    assert(await externalFree.locator('..').getByRole('button', { name: 'Agendar neste horário' }).isDisabled(), 'external booking is visible and disabled');
     await page.getByRole('button', { name: 'Dia', exact: true }).click();
     await page.getByRole('button', { name: /sáb\s*26/i }).click();
     await page.locator('summary').filter({ hasText: /Livre 15:15/ }).waitFor();
+
+    await page.goto(base + '/?cards=1&external=1');
+    const externalCard = page.locator('summary[aria-label^="Abrir ações de Paciente fictício"]');
+    await externalCard.click();
+    for (const label of ['Veio', 'Faltou', 'Remarcar', 'Cancelar']) {
+        assert(await externalCard.locator('..').getByRole('button', { name: label, exact: true }).isDisabled(), 'external ' + label + ' is visible and disabled');
+    }
+    await page.goto(base + '/?cards=1');
+    const crmCard = page.locator('summary[aria-label^="Abrir ações de Paciente fictício"]');
+    await crmCard.click();
+    await crmCard.locator('..').getByRole('button', { name: 'Cancelar', exact: true }).click();
+    const cancelDialog = page.getByRole('dialog', { name: 'Gerenciar horário' });
+    await cancelDialog.waitFor();
+    assert.equal(await cancelDialog.getAttribute('data-cancel'), 'a1', 'cancel action targets the selected appointment');
     assert.deepEqual(errors, []);
-    console.log('PASS: agenda view switches, horizontal limits and external availability on a closed day');
+    console.log('PASS: agenda navigation, booking and appointment actions for CRM and external slots');
 } finally {
     if (browser) await browser.close();
     if (server.exitCode === null && server.signalCode === null) {

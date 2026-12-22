@@ -130,7 +130,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
     }
 }
 
-export async function searchSlots(target: SchedulingTarget, serviceId: string, professionalId: string | null): Promise<Result<Slot[]>> {
+export async function searchSlots(target: SchedulingTarget, serviceId: string, professionalId: string | null, includeMore = false): Promise<Result<Slot[]>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
     const blocked = SchedulingService.blockedReason(ready.settings, ready.conversation);
@@ -138,6 +138,7 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
     const found = await SchedulingService.search(ready.organizationId, {
         serviceId: typeof serviceId === 'string' ? serviceId : '',
         professionalId: typeof professionalId === 'string' && professionalId ? professionalId : null,
+        limit: includeMore === true ? 200 : undefined,
     }, ready.settings);
     return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
 }
