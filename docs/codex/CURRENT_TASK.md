@@ -1,6 +1,6 @@
-﻿# Continuidade — CRM Platform
+# Continuidade — CRM Platform
 
-Atualizado em 22/12/2026. Este arquivo registra o estado conferido nesta data; o conteúdo anterior pode ser consultado no histórico Git. Informações de ambiente e filas podem mudar.
+Atualizado em 22/12/2026. Este arquivo registra o estado conferido nesta data; o [documento anterior à atualização](https://github.com/leandrosilveiradepaula/crm-platform/blob/64a075f7138b3f8d536b8595d678031057b57ede/docs/codex/CURRENT_TASK.md) permanece no histórico Git. Informações de ambiente e filas podem mudar.
 
 ## Estado confirmado
 
@@ -16,6 +16,15 @@ Atualizado em 22/12/2026. Este arquivo registra o estado conferido nesta data; o
 3. **Financeiro:** definir e implementar tratamento auditado para pagamento parcial e estorno e avaliar integração bancária. Pix bancário que precisa ser substituído exige ação da equipe; o sistema não confirma pagamento por comprovante ou abertura de link.
 4. **Fonte e integrações:** não alterar integração do Clínica Total sem pedido explícito. A escrita na agenda externa e o funcionamento real do WhatsApp oficial não foram validados neste bloco.
 5. **Higiene de PRs antigas:** ver análise abaixo. Não fechar nem integrar automaticamente.
+
+### Pendências anteriores a conferir
+
+O documento anterior registrou os itens abaixo; eles não foram revalidados na revisão das PRs e não devem ser considerados resolvidos apenas por não aparecerem nos blocos recentes:
+
+- Aplicação automática de créditos (A2), histórico e expiração dos avisos de remarcação, e apresentação do motivo da clínica ao Financeiro.
+- Decisão de privacidade sobre o nome do pagador em `bank_reference` na importação OFX e os itens menores R1/R2 dessa revisão.
+- Proteção de senhas vazadas, dependência `xlsx`, índices de chaves estrangeiras e políticas lentas; estoque simulado herdado.
+- Decisões e compatibilidade das versões de migration reservadas `20270103` (privacidade de IA clínica) e `20270104` (recibo/lembrete), antes de qualquer uso.
 
 ## Revisão das PRs abertas em 22/12/2026
 
