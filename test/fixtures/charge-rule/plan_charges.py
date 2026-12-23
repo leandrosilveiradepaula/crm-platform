@@ -227,6 +227,87 @@ def run(c, connect):
     assert value("select paid_amount_cents from appointments where id=%s", (prepaid,)) == 7000
     fails(lambda: value("select decide_appointment_change(%s,%s,%s,'user',%s,'Viagem',null,false,null,null,null)",
                         (org, prepaid, booker, admin)), "PAID_RESOLUTION_REQUIRED")
+    value("select decide_appointment_change(%s,%s,%s,'user',%s,'Viagem',null,false,'credit',7000,null)",
+          (org, prepaid, booker, finance))
+    credit_session = session(booker, 2)
+    credit_listed = list(items(booker))
+    assert value("select settle_plan_with_patient_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s)",
+                 (org, booker, credit_listed, [credit_session], 7000, [], finance))
+    assert paid(credit_session)
+    assert value("select available_cents from patient_credit_lots where source_appointment_id=%s", (prepaid,)) == 0
+    assert value("select count(*) from patient_credit_settlements where patient_id=%s", (booker,)) == 1
+
+    # A partial credit reduces the Pix; a replaced old Pix with reused credit
+    # records the received money for review without paying its appointments.
+    discounted = patient(plan('booking', 'all_open'))
+    source = booking(discounted)
+    assert confirm(issue(discounted, [source]))
+    value("select decide_appointment_change(%s,%s,%s,'user',%s,'Viagem',null,false,'credit',7000,null)",
+          (org, source, discounted, finance))
+    # Legacy/gross issuer is blocked while the patient has available credit.
+    dx, dy, dz = session(discounted, 3), session(discounted, 2), session(discounted, 1)
+    fails(lambda: issue(discounted, [dx]), "PATIENT_CREDIT_REQUIRES_CREDIT_AWARE_ISSUER")
+    def credit_issue(ids, replaces=(), credit_cents=7000):
+        return value("select create_plan_pix_with_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s,%s,%s,%s)",
+                     (org, discounted, list(items(discounted)), ids, 7000 * len(ids), list(replaces), credit_cents,
+                      uuid4().hex[:25], PAYLOAD, finance))
+    first_discounted = credit_issue([dx, dy])
+    assert charge(first_discounted)[1] == 7000
+    second_discounted = credit_issue([dx, dz], [first_discounted])
+    assert charge(first_discounted)[0] == 'replaced'
+    assert charge(second_discounted)[1] == 7000
+    assert confirm(first_discounted)
+    assert not paid(dx) and not paid(dy)
+    assert value("select count(*) from monthly_billing_charge_reviews where charge_id=%s and kind='old_credit_reused'", (first_discounted,)) == 1
+    assert confirm(second_discounted)
+    assert paid(dx) and paid(dz) and not paid(dy)
+
+    # An open gross charge can be re-issued for the same sessions once a new
+    # credit arrives, and excess credit stays available for subsequent charges.
+    reprice_lead = patient(plan('booking', 'all_open'))
+    rp_a, rp_b = session(reprice_lead, 2), session(reprice_lead, 1)
+    gross_open = issue(reprice_lead, [rp_a, rp_b])
+    assert charge(gross_open)[1] == 14000
+    rp_source = booking(reprice_lead)
+    assert confirm(issue(reprice_lead, [rp_source]))
+    value("select decide_appointment_change(%s,%s,%s,'user',%s,'Viagem',null,false,'credit',4000,null)",
+          (org, rp_source, reprice_lead, finance))
+    reissued_net = value("select create_plan_pix_with_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s,%s,%s,%s)",
+                         (org, reprice_lead, list(items(reprice_lead)), [rp_a, rp_b], 14000, [gross_open], 4000,
+                          uuid4().hex[:25], PAYLOAD, finance))
+    assert charge(gross_open)[0] == 'replaced' and charge(reissued_net)[1] == 10000
+    # Same sessions at the exact same net amount still blocks duplicate issuance.
+    fails(lambda: value("select create_plan_pix_with_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s,%s,%s,%s)",
+                        (org, reprice_lead, list(items(reprice_lead)), [rp_a, rp_b], 14000, [reissued_net], 4000,
+                         uuid4().hex[:25], PAYLOAD, finance)),
+          "MONTHLY_BILLING_EXISTING_PIX_OPEN")
+
+    # OFX reconciliation matches a net-of-credit charge and routes an old code
+    # with reused credit to review without settling its sessions.
+    ofx_lead = patient(plan('booking', 'all_open'))
+    ofx_src = booking(ofx_lead)
+    assert confirm(issue(ofx_lead, [ofx_src]))
+    value("select decide_appointment_change(%s,%s,%s,'user',%s,'Viagem',null,false,'credit',5000,null)",
+          (org, ofx_src, ofx_lead, finance))
+    ox1, ox2, ox3 = session(ofx_lead, 3), session(ofx_lead, 2), session(ofx_lead, 1)
+    ofx_old = value("select create_plan_pix_with_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s,%s,%s,%s)",
+                    (org, ofx_lead, list(items(ofx_lead)), [ox1, ox2], 14000, [], 5000, uuid4().hex[:25], PAYLOAD, finance))
+    ofx_new = value("select create_plan_pix_with_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s,%s,%s,%s)",
+                    (org, ofx_lead, list(items(ofx_lead)), [ox1, ox3], 14000, [ofx_old], 5000, uuid4().hex[:25], PAYLOAD, finance))
+    bank_acc = value("insert into pix_bank_accounts(organization_id,institution,account_label,created_by,updated_by) values (%s,'Banco','QA',%s,%s) returning id", (org, finance, finance))
+    imp_res = value("""select import_pix_bank_statement(%s,%s,%s,'a.ofx',repeat('a',64),100,current_date,current_date,0,0,0,
+        jsonb_build_array(
+            jsonb_build_object('amountCents',9000,'postedOn',current_date,'transactionType','CREDIT','reference','PIX','fitId','fit-old'),
+            jsonb_build_object('amountCents',9000,'postedOn',current_date,'transactionType','CREDIT','reference','PIX','fitId','fit-new')
+        ))""", (org, bank_acc, finance))
+    assert imp_res["newCreditCount"] == 2
+    c_old = value("select id from pix_bank_statement_credits where organization_id=%s and fitid='fit-old'", (org,))
+    c_new = value("select id from pix_bank_statement_credits where organization_id=%s and fitid='fit-new'", (org,))
+    assert value("select confirm_monthly_billing_pix_charge_from_ofx(%s,%s,%s,%s,'{}')", (org, ofx_old, c_old, finance))
+    assert not paid(ox1) and not paid(ox2)
+    assert value("select count(*) from monthly_billing_charge_reviews where charge_id=%s and kind='old_credit_reused'", (ofx_old,)) == 1
+    assert value("select confirm_monthly_billing_pix_charge_from_ofx(%s,%s,%s,%s,'{}')", (org, ofx_new, c_new, finance))
+    assert paid(ox1) and paid(ox3) and not paid(ox2)
 
     # At booking with everything open: the new one and the older debt together.
     everything = patient(plan("booking", "all_open"))

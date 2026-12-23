@@ -6,6 +6,7 @@ const fixture = vi.hoisted(() => ({
     role: 'finance',
     tables: {} as Record<string, Record<string, unknown>[]>,
     items: [] as Record<string, unknown>[],
+    credits: [] as Record<string, unknown>[],
     calls: [] as { name: string; args: Record<string, unknown> }[],
     filters: [] as [string, string, unknown][],
     readError: '' as string,
@@ -28,7 +29,7 @@ vi.mock('@/services/WhatsAppService', () => ({ WhatsAppService: {} }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
         fixture.calls.push({ name, args });
-        return { data: name === 'list_plan_charge_items' ? fixture.items : true, error: null };
+        return { data: name === 'list_plan_charge_items' ? fixture.items : name === 'list_patient_credit_balances' ? fixture.credits : name === 'quote_plan_credit' ? 0 : true, error: null };
     },
     from: (table: string) => {
         const filters: ((row: Record<string, unknown>) => boolean)[] = [];
@@ -49,7 +50,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
 }) }));
 
 import { MonthlyBillingPreviewService } from '../src/services/MonthlyBillingPreviewService';
-import { confirmMonthlyBalanceReceived, createMonthlyPixRequest, issueMonthlyPixCharge, resolveBillingReview } from '../src/app/(dashboard)/financeiro/saldos/actions';
+import { confirmMonthlyBalanceReceived, createMonthlyPixRequest, issueMonthlyPixCharge, resolveBillingReview, settleMonthlyBalanceWithCredit } from '../src/app/(dashboard)/financeiro/saldos/actions';
 import { BillingSelection, selectionDueOn } from '../src/components/financeiro/BillingSelection';
 import { MonthlyBalanceContent } from '../src/components/financeiro/MonthlyBalanceContent';
 import { MonthlyPixChargeCard } from '../src/components/financeiro/MonthlyPixChargeCard';
@@ -86,7 +87,7 @@ const item = (key: string, appointment: string) => ({
 });
 
 beforeEach(() => {
-    fixture.role = 'finance'; fixture.calls = []; fixture.filters = []; fixture.readError = '';
+    fixture.role = 'finance'; fixture.calls = []; fixture.filters = []; fixture.readError = ''; fixture.credits = [];
     fixture.items = [row(marked), row(unpriced, { amount_cents: null, coverage_kind: null, price_revision: null, charge_on: '2027-01-05', due_on: '2027-01-07' }), row(inCharge)];
     fixture.tables = {
         app_settings: [{ organization_id: 'org', key: 'payment_policy', value: { monthlyBilling: { startsOn: '2027-01-01', pixRecipient: { key: 'fixture', name: 'TEST', city: 'TEST' } } } }],
@@ -135,7 +136,7 @@ describe('charges of any plan', () => {
         for (const table of ['monthly_billing_charges', 'monthly_billing_charge_items', 'monthly_billing_pix_requests', 'monthly_billing_charge_reviews', 'leads']) {
             expect(fixture.filters).toContainEqual([table, 'organization_id', 'org']);
         }
-        expect(fixture.calls[0]).toMatchObject({ name: 'list_plan_charge_items', args: { p_org: 'org' } });
+        expect(fixture.calls.find((call) => call.name === 'list_plan_charge_items')).toMatchObject({ name: 'list_plan_charge_items', args: { p_org: 'org' } });
     });
 
     it('starts with everything selected, shows no total with an unpriced session and names no plan as special', async () => {
@@ -160,6 +161,44 @@ describe('charges of any plan', () => {
         expect(html).not.toContain('Gerar Pix');
     });
 
+    it('offers credit settlement only when the selected amount is covered', async () => {
+        fixture.items = [row(marked)];
+        fixture.tables.monthly_billing_charges = [];
+        fixture.credits = [{ patient_id: patient, available_cents: 9000 }];
+        const result = await preview();
+        const html = renderToStaticMarkup(<BillingSelection patient={result.patients[0]} timeZone={result.timeZone} pixRecipientReady profiles={[]} />);
+        expect(html).toContain('Quitar com crédito');
+        expect(result.patients[0].creditCents).toBe(9000);
+    });
+
+    it('deducts partial credit from Pix, hides bank request, and enables redo when credit changes on an open charge', async () => {
+        fixture.items = [row(marked)];
+        fixture.tables.monthly_billing_charges = [storedCharge(charge, marked)];
+        fixture.tables.monthly_billing_charge_items = [item(charge, marked)];
+        fixture.credits = [{ patient_id: patient, available_cents: 3000 }];
+        const result = await preview();
+        const profiles = [{ id: 'profile1', institution: 'Banco', nickname: 'Conta', key: 'fixture', name: 'TEST', city: 'TEST', active: true }];
+        const html = renderToStaticMarkup(<BillingSelection patient={result.patients[0]} timeZone={result.timeZone} pixRecipientReady profiles={profiles} />);
+        expect(html.replace(/\s/g, ' ')).toContain('Abatimento: R$ 30,00 · Restante: R$ 40,00');
+        expect(html.replace(/\s/g, ' ')).toContain('type="button">Refazer cobrança · R$ 40,00</button>');
+        expect(html).not.toContain('Solicitar Pix pelo banco');
+    });
+
+    it('displays deducted credit on open Pix charge card', () => {
+        const html = renderToStaticMarkup(<MonthlyPixChargeCard
+            charge={{
+                id: charge, status: 'open', amountCents: 4000, dueOn: '2027-01-06', txid: 'TX1',
+                payload: 'X'.repeat(60), qrCodeDataUrl: null, createdAt: '2027-01-05T12:00:00Z',
+                createdVia: 'manual', replacedAt: null, replacedReason: null,
+                whatsappNotificationStatus: 'not_queued', whatsappNotificationDetail: null, whatsappNotificationSentAt: null,
+                appointmentIds: [marked],
+                items: [{ appointmentId: marked, startsAt: '2027-01-05T12:00:00Z', serviceName: 'Sessão', professionalName: 'Dr.', amountCents: 7000, coverageLabel: 'Plano A' }],
+                reservedCreditCents: 3000, request: null,
+            }}
+            patientName="Paciente Teste" timeZone="America/Sao_Paulo" />);
+        expect(html.replace(/\s/g, ' ')).toContain('Crédito abatido: R$ 30,00 · Total das consultas: R$ 70,00');
+    });
+
     it('takes the due date of the latest charge day in the selection', async () => {
         const [entry] = (await preview()).patients;
         expect(selectionDueOn(entry.items)).toBe('2027-01-07');
@@ -176,6 +215,7 @@ describe('charge actions', () => {
             fixture.role = role;
             await expect(issueMonthlyPixCharge(patient, listed, [marked], 7000, [])).rejects.toThrow('Forbidden');
             await expect(confirmMonthlyBalanceReceived(patient, listed, [marked], 7000)).rejects.toThrow('Forbidden');
+            await expect(settleMonthlyBalanceWithCredit(patient, listed, [marked], 7000)).rejects.toThrow('Forbidden');
             await expect(createMonthlyPixRequest(patient, listed, [marked], 7000, 'profile-1')).rejects.toThrow('Forbidden');
             await expect(resolveBillingReview(id(31))).rejects.toThrow('Forbidden');
         }
@@ -189,9 +229,16 @@ describe('charge actions', () => {
         expect(fixture.calls).toHaveLength(0);
         expect((await issueMonthlyPixCharge(patient, listed, [marked], 7000, [charge])).success).toBe(true);
         expect(fixture.calls.at(-1)).toMatchObject({
-            name: 'create_monthly_billing_pix_charge',
-            args: { p_org: 'org', p_patient: patient, p_listed: listed, p_ids: [marked], p_total: 7000, p_replaces: [charge], p_created_by: 'actor' },
+            name: 'create_plan_pix_with_credit',
+            args: { p_org: 'org', p_patient: patient, p_listed: listed, p_ids: [marked], p_total: 7000, p_replaces: [charge], p_actor: 'actor', p_credit: 0 },
         });
+        expect((await issueMonthlyPixCharge(patient, listed, [marked], 7000, [charge], 3000)).success).toBe(false);
+    });
+
+    it('blocks bank Pix requests when an overlapping open charge already reserves credit', async () => {
+        fixture.tables.patient_credit_allocations = [{ organization_id: 'org', charge_id: charge, state: 'reserved', amount_cents: 3000 }];
+        const result = await createMonthlyPixRequest(patient, listed, [inCharge], 7000, 'profile-1');
+        expect(result).toEqual({ success: false, error: 'Este paciente tem crédito. Prepare a cobrança pelo Pix interno para aplicar o abatimento.' });
     });
 });
 

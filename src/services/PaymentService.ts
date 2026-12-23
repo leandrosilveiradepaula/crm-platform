@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { retryOnCreditLock } from '@/lib/supabase/credit-retry';
 import {
     PAYMENT_LIMITS, PAYMENT_SETTINGS_KEY, type ChangeConfirmation, isMonthlyBillingStartDate, isMonthlyDueDay, paymentDueAt, sanitizePaymentSettings, type PaymentSettings,
 } from '@/config/payment';
@@ -166,14 +167,14 @@ export class PaymentService {
         actor: { type: 'user'; userId: string } | { type: 'agent' | 'system' }, reason: string | null,
         confirmation?: ChangeConfirmation, note?: string | null, replacement?: Record<string, unknown>) {
         const since = Date.now();
-        const { data, error } = await createAdminClient().rpc('decide_appointment_change', {
+        const { data, error } = await retryOnCreditLock(() => createAdminClient().rpc('decide_appointment_change', {
             p_org: organizationId, p_id: appointmentId, p_lead: leadId, p_actor: actor.type,
             p_user: actor.type === 'user' ? actor.userId : null, p_reason: reason, p_note: note || null,
             p_expected_charged: typeof confirmation?.expectedCharged === 'boolean' ? confirmation.expectedCharged : null,
             p_resolution: confirmation?.resolution === 'credit' || confirmation?.resolution === 'refund' ? confirmation.resolution : null,
             p_cents: Number.isSafeInteger(confirmation?.amountCents) ? confirmation?.amountCents : null,
             p_replacement: replacement ?? null,
-        });
+        }));
         if (error || typeof data?.charged !== 'boolean' || (replacement && !data.replacement?.id)) {
             const message = replacement && error?.code === '23505' ? 'Este horário acabou de ser ocupado. Escolha outro.'
                 : error?.message === 'CHANGE_PREVIEW_EXPIRED' ? 'A cobrança mudou. Atualize a agenda e confira a nova condição.'

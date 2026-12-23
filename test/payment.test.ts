@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
     DEFAULT_PAYMENT_SETTINGS, cancellationCharged, cancellationRuleText, isMonthlyBillingStartDate, paymentAgentNote, paymentDueAt, sanitizePaymentSettings,
 } from '../src/config/payment';
+import { retryOnCreditLock } from '../src/lib/supabase/credit-retry';
 
 const HOUR = 3_600_000;
 const now = Date.parse('2026-12-03T12:00:00Z');
@@ -106,5 +107,23 @@ describe('Pagamento', () => {
     it('adds the payment columns in a migration', () => {
         const sql = readFileSync('supabase/migrations/20261212000000_platform_payment_policy.sql', 'utf8');
         for (const column of ['payment_method', 'payment_status', 'payment_due_at', 'paid_at', 'paid_by', 'cancel_charged']) expect(sql).toContain(column);
+    });
+
+    it('retries boundedly only on PATIENT_CREDIT_RETRY', async () => {
+        let attempts = 0;
+        const recovered = await retryOnCreditLock(async () => {
+            attempts += 1;
+            return attempts < 3 ? { data: null, error: { message: 'PATIENT_CREDIT_RETRY' } } : { data: true, error: null };
+        });
+        expect(attempts).toBe(3);
+        expect(recovered).toEqual({ data: true, error: null });
+
+        let otherAttempts = 0;
+        const failed = await retryOnCreditLock(async () => {
+            otherAttempts += 1;
+            return { data: null, error: { message: 'OTHER_ERROR' } };
+        });
+        expect(otherAttempts).toBe(1);
+        expect(failed).toEqual({ data: null, error: { message: 'OTHER_ERROR' } });
     });
 });

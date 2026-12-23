@@ -42,12 +42,23 @@ export async function confirmMonthlyBalanceReceived(patientId: unknown, listedId
     return result;
 }
 
-export async function issueMonthlyPixCharge(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, replacesIds: unknown) {
+export async function settleMonthlyBalanceWithCredit(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, replacesIds: unknown = []) {
     const { organizationId, userId } = await requirePermission('billing:confirm');
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen || !isIds(replacesIds, 0)) return INVALID_BALANCE;
-    const result = await MonthlyBillingPreviewService.issuePixCharge(organizationId, userId,
+    const result = await MonthlyBillingPreviewService.settleWithCredit(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, replacesIds);
+    if (result.success) revalidateSettlement();
+    return result;
+}
+
+export async function issueMonthlyPixCharge(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, replacesIds: unknown, expectedCredit: unknown = 0) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
+    if (!chosen || !isIds(replacesIds, 0) || !Number.isSafeInteger(expectedCredit) || (expectedCredit as number) < 0
+        || (expectedCredit as number) > chosen.totalCents) return INVALID_BALANCE;
+    const result = await MonthlyBillingPreviewService.issuePixCharge(organizationId, userId,
+        chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, replacesIds, expectedCredit as number);
     if (result.success) revalidatePath('/financeiro/saldos');
     return result;
 }

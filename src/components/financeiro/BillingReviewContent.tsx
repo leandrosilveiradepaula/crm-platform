@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/config/scheduling';
 import type { BillingReviewPage } from '@/services/BillingReviewService';
 import { ConfirmAppointmentPaymentButton } from './ConfirmAppointmentPaymentButton';
+import { ReviewPatientCreditButton } from './ReviewPatientCreditButton';
 
 export function BillingReviewContent({ page, resolutions = false }: { page: BillingReviewPage | null; resolutions?: boolean }) {
     const next = page?.next ? `/financeiro/revisao?${new URLSearchParams({ antes: page.next.before, consulta: page.next.id, ...(resolutions ? { pendencias: '1' } : {}) })}` : null;
@@ -15,7 +16,7 @@ export function BillingReviewContent({ page, resolutions = false }: { page: Bill
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
-            {resolutions ? 'Esta lista registra decisões. A aplicação de créditos e as devoluções são manuais e a lista não acompanha a execução.'
+            {resolutions ? 'Esta lista registra decisões. Créditos confirmados aqui ficam disponíveis para abatimento em Cobranças; devoluções permanecem manuais.'
                 : 'Compare os pagamentos com o extrato bancário antes de confirmar. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.'}
         </p>
         {!page ? <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">Não foi possível carregar a revisão financeira ou seu perfil não tem acesso.</p>
@@ -30,6 +31,11 @@ export function BillingReviewContent({ page, resolutions = false }: { page: Bill
                         {item.resolution ? <div className="mt-3 break-words ds-type-body text-foreground">
                             <strong>{item.resolution.kind === 'credit' ? 'Crédito a aplicar' : 'Devolução a fazer'} · {formatPrice(item.resolution.amountCents / 100)}</strong>
                             <p className="ds-type-label text-muted-foreground">Pagamento mantido. Decisão em {date!.format(new Date(item.resolution.decidedAt))} por {item.resolution.decidedBy || 'usuário indisponível'}.</p>
+                            {item.resolution.kind === 'credit' && (item.credit ? <>
+                                <p className="ds-type-label text-muted-foreground">{item.credit.status === 'review' ? 'Aguardando conferência do Financeiro'
+                                    : `Saldo registrado: ${formatPrice(item.credit.availableCents / 100)}`}</p>
+                                {item.credit.status === 'review' && <ReviewPatientCreditButton id={item.credit.id} originalCents={item.resolution.amountCents} />}
+                            </> : <p className="ds-type-label text-warning-readable">Saldo indisponível para conferência.</p>)}
                         </div> :
                         <dl className="mt-3 grid gap-2 ds-type-label sm:grid-cols-2">
                             <div><dt className="text-muted-foreground">Valor da consulta</dt><dd className="font-medium text-foreground">{item.priceMismatch ? 'Paciente ou serviço mudou; revisar valor' : item.price ? `${formatPrice(item.price.amountCents / 100)} · ${item.price.coverageLabel}` : 'Valor não registrado'}</dd></div>
