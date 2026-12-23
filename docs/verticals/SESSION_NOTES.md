@@ -17,7 +17,7 @@ Pedido do proprietário (03/12/2026): depois de cada atendimento, ou no fim do d
 - Usuários marcados em Configurações → Agenda → Anotações de atendimento.
 - O próprio profissional, só as anotações dele, quando um administrador liga o cadastro do profissional ao usuário dele no CRM (Configurações → Agenda → Anotações de atendimento → Usuário de cada profissional). O telefone do perfil não dá acesso: qualquer usuário pode digitá-lo.
 - Mais ninguém: a seção nem aparece. Cada leitura e cada áudio aberto ficam na auditoria (`clinical.session_notes.view` / `.audio`).
-- Exportação LGPD inclui as anotações; exclusão LGPD apaga os áudios do bucket e as linhas.
+- Exportação LGPD inclui as anotações; a exclusão LGPD **mantém** as anotações e os áudios (registro clínico do profissional), ligados ao cadastro anonimizado. O Terapeuta lê o histórico dos próprios pacientes e suas anotações em "Minha agenda" (botão "Histórico do paciente", com auditoria).
 - Áudios pendentes sem resposta por 72 horas são descartados (com o arquivo) pela rotina diária das 9h.
 
 ## Simulador

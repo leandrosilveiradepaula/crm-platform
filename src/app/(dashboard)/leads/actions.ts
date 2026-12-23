@@ -179,10 +179,9 @@ export async function exportLeadData(id: string): Promise<LeadDataExportWithPaym
 export async function eraseLeadData(id: string) {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId, userId } = await requireAuditedAdminAction('leads.data_erase');
-    // The database part is one transaction and can be repeated; the audio files of the anotações de
-    // atendimento are removed after it, since storage does not go with the row.
+    // One transaction that can be repeated. The anotações de atendimento (and their audio) are kept on
+    // purpose: they are the professional's clinical record, tied to the anonymized patient row.
     await LeadService.eraseLeadData(organizationId, id, userId);
-    await SessionNoteService.eraseForLead(organizationId, id);
     revalidatePath('/leads');
     revalidatePath('/atendimento');
 }
