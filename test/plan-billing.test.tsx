@@ -50,7 +50,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
 }) }));
 
 import { MonthlyBillingPreviewService } from '../src/services/MonthlyBillingPreviewService';
-import { confirmMonthlyBalanceReceived, createMonthlyPixRequest, issueMonthlyPixCharge, resolveBillingReview, settleMonthlyBalanceWithCredit } from '../src/app/(dashboard)/financeiro/saldos/actions';
+import { confirmMonthlyBalanceReceived, issueMonthlyPixCharge, resolveBillingReview, settleMonthlyBalanceWithCredit } from '../src/app/(dashboard)/financeiro/saldos/actions';
 import { BillingSelection, selectionDueOn } from '../src/components/financeiro/BillingSelection';
 import { MonthlyBalanceContent } from '../src/components/financeiro/MonthlyBalanceContent';
 import { MonthlyPixChargeCard } from '../src/components/financeiro/MonthlyPixChargeCard';
@@ -216,7 +216,6 @@ describe('charge actions', () => {
             await expect(issueMonthlyPixCharge(patient, listed, [marked], 7000, [])).rejects.toThrow('Forbidden');
             await expect(confirmMonthlyBalanceReceived(patient, listed, [marked], 7000)).rejects.toThrow('Forbidden');
             await expect(settleMonthlyBalanceWithCredit(patient, listed, [marked], 7000)).rejects.toThrow('Forbidden');
-            await expect(createMonthlyPixRequest(patient, listed, [marked], 7000, 'profile-1')).rejects.toThrow('Forbidden');
             await expect(resolveBillingReview(id(31))).rejects.toThrow('Forbidden');
         }
         expect(fixture.calls).toHaveLength(0);
@@ -233,12 +232,6 @@ describe('charge actions', () => {
             args: { p_org: 'org', p_patient: patient, p_listed: listed, p_ids: [marked], p_total: 7000, p_replaces: [charge], p_actor: 'actor', p_credit: 0 },
         });
         expect((await issueMonthlyPixCharge(patient, listed, [marked], 7000, [charge], 3000)).success).toBe(false);
-    });
-
-    it('blocks bank Pix requests when an overlapping open charge already reserves credit', async () => {
-        fixture.tables.patient_credit_allocations = [{ organization_id: 'org', charge_id: charge, state: 'reserved', amount_cents: 3000 }];
-        const result = await createMonthlyPixRequest(patient, listed, [inCharge], 7000, 'profile-1');
-        expect(result).toEqual({ success: false, error: 'Este paciente tem crédito. Prepare a cobrança pelo Pix interno para aplicar o abatimento.' });
     });
 });
 

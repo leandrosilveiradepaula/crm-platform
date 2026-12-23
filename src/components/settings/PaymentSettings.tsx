@@ -13,7 +13,7 @@ import { PaymentPolicies } from './PaymentPolicies';
 import { getPaymentSettings, savePaymentSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
     CANCELLATION_FREE_HOURS, FIRST_VISIT_PAYMENT_LABELS, FIRST_VISIT_PAYMENT_MODES, PAYMENT_HOLD_HOURS, PAYMENT_LIMITS,
-    cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings, type PixRecipientProfile,
+    cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings,
 } from '@/config/payment';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -52,15 +52,6 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
     const setFirst = (patch: Partial<Settings['firstVisit']>) => setSettings({ ...settings, firstVisit: { ...settings.firstVisit, ...patch } });
     const setCancellation = (patch: Partial<Settings['cancellation']>) => setSettings({ ...settings, cancellation: { ...settings.cancellation, ...patch } });
     const setMonthlyBilling = (patch: Partial<Settings['monthlyBilling']>) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, ...patch } });
-    const setRecipientProfile = (id: string, patch: Partial<PixRecipientProfile>) => setMonthlyBilling({
-        pixRecipientProfiles: settings.monthlyBilling.pixRecipientProfiles.map((profile) => profile.id === id ? { ...profile, ...patch } : profile),
-    });
-    const addRecipientProfile = () => {
-        if (settings.monthlyBilling.pixRecipientProfiles.length >= PAYMENT_LIMITS.pixProfiles) return;
-        setMonthlyBilling({ pixRecipientProfiles: [...settings.monthlyBilling.pixRecipientProfiles, {
-            id: crypto.randomUUID(), institution: '', nickname: '', key: '', name: '', city: '', active: true,
-        }] });
-    };
     const addMethod = () => {
         const value = newMethod.replace(/\s+/g, ' ').trim();
         if (!value) return;
@@ -121,60 +112,6 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                         </Button>
                     </div>
                 )}
-            </fieldset>
-
-            <fieldset className="space-y-3 border-t border-border pt-4">
-                <div className="flex items-start justify-between gap-3">
-                    <div>
-                        <legend className="ds-type-body font-medium text-foreground">Contas recebedoras para Pix bancário</legend>
-                        <p className="mt-1 text-metadata-ui text-muted-foreground">Cadastre destinos sem credenciais bancárias. Desativar um perfil preserva as solicitações antigas.</p>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={addRecipientProfile}
-                        disabled={settings.monthlyBilling.pixRecipientProfiles.length >= PAYMENT_LIMITS.pixProfiles}>
-                        <Plus className="h-4 w-4" /> Adicionar conta
-                    </Button>
-                </div>
-                {settings.monthlyBilling.pixRecipientProfiles.length === 0
-                    ? <p className="text-metadata-ui text-muted-foreground">Nenhum perfil bancário cadastrado.</p>
-                    : <ul className="space-y-3">
-                        {settings.monthlyBilling.pixRecipientProfiles.map((profile, index) => <li key={profile.id} className="space-y-3 rounded-[var(--radius-control)] border border-border p-3">
-                            <div className="flex items-center justify-between gap-3">
-                                <h5 className="ds-type-body font-medium text-foreground">Conta recebedora {index + 1}</h5>
-                                <div className="flex items-center gap-3">
-                                    <Label htmlFor={`pix-profile-active-${profile.id}`} className="text-metadata-ui">{profile.active ? 'Ativo' : 'Inativo'}</Label>
-                                    <Switch id={`pix-profile-active-${profile.id}`} checked={profile.active}
-                                        onCheckedChange={(active) => setRecipientProfile(profile.id, { active })} />
-                                </div>
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <div className="space-y-1">
-                                    <Label htmlFor={`pix-profile-institution-${profile.id}`} className={labelClass}>Instituição</Label>
-                                    <Input id={`pix-profile-institution-${profile.id}`} maxLength={PAYMENT_LIMITS.pixInstitution} value={profile.institution}
-                                        onChange={(event) => setRecipientProfile(profile.id, { institution: event.target.value })} placeholder="Ex.: Bradesco" />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label htmlFor={`pix-profile-nickname-${profile.id}`} className={labelClass}>Apelido da conta</Label>
-                                    <Input id={`pix-profile-nickname-${profile.id}`} maxLength={PAYMENT_LIMITS.pixNickname} value={profile.nickname}
-                                        onChange={(event) => setRecipientProfile(profile.id, { nickname: event.target.value })} placeholder="Ex.: Recebimentos da clínica" />
-                                </div>
-                                <div className="space-y-1 sm:col-span-2">
-                                    <Label htmlFor={`pix-profile-key-${profile.id}`} className={labelClass}>Chave Pix</Label>
-                                    <Input id={`pix-profile-key-${profile.id}`} autoComplete="off" maxLength={PAYMENT_LIMITS.pixKey} value={profile.key}
-                                        onChange={(event) => setRecipientProfile(profile.id, { key: event.target.value })} />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label htmlFor={`pix-profile-name-${profile.id}`} className={labelClass}>Favorecido</Label>
-                                    <Input id={`pix-profile-name-${profile.id}`} autoComplete="organization" maxLength={PAYMENT_LIMITS.pixName} value={profile.name}
-                                        onChange={(event) => setRecipientProfile(profile.id, { name: event.target.value })} />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label htmlFor={`pix-profile-city-${profile.id}`} className={labelClass}>Cidade</Label>
-                                    <Input id={`pix-profile-city-${profile.id}`} autoComplete="address-level2" maxLength={PAYMENT_LIMITS.pixCity} value={profile.city}
-                                        onChange={(event) => setRecipientProfile(profile.id, { city: event.target.value })} />
-                                </div>
-                            </div>
-                        </li>)}
-                    </ul>}
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">

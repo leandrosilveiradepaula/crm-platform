@@ -5,14 +5,13 @@ import { Button } from '@/components/ui/button';
 import {
     Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import type { PixRecipientProfile } from '@/config/payment';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPreviewPatient } from '@/services/MonthlyBillingPreviewService';
 import { BillingSelection } from './BillingSelection';
 
 /** Opens the same selection for a patient who already has a Pix out. */
-export function RedoCharge({ patient, timeZone, pixRecipientReady, profiles }: {
-    patient: MonthlyBillingPreviewPatient; timeZone: string; pixRecipientReady: boolean; profiles: PixRecipientProfile[];
+export function RedoCharge({ patient, timeZone, pixRecipientReady }: {
+    patient: MonthlyBillingPreviewPatient; timeZone: string; pixRecipientReady: boolean;
 }) {
     const { can } = usePermissions();
     const [open, setOpen] = useState(false);
@@ -26,7 +25,7 @@ export function RedoCharge({ patient, timeZone, pixRecipientReady, profiles }: {
                     <DialogDescription>Escolha as consultas do novo Pix. O Pix atual passa a Substituído quando as duas cobranças têm consultas em comum.</DialogDescription>
                 </DialogHeader>
                 <BillingSelection key={patient.items.map((item) => item.appointmentId).join()}
-                    patient={patient} timeZone={timeZone} pixRecipientReady={pixRecipientReady} profiles={profiles} />
+                    patient={patient} timeZone={timeZone} pixRecipientReady={pixRecipientReady} />
             </DialogContent>
         </Dialog>
     </>;

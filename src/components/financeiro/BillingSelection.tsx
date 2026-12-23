@@ -11,11 +11,9 @@ import {
 } from '@/components/ui/dialog';
 import { formatPlanDate } from '@/config/payment-plan';
 import { formatPrice } from '@/config/scheduling';
-import type { PixRecipientProfile } from '@/config/payment';
 import type { MonthlyBillingBalanceItem, MonthlyBillingPreviewPatient } from '@/services/MonthlyBillingPreviewService';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ConfirmMonthlyBalanceButton } from './ConfirmMonthlyBalanceButton';
-import { MonthlyPixRequestPanel } from './MonthlyPixRequestPanel';
 
 /** The due date of a charge is the one of its latest charge day, the same rule the database applies. */
 export function selectionDueOn(items: MonthlyBillingBalanceItem[]): string | null {
@@ -27,8 +25,8 @@ export function selectionDueOn(items: MonthlyBillingBalanceItem[]): string | nul
  * Staff check every charge before it goes out: all consultations start selected,
  * the total follows the selection and what is left out stays open.
  */
-export function BillingSelection({ patient, timeZone, pixRecipientReady, profiles }: {
-    patient: MonthlyBillingPreviewPatient; timeZone: string; pixRecipientReady: boolean; profiles: PixRecipientProfile[];
+export function BillingSelection({ patient, timeZone, pixRecipientReady }: {
+    patient: MonthlyBillingPreviewPatient; timeZone: string; pixRecipientReady: boolean;
 }) {
     const router = useRouter();
     const { can } = usePermissions();
@@ -144,8 +142,6 @@ export function BillingSelection({ patient, timeZone, pixRecipientReady, profile
                     appointmentIds={selectedIds} totalCents={totalCents ?? 0}
                     disabled={saving || !totalCents || selected.some((item) => item.openChargeId !== null)} />
             </div>
-            <MonthlyPixRequestPanel patientId={patient.patientId} listedIds={listedIds} appointmentIds={selectedIds}
-                totalCents={credit ? null : totalCents || null} request={null} profiles={profiles} />
         </div>}
         <Dialog open={confirmOpen} onOpenChange={(open) => { if (!saving) setConfirmOpen(open); }}>
             <DialogContent>
