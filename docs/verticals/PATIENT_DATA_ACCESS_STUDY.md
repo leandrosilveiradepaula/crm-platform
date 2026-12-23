@@ -69,4 +69,4 @@ Implementado:
 - **Leitura da ficha** (Agenda e Financeiro) fica na auditoria (`clinical.patient.view`); sem o registro de auditoria nada é mostrado.
 - **Ficha:** abas Agenda (todos) e Financeiro (Administrador e Gerente), além das já existentes. Recepção e Consulta não veem Histórico, Notas, política de pagamento nem pesquisas, e a lista deles não traz pagamento, endereço nem notas (o servidor remove esses campos).
 - **Terapeuta:** em "Minha agenda", o botão "Histórico do paciente" mostra as consultas passadas com os profissionais dele e as próprias anotações; recusa paciente que não é seu e grava `clinical.patient.view`.
-- **Não implementado:** a busca por CPF.
+- **CPF:** campo opcional no cadastro do paciente (guardado em `leads.cnpj`, que só quem tem `billing:view` lê) e busca por CPF na barra de busca.

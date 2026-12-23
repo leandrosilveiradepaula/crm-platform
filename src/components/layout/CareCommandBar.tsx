@@ -67,11 +67,11 @@ export function CareCommandBar({ open, onOpenChange }: CareCommandBarProps) {
                 <Command className="command-palette" shouldFilter={false}>
                     <div className="command-palette-wrapper">
                         <Command.Input
-                            placeholder="Nome ou telefone da pessoa..."
+                            placeholder="Nome, telefone ou CPF da pessoa..."
                             value={search}
                             onValueChange={setSearch}
                             className="command-input"
-                            aria-label="Buscar pessoa pelo nome ou telefone"
+                            aria-label="Buscar pessoa pelo nome, telefone ou CPF"
                             autoFocus
                         />
                         <Command.List className="command-list">
