@@ -133,7 +133,9 @@ describe('Anotações de atendimento: WhatsApp and storage', () => {
         expect(sql).toContain("VALUES ('session-audio', 'session-audio', false)");
         expect(sql).toContain('REFERENCES public.leads(id) ON DELETE CASCADE');
         const actions = readFileSync('src/app/(dashboard)/leads/actions.ts', 'utf8');
-        expect(actions.indexOf('SessionNoteService.eraseForLead')).toBeLessThan(actions.indexOf('LeadService.eraseLeadData(organizationId, id)'));
+        expect(actions).toContain('SessionNoteService.eraseForLead(organizationId, id)');
+        // The patient row stays (anonymized), so the audio cleanup may follow the transaction and be retried.
+        expect(actions.indexOf('LeadService.eraseLeadData(organizationId, id, userId)')).toBeLessThan(actions.indexOf('SessionNoteService.eraseForLead'));
         const reading = readFileSync('src/app/(dashboard)/leads/session-note-actions.ts', 'utf8');
         expect(reading).toContain("'clinical.session_notes.view'");
         expect(reading).toContain("access.kind === 'none'");

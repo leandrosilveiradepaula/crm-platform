@@ -58,3 +58,14 @@ Na vertical da clínica, o paciente é guardado na tabela `leads` (o nome técni
 ## 5. O que esta PR já entrega
 
 Pela fase 2, a visão financeira por paciente: a tela **Recebimentos** (`/financeiro/recebimentos`) filtra por período e por paciente, mostra pagamentos e devoluções e exporta CSV para a contabilidade.
+
+## 6. Decisões do proprietário e o que foi implementado (23/12/2026)
+
+Decisões: (1) na exclusão LGPD os dados de consultas e os registros financeiros são mantidos e o restante é anonimizado; (2) a Recepção e o perfil Consulta veem só o necessário para agendar (nome, telefone e agenda), e pagamento e histórico ficam para Gerente, Financeiro e Administrador; (3) o Terapeuta deve ver o histórico dos próprios pacientes; (4) a ficha única tem Resumo e contato, Agenda, Financeiro, e Conversas e anotações.
+
+Implementado:
+- **Exclusão LGPD** (`erase_patient_data`, migration `20270119000000`): em uma transação; apaga conversas, mensagens da equipe, tarefas, histórico, pesquisas e listas de espera; limpa o telefone de autorização de cobrança e as observações livres das consultas; anonimiza o cadastro (nome, contato, endereço, observações). Consultas, cobranças, créditos, devoluções e pagamentos permanecem. Pode ser repetida. As anotações de atendimento e os áudios são apagados depois, como antes.
+- **Exportação LGPD** inclui cobranças, créditos, parciais, devoluções e a política de pagamento.
+- **Leitura da ficha** (Agenda e Financeiro) fica na auditoria (`clinical.patient.view`); sem o registro de auditoria nada é mostrado.
+- **Ficha:** abas Agenda (todos) e Financeiro (Administrador e Gerente), além das já existentes. Recepção e Consulta não veem Histórico, Notas, política de pagamento nem pesquisas, e a lista deles não traz pagamento, endereço nem notas (o servidor remove esses campos).
+- **Não implementado:** o histórico dos próprios pacientes para o Terapeuta (hoje ele só abre "Minha agenda") e a busca por CPF.

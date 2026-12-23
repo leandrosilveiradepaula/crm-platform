@@ -15,6 +15,7 @@ import { LeadService, type LeadDataExportWithPaymentPreference } from '@/service
 import { PaymentService } from '@/services/PaymentService';
 import { AppointmentPriceService } from '@/services/AppointmentPriceService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
+import { PatientRecordService } from '@/services/PatientRecordService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { AgendaBlockService } from '@/services/AgendaBlockService';
@@ -77,9 +78,21 @@ export async function getLeadInterestOptions(): Promise<string[]> {
     return leadInterestOptions(scheduling?.services ?? [], agent?.services ?? []);
 }
 
+/** Payment, address and notes stay with the roles that see finance (administrator, manager). */
+const FINANCE_ONLY_FIELDS = ['payment_method', 'notes', 'description', 'value', 'cnpj', 'ie', 'position', 'street', 'number', 'complement',
+    'neighborhood', 'city', 'state', 'zip'] as const;
+
 export async function getLeads() {
     const { userId, organizationId } = await requireSessionContext();
-    return await LeadService.getLeads(userId, organizationId);
+    const leads = await LeadService.getLeads(userId, organizationId);
+    const canSeeFinance = await requirePermission('billing:view').then(() => true, () => false);
+    if (canSeeFinance) return leads;
+    // Reception and Consulta need the name, phone and agenda, not the payment data or the history.
+    return leads.map((lead) => {
+        const reduced: Record<string, unknown> = { ...lead };
+        for (const field of FINANCE_ONLY_FIELDS) delete reduced[field];
+        return reduced as unknown as typeof lead;
+    });
 }
 
 /** Required fields depend on the organization's contact model. */
@@ -144,17 +157,19 @@ export async function deleteLead(id: string) {
 export async function exportLeadData(id: string): Promise<LeadDataExportWithPaymentPreference> {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_export');
-    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory] = await Promise.all([
+    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory, financial] = await Promise.all([
         LeadService.exportLeadData(organizationId, id),
         SessionNoteService.exportForLead(organizationId, id),
         PatientSurveyService.forLead(organizationId, id).catch(() => null),
         PaymentService.leadMonthlyDueDay(organizationId, id),
         AppointmentPriceService.exportForLead(organizationId, id),
+        PatientRecordService.exportFinancial(organizationId, id),
     ]);
     return {
         ...data,
         monthlyDueDayPreference,
         appointmentPriceHistory,
+        financial,
         ...(sessionNotes ? { sessionNotes } : {}),
         ...(surveys && (surveys.surveys.length || surveys.optedOut) ? { satisfactionSurveys: surveys } : {}),
     };
@@ -163,10 +178,11 @@ export async function exportLeadData(id: string): Promise<LeadDataExportWithPaym
 /** LGPD request: erase the lead, its conversations, tasks and history. Audited; admins and managers only. */
 export async function eraseLeadData(id: string) {
     if (!isId(id)) throw new Error('Lead inválido.');
-    const { organizationId } = await requireAuditedAdminAction('leads.data_erase');
-    // Audio files of the anotações de atendimento first: storage does not go with the row.
+    const { organizationId, userId } = await requireAuditedAdminAction('leads.data_erase');
+    // The database part is one transaction and can be repeated; the audio files of the anotações de
+    // atendimento are removed after it, since storage does not go with the row.
+    await LeadService.eraseLeadData(organizationId, id, userId);
     await SessionNoteService.eraseForLead(organizationId, id);
-    await LeadService.eraseLeadData(organizationId, id);
     revalidatePath('/leads');
     revalidatePath('/atendimento');
 }
@@ -232,7 +248,7 @@ export async function saveLeadNotes(leadId: string, notes: string) {
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
 
 export async function getLeadEvents(leadId: string): Promise<LeadEvent[]> {
-    const { organizationId } = await requireSessionContext();
+    const { organizationId } = await requirePermission('billing:view');
     if (!isId(leadId)) return [];
     return await LeadService.getLeadEvents(organizationId, leadId);
 }
@@ -242,6 +258,7 @@ export async function getLeadEvents(leadId: string): Promise<LeadEvent[]> {
  * messages. Each part fails on its own; `partial` says something is missing.
  */
 export async function getLeadTimeline(leadId: string): Promise<{ entries: LeadTimelineEntry[]; partial: boolean }> {
+    await requirePermission('billing:view');
     const { organizationId } = await requirePermission('leads:edit');
     if (!isId(leadId)) return { entries: [], partial: false };
     const [funnelSettings, events, appointments, messages, scheduling] = await Promise.all([

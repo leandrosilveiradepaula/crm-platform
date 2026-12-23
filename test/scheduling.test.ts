@@ -137,7 +137,7 @@ describe('Assistant scheduling', () => {
         expect(sql).toMatch(/uq_appointments_confirmed_slot[\s\S]*\(organization_id, professional_id, starts_at\) WHERE status = 'confirmed'/);
         const leads = read('src/services/LeadService.ts');
         expect(leads.slice(leads.indexOf('static async exportLeadData'), leads.indexOf('static async eraseLeadData'))).toMatch(/from\('appointments'\)/);
-        expect(leads.slice(leads.indexOf('static async eraseLeadData'), leads.indexOf('static async deleteLead'))).toMatch(/from\('appointments'\)\.delete\(\)/);
+        expect(leads.slice(leads.indexOf('static async eraseLeadData'), leads.indexOf('static async deleteLead'))).toContain("rpc('erase_patient_data'");
     });
 
     it('lets the inbox book only with leads:edit and saving the agenda only as an audited admin action', () => {

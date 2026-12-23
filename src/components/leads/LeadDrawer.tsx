@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Lead, LeadTask } from '@/types/lead';
 import { getLeadFlow } from '@/app/(dashboard)/atendimento/actions';
 import { FlowAnswers } from '@/components/flows/FlowAnswers';
+import { PatientRecordPanel } from './PatientRecordPanel';
 import { SessionNotes } from './SessionNotes';
 import { PatientSurveys } from './PatientSurveys';
 import { LeadNextStep } from './LeadNextStep';
@@ -304,7 +305,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         )}
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
-                        <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} showDueDay={can('leads:edit')} showWhatsApp={can('leads:edit') && can('billing:confirm')} />
+                        {can('billing:view') && <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} showDueDay={can('leads:edit')} showWhatsApp={can('leads:edit') && can('billing:confirm')} />}
                     </DetailSection>
 
                     {can('leads:edit') && <FlowAnswers reloadKey={lead.id} load={() => getLeadFlow(lead.id)} />}
@@ -313,21 +314,25 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                     <SessionNotes leadId={lead.id} />
 
                     {/* Satisfaction answers: administrators only (the server decides). */}
-                    {funnel.contactModel === 'person' && <PatientSurveys leadId={lead.id} />}
+                    {funnel.contactModel === 'person' && can('billing:view') && <PatientSurveys leadId={lead.id} />}
 
                     {can('leads:delete') && <PrivacySection person={funnel.contactModel === 'person'} lead={lead} name={name} onErased={() => onErased?.(lead.id)} />}
                 </section>
 
                 <aside aria-label="Histórico, tarefas e notas" className="flex min-h-0 flex-col border-t border-border bg-surface-subtle lg:border-l lg:border-t-0">
-                    <Tabs defaultValue="history" className="flex min-h-0 flex-1 flex-col p-4">
+                    <Tabs defaultValue={can('billing:view') ? 'history' : 'agenda'} className="flex min-h-0 flex-1 flex-col p-4">
                         <TabsList aria-label="Seções da ficha">
-                            <TabsTrigger value="history">Histórico</TabsTrigger>
+                            {can('billing:view') && <TabsTrigger value="history">Histórico</TabsTrigger>}
+                            <TabsTrigger value="agenda">Agenda</TabsTrigger>
+                            {can('billing:view') && <TabsTrigger value="finance">Financeiro</TabsTrigger>}
                             <TabsTrigger value="tasks">Tarefas</TabsTrigger>
-                            <TabsTrigger value="notes">Notas</TabsTrigger>
+                            {can('billing:view') && <TabsTrigger value="notes">Notas</TabsTrigger>}
                         </TabsList>
-                        <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} version={historyVersion + ownerVersion} /></TabsContent>
+                        {can('billing:view') && <TabsContent value="history" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadHistory lead={lead} version={historyVersion + ownerVersion} /></TabsContent>}
+                        <TabsContent value="agenda" className="mt-4 min-h-0 flex-1 overflow-y-auto"><PatientRecordPanel leadId={lead.id} part="agenda" /></TabsContent>
+                        {can('billing:view') && <TabsContent value="finance" className="mt-4 min-h-0 flex-1 overflow-y-auto"><PatientRecordPanel leadId={lead.id} part="finance" /></TabsContent>}
                         <TabsContent value="tasks" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadTasks leadId={lead.id} /></TabsContent>
-                        <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadNotes lead={lead} onSaved={onNotesSaved} /></TabsContent>
+                        {can('billing:view') && <TabsContent value="notes" className="mt-4 min-h-0 flex-1 overflow-y-auto"><LeadNotes lead={lead} onSaved={onNotesSaved} /></TabsContent>}
                     </Tabs>
                 </aside>
             </div>
