@@ -4,7 +4,7 @@ import { roleAllowsPermission } from '../src/lib/permission-matrix';
 const fixture = vi.hoisted(() => ({
     organizationId: 'org-a', authorized: true, confirmAuthorized: true, failRows: false, failSettings: false,
     rows: [] as Array<Record<string, unknown>>, calls: [] as Array<Record<string, unknown>>,
-    credits: [] as Array<Record<string, unknown>>, refunds: [] as Array<Record<string, unknown>>, refunded: [] as Array<Record<string, unknown>>, reviewed: [] as Array<Record<string, unknown>>,
+    credits: [] as Array<Record<string, unknown>>, refunds: [] as Array<Record<string, unknown>>, installments: [] as Array<Record<string, unknown>>, refunded: [] as Array<Record<string, unknown>>, reviewed: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('@/lib/server-authorization', () => ({ requirePermission: async (permission: string) => {
     if (!fixture.authorized || (permission === 'billing:confirm' && !fixture.confirmAuthorized)
@@ -15,7 +15,7 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
         if (name === 'review_patient_credit') { fixture.reviewed.push(args); return { data: true, error: null }; }
-        if (name === 'record_appointment_refund') { fixture.refunded.push(args); return { data: true, error: null }; }
+        if (name === 'record_refund_installment') { fixture.refunded.push(args); return { data: 3000, error: null }; }
         if (name !== 'list_billing_review') throw new Error('Unexpected function');
         fixture.calls.push(args);
         return fixture.failRows ? { data: null, error: new Error('database') } : { data: fixture.rows, error: null };
@@ -28,6 +28,11 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
         }
         if (table === 'appointment_refunds') {
             const query = { select: () => query, eq: () => query, in: async () => ({ data: fixture.refunds, error: null }) };
+            return query;
+        }
+        if (table === 'appointment_refund_installments') {
+            const query = { select: () => query, eq: () => query, in: () => query, order: () => query,
+                then: (resolve: (value: unknown) => void) => resolve({ data: fixture.installments, error: null }) };
             return query;
         }
         if (table !== 'app_settings') throw new Error('Unexpected table');
@@ -97,15 +102,20 @@ describe('financial review queue', () => {
         expect((await getBillingReview(null, null, true)).items[0].refund).toBeUndefined();
         fixture.refunds = [{ appointment_id: id(1), refunded_at: '2026-12-18T12:00:00Z', reference: 'TED 123' }];
         expect((await getBillingReview(null, null, true)).items[0].refund).toEqual({ refundedAt: '2026-12-18T12:00:00Z', reference: 'TED 123' });
+        fixture.installments = [{ id: id(9), appointment_id: id(1), amount_cents: 3000, refunded_at: '2026-12-18T12:00:00Z', reference: 'TED 1', receipt_path: 'refunds/org-a/x.pdf' }];
+        expect((await getBillingReview(null, null, true)).items[0].refundInstallments).toEqual([{ id: id(9), amountCents: 3000, refundedAt: '2026-12-18T12:00:00Z', reference: 'TED 1', hasReceipt: true }]);
+        const form = (fields: Record<string, string>) => { const data = new FormData(); for (const [key, value] of Object.entries(fields)) data.set(key, value); return data; };
+        const base = { appointmentId: id(1), amountCents: '3000', totalCents: '8000', reference: '' };
         fixture.confirmAuthorized = false;
-        await expect(recordAppointmentRefund(id(1), 8000, null)).rejects.toThrow('Forbidden');
+        await expect(recordAppointmentRefund(form(base))).rejects.toThrow('Forbidden');
         expect(fixture.refunded).toHaveLength(0);
         fixture.confirmAuthorized = true;
-        expect((await recordAppointmentRefund('x', 8000, null)).success).toBe(false);
-        expect((await recordAppointmentRefund(id(1), 0, null)).success).toBe(false);
-        expect((await recordAppointmentRefund(id(1), 8000, 'a'.repeat(121))).success).toBe(false);
-        expect((await recordAppointmentRefund(id(1), 8000, '  TED 123 ')).success).toBe(true);
-        expect(fixture.refunded).toEqual([{ p_org: 'org-a', p_appointment: id(1), p_actor: 'actor-a', p_amount: 8000, p_reference: 'TED 123' }]);
+        expect((await recordAppointmentRefund(form({ ...base, appointmentId: 'x' }))).success).toBe(false);
+        expect((await recordAppointmentRefund(form({ ...base, amountCents: '0' }))).success).toBe(false);
+        expect((await recordAppointmentRefund(form({ ...base, amountCents: '9000' }))).success).toBe(false);
+        expect((await recordAppointmentRefund(form({ ...base, reference: 'a'.repeat(121) }))).success).toBe(false);
+        expect(await recordAppointmentRefund(form({ ...base, reference: '  TED 123 ' }))).toEqual({ success: true, remainingCents: 3000 });
+        expect(fixture.refunded).toEqual([{ p_org: 'org-a', p_appointment: id(1), p_actor: 'actor-a', p_amount: 3000, p_total: 8000, p_reference: 'TED 123', p_receipt_path: null, p_receipt_mime: null }]);
     });
 
     it('keeps an exact microsecond cursor and exposes a next page only when necessary', async () => {

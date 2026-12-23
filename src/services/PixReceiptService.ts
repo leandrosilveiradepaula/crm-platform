@@ -60,7 +60,7 @@ function receiptCue(text: string): boolean {
     return RECEIPT_CUE.test(normalized);
 }
 
-function sniffMime(bytes: Uint8Array): WhatsAppReceiptAttachment['mimeType'] | null {
+export function sniffMime(bytes: Uint8Array): WhatsAppReceiptAttachment['mimeType'] | null {
     if (bytes.length >= 5 && Buffer.from(bytes.subarray(0, 5)).toString('ascii') === '%PDF-') return 'application/pdf';
     if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
     if (bytes.length >= 8 && Buffer.from(bytes.subarray(0, 8)).toString('hex') === '89504e470d0a1a0a') return 'image/png';

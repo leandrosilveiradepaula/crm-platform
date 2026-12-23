@@ -5,6 +5,7 @@ import { formatPrice } from '@/config/scheduling';
 import type { BillingReviewPage } from '@/services/BillingReviewService';
 import { ConfirmAppointmentPaymentButton } from './ConfirmAppointmentPaymentButton';
 import { RecordRefundButton } from './RecordRefundButton';
+import { RefundReceiptLink } from './RefundReceiptLink';
 import { ReviewPatientCreditButton } from './ReviewPatientCreditButton';
 
 export function BillingReviewContent({ page, resolutions = false }: { page: BillingReviewPage | null; resolutions?: boolean }) {
@@ -38,9 +39,15 @@ export function BillingReviewContent({ page, resolutions = false }: { page: Bill
                                     : `Saldo registrado: ${formatPrice(item.credit.availableCents / 100)}`}</p>
                                 {item.credit.status === 'review' && <ReviewPatientCreditButton id={item.credit.id} originalCents={item.resolution.amountCents} />}
                             </> : <p className="ds-type-label text-warning-readable">Saldo indisponível para conferência.</p>)}
-                            {item.resolution.kind === 'refund' && (item.refund
-                                ? <p className="ds-type-label text-muted-foreground">Devolução concluída em {date!.format(new Date(item.refund.refundedAt))}{item.refund.reference && ` · ${item.refund.reference}`}</p>
-                                : <RecordRefundButton appointmentId={item.appointmentId} amountCents={item.resolution.amountCents} />)}
+                            {item.resolution.kind === 'refund' && <>
+                                {item.refundInstallments?.map((part) => <p key={part.id} className="ds-type-label text-muted-foreground">
+                                    Devolvido {formatPrice(part.amountCents / 100)} em {date!.format(new Date(part.refundedAt))}{part.reference && ` · ${part.reference}`}{part.hasReceipt && <> · <RefundReceiptLink installmentId={part.id} /></>}
+                                </p>)}
+                                {item.refund
+                                    ? <p className="ds-type-label text-muted-foreground">Devolução concluída em {date!.format(new Date(item.refund.refundedAt))}</p>
+                                    : <RecordRefundButton appointmentId={item.appointmentId} totalCents={item.resolution.amountCents}
+                                        returnedCents={(item.refundInstallments ?? []).reduce((sum, part) => sum + part.amountCents, 0)} />}
+                            </>}
                         </div> :
                         <dl className="mt-3 grid gap-2 ds-type-label sm:grid-cols-2">
                             <div><dt className="text-muted-foreground">Valor da consulta</dt><dd className="font-medium text-foreground">{item.priceMismatch ? 'Paciente ou serviço mudou; revisar valor' : item.price ? `${formatPrice(item.price.amountCents / 100)} · ${item.price.coverageLabel}` : 'Valor não registrado'}</dd></div>

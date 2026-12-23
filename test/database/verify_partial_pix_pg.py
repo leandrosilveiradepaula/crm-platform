@@ -150,12 +150,19 @@ raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SE
 appt5, _ = appointment(scalar(admin, "SELECT patient_id FROM public.monthly_billing_charges WHERE id=%s", cid4))
 admin.execute("SET ROLE service_role")
 admin.execute("UPDATE public.appointments SET payment_status='paid', paid_at=now(), paid_by=%s, paid_amount_cents=8000, paid_resolution='refund', resolution_cents=8000, status='cancelled', cancel_charged=false, cancelled_by_type='user', cancelled_at=now() WHERE id=%s", (user, appt5))
-def refund(amount, who=user, ref="TED 1"): return scalar(admin, "SELECT public.record_appointment_refund(%s,%s,%s,%s,%s)", org, appt5, who, amount, ref)
-assert refund(7000) is False
-assert refund(8000) is True
-assert refund(8000) is False
+def refund(amount, who=user, ref="TED 1", total=8000, path=None, mime=None): return scalar(admin, "SELECT public.record_refund_installment(%s,%s,%s,%s,%s,%s,%s,%s)", org, appt5, who, amount, total, ref, path, mime)
+assert refund(3000, total=7000) is None            # the decided amount changed since the screen was read
+assert refund(9000) is None                        # more than decided
+assert refund(3000, path="refunds/other-org/x.pdf", mime="application/pdf") is None   # receipt of another tenant path
+assert refund(3000, path="refunds/%s/x.pdf" % org) is None  # path without a type
+assert refund(3000, path="refunds/%s/x.pdf" % org, mime="application/pdf") == 5000
+assert scalar(admin, "SELECT count(*) FROM public.appointment_refunds WHERE appointment_id=%s", appt5) == 0
+assert refund(6000, ref="TED 2") is None           # would pass the decided amount
+assert refund(5000, ref="TED 2") == 0
+assert scalar(admin, "SELECT amount_cents FROM public.appointment_refunds WHERE appointment_id=%s", appt5) == 8000
+assert refund(100) is None                         # already settled
 admin.execute("RESET ROLE")
-raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: refund(8000, other)))
+raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: refund(100, other)))
 # 6. Payment ledger: payments by method and the settled refund, filtered by patient and range.
 def ledger(patient=None, days=1):
     admin.execute("SET ROLE service_role")
@@ -166,7 +173,7 @@ def ledger(patient=None, days=1):
         admin.execute("RESET ROLE")
 rows = ledger()
 assert ("payment", "pix_charge", 20000, cid, None, appt) in rows, rows
-assert ("refund", "refund", 8000, None, "TED 1", appt5) in rows, rows
+assert ("refund", "refund", 3000, None, "TED 1", appt5) in rows and ("refund", "refund", 5000, None, "TED 2", appt5) in rows, rows
 patient_of_appt5 = scalar(admin, "SELECT lead_id FROM public.appointments WHERE id=%s", appt5)
 only = ledger(patient_of_appt5)
 assert {r[5] for r in only} == {appt5} or all(r[1] in ("refund", "pix_charge", "manual") for r in only)
