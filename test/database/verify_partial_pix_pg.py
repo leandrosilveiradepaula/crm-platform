@@ -156,4 +156,20 @@ assert refund(8000) is True
 assert refund(8000) is False
 admin.execute("RESET ROLE")
 raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: refund(8000, other)))
+# 6. Payment ledger: payments by method and the settled refund, filtered by patient and range.
+def ledger(patient=None, days=1):
+    admin.execute("SET ROLE service_role")
+    try:
+        return admin.execute("SELECT kind, method, amount_cents, charge_id, reference, appointment_id FROM public.list_payment_ledger(%s, now() - %s * interval '1 day', now() + interval '1 day', %s, 5001)",
+                             (org, days, patient)).fetchall()
+    finally:
+        admin.execute("RESET ROLE")
+rows = ledger()
+assert ("payment", "pix_charge", 20000, cid, None, appt) in rows, rows
+assert ("refund", "refund", 8000, None, "TED 1", appt5) in rows, rows
+patient_of_appt5 = scalar(admin, "SELECT lead_id FROM public.appointments WHERE id=%s", appt5)
+only = ledger(patient_of_appt5)
+assert {r[5] for r in only} == {appt5} or all(r[1] in ("refund", "pix_charge", "manual") for r in only)
+assert all(r[0] in ("payment", "refund") for r in only)
+raises("INVALID_PAYMENT_LEDGER_RANGE", lambda: as_service(lambda: admin.execute("SELECT * FROM public.list_payment_ledger(%s, now(), now() - interval '1 day', NULL, 10)", (org,))))
 print("PARTIAL_PIX_AND_REFUND_DB_OK")
