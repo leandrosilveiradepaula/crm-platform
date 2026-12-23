@@ -57,3 +57,12 @@ Sugestão: fases 1 e 2 em uma PR (uma migration), fase 3 em outra só se o fluxo
 - **Telefone igual ao do paciente:** permitir, mas o consentimento continua separado.
 - **Risco principal:** enviar cobrança (dado de saúde indireto) para número errado; por isso consentimento próprio, recusa se o número mudar e nenhum fallback automático.
 - **Fora do escopo:** convênio/empresa como pagador com contrato próprio.
+
+## 7. Implementado (fases 1 e 2)
+
+- Migration `20270120000000_platform_financial_guardian.sql`: tabela `patient_financial_guardians` (um responsável por paciente, sem acesso direto; escrita só pelas funções `set_patient_financial_guardian` e `set_financial_guardian_whatsapp_consent`, para Administrador e Financeiro), consentimento ligado ao telefone do responsável (trocar o número ou desativar encerra a autorização), `begin_charge_manual_delivery` passa a exigir o consentimento de quem é cobrado, e a exclusão do paciente (`erased_at`) apaga o responsável na mesma transação.
+- Ficha do paciente (aba de dados, só com `billing:view`): chave "Responsável financeiro" com nome, relação, telefone, CPF, e-mail e autorização de WhatsApp. Edição exige `billing:confirm`.
+- Cobrança: com o responsável ativo, o envio manual e o automático usam o telefone, o nome e o consentimento dele; sem consentimento ou com número alterado, recusam (sem voltar para o paciente). A fila automática só considera o consentimento do responsável. A mensagem cita o primeiro nome do paciente.
+- Exportação LGPD inclui o responsável.
+- Decisões adotadas na v1: um responsável por paciente; recibo/nota e base legal para menores seguem fora do sistema.
+- **Fase 3 pendente:** comprovante vindo da conversa do responsável e "Cobrado de/Pago por" nos extratos.

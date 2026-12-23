@@ -17,6 +17,7 @@ import { AppointmentPriceService } from '@/services/AppointmentPriceService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { PatientRecordService } from '@/services/PatientRecordService';
 import { SessionNoteService } from '@/services/SessionNoteService';
+import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { AgendaBlockService } from '@/services/AgendaBlockService';
 import { WhatsAppService } from '@/services/WhatsAppService';
@@ -157,19 +158,21 @@ export async function deleteLead(id: string) {
 export async function exportLeadData(id: string): Promise<LeadDataExportWithPaymentPreference> {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_export');
-    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory, financial] = await Promise.all([
+    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory, financial, financialGuardian] = await Promise.all([
         LeadService.exportLeadData(organizationId, id),
         SessionNoteService.exportForLead(organizationId, id),
         PatientSurveyService.forLead(organizationId, id).catch(() => null),
         PaymentService.leadMonthlyDueDay(organizationId, id),
         AppointmentPriceService.exportForLead(organizationId, id),
         PatientRecordService.exportFinancial(organizationId, id),
+        FinancialGuardianService.get(organizationId, id),
     ]);
     return {
         ...data,
         monthlyDueDayPreference,
         appointmentPriceHistory,
         financial,
+        financialGuardian,
         ...(sessionNotes ? { sessionNotes } : {}),
         ...(surveys && (surveys.surveys.length || surveys.optedOut) ? { satisfactionSurveys: surveys } : {}),
     };
