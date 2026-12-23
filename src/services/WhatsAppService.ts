@@ -20,6 +20,7 @@ import { ServiceFlowService, TEAM_QUEUE } from './ServiceFlowService';
 import { AppointmentChangeService, mergeAgentTools } from './AppointmentChangeService';
 import { startServiceFlowState } from '@/config/service-flow-runtime';
 import { whatsappDigits } from '@/utils/whatsapp';
+import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
 import { PixReceiptService } from './PixReceiptService';
 import QRCode from 'qrcode';
@@ -648,19 +649,29 @@ export class WhatsAppService {
         const lead = leadData as {
             id: string; contact_name: string | null; company: string | null; phone: string | null; mobile_phone: string | null;
         };
-        const name = lead.contact_name?.trim() || lead.company?.trim() || '';
-        const recipient = [lead.mobile_phone, lead.phone]
+        const patientName = lead.contact_name?.trim() || lead.company?.trim() || '';
+        // The financial guardian, when enabled, is who is billed: their number, their consent, no fallback to the patient.
+        let guardian: Awaited<ReturnType<typeof FinancialGuardianService.activeFor>>;
+        try { guardian = await FinancialGuardianService.activeFor(organizationId, charge.patient_id); } catch {
+            return { ok: false, message: 'Não foi possível conferir o responsável financeiro. Nenhuma mensagem foi enviada.' };
+        }
+        const name = guardian ? guardian.name : patientName;
+        const contactPhone = guardian ? guardian.phone : normalizePhone(lead.mobile_phone || lead.phone);
+        const recipient = guardian ? guardian.phone : [lead.mobile_phone, lead.phone]
             .map(whatsappDigits).find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
         if (!recipient) {
-            return { ok: false, message: 'O cadastro não tem um telefone válido para o WhatsApp.' };
+            return { ok: false, message: guardian ? 'O responsável financeiro não tem um telefone válido para o WhatsApp.' : 'O cadastro não tem um telefone válido para o WhatsApp.' };
         }
         // Same recorded authorization as the automatic notice; the checkbox does not replace it.
-        const { data: consent, error: consentError } = await db.from('patient_monthly_due_preferences')
+        const { data: patientConsent, error: consentError } = guardian ? { data: null, error: null } : await db.from('patient_monthly_due_preferences')
             .select('whatsapp_billing_opt_in,whatsapp_billing_opt_in_phone')
             .eq('organization_id', organizationId).eq('lead_id', charge.patient_id).maybeSingle();
         if (consentError) return { ok: false, message: 'Não foi possível conferir a autorização do paciente. Nenhuma mensagem foi enviada.' };
+        const consent = guardian
+            ? { whatsapp_billing_opt_in: guardian.optedIn, whatsapp_billing_opt_in_phone: guardian.optInPhone }
+            : patientConsent as { whatsapp_billing_opt_in: boolean; whatsapp_billing_opt_in_phone: string | null } | null;
         if (consent?.whatsapp_billing_opt_in !== true) {
-            return { ok: false, message: 'Antes de enviar, registre em “Cobranças por WhatsApp” a autorização do paciente.' };
+            return { ok: false, message: guardian ? 'Antes de enviar, registre a autorização do responsável financeiro na ficha do paciente.' : 'Antes de enviar, registre em “Cobranças por WhatsApp” a autorização do paciente.' };
         }
         if (consent.whatsapp_billing_opt_in_phone !== recipient) {
             return { ok: false, message: 'O telefone mudou desde a autorização. Confirme a autorização para o número atual antes de enviar.' };
@@ -670,7 +681,7 @@ export class WhatsAppService {
             .format(new Date(`${charge.due_on}T12:00:00.000Z`));
         const body = [
             `Olá, ${firstNameOf(name) || 'tudo bem'}!`,
-            `Segue o Pix de ${charge.appointment_ids.length} consulta(s), no valor de ${amount}, com vencimento em ${due}.`,
+            `Segue o Pix de ${charge.appointment_ids.length} consulta(s)${guardian && firstNameOf(patientName) ? ` de ${firstNameOf(patientName)}` : ''}, no valor de ${amount}, com vencimento em ${due}.`,
             'Pix copia e cola:',
             charge.pix_payload,
             'Depois do pagamento, envie o comprovante nesta conversa. O Financeiro vai conferir o crédito no banco; o envio não confirma pagamento.',
@@ -744,7 +755,7 @@ export class WhatsAppService {
             } else {
                 const created = await db.from('omnichannel_conversations').insert([{
                     organization_id: organizationId, channel, external_id: recipient, lead_id: lead.id,
-                    contact_name: name, contact_phone: normalizePhone(lead.mobile_phone || lead.phone) || recipient,
+                    contact_name: name, contact_phone: contactPhone || recipient,
                     handled_by: 'human', assigned_to: userId, status: 'active', unread_count: 0, is_simulated: false,
                     last_message_at: new Date().toISOString(), last_inbound_at: null,
                 }]).select(CONVERSATION).single();
@@ -920,12 +931,14 @@ export class WhatsAppService {
                 .eq('organization_id', organizationId).eq('lead_id', charge.patient_id).maybeSingle(),
         ]);
         if (leadError || !leadData || consentError) return { ok: false, code: 'patient_or_consent_unavailable' };
-        if (consent?.whatsapp_billing_opt_in !== true) return { ok: false, code: 'consent_missing_or_revoked' };
         const lead = leadData as { id: string; contact_name: string | null; company: string | null; phone: string | null; mobile_phone: string | null };
-        const recipient = [lead.mobile_phone, lead.phone].map(whatsappDigits)
+        let guardian: Awaited<ReturnType<typeof FinancialGuardianService.activeFor>>;
+        try { guardian = await FinancialGuardianService.activeFor(organizationId, charge.patient_id); } catch { return { ok: false, code: 'guardian_unavailable' }; }
+        const recipient = guardian ? guardian.phone : [lead.mobile_phone, lead.phone].map(whatsappDigits)
             .find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
         if (!recipient) return { ok: false, code: 'phone_missing' };
-        if (consent.whatsapp_billing_opt_in_phone !== recipient) return { ok: false, code: 'phone_changed_since_consent' };
+        if ((guardian ? guardian.optedIn : consent?.whatsapp_billing_opt_in) !== true) return { ok: false, code: 'consent_missing_or_revoked' };
+        if ((guardian ? guardian.optInPhone : consent?.whatsapp_billing_opt_in_phone) !== recipient) return { ok: false, code: 'phone_changed_since_consent' };
 
         let line: WhatsAppLine | null;
         try { line = await WhatsAppService.line(organizationId); } catch { return { ok: false, code: 'whatsapp_line_unavailable' }; }
@@ -948,13 +961,14 @@ export class WhatsAppService {
         const existing = inside ?? matching[0] ?? null;
         if (line.kind === 'cloud' && !inside && !templateName) return { ok: false, code: 'approved_template_required_outside_24h' };
 
-        const name = lead.contact_name?.trim() || lead.company?.trim() || '';
+        const patientName = lead.contact_name?.trim() || lead.company?.trim() || '';
+        const name = guardian ? guardian.name : patientName;
         const amount = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(charge.amount_cents / 100);
         const due = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
             .format(new Date(`${charge.due_on}T12:00:00.000Z`));
         const body = [
             `Olá, ${firstNameOf(name) || 'tudo bem'}!`,
-            `Segue o Pix referente a ${charge.appointment_ids.length} consulta(s), no valor de ${amount}, com vencimento em ${due}.`,
+            `Segue o Pix referente a ${charge.appointment_ids.length} consulta(s)${guardian && firstNameOf(patientName) ? ` de ${firstNameOf(patientName)}` : ''}, no valor de ${amount}, com vencimento em ${due}.`,
             'Pix copia e cola:', charge.pix_payload,
             'Após o pagamento, envie a imagem ou o PDF do comprovante com a palavra COMPROVANTE na legenda. A equipe financeira vai conferir o crédito no banco.',
         ].join('\n\n');
@@ -974,7 +988,7 @@ export class WhatsAppService {
         if (!conversation) {
             const created = await db.from('omnichannel_conversations').insert([{
                 organization_id: organizationId, channel, external_id: recipient, lead_id: lead.id,
-                contact_name: name, contact_phone: normalizePhone(lead.mobile_phone || lead.phone) || recipient,
+                contact_name: name, contact_phone: (guardian ? null : normalizePhone(lead.mobile_phone || lead.phone)) || recipient,
                 handled_by: 'agent', assigned_to: null, status: 'active', unread_count: 0, is_simulated: false,
                 last_message_at: new Date().toISOString(), last_inbound_at: null,
             }]).select(CONVERSATION).single();

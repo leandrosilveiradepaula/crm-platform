@@ -15,6 +15,7 @@ import { PatientSurveys } from './PatientSurveys';
 import { LeadNextStep } from './LeadNextStep';
 import { LeadFrequency } from './LeadFrequency';
 import { PatientPaymentPolicy } from './PatientPaymentPolicy';
+import { FinancialGuardian } from './FinancialGuardian';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { LeadMember } from '@/config/lead-journey';
@@ -306,6 +307,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         <DetailRow icon={MapPin} label="Unidade" value={lead.unit} />
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
                         {can('billing:view') && <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} showDueDay={can('leads:edit')} showWhatsApp={can('leads:edit') && can('billing:confirm')} />}
+                        {can('billing:view') && funnel.contactModel === 'person' && <FinancialGuardian key={`guardian-${lead.id}`} leadId={lead.id} />}
                     </DetailSection>
 
                     {can('leads:edit') && <FlowAnswers reloadKey={lead.id} load={() => getLeadFlow(lead.id)} />}

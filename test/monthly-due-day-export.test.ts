@@ -17,6 +17,7 @@ vi.mock('@/services/SessionNoteService', () => ({ SessionNoteService: { exportFo
 vi.mock('@/services/PatientSurveyService', () => ({ PatientSurveyService: { forLead: vi.fn(async () => null) } }));
 vi.mock('@/services/AppointmentPriceService', () => ({ AppointmentPriceService: { exportForLead: vi.fn(async () => []) } }));
 vi.mock('@/services/PatientRecordService', () => ({ PatientRecordService: { exportFinancial: vi.fn(async () => ({})) } }));
+vi.mock('@/services/FinancialGuardianService', () => ({ FinancialGuardianService: { get: vi.fn(async () => ({ enabled: false })) } }));
 vi.mock('@/services/SettingsService', () => ({ SettingsService: {} }));
 vi.mock('@/services/SchedulingService', () => ({ SchedulingService: {} }));
 vi.mock('@/services/WhatsAppService', () => ({ WhatsAppService: {} }));

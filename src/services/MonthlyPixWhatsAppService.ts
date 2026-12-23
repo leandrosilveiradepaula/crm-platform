@@ -114,8 +114,15 @@ export class MonthlyPixWhatsAppService {
             const { data: preferences, error: preferenceError } = await db.from('patient_monthly_due_preferences')
                 .select('lead_id,whatsapp_billing_opt_in').eq('organization_id', organizationId).in('lead_id', patientIds);
             if (preferenceError || !Array.isArray(preferences)) throw new Error('PIX_WHATSAPP_CONSENT_UNAVAILABLE');
+            const { data: guardians, error: guardianError } = await db.from('patient_financial_guardians')
+                .select('lead_id,whatsapp_billing_opt_in').eq('organization_id', organizationId).eq('enabled', true).in('lead_id', patientIds);
+            if (guardianError || !Array.isArray(guardians)) throw new Error('PIX_WHATSAPP_CONSENT_UNAVAILABLE');
+            // With an enabled guardian only the guardian's consent counts; the patient's does not carry over.
+            const guarded = new Map((guardians as Array<{ lead_id: string; whatsapp_billing_opt_in: boolean }>)
+                .map((row) => [row.lead_id, row.whatsapp_billing_opt_in === true]));
             const optedIn = new Set((preferences as Array<{ lead_id: string; whatsapp_billing_opt_in: boolean }>)
-                .filter((row) => row.whatsapp_billing_opt_in === true).map((row) => row.lead_id));
+                .filter((row) => row.whatsapp_billing_opt_in === true && !guarded.has(row.lead_id)).map((row) => row.lead_id));
+            for (const [leadId, opted] of guarded) if (opted) optedIn.add(leadId);
 
             for (const row of rows) {
                 if (row.whatsapp_notification_status !== 'not_queued') continue;

@@ -1,0 +1,27 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const read = (path: string) => readFileSync(path, 'utf8');
+
+describe('financial guardian', () => {
+    it('bills the guardian with their own number and consent, never falling back to the patient', () => {
+        const whatsapp = read('src/services/WhatsAppService.ts');
+        expect(whatsapp.match(/FinancialGuardianService\.activeFor\(/g)?.length).toBe(2);
+        expect(whatsapp).toContain('guardian.optInPhone');
+        expect(whatsapp).toContain("code: 'guardian_unavailable'");
+        const queue = read('src/services/MonthlyPixWhatsAppService.ts');
+        expect(queue).toContain('!guarded.has(row.lead_id)');
+    });
+
+    it('is written only by the database functions, exported and shown to billing users only', () => {
+        const sql = read('supabase/migrations/20270120000000_platform_financial_guardian.sql');
+        expect(sql).toContain('ENABLE ROW LEVEL SECURITY');
+        expect(sql).toContain('GRANT SELECT ON TABLE public.patient_financial_guardians TO service_role');
+        expect(sql).not.toMatch(/GRANT (INSERT|UPDATE|ALL)[^;]*patient_financial_guardians/);
+        expect(sql).toContain('leads_erase_financial_guardian');
+        const actions = read('src/app/(dashboard)/leads/payment-preference-actions.ts');
+        expect(actions).toContain("requirePermission('billing:view')");
+        expect(read('src/app/(dashboard)/leads/actions.ts')).toContain('FinancialGuardianService.get(organizationId, id)');
+        expect(read('src/components/leads/LeadDrawer.tsx')).toContain("can('billing:view') && funnel.contactModel === 'person' && <FinancialGuardian");
+    });
+});
