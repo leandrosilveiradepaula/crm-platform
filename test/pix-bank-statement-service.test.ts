@@ -13,7 +13,7 @@ vi.mock('@/lib/server-authorization', () => ({ requirePermission: mocks.requireP
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
 
 import {
-    confirmMonthlyPixChargeFromOfx, createPixBankAccount, importPixBankStatement, linkPixOfxCreditToPaidCharge,
+    confirmMonthlyPixChargeFromOfx, createPixBankAccount, importPixBankStatement, linkPixOfxCreditToPaidCharge, recordPartialPixFromOfx,
     setPixBankAccountActive,
 } from '../src/app/(dashboard)/financeiro/conciliacao/actions';
 import { PixBankStatementService } from '../src/services/PixBankStatementService';
@@ -165,6 +165,27 @@ describe('OFX server actions', () => {
             .toEqual(['/financeiro/saldos', '/financeiro/conciliacao', '/financeiro/revisao', '/agenda']);
     });
 
+    it('records a partial payment first and settles with the remainder only when the credit is not partial', async () => {
+        mocks.rpc.mockResolvedValueOnce({ data: true, error: null });
+        await expect(recordPartialPixFromOfx(CHARGE, CREDIT)).resolves.toEqual({ success: true });
+        expect(mocks.rpc).toHaveBeenCalledTimes(1);
+        expect(mocks.rpc).toHaveBeenCalledWith('record_partial_pix_from_ofx', {
+            p_organization_id: ORG, p_charge_id: CHARGE, p_credit_id: CREDIT, p_confirmed_by: USER, p_acknowledged_reasons: [],
+        });
+
+        mocks.rpc.mockReset();
+        mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'PIX_OFX_NOT_PARTIAL' } })
+            .mockResolvedValueOnce({ data: true, error: null });
+        await expect(recordPartialPixFromOfx(CHARGE, CREDIT)).resolves.toEqual({ success: true });
+        expect(mocks.rpc.mock.calls.map(([name]) => name))
+            .toEqual(['record_partial_pix_from_ofx', 'confirm_monthly_billing_pix_charge_from_ofx']);
+
+        mocks.rpc.mockReset();
+        mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: 'PIX_OFX_CREDIT_BLOCKED:matched' } });
+        await expect(recordPartialPixFromOfx(CHARGE, CREDIT)).resolves.toMatchObject({ success: false });
+        expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    });
+
     it('links a hand-confirmed charge through its own procedure, passing only known acknowledgements', async () => {
         mocks.rpc.mockResolvedValue({ data: true, error: null });
 
@@ -180,7 +201,7 @@ describe('OFX server actions', () => {
     it.each([
         ['PIX_OFX_CREDIT_BLOCKED:matched', 'já foi usado'],
         ['PIX_OFX_CREDIT_BLOCKED:day_amount_limit', 'dia inteiro'],
-        ['PIX_OFX_AMOUNT_MISMATCH', 'diferente'],
+        ['PIX_OFX_AMOUNT_MISMATCH', 'saldo restante'],
         ['MONTHLY_BILLING_PIX_NOT_OPEN', 'em aberto'],
         ['PIX_OFX_REVIEW_REQUIRED', 'precisa da sua conferência'],
         ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'anterior à criação'],

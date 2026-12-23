@@ -76,7 +76,7 @@ export type PixOfxImportResult = {
 };
 
 export type PixOfxConfirmFailure =
-    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'after_payment' | 'amount_mismatch' | 'charge_not_open'
+    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'after_payment' | 'amount_mismatch' | 'not_partial' | 'charge_not_open'
     | 'charge_not_paid' | 'charge_already_linked' | 'not_found' | 'unavailable';
 
 export type PixOfxMatchResult = { ok: true } | { ok: false; reason: PixOfxConfirmFailure };
@@ -86,6 +86,7 @@ const CONFIRM_ERRORS: Array<[string, PixOfxConfirmFailure]> = [
     ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'before_charge'],
     ['PIX_OFX_CREDIT_AFTER_PAYMENT', 'after_payment'],
     ['PIX_OFX_AMOUNT_MISMATCH', 'amount_mismatch'],
+    ['PIX_OFX_NOT_PARTIAL', 'not_partial'],
     ['MONTHLY_BILLING_PIX_NOT_OPEN', 'charge_not_open'],
     ['PIX_OFX_CHARGE_NOT_PAID', 'charge_not_paid'],
     ['PIX_OFX_CHARGE_ALREADY_LINKED', 'charge_already_linked'],
@@ -279,6 +280,20 @@ export class PixBankStatementService {
     ): Promise<PixOfxMatchResult> {
         return PixBankStatementService.match('confirm_monthly_billing_pix_charge_from_ofx', 'p_confirmed_by',
             organizationId, userId, creditId, chargeId, acknowledged);
+    }
+
+    /**
+     * A credit smaller than the balance of an open charge is kept as a partial
+     * payment and settles nothing. A credit equal to the remaining balance
+     * settles the charge, so the last payment uses the same call.
+     */
+    static async recordPartialOrRemainder(
+        organizationId: string, userId: string, creditId: unknown, chargeId: unknown, acknowledged: unknown = [],
+    ): Promise<PixOfxMatchResult> {
+        const partial = await PixBankStatementService.match('record_partial_pix_from_ofx', 'p_confirmed_by',
+            organizationId, userId, creditId, chargeId, acknowledged);
+        if (partial.ok || partial.reason !== 'not_partial') return partial;
+        return PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId, acknowledged);
     }
 
     /** Attaches the credit to a charge already confirmed by hand; settles nothing. */

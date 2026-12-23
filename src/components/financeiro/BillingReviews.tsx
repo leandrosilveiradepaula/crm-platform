@@ -11,6 +11,8 @@ import type { MonthlyBillingReview } from '@/services/MonthlyBillingPreviewServi
 const KIND: Record<MonthlyBillingReview['kind'], string> = {
     paid_attendance_undone: 'Presença desfeita em consulta já paga',
     old_code_excess: 'Valor pago a mais por um código substituído',
+    partial_payment_replaced: 'Cobrança substituída com recebimento parcial já registrado; decidir o destino do valor',
+    partial_payment_manual: 'Cobrança baixada manualmente com recebimento parcial já registrado; conferir se o total foi pago uma só vez',
     old_credit_reused: 'Pix antigo pago; crédito ou consultas precisam de conferência antes da baixa',
 };
 

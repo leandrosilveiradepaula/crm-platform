@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Real PostgreSQL checks for partial Pix payments and refund settlement.
+
+Runs against a throwaway local database that already replayed every migration.
+Synthetic data only; refuses anything but a specifically named local database.
+"""
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+import psycopg
+from psycopg.conninfo import conninfo_to_dict
+
+DSN = os.environ.get("CRM_PARTIAL_PIX_TEST_DSN", "")
+INFO = conninfo_to_dict(DSN)
+if (os.environ.get("CRM_PARTIAL_PIX_ISOLATED") != "true" or INFO.get("host") not in ("127.0.0.1", "localhost")
+        or INFO.get("dbname") not in ("crm_partial_pix_test", "crm_pix_ofx_test")):
+    raise SystemExit("REFUSING_NON_ISOLATED_CRM_DATABASE")
+
+DAY = date(2026, 12, 2)
+
+
+def scalar(db, sql, *args):
+    return db.execute(sql, args or None).fetchone()[0]
+
+
+def raises(code, fn):
+    try:
+        fn()
+    except psycopg.Error as error:
+        assert code in str(error), f"expected {code}, got {error}"
+        return
+    raise AssertionError(f"expected {code}")
+
+
+admin = psycopg.connect(DSN, autocommit=True)
+org, user = uuid.uuid4(), uuid.uuid4()
+admin.execute("INSERT INTO auth.users (id, email) VALUES (%s, %s)", (user, f"{user}@example.test"))
+admin.execute("""INSERT INTO public.profiles (id, organization_id, role, status, full_name) VALUES (%s, %s, 'finance', 'active', 'QA')
+    ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, role = 'finance', status = 'active'""", (user, org))
+account = scalar(admin, """INSERT INTO public.pix_bank_accounts (organization_id, institution, account_label, created_by, updated_by)
+    VALUES (%s, 'Banco QA', 'Conta', %s, %s) RETURNING id""", org, user, user)
+sequence = 0
+
+
+def appointment(patient, cents=None):
+    global sequence
+    sequence += 1
+    starts = datetime(2026, 12, 1, 12, tzinfo=timezone.utc) + timedelta(hours=sequence)
+    appt = uuid.uuid4()
+    admin.execute("SET ROLE service_role")
+    admin.execute("""INSERT INTO public.appointments (id, organization_id, lead_id, provider, external_id, service_id, service_name,
+        professional_id, professional_name, starts_at, ends_at, booked_by_type, status, attendance)
+        VALUES (%s, %s, %s, 'crm', %s, 'svc', 'Consulta', %s, 'Prof', %s, %s, 'user', 'confirmed', 'attended')""",
+                  (appt, org, patient, str(appt), f"p{sequence}", starts, starts + timedelta(minutes=50)))
+    admin.execute("RESET ROLE")
+    return appt, starts
+
+
+def charge(cents=20000):
+    patient = uuid.uuid4()
+    admin.execute("SET ROLE service_role")
+    admin.execute("""INSERT INTO public.leads (id, organization_id, contact_name, company, payment_method)
+        VALUES (%s, %s, 'Paciente QA', '', 'mensal')""", (patient, org))
+    admin.execute("RESET ROLE")
+    appt, starts = appointment(patient)
+    admin.execute("SET ROLE service_role")
+    cid = scalar(admin, """INSERT INTO public.monthly_billing_charges (organization_id, patient_id, starts_on, from_at, before_at, due_on,
+        amount_cents, appointment_ids, pix_txid, pix_payload, created_by, created_at)
+        VALUES (%s, %s, '2026-12-01', '2026-12-01T03:00:00Z', '2027-01-01T03:00:00Z', %s, %s, %s, %s, %s, %s, '2026-12-01T12:00:00Z')
+        RETURNING id""", org, patient, DAY, cents, [appt], uuid.uuid4().hex[:25], "x" * 60, user)
+    admin.execute("""INSERT INTO public.monthly_billing_charge_items (organization_id, charge_id, appointment_id, starts_at, service_id,
+        service_name, professional_name, coverage_kind, amount_cents) VALUES (%s, %s, %s, %s, 'svc', 'Consulta', 'Prof', 'particular', %s)""",
+                  (org, cid, appt, starts, cents))
+    admin.execute("RESET ROLE")
+    return cid, appt
+
+
+def import_credits(*cents):
+    name = uuid.uuid4().hex
+    rows = [{"amountCents": c, "postedOn": DAY.isoformat(), "transactionType": "CREDIT", "reference": "PIX", "fitId": uuid.uuid4().hex[:20]} for c in cents]
+    import hashlib
+    scalar(admin, "SELECT public.import_pix_bank_statement(%s, %s, %s, 'extrato.ofx', %s, 100, %s, %s, 0, 0, 0, %s::jsonb)",
+           org, account, user, hashlib.sha256(name.encode()).hexdigest(), DAY, DAY, json.dumps(rows))
+    got = admin.execute("SELECT id FROM public.pix_bank_statement_credits WHERE organization_id=%s AND amount_cents = ANY(%s) AND matched_charge_id IS NULL "
+                        "AND id NOT IN (SELECT credit_id FROM public.monthly_billing_charge_partials) ORDER BY created_at DESC, amount_cents", (org, list(cents))).fetchall()
+    return [r[0] for r in got]
+
+
+admin.execute("SET ROLE service_role")
+def partial(cid, credit): return scalar(admin, "SELECT public.record_partial_pix_from_ofx(%s,%s,%s,%s)", org, cid, credit, user)
+def full(cid, credit): return scalar(admin, "SELECT public.confirm_monthly_billing_pix_charge_from_ofx(%s,%s,%s,%s)", org, cid, credit, user)
+admin.execute("RESET ROLE")
+
+
+def as_service(fn):
+    admin.execute("SET ROLE service_role")
+    try:
+        return fn()
+    finally:
+        admin.execute("RESET ROLE")
+
+
+# 1. Two partials then the remainder settle the charge and the appointment.
+cid, appt = charge(20000)
+(c1,), (c2,), (c3,) = import_credits(5000), import_credits(7000), import_credits(8000)
+assert as_service(lambda: partial(cid, c1)) is True
+raises("PIX_OFX_CREDIT_BLOCKED:matched", lambda: as_service(lambda: partial(cid, c1)))
+assert as_service(lambda: partial(cid, c2)) is True
+other_credit = import_credits(9999)[0]
+raises("PIX_OFX_AMOUNT_MISMATCH", lambda: as_service(lambda: full(cid, other_credit)))
+assert scalar(admin, "SELECT payment_status IS DISTINCT FROM 'paid' FROM public.appointments WHERE id=%s", appt) is True
+assert as_service(lambda: full(cid, c3)) is True
+assert scalar(admin, "SELECT status FROM public.monthly_billing_charges WHERE id=%s", cid) == "paid"
+assert scalar(admin, "SELECT payment_status FROM public.appointments WHERE id=%s", appt) == "paid"
+assert scalar(admin, "SELECT count(*) FROM public.monthly_billing_charge_reviews WHERE charge_id=%s", cid) == 0
+
+# 2. A credit not smaller than the remaining balance is not a partial.
+cid2, _ = charge(10000)
+(big,) = import_credits(10000)
+raises("PIX_OFX_NOT_PARTIAL", lambda: as_service(lambda: partial(cid2, big)))
+
+# 3. Manual full confirmation after partials goes to review; replacement does too.
+(p1,) = import_credits(3000)
+assert as_service(lambda: partial(cid2, p1)) is True
+as_service(lambda: scalar(admin, "SELECT public.confirm_monthly_billing_pix_charge(%s,%s,%s)", org, cid2, user))
+assert scalar(admin, "SELECT kind FROM public.monthly_billing_charge_reviews WHERE charge_id=%s", cid2) == "partial_payment_manual"
+cid3, _ = charge(10000)
+(p2,) = import_credits(2000)
+assert as_service(lambda: partial(cid3, p2)) is True
+admin.execute("SET ROLE service_role")
+admin.execute("UPDATE public.monthly_billing_charges SET status='replaced' WHERE id=%s", (cid3,))
+admin.execute("RESET ROLE")
+row = admin.execute("SELECT kind, amount_cents FROM public.monthly_billing_charge_reviews WHERE charge_id=%s", (cid3,)).fetchone()
+assert row == ("partial_payment_replaced", 2000), row
+
+# 4. Partials are immutable and cannot be forged by a non-finance actor.
+raises("permission denied", lambda: as_service(lambda: admin.execute("UPDATE public.monthly_billing_charge_partials SET amount_cents=1")))
+cid4, _ = charge(10000)
+(p3,) = import_credits(1000)
+other = uuid.uuid4()
+admin.execute("INSERT INTO auth.users (id, email) VALUES (%s, %s)", (other, f"{other}@example.test"))
+admin.execute("INSERT INTO public.profiles (id, organization_id, role, status) VALUES (%s,%s,'vendedor','active') ON CONFLICT (id) DO UPDATE SET organization_id=excluded.organization_id, role='vendedor', status='active'", (other, org))
+raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.record_partial_pix_from_ofx(%s,%s,%s,%s)", org, cid4, p3, other)))
+
+# 5. Refund settlement.
+appt5, _ = appointment(scalar(admin, "SELECT patient_id FROM public.monthly_billing_charges WHERE id=%s", cid4))
+admin.execute("SET ROLE service_role")
+admin.execute("UPDATE public.appointments SET payment_status='paid', paid_at=now(), paid_by=%s, paid_amount_cents=8000, paid_resolution='refund', resolution_cents=8000, status='cancelled', cancel_charged=false, cancelled_by_type='user', cancelled_at=now() WHERE id=%s", (user, appt5))
+def refund(amount, who=user, ref="TED 1"): return scalar(admin, "SELECT public.record_appointment_refund(%s,%s,%s,%s,%s)", org, appt5, who, amount, ref)
+assert refund(7000) is False
+assert refund(8000) is True
+assert refund(8000) is False
+admin.execute("RESET ROLE")
+raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: refund(8000, other)))
+print("PARTIAL_PIX_AND_REFUND_DB_OK")

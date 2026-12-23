@@ -39,3 +39,8 @@ jobs:
           CRM_PIX_OFX_ISOLATED: 'true'
           CRM_PIX_OFX_TEST_DSN: postgresql://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test
         run: python test/database/verify_pix_ofx_pg.py
+      - name: Exercise partial Pix payments and refund settlement on the migrated database
+        env:
+          CRM_PARTIAL_PIX_ISOLATED: 'true'
+          CRM_PARTIAL_PIX_TEST_DSN: postgresql://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test
+        run: python test/database/verify_partial_pix_pg.py

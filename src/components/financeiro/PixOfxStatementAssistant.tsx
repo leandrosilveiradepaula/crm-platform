@@ -10,6 +10,7 @@ import type { PixOfxBlockReason, PixOfxReviewReason, PixOfxSnapshot } from '@/se
 import {
     createPixBankAccount, importPixBankStatement, setPixBankAccountActive,
 } from '@/app/(dashboard)/financeiro/conciliacao/actions';
+import { RecordPartialPixButton } from './RecordPartialPixButton';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -197,7 +198,7 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                 {credit.references && <p className="mt-1 break-words ds-type-label text-muted-foreground">{credit.references}</p>}
                                 {!credit.hasFitId && <p className="mt-1 ds-type-label text-muted-foreground">Sem identificador confiável do banco (FITID): confira com atenção.</p>}
                                 {credit.blockReason === 'matched' && <p className="mt-2 ds-type-label font-medium text-primary">
-                                    {credit.matchKind === 'manual_link' ? 'Vinculado à baixa manual' : 'Conciliado'}
+                                    {credit.matchKind === 'manual_link' ? 'Vinculado à baixa manual' : credit.matchKind === null ? 'Recebimento parcial registrado' : 'Conciliado'}
                                     {matchedPatient ? ` de ${matchedPatient}` : ''}{credit.confirmedAt ? ` em ${times.format(new Date(credit.confirmedAt))}` : ''}.
                                 </p>}
                                 {!credit.blockReason && credit.reviewReasons.map((reason) => <p key={reason} className="mt-2 ds-type-label text-warning-readable">{REVIEW[reason]}</p>)}
@@ -209,6 +210,11 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                         {match.rows.map((row) => <p key={row.id} className="ds-type-label text-muted-foreground">
                                             {row.patientName} · {formatPrice(row.amountCents / 100)} · TxID {row.txid}
                                         </p>)}
+                                        {!credit.blockReason && match.rows.filter((row) => row.status === 'open').map((row) => <div key={`partial-${row.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] bg-muted/30 p-3">
+                                            <p className="ds-type-label text-muted-foreground">{row.patientName}: recebimento parcial ou saldo restante</p>
+                                            <RecordPartialPixButton chargeId={row.id} patientName={row.patientName} amountCents={row.amountCents}
+                                                creditAmountCents={credit.amountCents} statementCreditId={credit.id} reviewReasons={credit.reviewReasons} />
+                                        </div>)}
                                     </div>}
                                     {(match.kind === 'txid' || match.kind === 'amount') && <div className="mt-2 space-y-2">
                                         <p className="ds-type-label text-muted-foreground">{match.kind === 'txid'
