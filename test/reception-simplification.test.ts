@@ -31,7 +31,7 @@ describe('Reception menu (T1)', () => {
 
     it('limits the financial profile navigation to the review queue', () => {
         expect(careNavigationFor('finance', true)).toBe(BILLING_NAVIGATION);
-        expect(hrefs(BILLING_NAVIGATION)).toEqual(['/financeiro/revisao', '/financeiro/saldos', '/financeiro/conciliacao', '/financeiro/comprovantes']);
+        expect(hrefs(BILLING_NAVIGATION)).toEqual(['/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes']);
     });
 
     it('removes no screen: every reception item is also in the full menu, and search lists the full menu', () => {

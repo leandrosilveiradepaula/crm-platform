@@ -180,12 +180,14 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
     sections: [{ items: [
         { href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet' as const },
         { href: '/financeiro/saldos', label: 'Cobranças', icon: 'receipt' as const },
+        { href: '/financeiro/recebimentos', label: 'Recebimentos', icon: 'reports' as const },
         { href: '/financeiro/conciliacao', label: 'Conciliação Pix', icon: 'reports' as const },
         { href: '/financeiro/comprovantes', label: 'Comprovantes Pix', icon: 'receipt' as const },
     ] }],
     tabs: [
         { href: '/financeiro/revisao', label: 'Revisão', icon: 'wallet' as const },
         { href: '/financeiro/saldos', label: 'Saldos', icon: 'receipt' as const },
+        { href: '/financeiro/recebimentos', label: 'Recebido', icon: 'reports' as const },
         { href: '/financeiro/conciliacao', label: 'Pix', icon: 'reports' as const },
         { href: '/financeiro/comprovantes', label: 'Comprovantes', icon: 'receipt' as const },
     ],

@@ -1,8 +1,8 @@
 name: CRM B4 real local authenticated QA
 
+# Slow (about 20 minutes): run it by hand before a release or after a large UI change.
+# The owner asked for the fewest possible automatic checks on pull requests.
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
