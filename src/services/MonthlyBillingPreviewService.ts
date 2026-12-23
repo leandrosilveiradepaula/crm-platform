@@ -1,8 +1,8 @@
 import { isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type PaymentSettings, type PixRecipientProfile } from '@/config/payment';
 import { BILLING_ISSUE_LABELS, type BillingIssue, type MonthlyBillingItem, type PriceSnapshot } from '@/config/monthly-billing';
 import { planDayKind, type PaymentPlanRule } from '@/config/payment-plan';
-import { buildPixPayload, validateStaticBankPixPayload } from '@/config/pix';
-import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings, zonedTimeToUtc } from '@/config/scheduling';
+import { buildPixPayload } from '@/config/pix';
+import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
 import QRCode from 'qrcode';
 import { randomUUID } from 'node:crypto';
@@ -119,7 +119,6 @@ export type MonthlyBillingPreview = {
     preparedAt: string;
     complete: boolean;
     pixRecipientReady: boolean;
-    bankPixProfiles: PixRecipientProfile[];
     globalIssues: BillingIssue[];
     patients: MonthlyBillingPreviewPatient[];
     reviews: MonthlyBillingReview[];
@@ -138,11 +137,6 @@ function chargeError(message: string): string {
     if (message.includes('PATIENT_CREDIT_BALANCE_CHANGED')) return 'O saldo de crédito mudou. Atualize a lista e confira o abatimento antes de continuar.';
     return BALANCE_CHANGED;
 }
-
-const sameIds = (a: readonly string[], b: readonly string[]) => {
-    const [left, right] = [[...a].sort(), [...b].sort()];
-    return left.length === right.length && left.every((id, index) => id === right[index]);
-};
 
 function coverage(row: RawRow): PriceSnapshot['coverage'] | null {
     if (row.coverage_kind === 'particular') return { kind: 'particular' };
@@ -491,7 +485,6 @@ export class MonthlyBillingPreviewService {
         const preview: MonthlyBillingPreview = {
             startsOn, timeZone: scheduling.timeZone, preparedAt: new Date(now).toISOString(),
             complete: true, pixRecipientReady: isPixRecipientReady(payment.monthlyBilling.pixRecipient),
-            bankPixProfiles: payment.monthlyBilling.pixRecipientProfiles.filter((profile) => profile.active && isPixRecipientReady(profile)),
             globalIssues: [], patients: [], reviews: [],
         };
 
@@ -587,100 +580,6 @@ export class MonthlyBillingPreviewService {
             p_replaces: replacesIds, p_credit: credit, p_pix_txid: pix.txid, p_pix_payload: pix.payload, p_actor: userId,
         });
         return error ? { success: false, error: chargeError(error.message) } : { success: true };
-    }
-
-    /** Creates a durable bank request from a fresh server balance and an active organization profile. */
-    static async createBankPixRequest(organizationId: string, userId: string, patientId: string, listedIds: string[],
-        appointmentIds: string[], totalCents: number, profileId: string): Promise<Result> {
-        const preview = await MonthlyBillingPreviewService.preview(organizationId);
-        if (!preview.startsOn || !preview.complete) return { success: false, error: 'Atualize o relatório: a leitura das consultas não está completa.' };
-        const patient = preview.patients.find((item) => item.patientId === patientId);
-        const hasReservedCredit = patient?.charges.some((charge) => (charge.reservedCreditCents ?? 0) > 0
-            && charge.appointmentIds.some((id) => appointmentIds.includes(id)));
-        if ((patient?.creditCents ?? 0) > 0 || hasReservedCredit) return { success: false, error: 'Este paciente tem crédito. Prepare a cobrança pelo Pix interno para aplicar o abatimento.' };
-        if (!patient || patient.status !== 'ready' || patient.pixRequest
-            || !sameIds(patient.items.map((item) => item.appointmentId), listedIds)) return { success: false, error: BALANCE_CHANGED };
-        const selected = patient.items.filter((item) => appointmentIds.includes(item.appointmentId))
-            .sort((a, b) => a.appointmentId.localeCompare(b.appointmentId));
-        if (!selected.length || selected.length !== appointmentIds.length || selected.some((item) => item.amountCents === null)
-            || selected.reduce((sum, item) => sum + item.amountCents!, 0) !== totalCents) return { success: false, error: BALANCE_CHANGED };
-        const settings = await loadPaymentSettings(organizationId);
-        if (!settings) return { success: false, error: 'Não foi possível carregar os perfis Pix.' };
-        const profile = settings.monthlyBilling.pixRecipientProfiles.find((item) => item.id === profileId && item.active && isPixRecipientReady(item));
-        if (!profile) return { success: false, error: 'Selecione um perfil recebedor ativo e completo.' };
-        const [year, month, day] = preview.startsOn.split('-').map(Number);
-        const fromAt = zonedTimeToUtc(year, month, day, 0, 0, preview.timeZone);
-        const { error } = await createAdminClient().from('monthly_billing_pix_requests').insert({
-            organization_id: organizationId, patient_id: patient.patientId, patient_name: patient.patientName,
-            starts_on: preview.startsOn, from_at: new Date(fromAt).toISOString(), before_at: preview.preparedAt,
-            // The database replaces this with the plan's due date.
-            due_on: selected[0].dueOn,
-            amount_cents: totalCents, appointment_ids: selected.map((item) => item.appointmentId),
-            appointment_snapshot: selected.map((item) => ({
-                appointmentId: item.appointmentId, startsAt: item.startsAt, serviceName: item.serviceName,
-                professionalName: item.professionalName, amountCents: item.amountCents, coverageLabel: item.coverageLabel,
-            })),
-            recipient_profile_id: profile.id, recipient_snapshot: {
-                id: profile.id, institution: profile.institution, nickname: profile.nickname,
-                key: profile.key, name: profile.name, city: profile.city,
-            }, status: 'awaiting_code', created_by: userId,
-        });
-        if (error) return { success: false, error: 'Não foi possível abrir a solicitação. Atualize o relatório para conferir se já existe uma solicitação ativa.' };
-        return { success: true };
-    }
-
-    /** Validates a bounded static bank Pix offline, then transactionally rechecks and links the charge. */
-    static async registerBankPixCode(organizationId: string, userId: string, requestId: string, payload: unknown):
-        Promise<{ success: true } | { success: false; error: string }> {
-        const db = createAdminClient();
-        const { data, error } = await db.from('monthly_billing_pix_requests')
-            .select('id,patient_id,status,amount_cents,recipient_snapshot')
-            .eq('organization_id', organizationId).eq('id', requestId).eq('status', 'awaiting_code').maybeSingle();
-        if (error || !data) return { success: false, error: 'Esta solicitação não está aguardando um código Pix. Atualize a fila.' };
-        const row = data as { id: string; patient_id: string; status: string; amount_cents: unknown; recipient_snapshot: unknown };
-        const recipient = row.recipient_snapshot && typeof row.recipient_snapshot === 'object' && !Array.isArray(row.recipient_snapshot)
-            ? row.recipient_snapshot as Record<string, unknown> : null;
-        const amountCents = asPositiveCents(row.amount_cents);
-        if (!recipient || !amountCents || typeof recipient.key !== 'string' || typeof recipient.name !== 'string' || typeof recipient.city !== 'string') {
-            return { success: false, error: 'O perfil recebedor salvo está incompleto. Encaminhe a solicitação para revisão.' };
-        }
-        const quote = await db.rpc('quote_plan_credit', { p_org: organizationId, p_patient: row.patient_id, p_total: amountCents, p_replaces: [] });
-        if (quote.error || quote.data === null || !Number.isSafeInteger(Number(quote.data)) || Number(quote.data) !== 0) {
-            return { success: false, error: 'O paciente tem crédito ou o saldo não pôde ser conferido. Encerre o pedido e prepare a cobrança pelo Pix interno.' };
-        }
-        try {
-            validateStaticBankPixPayload({ payload, expectedAmountCents: amountCents, expectedRecipient: {
-                key: recipient.key, name: recipient.name, city: recipient.city,
-            } });
-        } catch (validationError) {
-            const code = validationError instanceof Error ? validationError.message : '';
-            const message = code === 'PIX_AMOUNT_MISMATCH' ? 'O valor do código não corresponde ao saldo solicitado.'
-                : code === 'PIX_RECIPIENT_KEY_MISMATCH' || code === 'PIX_RECIPIENT_NAME_MISMATCH' ? 'O recebedor do código não corresponde ao perfil selecionado.'
-                    : code === 'DYNAMIC_PIX_NOT_SUPPORTED' ? 'Este QR é dinâmico. Cole um Pix estático com valor fixo.'
-                        : 'O código Pix é inválido, incompleto ou excede o limite permitido.';
-            return { success: false, error: message };
-        }
-        const txid = randomUUID().replaceAll('-', '').slice(0, 25);
-        const { error: registerError } = await db.rpc('register_monthly_billing_bank_pix', {
-            p_organization_id: organizationId, p_request_id: requestId, p_pix_txid: txid,
-            p_pix_payload: typeof payload === 'string' ? payload.trim() : '', p_registered_by: userId,
-        });
-        if (registerError) {
-            const stale = registerError.message.includes('BALANCE_CHANGED') || registerError.message.includes('EXISTING_CHARGE');
-            return { success: false, error: stale
-                ? 'O saldo mudou ou já existe uma cobrança aberta. Atualize o saldo e encerre esta solicitação antes de abrir outra.'
-                : 'Não foi possível registrar o código. Atualize a solicitação e confira o saldo.' };
-        }
-        return { success: true };
-    }
-
-    static async cancelBankPixRequest(organizationId: string, userId: string, requestId: string): Promise<boolean> {
-        const db = createAdminClient();
-        const { data, error } = await db.from('monthly_billing_pix_requests').update({
-            status: 'cancelled', cancelled_by: userId, cancelled_at: new Date().toISOString(),
-            cancel_reason: 'balance_changed', updated_at: new Date().toISOString(),
-        }).eq('organization_id', organizationId).eq('id', requestId).eq('status', 'awaiting_code').select('id').maybeSingle();
-        return !error && Boolean(data);
     }
 
     /** Daily scheduler: prepares due Pix requests only; it never sends messages or confirms receipt. */

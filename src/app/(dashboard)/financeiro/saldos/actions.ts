@@ -63,42 +63,11 @@ export async function issueMonthlyPixCharge(patientId: unknown, listedIds: unkno
     return result;
 }
 
-export async function createMonthlyPixRequest(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, profileId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
-    const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
-    if (!chosen || typeof profileId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(profileId)) {
-        return { success: false as const, error: 'Solicitação inválida. Atualize o relatório e tente novamente.' };
-    }
-    const result = await MonthlyBillingPreviewService.createBankPixRequest(organizationId, userId,
-        chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, profileId);
-    if (result.success) revalidatePath('/financeiro/saldos');
-    return result;
-}
-
 export async function resolveBillingReview(reviewId: unknown) {
     const { organizationId, userId } = await requirePermission('billing:confirm');
     if (!isId(reviewId) || !await MonthlyBillingPreviewService.resolveReview(organizationId, userId, reviewId)) {
         return { success: false as const, error: 'Não foi possível concluir a revisão. Atualize a lista.' };
     }
-    revalidatePath('/financeiro/saldos');
-    return { success: true as const };
-}
-
-export async function registerMonthlyPixCode(requestId: unknown, payload: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
-    if (typeof requestId !== 'string' || !ID.test(requestId) || typeof payload !== 'string' || payload.length > 512) {
-        return { success: false as const, error: 'Código inválido ou acima do limite de 512 caracteres.' };
-    }
-    const result = await MonthlyBillingPreviewService.registerBankPixCode(organizationId, userId, requestId, payload);
-    if (result.success) revalidatePath('/financeiro/saldos');
-    return result;
-}
-
-export async function cancelMonthlyPixRequest(requestId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
-    if (typeof requestId !== 'string' || !ID.test(requestId)) return { success: false as const, error: 'Solicitação inválida.' };
-    const cancelled = await MonthlyBillingPreviewService.cancelBankPixRequest(organizationId, userId, requestId);
-    if (!cancelled) return { success: false as const, error: 'A solicitação não está aberta ou já tem um código registrado.' };
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
 }

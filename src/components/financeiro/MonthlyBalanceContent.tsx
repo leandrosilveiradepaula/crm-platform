@@ -9,7 +9,6 @@ import type { MonthlyBillingPreview, MonthlyBillingPreviewPatient } from '@/serv
 import { BillingReviews } from './BillingReviews';
 import { BillingSelection, selectionDueOn } from './BillingSelection';
 import { MonthlyPixChargeCard } from './MonthlyPixChargeCard';
-import { MonthlyPixRequestPanel } from './MonthlyPixRequestPanel';
 import { RedoCharge } from './RedoCharge';
 import { ReplacedCharges } from './ReplacedCharges';
 import { MonthlyWhatsAppConsent } from '@/components/leads/MonthlyWhatsAppConsent';
@@ -18,8 +17,7 @@ import { MonthlyDueDay } from '@/components/leads/MonthlyDueDay';
 const cardClass = 'rounded-[var(--radius-panel)] border border-border bg-card p-4';
 
 /** Something the patient owes that is not in any open charge yet. */
-const toIssue = (patient: MonthlyBillingPreviewPatient) => Boolean(patient.pixRequest)
-    || (patient.status === 'ready' && patient.items.some((item) => item.selectable && !item.openChargeId));
+const toIssue = (patient: MonthlyBillingPreviewPatient) => (patient.status === 'ready' && patient.items.some((item) => item.selectable && !item.openChargeId));
 const awaiting = (patient: MonthlyBillingPreviewPatient) => patient.charges.length > 0 || patient.replacedCharges.length > 0;
 const unpriced = (patient: MonthlyBillingPreviewPatient) => patient.items.some((item) => item.selectable && item.amountCents === null);
 const toReview = (patient: MonthlyBillingPreviewPatient) => patient.status === 'review' || unpriced(patient);
@@ -44,12 +42,10 @@ function IssueCard({ patient, preview, canManageWhatsApp }: {
 }) {
     return <li className={cardClass}>
         <PatientHeader patient={patient} dueOn={selectionDueOn(patient.items.filter((item) => item.selectable))} canManageWhatsApp={canManageWhatsApp} />
-        {patient.pixRequest && <MonthlyPixRequestPanel patientId={patient.patientId} totalCents={patient.pixRequest.amountCents}
-            request={patient.pixRequest} profiles={preview.bankPixProfiles} />}
         {patient.status === 'ready' && preview.complete && patient.items.length > 0 && <BillingSelection
             // A changed list is checked again from the start.
             key={patient.items.map((item) => item.appointmentId).join()}
-            patient={patient} timeZone={preview.timeZone} pixRecipientReady={preview.pixRecipientReady} profiles={preview.bankPixProfiles} />}
+            patient={patient} timeZone={preview.timeZone} pixRecipientReady={preview.pixRecipientReady} />}
     </li>;
 }
 
@@ -67,7 +63,7 @@ function AwaitingCard({ patient, preview, canManageWhatsApp }: {
             Crédito disponível para abater: {formatPrice(patient.creditCents! / 100)}. Use “Refazer cobrança” para aplicar ou quitar com crédito.
         </p>}
         {patient.status === 'ready' && preview.complete && patient.items.some((item) => item.openChargeId)
-            && <RedoCharge patient={patient} timeZone={preview.timeZone} pixRecipientReady={preview.pixRecipientReady} profiles={preview.bankPixProfiles} />}
+            && <RedoCharge patient={patient} timeZone={preview.timeZone} pixRecipientReady={preview.pixRecipientReady} />}
         <ReplacedCharges charges={patient.replacedCharges} patientName={patient.patientName} timeZone={preview.timeZone} />
     </li>;
 }
