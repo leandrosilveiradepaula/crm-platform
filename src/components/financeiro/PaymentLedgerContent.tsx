@@ -39,6 +39,7 @@ export function PaymentLedgerContent({ ledger, error, range }: { ledger: Payment
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                             <p className="ds-type-body font-semibold text-foreground">
                                 {row.patientId && !ledger.patientId ? <Link className="underline-offset-2 hover:underline" href={`/financeiro/recebimentos?${new URLSearchParams({ inicio: range.from, fim: range.to, paciente: row.patientId })}`}>{row.patientName}</Link> : row.patientName}
+                                {row.guardianName && <span className="ml-2 font-normal text-muted-foreground">Responsável: {row.guardianName}</span>}
                             </p>
                             <strong className={row.kind === 'refund' ? 'text-destructive-readable' : 'text-foreground'}>
                                 {row.amountCents === null ? 'Valor não registrado' : `${row.kind === 'refund' ? '−' : ''}${formatPrice(row.amountCents / 100)}`}

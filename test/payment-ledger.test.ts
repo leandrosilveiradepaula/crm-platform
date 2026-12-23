@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, calls: [] as Array<Record<string, unknown>>, fail: false }));
+const fixture = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, calls: [] as Array<Record<string, unknown>>, fail: false, guardians: [] as Array<{ lead_id: string; name: string }> }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ in: async () => ({ data: fixture.guardians, error: null }) }) }) }) }),
     rpc: async (_name: string, args: Record<string, unknown>) => { fixture.calls.push(args); return fixture.fail ? { data: null, error: new Error('db') } : { data: fixture.rows, error: null }; },
 }) }));
 
@@ -13,7 +14,7 @@ const row = (n: number, extra: Record<string, unknown> = {}) => ({
     service_name: 'Consulta', professional_name: 'Profissional', starts_at: '2026-12-09T12:00:00Z', amount_cents: 9000,
     method: 'pix_charge', charge_id: id(200), reference: null, ...extra,
 });
-beforeEach(() => { fixture.rows = []; fixture.calls = []; fixture.fail = false; });
+beforeEach(() => { fixture.rows = []; fixture.calls = []; fixture.fail = false; fixture.guardians = []; });
 
 describe('payment ledger', () => {
     it('queries whole local days and totals by method, refunds apart', async () => {
@@ -48,5 +49,14 @@ describe('payment ledger', () => {
     it('finds the start of a day in the clinic time zone', () => {
         expect(startOfDay('2026-12-01', 'America/Sao_Paulo')).toBe('2026-12-01T03:00:00.000Z');
         expect(startOfDay('2026-12-01', 'UTC')).toBe('2026-12-01T00:00:00.000Z');
+    });
+
+    it('shows the financial guardian of the patient in the screen data and the CSV', async () => {
+        fixture.rows = [row(1)];
+        fixture.guardians = [{ lead_id: id(100), name: 'Mãe da paciente' }];
+        const ledger = await PaymentLedgerService.report('org', { from: '2026-12-01', to: '2026-12-31' }, 'UTC');
+        expect(ledger.rows[0].guardianName).toBe('Mãe da paciente');
+        expect(paymentLedgerCsv(ledger)).toContain('"Responsável financeiro"');
+        expect(paymentLedgerCsv(ledger)).toContain('"Mãe da paciente"');
     });
 });

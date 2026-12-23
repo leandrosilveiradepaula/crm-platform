@@ -53,6 +53,31 @@ export class FinancialGuardianService {
         };
     }
 
+    /** Names of the enabled guardians of these patients (patient id -> name). */
+    static async namesFor(organizationId: string, patientIds: string[]): Promise<Map<string, string>> {
+        const ids = [...new Set(patientIds)];
+        if (!ids.length) return new Map();
+        const { data, error } = await createAdminClient().from('patient_financial_guardians').select('lead_id,name')
+            .eq('organization_id', organizationId).eq('enabled', true).in('lead_id', ids);
+        if (error || !Array.isArray(data)) throw new Error('FINANCIAL_GUARDIAN_UNAVAILABLE');
+        return new Map((data as Array<{ lead_id: string; name: string | null }>).filter((row) => row.name).map((row) => [row.lead_id, row.name as string]));
+    }
+
+    /**
+     * The single patient whose enabled guardian has this WhatsApp number, or null when none or more than one
+     * (siblings sharing a guardian are ambiguous: the conversation is not linked by guess).
+     */
+    static async patientByPhone(organizationId: string, waId: string): Promise<string | null> {
+        const digits = whatsappDigits(waId);
+        if (!digits || digits.length < 10) return null;
+        const { data, error } = await createAdminClient().from('patient_financial_guardians').select('lead_id,phone')
+            .eq('organization_id', organizationId).eq('enabled', true).like('phone', `%${digits.slice(-8)}`).limit(5);
+        if (error || !Array.isArray(data)) return null;
+        const matches = new Set((data as Array<{ lead_id: string; phone: string | null }>)
+            .filter((row) => whatsappDigits(row.phone) === digits).map((row) => row.lead_id));
+        return matches.size === 1 ? [...matches][0] : null;
+    }
+
     static async save(organizationId: string, userId: string, leadId: string, input: FinancialGuardianInput) {
         const { error } = await createAdminClient().rpc('set_patient_financial_guardian', {
             p_org: organizationId, p_user: userId, p_lead: leadId, p_enabled: input.enabled,

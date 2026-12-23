@@ -13,7 +13,7 @@ Atualizado em 23/12/2026. Este arquivo registra o estado conferido nesta data; o
 
 0. **Acesso aos dados dos pacientes:** implementadas as Fases 1 a 3 parciais (exclusão e exportação LGPD, auditoria, abas Agenda e Financeiro, visão reduzida da Recepção); histórico dos próprios pacientes para o Terapeuta e anotações mantidas na exclusão LGPD; CPF opcional no cadastro e na busca. Fase 3 do estudo concluída. Detalhes em [PATIENT_DATA_ACCESS_STUDY.md](../verticals/PATIENT_DATA_ACCESS_STUDY.md), seção 6.
 
-0b. **Responsável financeiro do paciente:** fases 1 e 2 implementadas (cadastro na ficha, cobrança ao responsável com consentimento próprio, exportação/exclusão LGPD); pendente a fase 3 (comprovante pela conversa do responsável e extratos). Ver [FINANCIAL_GUARDIAN_STUDY.md](../verticals/FINANCIAL_GUARDIAN_STUDY.md).
+0b. **Responsável financeiro do paciente:** implementado (cadastro na ficha, cobrança ao responsável com consentimento próprio, conversa/comprovante do responsável ligados ao paciente, "Responsável financeiro" em Recebimentos e CSV, exportação/exclusão LGPD). Migration `20270120000000` mesclada (PR #106) e aplicada no Supabase hospedado em 23/12/2026, conferida por leitura (RLS, 2 funções, gatilho, sem acesso de anon/authenticated). Ver [FINANCIAL_GUARDIAN_STUDY.md](../verticals/FINANCIAL_GUARDIAN_STUDY.md).
 
 1. **Validação com dados de teste no site:** adiada; o sistema está em desenvolvimento e ainda não há data inicial de cobrança (`startsOn`).
 2. **Lacunas funcionais financeiras (a decidir):**
