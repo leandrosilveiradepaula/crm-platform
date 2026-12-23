@@ -1,10 +1,13 @@
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 
 export type LedgerMethod = 'pix_charge' | 'manual' | 'credit' | 'refund';
 export type LedgerRow = {
     kind: 'payment' | 'refund'; occurredAt: string; appointmentId: string; patientId: string | null; patientName: string;
     serviceName: string; professionalName: string; startsAt: string; amountCents: number | null;
+    /** Financial guardian of the patient (who is billed), when enabled. */
+    guardianName: string | null;
     method: LedgerMethod; chargeId: string | null; reference: string | null;
 };
 export type LedgerTotals = { pixCents: number; manualCents: number; creditCents: number; refundedCents: number; unrecordedCount: number };
@@ -85,10 +88,13 @@ export class PaymentLedgerService {
                 kind: row.kind, occurredAt: row.occurred_at, appointmentId: row.appointment_id,
                 patientId: typeof row.patient_id === 'string' ? row.patient_id : null, patientName: String(row.patient_name),
                 serviceName: String(row.service_name), professionalName: String(row.professional_name), startsAt: String(row.starts_at),
-                amountCents: amount, method: row.method as LedgerMethod,
+                amountCents: amount, guardianName: null, method: row.method as LedgerMethod,
                 chargeId: typeof row.charge_id === 'string' ? row.charge_id : null, reference: typeof row.reference === 'string' ? row.reference : null,
             };
         });
+        const guardians = await FinancialGuardianService.namesFor(organizationId, rows.flatMap((row) => row.patientId ? [row.patientId] : []))
+            .catch(() => { throw new Error('PAYMENT_LEDGER_UNAVAILABLE'); });
+        for (const row of rows) row.guardianName = row.patientId ? guardians.get(row.patientId) ?? null : null;
         return { from: input.from, to: input.to, patientId, rows, totals: summarizeLedger(rows), timeZone };
     }
 }
@@ -105,15 +111,15 @@ export const LEDGER_METHOD_LABEL: Record<LedgerMethod, string> = {
 /** Semicolon-delimited with BOM for Brazilian spreadsheet defaults. Refunds are negative. */
 export function paymentLedgerCsv(ledger: PaymentLedger): string {
     const date = new Intl.DateTimeFormat('pt-BR', { timeZone: ledger.timeZone, dateStyle: 'short', timeStyle: 'short' });
-    const lines = [['Data', 'Tipo', 'Paciente', 'Serviço', 'Profissional', 'Consulta em', 'Forma', 'Valor (R$)', 'Referência'].map(csvCell).join(';')];
+    const lines = [['Data', 'Tipo', 'Paciente', 'Responsável financeiro', 'Serviço', 'Profissional', 'Consulta em', 'Forma', 'Valor (R$)', 'Referência'].map(csvCell).join(';')];
     for (const row of ledger.rows) {
         const cells = [
-            date.format(new Date(row.occurredAt)), row.kind === 'refund' ? 'Devolução' : 'Pagamento', row.patientName, row.serviceName,
+            date.format(new Date(row.occurredAt)), row.kind === 'refund' ? 'Devolução' : 'Pagamento', row.patientName, row.guardianName ?? '', row.serviceName,
             row.professionalName, date.format(new Date(row.startsAt)), LEDGER_METHOD_LABEL[row.method],
             row.reference ?? '',
         ].map(csvCell);
         // The amount is generated here, never typed: a leading minus must stay a number for the accountant's sums.
-        cells.splice(7, 0, row.amountCents === null ? csvCell('não registrado') : `"${row.kind === 'refund' ? '-' : ''}${brl(row.amountCents)}"`);
+        cells.splice(8, 0, row.amountCents === null ? csvCell('não registrado') : `"${row.kind === 'refund' ? '-' : ''}${brl(row.amountCents)}"`);
         lines.push(cells.join(';'));
     }
     return `\uFEFF${lines.join('\r\n')}\r\n`;

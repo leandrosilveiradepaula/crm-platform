@@ -24,4 +24,11 @@ describe('financial guardian', () => {
         expect(read('src/app/(dashboard)/leads/actions.ts')).toContain('FinancialGuardianService.get(organizationId, id)');
         expect(read('src/components/leads/LeadDrawer.tsx')).toContain("can('billing:view') && funnel.contactModel === 'person' && <FinancialGuardian");
     });
+
+    it('joins the guardian\'s chat to the patient instead of creating a patient', () => {
+        const whatsapp = read('src/services/WhatsAppService.ts');
+        expect(whatsapp).toContain('FinancialGuardianService.patientByPhone(organizationId, inbound.waId)');
+        expect(whatsapp.indexOf('LeadService.findByPhone(organizationId, phone)')).toBeLessThan(whatsapp.indexOf('FinancialGuardianService.patientByPhone'));
+        expect(whatsapp.indexOf('FinancialGuardianService.patientByPhone')).toBeLessThan(whatsapp.indexOf('LeadService.createIntegrationLead('));
+    });
 });

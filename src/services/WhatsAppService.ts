@@ -200,6 +200,12 @@ export class WhatsAppService {
             }
         }
 
+        if (!simulated) {
+            // A financial guardian writing (e.g. the Pix receipt) is not a new patient: the chat joins the patient they pay for.
+            const patientId = await FinancialGuardianService.patientByPhone(organizationId, inbound.waId).catch(() => null);
+            if (patientId) return { id: patientId, created: false, linked: true };
+        }
+
         const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
         const name = inbound.name || 'Contato do WhatsApp';
         const outcome = await LeadService.createIntegrationLead(organizationId, {

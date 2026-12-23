@@ -65,4 +65,5 @@ Sugestão: fases 1 e 2 em uma PR (uma migration), fase 3 em outra só se o fluxo
 - Cobrança: com o responsável ativo, o envio manual e o automático usam o telefone, o nome e o consentimento dele; sem consentimento ou com número alterado, recusam (sem voltar para o paciente). A fila automática só considera o consentimento do responsável. A mensagem cita o primeiro nome do paciente.
 - Exportação LGPD inclui o responsável.
 - Decisões adotadas na v1: um responsável por paciente; recibo/nota e base legal para menores seguem fora do sistema.
-- **Fase 3 pendente:** comprovante vindo da conversa do responsável e "Cobrado de/Pago por" nos extratos.
+- **Fase 3 (sem migration):** quando o WhatsApp do responsável escreve (por exemplo, o comprovante), a conversa é ligada ao paciente dele em vez de criar um paciente novo; o comprovante entra na cobrança aberta do paciente como antes. Só liga quando o número pertence a exatamente um paciente (irmãos com o mesmo responsável ficam sem ligação automática). Recebimentos e o CSV mostram o "Responsável financeiro" do paciente (nome atual, não histórico).
+- **Não feito:** pedido de exclusão feito pelo próprio responsável; mais de um responsável por paciente.
