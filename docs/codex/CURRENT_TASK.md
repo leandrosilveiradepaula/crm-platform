@@ -23,6 +23,8 @@ Atualizado em 23/12/2026. Este arquivo registra o estado conferido nesta data; o
 
 ## Restrições e referências
 
+- **Checks de PR (23/12/2026, pedido do proprietário):** só `validate` roda em toda PR; os de PostgreSQL só quando a PR mexe em migrations ou testes de banco. O QA autenticado local (`nextjs-local-e2e`, cerca de 20 minutos) passou a ser manual (`workflow_dispatch`): rodar antes de uma entrega ou depois de mudança grande de interface.
+
 - Preservar permissões, isolamento, dados e cálculos financeiros. Envio de cobrança exige autorização registrada para o telefone atual; confirmação de pagamento exige conferência bancária.
 - Não criar Preview por preferência atual. Não usar banco hospedado para fixtures ou jornadas de teste; usar infraestrutura descartável e dados sintéticos.
 - A [revisão financeira](../verticals/BILLING_REVIEW.md) descreve regras e limitações. O histórico anterior a 16/12 está em [CURRENT_TASK histórico](../history/2026-12-16-CURRENT_TASK.md).
