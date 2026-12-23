@@ -26,6 +26,7 @@ Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências d
 - Cobranças: uma consulta nunca fica em duas cobranças ativas; a nova substitui a aberta sem apagar, e o código Pix antigo continua pagável (quita só as consultas dele). O banco garante a regra, não só a tela.
 - Automações de cobrança ficam desligadas por padrão; todo envio de cobrança por WhatsApp, manual ou automático, exige autorização por paciente vinculada ao telefone; falha ambígua vai para revisão e não é repetida sozinha.
 - Um link manual de cobrança representa tentativa pendente; somente a confirmação explícita da equipe registra envio. Registrar que não enviou exige conferir a conversa e não altera o pagamento.
+- Créditos de pacientes (A2): créditos históricos passam por conferência individual do Financeiro antes de ficarem disponíveis; abatimento parcial reserva crédito na cobrança Pix e quitação integral não gera Pix; excedente permanece no saldo do paciente; Pix substituído cujo crédito já foi reutilizado vai para revisão (`old_credit_reused`) sem baixar consultas.
 
 ## Primeiro cliente: clínica de psicologia
 
@@ -43,7 +44,7 @@ Resumo em 16/12/2026. O histórico completo, com SHAs, contagens e evidências d
 ## Ambiente e operação
 
 - Lane de QA hospedado desligada. QA autenticado roda no GitHub Actions sobre Supabase descartável; o executor local tem pouco disco para a stack completa.
-- A conexão direta do executor com o banco hospedado já foi recusada; o proprietário aplicou migrations pelo SQL Editor.
+- O acesso ao projeto hospedado `crm-homologacao` (`hccjfisaxvgwopktzhjd`) funciona via Supabase CLI (`supabase db push --skip-vault --remote ...` com aprovação do proprietário e `supabase db query --read-only --remote ...`); conexões TCP diretas permanecem recusadas no executor local.
 - Prints locais exigem Docker iniciado à mão, Supabase CLI via npx e `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io`.
 
 ## Time de agentes (16/12/2026)
