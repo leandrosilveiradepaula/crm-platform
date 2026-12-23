@@ -80,6 +80,7 @@ export type MonthlyBillingPixCharge = {
     whatsappNotificationStatus: 'not_queued' | 'pending' | 'sending' | 'sent_automatic' | 'sent_manual' | 'needs_review' | 'suppressed';
     whatsappNotificationDetail: string | null; whatsappNotificationSentAt: string | null;
     appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
+    reservedCreditCents?: number;
     /** The bank code request this charge came from, while it is active. */
     request: MonthlyBillingPixRequest | null;
 };
@@ -97,6 +98,7 @@ export type MonthlyBillingPreviewPatient = {
     planName: string | null;
     /** Which day of the plan this patient can change. */
     dayKind: 'month' | 'week' | null;
+    creditCents?: number;
     status: 'ready' | 'review';
     items: MonthlyBillingBalanceItem[];
     issues: MonthlyBillingPreviewIssue[];
@@ -108,7 +110,7 @@ export type MonthlyBillingPreviewPatient = {
 };
 /** Money received that no longer matches what is owed. */
 export type MonthlyBillingReview = {
-    id: string; patientName: string; kind: 'paid_attendance_undone' | 'old_code_excess';
+    id: string; patientName: string; kind: 'paid_attendance_undone' | 'old_code_excess' | 'old_credit_reused';
     amountCents: number; createdAt: string; serviceName: string; startsAt: string | null;
 };
 export type MonthlyBillingPreview = {
@@ -133,6 +135,7 @@ function chargeError(message: string): string {
     if (message.includes('PRICE_REQUIRES_REVIEW')) return 'Há consulta marcada sem preço confirmado. Desmarque-a ou registre o valor.';
     if (message.includes('EXISTING_PIX_OPEN')) return 'Há um Pix aberto com estas consultas. Atualize a lista e confira antes de continuar.';
     if (message.includes('BANK_PIX_REQUEST_OPEN')) return 'Há um pedido de código ao banco aberto com estas consultas. Registre o código ou encerre o pedido.';
+    if (message.includes('PATIENT_CREDIT_BALANCE_CHANGED')) return 'O saldo de crédito mudou. Atualize a lista e confira o abatimento antes de continuar.';
     return BALANCE_CHANGED;
 }
 
@@ -297,7 +300,19 @@ async function loadPixCharges(organizationId: string, requests: Map<string, Mont
     const shown = rawCharges.filter((row) => row.status === 'open' || (row.appointment_ids as string[]).some((id) => !paid.has(id)));
 
     const itemsByCharge = new Map<string, MonthlyBillingPixChargeItem[]>();
+    const reservedByCharge = new Map<string, number>();
     for (let index = 0; index < shown.length; index += CHUNK) {
+        const chargeIds = shown.slice(index, index + CHUNK).map((row) => row.id as string);
+        const allocations = await db.from('patient_credit_allocations').select('charge_id,amount_cents')
+            .eq('organization_id', organizationId).eq('state', 'reserved').in('charge_id', chargeIds).limit(PAGE_LIMIT + 1);
+        if (allocations.error || !Array.isArray(allocations.data) || allocations.data.length > PAGE_LIMIT) throw new Error('PATIENT_CREDIT_BALANCES_UNAVAILABLE');
+        for (const allocation of allocations.data as Array<{ charge_id: unknown; amount_cents: unknown }>) {
+            const amount = asPositiveCents(allocation.amount_cents);
+            if (typeof allocation.charge_id !== 'string' || !chargeIds.includes(allocation.charge_id) || !amount) throw new Error('PATIENT_CREDIT_BALANCES_INVALID');
+            const total = (reservedByCharge.get(allocation.charge_id) ?? 0) + amount;
+            if (!Number.isSafeInteger(total)) throw new Error('PATIENT_CREDIT_BALANCES_INVALID');
+            reservedByCharge.set(allocation.charge_id, total);
+        }
         const result = await db.from('monthly_billing_charge_items')
             .select('charge_id,appointment_id,starts_at,service_name,professional_name,amount_cents,coverage_kind,plan_name,outcome')
             .eq('organization_id', organizationId).in('charge_id', shown.slice(index, index + CHUNK).map((row) => row.id as string));
@@ -338,6 +353,7 @@ async function loadPixCharges(organizationId: string, requests: Map<string, Mont
             whatsappNotificationDetail: row.whatsapp_notification_detail as string | null,
             whatsappNotificationSentAt: row.whatsapp_notification_sent_at as string | null,
             appointmentIds: [...appointmentIds], items, request: open ? requests.get(row.id as string) ?? null : null,
+            reservedCreditCents: reservedByCharge.get(row.id as string) ?? 0,
         };
         return { patientId: row.patient_id as string, charge };
     }));
@@ -460,7 +476,18 @@ export class MonthlyBillingPreviewService {
         const scheduling = sanitizeSchedulingSettings(schedulingResult.data?.value);
         const startsOn = payment.monthlyBilling.startsOn;
         const requests = await loadPixRequests(organizationId);
-        const [charges, reviews] = await Promise.all([loadPixCharges(organizationId, requests.byCharge), loadReviews(organizationId)]);
+        const [charges, reviews, creditResult] = await Promise.all([
+            loadPixCharges(organizationId, requests.byCharge), loadReviews(organizationId),
+            db.rpc('list_patient_credit_balances', { p_org: organizationId, p_limit: PAGE_LIMIT + 1 }),
+        ]);
+        if (creditResult.error || !Array.isArray(creditResult.data) || creditResult.data.length > PAGE_LIMIT) throw new Error('PATIENT_CREDIT_BALANCES_UNAVAILABLE');
+        const credits = new Map<string, number>();
+        for (const row of creditResult.data as Array<{ patient_id: unknown; available_cents: unknown }>) {
+            const amount = Number(row.available_cents);
+            if (typeof row.patient_id !== 'string' || !ID.test(row.patient_id) || credits.has(row.patient_id)
+                || !Number.isSafeInteger(amount) || amount < 1) throw new Error('PATIENT_CREDIT_BALANCES_INVALID');
+            credits.set(row.patient_id, amount);
+        }
         const preview: MonthlyBillingPreview = {
             startsOn, timeZone: scheduling.timeZone, preparedAt: new Date(now).toISOString(),
             complete: true, pixRecipientReady: isPixRecipientReady(payment.monthlyBilling.pixRecipient),
@@ -520,6 +547,7 @@ export class MonthlyBillingPreviewService {
                 patientId, patientName: patients.get(patientId)?.name ?? request?.patientName ?? 'Paciente não identificado',
                 planName: planNames.get(patientId) ?? patients.get(patientId)?.planName ?? null,
                 dayKind: patients.get(patientId)?.dayKind ?? null,
+                creditCents: credits.get(patientId) ?? 0,
                 status: patientIssues.length ? 'review' : 'ready',
                 items: patientItems, issues: patientIssues,
                 charges: own.filter((charge) => charge.status === 'open'),
@@ -532,16 +560,31 @@ export class MonthlyBillingPreviewService {
         return preview;
     }
 
+    static async settleWithCredit(organizationId: string, userId: string, patientId: string, listedIds: string[],
+        appointmentIds: string[], totalCents: number, replacesIds: string[]): Promise<Result> {
+        const { data, error } = await createAdminClient().rpc('settle_plan_with_patient_credit', {
+            p_org: organizationId, p_patient: patientId, p_listed: listedIds, p_ids: appointmentIds,
+            p_total: totalCents, p_replaces: replacesIds, p_actor: userId,
+        });
+        return error || data !== true ? { success: false, error: chargeError(error?.message ?? '') } : { success: true };
+    }
+
     /** Issues one Pix for the chosen consultations. The database verifies them again under lock. */
     static async issuePixCharge(organizationId: string, userId: string, patientId: string, listedIds: string[],
-        appointmentIds: string[], totalCents: number, replacesIds: string[]): Promise<Result> {
+        appointmentIds: string[], totalCents: number, replacesIds: string[], expectedCredit = 0): Promise<Result> {
         const payment = await loadPaymentSettings(organizationId);
         if (!payment) return { success: false, error: 'Não foi possível carregar os dados do Pix da clínica.' };
-        const pix = staticPix(payment, totalCents);
+        const db = createAdminClient();
+        const quote = await db.rpc('quote_plan_credit', { p_org: organizationId, p_patient: patientId, p_total: totalCents, p_replaces: replacesIds });
+        const credit = Number(quote.data);
+        if (quote.error || quote.data === null || !Number.isSafeInteger(credit) || credit < 0 || credit > totalCents) return { success: false, error: BALANCE_CHANGED };
+        if (credit !== expectedCredit) return { success: false, error: 'O crédito disponível mudou. Atualize a lista e confira o valor antes de emitir o Pix.' };
+        if (credit === totalCents) return { success: false, error: 'O crédito cobre o valor integral. Use a opção de quitar com crédito.' };
+        const pix = staticPix(payment, totalCents - credit);
         if (!pix) return { success: false, error: PIX_CONFIGURATION };
-        const { error } = await createAdminClient().rpc('create_monthly_billing_pix_charge', {
+        const { error } = await db.rpc('create_plan_pix_with_credit', {
             p_org: organizationId, p_patient: patientId, p_listed: listedIds, p_ids: appointmentIds, p_total: totalCents,
-            p_replaces: replacesIds, p_pix_txid: pix.txid, p_pix_payload: pix.payload, p_created_by: userId,
+            p_replaces: replacesIds, p_credit: credit, p_pix_txid: pix.txid, p_pix_payload: pix.payload, p_actor: userId,
         });
         return error ? { success: false, error: chargeError(error.message) } : { success: true };
     }
@@ -552,6 +595,9 @@ export class MonthlyBillingPreviewService {
         const preview = await MonthlyBillingPreviewService.preview(organizationId);
         if (!preview.startsOn || !preview.complete) return { success: false, error: 'Atualize o relatório: a leitura das consultas não está completa.' };
         const patient = preview.patients.find((item) => item.patientId === patientId);
+        const hasReservedCredit = patient?.charges.some((charge) => (charge.reservedCreditCents ?? 0) > 0
+            && charge.appointmentIds.some((id) => appointmentIds.includes(id)));
+        if ((patient?.creditCents ?? 0) > 0 || hasReservedCredit) return { success: false, error: 'Este paciente tem crédito. Prepare a cobrança pelo Pix interno para aplicar o abatimento.' };
         if (!patient || patient.status !== 'ready' || patient.pixRequest
             || !sameIds(patient.items.map((item) => item.appointmentId), listedIds)) return { success: false, error: BALANCE_CHANGED };
         const selected = patient.items.filter((item) => appointmentIds.includes(item.appointmentId))
@@ -597,6 +643,10 @@ export class MonthlyBillingPreviewService {
         const amountCents = asPositiveCents(row.amount_cents);
         if (!recipient || !amountCents || typeof recipient.key !== 'string' || typeof recipient.name !== 'string' || typeof recipient.city !== 'string') {
             return { success: false, error: 'O perfil recebedor salvo está incompleto. Encaminhe a solicitação para revisão.' };
+        }
+        const quote = await db.rpc('quote_plan_credit', { p_org: organizationId, p_patient: row.patient_id, p_total: amountCents, p_replaces: [] });
+        if (quote.error || quote.data === null || !Number.isSafeInteger(Number(quote.data)) || Number(quote.data) !== 0) {
+            return { success: false, error: 'O paciente tem crédito ou o saldo não pôde ser conferido. Encerre o pedido e prepare a cobrança pelo Pix interno.' };
         }
         try {
             validateStaticBankPixPayload({ payload, expectedAmountCents: amountCents, expectedRecipient: {
@@ -672,7 +722,7 @@ export class MonthlyBillingPreviewService {
         }
         // One group per cycle of each patient, the same way for every plan. It never replaces an open charge.
         const groups = preview.patients.flatMap((patient) => {
-            if (patient.status !== 'ready' || patient.pixRequest) return [];
+            if (patient.status !== 'ready' || patient.pixRequest || (patient.creditCents ?? 0) > 0) return [];
             const cycles = new Map<string, MonthlyBillingBalanceItem[]>();
             for (const item of patient.items) if (item.automaticKey) cycles.set(item.automaticKey, [...cycles.get(item.automaticKey) ?? [], item]);
             return [...cycles].filter(([, items]) => items.every((item) => item.amountCents !== null && !item.openChargeId))
@@ -761,7 +811,7 @@ export class MonthlyBillingPreviewService {
                 const totalCents = remaining.reduce((sum, item) => sum + item.amountCents!, 0);
                 const payment = await loadPaymentSettings(organizationId);
                 // A bank code cannot be remade here; staff ask the bank again.
-                const pix = patient.status === 'ready' && old.created_via !== 'bank' && payment ? staticPix(payment, totalCents) : null;
+                const pix = patient.status === 'ready' && old.created_via !== 'bank' && payment && !(patient.creditCents ?? 0) ? staticPix(payment, totalCents) : null;
                 if (!pix) { result.pending++; continue; }
                 const issued = await db.rpc('rebuild_billing_charge', {
                     p_org: organizationId, p_charge: old.id,

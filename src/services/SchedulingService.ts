@@ -3,6 +3,7 @@ import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { retryOnCreditLock } from '@/lib/supabase/credit-retry';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import type { ChangeConfirmation } from '@/config/payment';
 import { PaymentService } from './PaymentService';
@@ -406,9 +407,9 @@ export class SchedulingService {
         if (!canMarkAttendance({ status: row.status, start: row.starts_at }, now)) return { ok: false, message: 'Só dá para marcar presença depois do início de um horário confirmado.' };
         const at = new Date(now).toISOString();
         const since = Date.now();
-        const { data: saved, error } = await supabase.from('appointments').update({
+        const { data: saved, error } = await retryOnCreditLock(() => supabase.from('appointments').update({
             attendance, attendance_at: attendance ? at : null, attendance_by: attendance ? userId : null, updated_at: at,
-        }).eq('id', appointmentId).eq('organization_id', organizationId).eq('status', 'confirmed').select('id').maybeSingle();
+        }).eq('id', appointmentId).eq('organization_id', organizationId).eq('status', 'confirmed').select('id').maybeSingle());
         if (error || !saved) return { ok: false, message: 'Não foi possível registrar a presença.' };
 
         let leadMoved = false;
@@ -819,9 +820,9 @@ export class SchedulingService {
     static async endSeries(organizationId: string, seriesId: string, userId: string, expected: Record<string, boolean> | null = null):
         Promise<{ ok: true; decisions: Record<string, boolean> } | { ok: false; message: string }> {
         const since = Date.now();
-        const { data, error } = await createAdminClient().rpc('end_appointment_series', {
+        const { data, error } = await retryOnCreditLock(() => createAdminClient().rpc('end_appointment_series', {
             p_org: organizationId, p_series: seriesId, p_user: userId, p_expected: expected,
-        });
+        }));
         if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
             const message = error?.message === 'SERIES_UNAVAILABLE' ? 'Horário fixo não encontrado ou já encerrado.'
                 : error?.message === 'CHANGE_PREVIEW_EXPIRED' ? 'As datas ou a cobrança mudaram. Confira de novo antes de encerrar.'

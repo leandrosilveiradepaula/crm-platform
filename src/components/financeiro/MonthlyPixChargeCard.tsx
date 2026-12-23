@@ -174,6 +174,9 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         <p className="mt-1 ds-type-label text-muted-foreground">
             {formatPrice(charge.amountCents / 100)} · {charge.createdVia === 'automatic' ? 'gerado automaticamente' : charge.createdVia === 'bank' ? 'código fornecido pelo banco' : 'gerado pelo CRM'} · identificador {charge.txid} · preparado em {createdAt}
         </p>
+        {(charge.reservedCreditCents ?? 0) > 0 && <p className="mt-1 ds-type-label text-foreground">
+            Crédito abatido: {formatPrice(charge.reservedCreditCents! / 100)} · Total das consultas: {formatPrice((charge.amountCents + charge.reservedCreditCents!) / 100)}
+        </p>}
         {whatsappNotice[charge.whatsappNotificationStatus] && <p role="status" className="mt-2 rounded-[var(--radius-control)] border border-border bg-background/70 p-2 ds-type-label text-muted-foreground">
             {notificationMessage}
         </p>}
@@ -277,6 +280,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                     <div><dt className="text-muted-foreground">Paciente</dt><dd className="font-medium text-foreground">{patientName}</dd></div>
                     <div><dt className="text-muted-foreground">Consultas nesta cobrança</dt><dd className="font-medium text-foreground">{charge.items.length}</dd></div>
                     <div><dt className="text-muted-foreground">Valor integral</dt><dd className="font-semibold text-foreground">{formatPrice(charge.amountCents / 100)}</dd></div>
+                    {(charge.reservedCreditCents ?? 0) > 0 && <div><dt className="text-muted-foreground">Abatimento de crédito</dt><dd className="font-medium text-foreground">{formatPrice(charge.reservedCreditCents! / 100)}</dd></div>}
                     <div><dt className="text-muted-foreground">Identificador Pix</dt><dd className="font-mono text-foreground">{charge.txid}</dd></div>
                 </dl>
                 {error && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{error}</p>}

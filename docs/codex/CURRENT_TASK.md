@@ -1,5 +1,12 @@
 # Continuidade — CRM Platform
 
+## Trabalho local em andamento — créditos A2 (23/12/2026)
+
+Na branch `codex/credits-a2`, baseada no merge `c95955a` da PR #96, o abatimento de créditos (A2) está implementado e aguardando validação/PR:
+- `20270115000000_platform_patient_credits.sql` cria lotes de crédito (`patient_credit_lots`), coloca créditos anteriores em conferência individual pelo Financeiro (`review_patient_credit`), captura novos créditos de cancelamentos pagos, reserva créditos nas cobranças Pix líquidas (`create_plan_pix_with_credit` / `reserve_patient_credit`), realiza quitação integral sem Pix (`settle_plan_with_patient_credit`), preserva o saldo excedente por paciente, impede emissão bruta quando há crédito disponível (`guard_charge_with_patient_credit`) e encaminha recebimentos de Pix substituído cujo crédito já tenha sido reutilizado para `old_credit_reused` sem baixar consultas automaticamente (inclusive pela conciliação OFX).
+- Bloqueios e concorrência: triggers de captura e liberação usam `pg_try_advisory_xact_lock` e levantam `PATIENT_CREDIT_RETRY` em contenção para evitar inversão de locks com `appointments`; `PaymentService` e `SchedulingService` executam retentativa limitada nesses casos.
+- A migration e a aplicação ainda não foram publicadas no Supabase hospedado (dependem de aprovação e entrega em PR, sem Preview). O replay PostgreSQL descartável (`replay.py`) e os testes unitários locais cobrem os fluxos, faltando apenas QA/CI no GitHub após abertura da PR.
+
 Atualizado em 22/12/2026. Este arquivo registra o estado conferido nesta data; o [documento anterior à atualização](https://github.com/leandrosilveiradepaula/crm-platform/blob/64a075f7138b3f8d536b8595d678031057b57ede/docs/codex/CURRENT_TASK.md) permanece no histórico Git. Informações de ambiente e filas podem mudar.
 
 ## Estado confirmado

@@ -150,10 +150,15 @@ try:
         ).fetchone()[0]
         c.execute("insert into patient_payment_policies values (%s,%s,%s)", (old_org, old_patients["weekly"], weekly))
 
+    import patient_credits
+    credit_fixture = patient_credits.Fixture(c)
+
     print(
-        replay(c, {"20270108000000_platform_charge_rule.sql": seed_past, "20270110000000_platform_payment_plans.sql": seed_old_plans}),
+        replay(c, {"20270108000000_platform_charge_rule.sql": seed_past, "20270110000000_platform_payment_plans.sql": seed_old_plans,
+                   "20270115000000_platform_patient_credits.sql": credit_fixture.seed}),
         "migrations",
     )
+    credit_fixture.check(connect)
     import itertools
     import json
     from concurrent.futures import ThreadPoolExecutor
@@ -691,8 +696,9 @@ try:
     elapse(other_slot)
     price(other_slot)
     price(new_slot)
-    moved_charge = issue(ids=[other_slot, UUID(new_slot)], txid="MOVED")
-    assert value("select amount_cents from monthly_billing_charges where id=%s", (moved_charge,)) == 14000
+    moved_charge = value("select create_plan_pix_with_credit(%s,%s,%s::uuid[],%s::uuid[],%s,%s::uuid[],%s,%s,repeat('X',60),%s)",
+                         (org, lead, listed(), [other_slot, UUID(new_slot)], 14000, [], 8000, 'MOVED', user))
+    assert value("select amount_cents from monthly_billing_charges where id=%s", (moved_charge,)) == 6000
     assert value(
         "select array_agg(outcome order by outcome) from monthly_billing_charge_items where charge_id=%s",
         (moved_charge,),

@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 vi.mock('next/link', () => ({ default: ({ href, children, ...props }: React.PropsWithChildren<{ href: string }>) => <a href={href} {...props}>{children}</a> }));
 vi.mock('@/components/layout/PageHeader', () => ({ PageHeader: ({ title, children }: React.PropsWithChildren<{ title: string }>) => <header><h1>{title}</h1>{children}</header> }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 
 import { BillingReviewContent } from '../src/components/financeiro/BillingReviewContent';
 import type { BillingReviewPage } from '../src/services/BillingReviewService';
@@ -33,5 +35,17 @@ describe('financial review presentation', () => {
         expect(html).toContain('Pagamento anterior registrado; conferir');
         expect(renderToStaticMarkup(<BillingReviewContent page={null} />)).toContain('Não foi possível carregar');
         expect(renderToStaticMarkup(<BillingReviewContent page={{ ...sample, items: [] }} />)).toContain('Nenhuma consulta realizada');
+    });
+
+    it('distinguishes an old credit awaiting review from a confirmed balance', () => {
+        const credit = { ...sample.items[0], paymentStatus: 'paid' as const,
+            resolution: { kind: 'credit' as const, amountCents: 9000, decidedAt: '2026-12-01T10:00:00Z', decidedBy: null },
+            credit: { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', status: 'review' as const, availableCents: 0 } };
+        const pending = renderToStaticMarkup(<BillingReviewContent page={{ ...sample, items: [credit] }} resolutions />);
+        expect(pending).toContain('Aguardando conferência do Financeiro');
+        expect(pending).toContain('Conferir crédito');
+        const confirmed = renderToStaticMarkup(<BillingReviewContent page={{ ...sample, items: [{ ...credit, credit: { ...credit.credit, status: 'available', availableCents: 4500 } }] }} resolutions />);
+        expect(confirmed.replace(/\s/g, ' ')).toContain('Saldo registrado: R$ 45,00');
+        expect(confirmed).not.toContain('Conferir crédito');
     });
 });

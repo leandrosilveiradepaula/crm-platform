@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { BILLING_ISSUE_LABELS } from '@/config/monthly-billing';
 import { formatPlanDate } from '@/config/payment-plan';
+import { formatPrice } from '@/config/scheduling';
 import type { MonthlyBillingPreview, MonthlyBillingPreviewPatient } from '@/services/MonthlyBillingPreviewService';
 import { BillingReviews } from './BillingReviews';
 import { BillingSelection, selectionDueOn } from './BillingSelection';
@@ -61,6 +62,9 @@ function AwaitingCard({ patient, preview, canManageWhatsApp }: {
         {patient.charges.map((charge) => <MonthlyPixChargeCard key={charge.id} charge={charge} patientName={patient.patientName} timeZone={preview.timeZone} />)}
         {outside > 0 && patient.charges.length > 0 && <p role="status" className="mt-3 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-foreground">
             {outside === 1 ? '1 consulta nova fora do Pix aberto.' : `${outside} consultas novas fora do Pix aberto.`}
+        </p>}
+        {(patient.creditCents ?? 0) > 0 && patient.charges.length > 0 && <p className="mt-2 ds-type-label text-muted-foreground">
+            Crédito disponível para abater: {formatPrice(patient.creditCents! / 100)}. Use “Refazer cobrança” para aplicar ou quitar com crédito.
         </p>}
         {patient.status === 'ready' && preview.complete && patient.items.some((item) => item.openChargeId)
             && <RedoCharge patient={patient} timeZone={preview.timeZone} pixRecipientReady={preview.pixRecipientReady} profiles={preview.bankPixProfiles} />}

@@ -2,20 +2,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { roleAllowsPermission } from '../src/lib/permission-matrix';
 
 const fixture = vi.hoisted(() => ({
-    organizationId: 'org-a', authorized: true, failRows: false, failSettings: false,
+    organizationId: 'org-a', authorized: true, confirmAuthorized: true, failRows: false, failSettings: false,
     rows: [] as Array<Record<string, unknown>>, calls: [] as Array<Record<string, unknown>>,
+    credits: [] as Array<Record<string, unknown>>, reviewed: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('@/lib/server-authorization', () => ({ requirePermission: async (permission: string) => {
-    if (!fixture.authorized || permission !== 'billing:view') throw new Error('Forbidden');
-    return { organizationId: fixture.organizationId };
+    if (!fixture.authorized || (permission === 'billing:confirm' && !fixture.confirmAuthorized)
+        || !['billing:view', 'billing:confirm'].includes(permission)) throw new Error('Forbidden');
+    return { organizationId: fixture.organizationId, userId: 'actor-a' };
 } }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === 'review_patient_credit') { fixture.reviewed.push(args); return { data: true, error: null }; }
         if (name !== 'list_billing_review') throw new Error('Unexpected function');
         fixture.calls.push(args);
         return fixture.failRows ? { data: null, error: new Error('database') } : { data: fixture.rows, error: null };
     },
     from: (table: string) => {
+        if (table === 'patient_credit_lots') {
+            const query = { select: () => query, eq: () => query,
+                in: async () => ({ data: fixture.credits, error: null }) };
+            return query;
+        }
         if (table !== 'app_settings') throw new Error('Unexpected table');
         const query = { select: () => query, eq: () => query,
             maybeSingle: async () => fixture.failSettings ? { data: null, error: new Error('database') } : { data: { value: { timeZone: 'America/Sao_Paulo' } }, error: null } };
@@ -23,7 +32,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     },
 }) }));
 
-import { getBillingReview } from '../src/app/(dashboard)/financeiro/revisao/actions';
+import { getBillingReview, reviewPatientCredit } from '../src/app/(dashboard)/financeiro/revisao/actions';
 import { parseBillingReviewCursor } from '../src/services/BillingReviewService';
 
 const id = (n: number) => `aaaaaaaa-aaaa-aaaa-aaaa-${String(n).padStart(12, '0')}`;
@@ -33,7 +42,7 @@ const row = (n: number, overrides: Record<string, unknown> = {}) => ({
     amount_cents: 9000, coverage_kind: 'plan', plan_name: 'Plano A', price_mismatch: false, ...overrides,
 });
 
-beforeEach(() => { fixture.organizationId = 'org-a'; fixture.authorized = true; fixture.failRows = false; fixture.failSettings = false; fixture.calls = []; fixture.rows = []; });
+beforeEach(() => { fixture.organizationId = 'org-a'; fixture.authorized = true; fixture.confirmAuthorized = true; fixture.failRows = false; fixture.failSettings = false; fixture.calls = []; fixture.rows = []; fixture.credits = []; fixture.reviewed = []; });
 
 describe('financial review queue', () => {
     it('limits access to the designated management roles', () => {
@@ -59,11 +68,23 @@ describe('financial review queue', () => {
     it('filters credits and refunds server-side and rejects incomplete payment records', async () => {
         fixture.rows = [row(1, { payment_status: 'paid', paid_resolution: 'credit', resolution_cents: 8000,
             decided_at: '2026-12-17T12:00:00Z', decided_by: id(5), outcome: 'cancel' })];
+        fixture.credits = [{ id: id(9), source_appointment_id: id(1), status: 'review', available_cents: 0 }];
         const page = await getBillingReview(null, null, true);
         expect(fixture.calls[0]).toMatchObject({ p_organization_id: 'org-a', p_resolutions: true });
         expect(page.items[0].resolution).toMatchObject({ kind: 'credit', amountCents: 8000, decidedBy: id(5) });
+        expect(page.items[0].credit).toEqual({ id: id(9), status: 'review', availableCents: 0 });
         fixture.rows[0].resolution_cents = null;
         await expect(getBillingReview(null, null, true)).rejects.toThrow('INVALID_RESOLUTION');
+    });
+
+    it('requires confirmation permission and passes a bounded balance for the authenticated tenant', async () => {
+        fixture.confirmAuthorized = false;
+        await expect(reviewPatientCredit(id(9), 4500)).rejects.toThrow('Forbidden');
+        expect(fixture.reviewed).toHaveLength(0);
+        fixture.confirmAuthorized = true;
+        expect((await reviewPatientCredit(id(9), -1)).success).toBe(false);
+        expect((await reviewPatientCredit(id(9), 0)).success).toBe(true);
+        expect(fixture.reviewed).toEqual([{ p_org: 'org-a', p_credit: id(9), p_actor: 'actor-a', p_remaining: 0 }]);
     });
 
     it('keeps an exact microsecond cursor and exposes a next page only when necessary', async () => {
