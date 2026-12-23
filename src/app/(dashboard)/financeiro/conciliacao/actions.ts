@@ -34,7 +34,8 @@ const CONFIRM_MESSAGES: Record<PixOfxConfirmFailure, string> = {
     review_required: 'Este crédito tem um alerta que precisa da sua conferência. Atualize a tela e confira antes de confirmar.',
     before_charge: 'O crédito é anterior à criação desta cobrança e não pode ser o pagamento dela.',
     after_payment: 'O crédito é mais de 3 dias posterior à confirmação manual desta cobrança e não pode ser o pagamento dela.',
-    amount_mismatch: 'O valor do crédito é diferente do valor da cobrança.',
+    amount_mismatch: 'O valor do crédito não é igual ao saldo restante da cobrança. Confira o extrato e os recebimentos parciais já registrados.',
+    not_partial: 'O crédito não é menor que o saldo restante da cobrança.',
     charge_not_paid: 'Só é possível vincular a uma cobrança já confirmada. Atualize o relatório.',
     charge_already_linked: 'Esta cobrança já tem um crédito vinculado. Atualize o relatório.',
     charge_not_open: 'Esta cobrança não está mais em aberto. Atualize o relatório.',
@@ -119,4 +120,9 @@ export async function confirmMonthlyPixChargeFromOfx(chargeId: unknown, creditId
 export async function linkPixOfxCreditToPaidCharge(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
     const { organizationId, userId } = await requirePermission('billing:confirm');
     return matched(await PixBankStatementService.linkPaidCharge(organizationId, userId, creditId, chargeId, acknowledged));
+}
+
+export async function recordPartialPixFromOfx(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
+    const { organizationId, userId } = await requirePermission('billing:confirm');
+    return matched(await PixBankStatementService.recordPartialOrRemainder(organizationId, userId, creditId, chargeId, acknowledged));
 }

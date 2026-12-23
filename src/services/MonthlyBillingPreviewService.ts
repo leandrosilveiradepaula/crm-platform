@@ -110,7 +110,7 @@ export type MonthlyBillingPreviewPatient = {
 };
 /** Money received that no longer matches what is owed. */
 export type MonthlyBillingReview = {
-    id: string; patientName: string; kind: 'paid_attendance_undone' | 'old_code_excess' | 'old_credit_reused';
+    id: string; patientName: string; kind: 'paid_attendance_undone' | 'old_code_excess' | 'old_credit_reused' | 'partial_payment_replaced' | 'partial_payment_manual';
     amountCents: number; createdAt: string; serviceName: string; startsAt: string | null;
 };
 export type MonthlyBillingPreview = {
