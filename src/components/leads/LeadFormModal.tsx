@@ -67,6 +67,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                 contact_name: lead.contact_name,
                 email: lead.email,
                 phone: lead.phone,
+                cnpj: lead.cnpj || '',
                 interest: lead.interest || '',
                 source: lead.source || '',
                 utm_campaign: lead.utm_campaign || '',
@@ -79,6 +80,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                 contact_name: '',
                 email: '',
                 phone: '',
+                cnpj: '',
                 interest: '',
                 source: '',
                 utm_campaign: '',
@@ -200,6 +202,14 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                             />
                         </div>
                     </div>
+
+                    {isPerson && (
+                        <div className="col-span-2 md:col-span-1 space-y-1">
+                            <ThemeLabel htmlFor={`${formId}-cpf`}>CPF (opcional)</ThemeLabel>
+                            <ThemeInput id={`${formId}-cpf`} inputMode="numeric" maxLength={14} value={formData.cnpj || ''}
+                                onChange={e => setFormData({ ...formData, cnpj: e.target.value })} placeholder="000.000.000-00" />
+                        </div>
+                    )}
 
                     {phoneMatches.length > 0 && (
                         <div id={`${formId}-phone-matches`} role="status" className="col-span-2 flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-body text-foreground">

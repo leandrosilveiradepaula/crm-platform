@@ -71,13 +71,13 @@ export class LeadService {
         return new Map(((data || []) as { id: string; tags: unknown }[]).map((row) => [row.id, row.tags]));
     }
 
-    /** Name, company or phone match; at most eight, most recent first. */
+    /** Name, company, phone or CPF match; at most eight, most recent first. */
     static async searchPeople(organizationId: string, term: string, digits: string | null) {
         const supabase = createAdminClient();
         const like = `%${term}%`;
         const filters = [`contact_name.ilike.${like}`, `company.ilike.${like}`];
         // Phones are stored formatted, e.g. (11) 98765-4321: digits may have punctuation between them.
-        if (digits) filters.push(`phone.ilike.%${digits.split('').join('%')}%`);
+        if (digits) filters.push(`phone.ilike.%${digits.split('').join('%')}%`, `cnpj.ilike.%${digits.split('').join('%')}%`);
         const { data, error } = await supabase
             .from('leads')
             .select('id, contact_name, company, phone, status')
