@@ -45,6 +45,13 @@ function render(
 }
 
 describe('OFX assistant', () => {
+    it('explains the limits of duplicate detection and the retained bank reference', () => {
+        const html = render([row('a')], [credit('c1')]);
+        expect(html).toContain('extrato pertence à conta escolhida');
+        expect(html).toContain('inclusive uma confirmação manual');
+        expect(html).toContain('não identifica todos os pagamentos duplicados');
+        expect(html).toContain('referência do banco pode conter dados pessoais');
+    });
     it('offers one confirmation for a free credit and none for a blocked or used one', () => {
         expect(render([row('a')], [credit('c1')])).toContain('BUTTON confirm a c1 ;');
         const blocked = render([row('a')], [credit('c1', { blockReason: 'day_amount_limit' })]);
