@@ -17,9 +17,9 @@ Atualizado em 23/12/2026. Este arquivo registra o estado conferido nesta data; o
 
 1. **Validação com dados de teste no site:** adiada; o sistema está em desenvolvimento e ainda não há data inicial de cobrança (`startsOn`).
 2. **Lacunas funcionais financeiras (a decidir):**
-   - Baixa de devolução (`refund`) implementada (migration `20270116000000`, aplicada em 23/12/2026); devolução em parcelas com comprovante implementada (migration `20270121000000`).
+   - Baixa de devolução (`refund`) implementada (migration `20270116000000`, aplicada em 23/12/2026); devolução em parcelas com comprovante implementada (migration `20270121000000`, mesclada na PR #108 e aplicada no Supabase hospedado em 23/12/2026; RLS, função nova e remoção da antiga conferidas por leitura).
    - Pagamento parcial no banco implementado (migration `20270117000000`, aplicada no Supabase hospedado em 23/12/2026): crédito OFX menor que o saldo da cobrança aberta fica registrado como parcial; as consultas só são baixadas quando a soma igualar a cobrança. Parcial em cobrança substituída ou baixada manualmente vai para a Revisão de pagamentos. Exige TxID no extrato para sugerir a cobrança.
-   - Eventual integração bancária (Pix dinâmico / API Bradesco); o fluxo atual usa Pix estático e conciliação manual/OFX.
+   - Eventual integração bancária (Pix dinâmico / API Bradesco): estudo em [BANKING_INTEGRATION_WAVE2_STUDY.md](../verticals/BANKING_INTEGRATION_WAVE2_STUDY.md) (23/12/2026), sem código; depende de decisão do proprietário (banco ou intermediário, custos, certificados). O fluxo atual usa Pix estático e conciliação manual/OFX.
 3. **Integrações externas (congeladas / sem validação real):** não alterar a integração do Clínica Total sem pedido explícito; escrita na agenda externa e disparo real pelo WhatsApp oficial seguem sem validação em produção.
 4. **Itens herdados da origem (fora do escopo da clínica):** as PRs antigas foram encerradas em 23/12/2026. Seguem como débito herdado da origem (não bloqueantes para a operação clínica) a proteção de senhas vazadas no painel do Supabase, dependência `xlsx`, índices de chaves estrangeiras e políticas RLS antigas, estoque simulado em `distributorConnect.ts`, validade fixa no estudo de preços web e proposta pública sem marca da organização.
 
