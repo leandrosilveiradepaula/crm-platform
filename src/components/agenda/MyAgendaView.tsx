@@ -11,6 +11,7 @@ import { ExternalAgendaActions } from '@/components/agenda/ExternalAgendaActions
 import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
+import { MyPatientHistory } from '@/components/agenda/MyPatientHistory';
 import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
 import { announceRebuild } from '@/components/financeiro/announce-rebuild';
 import { getMyAttendanceCharge, markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
@@ -238,6 +239,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                             </>}
                                         </div>
                                     )}
+                                    {item.leadId && item.source !== 'clinica_total' && <MyPatientHistory leadId={item.leadId} />}
                                     {item.source === 'clinica_total' && <ExternalAgendaActions canManage={day.canManageAgenda} />}
                                     </div>
                                   </details>

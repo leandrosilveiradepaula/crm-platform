@@ -126,18 +126,30 @@ describe('Anotações de atendimento: WhatsApp and storage', () => {
         expect(webhook).toContain('WhatsAppService.processSessionNote(');
     });
 
-    it('keeps notes server-only with a private audio bucket, and erases audio with the person', () => {
+    it('keeps notes server-only with a private audio bucket, and keeps them when the patient is erased (LGPD)', () => {
         const sql = readFileSync('supabase/migrations/20261213000000_platform_session_notes.sql', 'utf8');
         expect(sql).toContain('ENABLE ROW LEVEL SECURITY');
         expect(sql).toContain('REVOKE ALL ON TABLE public.session_notes FROM authenticated');
         expect(sql).toContain("VALUES ('session-audio', 'session-audio', false)");
         expect(sql).toContain('REFERENCES public.leads(id) ON DELETE CASCADE');
         const actions = readFileSync('src/app/(dashboard)/leads/actions.ts', 'utf8');
-        expect(actions).toContain('SessionNoteService.eraseForLead(organizationId, id)');
-        // The patient row stays (anonymized), so the audio cleanup may follow the transaction and be retried.
-        expect(actions.indexOf('LeadService.eraseLeadData(organizationId, id, userId)')).toBeLessThan(actions.indexOf('SessionNoteService.eraseForLead'));
+        // The clinical record is kept with the anonymized patient row.
+        expect(actions).toContain('LeadService.eraseLeadData(organizationId, id, userId)');
+        expect(actions).not.toContain('SessionNoteService.eraseForLead');
         const reading = readFileSync('src/app/(dashboard)/leads/session-note-actions.ts', 'utf8');
         expect(reading).toContain("'clinical.session_notes.view'");
         expect(reading).toContain("access.kind === 'none'");
+    });
+});
+
+describe('therapist patient history', () => {
+    it('limits the history to the professionals the user may open and audits the reading', () => {
+        const source = readFileSync('src/app/(dashboard)/minha-agenda/actions.ts', 'utf8');
+        const body = source.slice(source.indexOf('export async function getMyPatientHistory'));
+        expect(body).toContain('allowed.visible.map');
+        expect(body).toContain(".in('professional_id', professionalIds)");
+        expect(body).toContain('Este paciente não está na sua agenda.');
+        expect(body).toContain("action: 'clinical.patient.view'");
+        expect(readFileSync('src/components/agenda/MyAgendaView.tsx', 'utf8')).toContain('<MyPatientHistory leadId={item.leadId} />');
     });
 });

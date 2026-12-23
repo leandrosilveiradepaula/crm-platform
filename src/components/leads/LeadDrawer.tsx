@@ -442,7 +442,7 @@ function PrivacySection({ lead, name, onErased, person = false }: { lead: Lead; 
                 <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 <div>
                     <h3 id="lead-privacy-title" className="ds-type-body font-semibold text-foreground">Privacidade (LGPD)</h3>
-                    <p className="text-metadata-ui text-muted-foreground">Quando a pessoa pedir, exporte ou exclua tudo o que o CRM guarda dela: cadastro, histórico, tarefas, notas e conversas.</p>
+                    <p className="text-metadata-ui text-muted-foreground">Quando a pessoa pedir, exporte tudo o que o CRM guarda dela ou exclua os dados pessoais: consultas, registros financeiros e anotações de atendimento são mantidos.</p>
                 </div>
             </div>
             {!confirming ? (
@@ -458,7 +458,7 @@ function PrivacySection({ lead, name, onErased, person = false }: { lead: Lead; 
                 <div role="group" aria-labelledby="lead-erase-title" className="space-y-3 rounded-[var(--radius-control)] border border-destructive bg-destructive/5 p-3">
                     <p id="lead-erase-title" className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">Excluir todos os dados de {name}?</p>
                     <ul className="list-disc space-y-1 pl-5 text-metadata-ui text-foreground">
-                        <li>Apaga {person ? 'o cadastro' : 'o lead'}, o histórico, as tarefas, as notas e as conversas com as mensagens.</li>
+                        <li>Anonimiza {person ? 'o cadastro' : 'o lead'} e apaga o histórico, as tarefas, as notas e as conversas com as mensagens. Consultas, registros financeiros e anotações de atendimento são mantidos.</li>
                         <li>Não dá para desfazer. Se precisar, exporte os dados antes.</li>
                         {!person && <li>Negócios e propostas criados a partir deste lead continuam e perdem o vínculo.</li>}
                     </ul>

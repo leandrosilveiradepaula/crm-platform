@@ -136,3 +136,50 @@ export async function setMyAppointmentModality(appointmentId: string, modality: 
     revalidatePath('/agenda');
     return { success: true };
 }
+
+export interface MyPatientHistoryItem {
+    id: string;
+    start: string;
+    serviceName: string;
+    professionalName: string;
+    status: 'confirmed' | 'cancelled';
+    attendance: AppointmentAttendance | null;
+    modality: AppointmentModality | null;
+}
+
+/**
+ * Past appointments of one patient with the professionals the user may open (a Terapeuta: only their own).
+ * Refuses a patient who has none, and the reading is audited: without the record nothing is shown.
+ */
+export async function getMyPatientHistory(leadId: string):
+    Promise<{ ok: true; patientName: string; items: MyPatientHistoryItem[] } | { ok: false; error: string }> {
+    if (typeof leadId !== 'string' || !UUID.test(leadId)) return { ok: false, error: 'Paciente inválido.' };
+    const { organizationId, userId, allowed } = await access();
+    const professionalIds = allowed.visible.map((item) => item.id);
+    if (!professionalIds.length) return { ok: false, error: 'Este paciente não está na sua agenda.' };
+    const supabase = createAdminClient();
+    const { data, error } = await supabase.from('appointments')
+        .select('id,starts_at,service_name,professional_name,status,attendance,modality')
+        .eq('organization_id', organizationId).eq('lead_id', leadId).eq('provider', 'crm')
+        .in('professional_id', professionalIds).lt('starts_at', new Date().toISOString())
+        .order('starts_at', { ascending: false }).limit(200);
+    if (error) return { ok: false, error: 'Não foi possível carregar o histórico.' };
+    const rows = (data || []) as Array<{ id: string; starts_at: string; service_name: string; professional_name: string; status: 'confirmed' | 'cancelled'; attendance: string | null; modality: string | null }>;
+    if (!rows.length) return { ok: false, error: 'Este paciente não está na sua agenda.' };
+    const { data: lead } = await supabase.from('leads').select('contact_name,company').eq('id', leadId).eq('organization_id', organizationId).is('erased_at', null).maybeSingle();
+    const person = lead as { contact_name: string | null; company: string | null } | null;
+    const audit = await supabase.from('audit_logs').insert({
+        user_name: userId, organization_id: organizationId, action: 'clinical.patient.view',
+        details: `lead ${leadId}: histórico na minha agenda`, category: 'security',
+    });
+    if (audit.error) return { ok: false, error: 'Não foi possível registrar o acesso; tente de novo.' };
+    return {
+        ok: true,
+        patientName: person?.contact_name || person?.company || 'Paciente',
+        items: rows.map((row) => ({
+            id: row.id, start: row.starts_at, serviceName: row.service_name, professionalName: row.professional_name, status: row.status,
+            attendance: row.attendance === 'attended' || row.attendance === 'no_show' ? row.attendance : null,
+            modality: isAppointmentModality(row.modality) ? row.modality : null,
+        })),
+    };
+}

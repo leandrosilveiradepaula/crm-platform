@@ -11,7 +11,7 @@ Atualizado em 23/12/2026. Este arquivo registra o estado conferido nesta data; o
 
 ## Pendências em aberto
 
-0. **Acesso aos dados dos pacientes:** implementadas as Fases 1 a 3 parciais (exclusão e exportação LGPD, auditoria, abas Agenda e Financeiro, visão reduzida da Recepção); pendentes o histórico dos próprios pacientes para o Terapeuta e a busca por CPF. Detalhes em [PATIENT_DATA_ACCESS_STUDY.md](../verticals/PATIENT_DATA_ACCESS_STUDY.md), seção 6.
+0. **Acesso aos dados dos pacientes:** implementadas as Fases 1 a 3 parciais (exclusão e exportação LGPD, auditoria, abas Agenda e Financeiro, visão reduzida da Recepção); histórico dos próprios pacientes para o Terapeuta e anotações mantidas na exclusão LGPD; pendente a busca por CPF. Detalhes em [PATIENT_DATA_ACCESS_STUDY.md](../verticals/PATIENT_DATA_ACCESS_STUDY.md), seção 6.
 
 1. **Validação com dados de teste no site:** adiada; o sistema está em desenvolvimento e ainda não há data inicial de cobrança (`startsOn`).
 2. **Lacunas funcionais financeiras (a decidir):**
