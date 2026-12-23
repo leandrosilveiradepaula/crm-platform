@@ -172,4 +172,26 @@ only = ledger(patient_of_appt5)
 assert {r[5] for r in only} == {appt5} or all(r[1] in ("refund", "pix_charge", "manual") for r in only)
 assert all(r[0] in ("payment", "refund") for r in only)
 raises("INVALID_PAYMENT_LEDGER_RANGE", lambda: as_service(lambda: admin.execute("SELECT * FROM public.list_payment_ledger(%s, now(), now() - interval '1 day', NULL, 10)", (org,))))
+# 7. LGPD erasure keeps consultations and charges and clears who the patient is.
+manager = uuid.uuid4()
+admin.execute("INSERT INTO auth.users (id, email) VALUES (%s, %s)", (manager, f"{manager}@example.test"))
+admin.execute("INSERT INTO public.profiles (id, organization_id, role, status) VALUES (%s,%s,'manager','active') ON CONFLICT (id) DO UPDATE SET organization_id=excluded.organization_id, role='manager', status='active'", (manager, org))
+erase_patient = scalar(admin, "SELECT patient_id FROM public.monthly_billing_charges WHERE id=%s", cid4)
+admin.execute("SET ROLE service_role")
+admin.execute("UPDATE public.leads SET phone='5511999990000', email='a@example.test', notes='segredo' WHERE id=%s", (erase_patient,))
+admin.execute("INSERT INTO public.activities (id, organization_id, lead_id, title, type, status) VALUES (gen_random_uuid(), %s, %s, 'tarefa', 'task', 'pending')", (org, erase_patient))
+admin.execute("INSERT INTO public.lead_events (organization_id, lead_id, kind) VALUES (%s, %s, 'created')", (org, erase_patient))
+admin.execute("RESET ROLE")
+admin.execute("INSERT INTO public.patient_monthly_due_preferences (organization_id, lead_id, whatsapp_billing_opt_in, whatsapp_billing_opt_in_phone, whatsapp_billing_consent_updated_at, whatsapp_billing_consent_updated_by) VALUES (%s,%s,true,'5511999990000',now(),%s)", (org, erase_patient, user))
+raises("PATIENT_ERASURE_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, user)))
+assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
+assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
+row = admin.execute("SELECT contact_name, phone, email, notes, erased_at IS NOT NULL FROM public.leads WHERE id=%s", (erase_patient,)).fetchone()
+assert row == ("Paciente excluído", None, None, None, True), row
+assert scalar(admin, "SELECT count(*) FROM public.monthly_billing_charges WHERE id=%s", cid4) == 1
+assert scalar(admin, "SELECT count(*) FROM public.appointments WHERE lead_id=%s", erase_patient) >= 1
+assert scalar(admin, "SELECT count(*) FROM public.activities WHERE lead_id=%s", erase_patient) == 0
+assert scalar(admin, "SELECT count(*) FROM public.lead_events WHERE lead_id=%s", erase_patient) == 0
+assert scalar(admin, "SELECT whatsapp_billing_opt_in_phone IS NULL AND NOT whatsapp_billing_opt_in FROM public.patient_monthly_due_preferences WHERE lead_id=%s", erase_patient) is True
+assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, uuid.uuid4(), manager)) is False
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

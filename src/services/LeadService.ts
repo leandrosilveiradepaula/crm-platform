@@ -29,7 +29,7 @@ export interface LeadDataExport {
 }
 
 /** Complete action export, including the optional individual payment preference. */
-export type LeadDataExportWithPaymentPreference = LeadDataExport & { monthlyDueDayPreference: number | null; appointmentPriceHistory: unknown[] };
+export type LeadDataExportWithPaymentPreference = LeadDataExport & { monthlyDueDayPreference: number | null; appointmentPriceHistory: unknown[]; financial: unknown };
 
 export type PhoneMatch = Pick<Lead, 'id' | 'contact_name' | 'company' | 'phone' | 'status' | 'source' | 'created_at'>;
 
@@ -45,6 +45,7 @@ export class LeadService {
             .from('leads')
             .select('*')
             .eq('organization_id', organizationId)
+            .is('erased_at', null)
             .order('created_at', { ascending: false });
 
         if (error) throw new Error('Não foi possível carregar os leads.');
@@ -478,40 +479,18 @@ export class LeadService {
     }
 
     /**
-     * Erases a lead on a data-subject request (LGPD): its conversations and
-     * messages (and team chat messages about them), its tasks, the CRM's record of its appointments (the official
-     * agenda keeps its own) and the lead itself (history goes with it). Deals and
-     * proposals created from the lead are company records and stay, unlinked.
+     * Erases a patient on a data-subject request (LGPD): conversations, messages, tasks, history,
+     * surveys and waiting lists are deleted, and the patient record is anonymized. Appointments
+     * and financial records are kept. Deals and proposals stay, unlinked.
      */
-    static async eraseLeadData(organizationId: string, leadId: string) {
+    static async eraseLeadData(organizationId: string, leadId: string, actorId: string) {
         await LeadService.assertLeadInOrganization(organizationId, leadId);
-        const supabase = createAdminClient();
-        const { data: owned } = await supabase.from('omnichannel_conversations').select('id')
-            .eq('organization_id', organizationId).eq('lead_id', leadId);
-        const ownedIds = ((owned || []) as { id: string }[]).map((row) => row.id);
-        if (ownedIds.length) {
-            const team = await supabase.from('team_messages').delete()
-                .eq('organization_id', organizationId).in('conversation_id', ownedIds);
-            if (team.error) throw new Error('Não foi possível excluir as mensagens da equipe sobre o lead.');
-        }
-        const conversations = await supabase.from('omnichannel_conversations').delete()
-            .eq('organization_id', organizationId).eq('lead_id', leadId);
-        if (conversations.error) throw new Error('Não foi possível excluir as conversas do lead.');
-        const tasks = await supabase.from('activities').delete()
-            .eq('organization_id', organizationId).eq('lead_id', leadId);
-        if (tasks.error) throw new Error('Não foi possível excluir as tarefas do lead.');
-        const appointments = await supabase.from('appointments').delete()
-            .eq('organization_id', organizationId).eq('lead_id', leadId);
-        if (appointments.error) throw new Error('Não foi possível excluir os agendamentos do lead.');
-        const weekly = await supabase.from('appointment_series').delete()
-            .eq('organization_id', organizationId).eq('lead_id', leadId);
-        if (weekly.error) throw new Error('Não foi possível excluir os horários fixos do lead.');
-        const waitlist = await supabase.from('waitlist_entries').delete()
-            .eq('organization_id', organizationId).eq('lead_id', leadId);
-        if (waitlist.error) throw new Error('Não foi possível tirar o lead da lista de espera.');
-        const lead = await supabase.from('leads').delete()
-            .eq('organization_id', organizationId).eq('id', leadId);
-        if (lead.error) throw new Error('Não foi possível excluir o lead.');
+        // One transaction in the database: conversations, tasks, history, surveys and lists go; the
+        // consultations and financial records stay, without who the patient is.
+        const { data, error } = await createAdminClient().rpc('erase_patient_data', {
+            p_org: organizationId, p_patient: leadId, p_actor: actorId,
+        });
+        if (error || data !== true) throw new Error('Não foi possível excluir os dados do paciente. Nada foi apagado.');
         return true;
     }
 
