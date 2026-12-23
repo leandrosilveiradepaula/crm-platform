@@ -1,13 +1,12 @@
 
 import { useState, useMemo, useEffect, useRef } from 'react';
 import {
-    Search, Loader2, X, Filter, Package, Database, AlertCircle, CheckCircle2, Inbox,
+    Search, Loader2, X, Filter, Package, Database, AlertCircle,
     Server, HardDrive, Cpu, Cloud, Network, Wifi, Monitor, Laptop, Smartphone, Tablet,
     Cable, Router, Shield, FileKey, FileCode, MemoryStick, Disc, Keyboard, Mouse, DatabaseBackup, Archive
 } from 'lucide-react';
 import { useProducts } from '@/hooks/useProducts';
 import type { Product } from '@/types/product';
-import { DistributorConnect, type StockCheckResult } from '@/services/distributorConnect';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useVocabulary } from '@/components/providers/VocabularyProvider';
 
@@ -31,23 +30,6 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
     const [showFilters, setShowFilters] = useState(false);
     const [selectedIndex, setSelectedIndex] = useState(0);
     const wrapperRef = useRef<HTMLDivElement>(null);
-    const [stockStatus, setStockStatus] = useState<Record<string, StockCheckResult>>({});
-    const [checkingStock, setCheckingStock] = useState<Record<string, boolean>>({});
-
-    const handleCheckStock = async (product: Product) => {
-        if (checkingStock[product.sku]) return;
-
-        setCheckingStock(prev => ({ ...prev, [product.sku]: true }));
-        try {
-            const result = await DistributorConnect.checkStock(product.sku, 'INGRAM');
-            setStockStatus(prev => ({ ...prev, [product.sku]: result }));
-        } catch (error) {
-            console.error('Stock check failed', error);
-        } finally {
-            setCheckingStock(prev => ({ ...prev, [product.sku]: false }));
-        }
-    };
-
     // Debounce search term
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -286,7 +268,6 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                     // Resolve icon string to component, or default to Package
                                     const Icon = (product.icon && iconMap[product.icon]) ? iconMap[product.icon] : Package;
                                     const isSelected = index === selectedIndex;
-                                    const stock = stockStatus[product.sku];
 
                                     return (
                                         <li key={product.id}>
@@ -312,34 +293,6 @@ export const ProductSearch = ({ onSelect }: ProductSearchProps) => {
                                                             </div>
                                                         </div>
 
-                                                        {/* Stock Status UI */}
-                                                        <div
-                                                            onClick={(e) => { e.stopPropagation(); handleCheckStock(product); }}
-                                                            className="flex flex-col items-end gap-1.5 group/stock cursor-pointer"
-                                                        >
-                                                            {checkingStock[product.sku] ? (
-                                                                <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/50 border border-border rounded-[var(--radius-control)]">
-                                                                    <Loader2 className="h-3 w-3 text-primary animate-spin" />
-                                                                    <span className="text-metadata-ui font-black text-muted-foreground tracking-tighter">Consultando...</span>
-                                                                </div>
-                                                            ) : stock ? (
-                                                                <div className={`
-                                                                    flex items-center gap-2 px-3 py-1.5 rounded-[var(--radius-control)] border transition-all
-                                                                    ${stock.status === 'in_stock' ? 'bg-success/10 border-success/30 text-success-readable' :
-                                                                        stock.status === 'low_stock' ? 'bg-warning/10 border-warning/30 text-warning-readable' :
-                                                                            'bg-destructive/10 border-destructive/30 text-destructive-readable'}
-                                                                `}>
-                                                                    {stock.status === 'in_stock' ? <CheckCircle2 className="h-3 w-3" /> :
-                                                                        stock.status === 'low_stock' ? <AlertCircle className="h-3 w-3" /> :
-                                                                            <Inbox className="h-3 w-3" />}
-                                                                    <span className="text-metadata-ui font-black">{stock.quantity} UN</span>
-                                                                </div>
-                                                            ) : (
-                                                                <div className="px-3 py-1.5 bg-muted/50 hover:bg-primary/20 hover:text-primary border border-border rounded-[var(--radius-control)] transition-all">
-                                                                    <span className="text-metadata-ui font-black text-muted-foreground group-hover/stock:text-primary tracking-tighter">Ver Estoque</span>
-                                                                </div>
-                                                            )}
-                                                        </div>
                                                     </div>
                                                 </div>
                                             </button>

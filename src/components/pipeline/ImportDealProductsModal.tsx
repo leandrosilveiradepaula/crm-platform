@@ -79,7 +79,7 @@ export const ImportDealProductsModal: React.FC<ImportDealProductsModalProps> = (
             
             if (selectedFile.name.endsWith('.csv')) {
                 parsedRows = await parseCSV(selectedFile);
-            } else if (selectedFile.name.match(/\.(xlsx|xls)$/)) {
+            } else if (selectedFile.name.match(/\.(xlsx)$/)) {
                 parsedRows = await parseExcel(selectedFile);
             } else if (isImage || isPdf) {
                 setStep('processing');
@@ -383,7 +383,7 @@ export const ImportDealProductsModal: React.FC<ImportDealProductsModalProps> = (
             <input
                 ref={fileInputRef}
                 type="file"
-                accept=".xlsx,.xls,.csv,.xml,.png,.jpg,.jpeg,.webp,.pdf"
+                accept=".xlsx,.csv,.xml,.png,.jpg,.jpeg,.webp,.pdf"
                 onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
                 className="hidden"
             />
