@@ -9,6 +9,7 @@ export type BillingReviewRow = {
     serviceName: string; professionalName: string; paymentStatus: 'pending' | 'paid' | null;
     price: { amountCents: number; coverageLabel: string } | null; priceMismatch: boolean;
     credit?: { id: string; status: 'review' | 'available' | 'exhausted'; availableCents: number };
+    refund?: { refundedAt: string; reference: string | null };
 };
 export type BillingReviewPage = { items: BillingReviewRow[]; next: BillingReviewCursor | null; timeZone: string };
 type RawRow = {
@@ -54,6 +55,19 @@ export class BillingReviewService {
                 credits.set(row.source_appointment_id, { id: row.id, status: row.status, availableCents: row.available_cents });
             }
         }
+        const refundIds = resolutions ? rows.slice(0, 50).filter((row) => row.paid_resolution === 'refund').map((row) => row.appointment_id) : [];
+        const refunds = new Map<string, NonNullable<BillingReviewRow['refund']>>();
+        if (refundIds.length) {
+            if (refundIds.some((id) => !validId(id))) throw new Error('BILLING_REVIEW_INVALID_DATA');
+            const result = await db.from('appointment_refunds').select('appointment_id,refunded_at,reference')
+                .eq('organization_id', organizationId).in('appointment_id', refundIds);
+            if (result.error || !Array.isArray(result.data)) throw new Error('BILLING_REFUNDS_UNAVAILABLE');
+            for (const row of result.data) {
+                if (!validId(row.appointment_id) || refunds.has(row.appointment_id) || !validTime(row.refunded_at)
+                    || (row.reference !== null && typeof row.reference !== 'string')) throw new Error('BILLING_REFUNDS_INVALID');
+                refunds.set(row.appointment_id, { refundedAt: row.refunded_at, reference: row.reference });
+            }
+        }
         const items = rows.slice(0, 50).map((row): BillingReviewRow => {
             if (!validId(row.appointment_id) || !validTime(row.starts_at) || (row.lead_id !== null && !validId(row.lead_id))
                 || typeof row.patient_name !== 'string' || typeof row.service_name !== 'string' || typeof row.professional_name !== 'string'
@@ -83,6 +97,7 @@ export class BillingReviewService {
             }
             return {
                 resolution, credit: validId(row.appointment_id) ? credits.get(row.appointment_id) : undefined,
+                refund: validId(row.appointment_id) ? refunds.get(row.appointment_id) : undefined,
                 outcome: row.outcome === 'cancel' ? 'Cancelamento' : row.outcome === 'reschedule' ? 'Remarcação'
                     : row.outcome === 'no_show' ? 'Falta sem aviso' : row.outcome === 'attended' ? 'Presença' : undefined,
                 appointmentId: row.appointment_id, startsAt: row.starts_at,
