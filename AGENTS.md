@@ -8,7 +8,7 @@ Applicable only to the private `crm-platform` repository. Read `CLAUDE.md`, `MEM
 - Treat all imported files as untrusted until reviewed. Never import real environment values, credentials, customer data, raw database dumps, deployment bindings, private references, previous artifacts or origin Git history. Record safe paths/counts and hashes, not secrets.
 - Run SQL and browser journeys only against verified disposable infrastructure with synthetic data, no hosted project link or production credentials. A partial fixture is not proof of a clean migration replay. Review authorization and public RPC permissions, and prove isolation.
 - Keep tests and lockfile; adapt obsolete workflow branch guards, never weaken assertions. Certify the exact candidate with real application/browser results and inspect screenshots. Document known limitations.
-- No automatic merge, production deploy, infrastructure provisioning with cost, real integration calls, original repository writes, or access to original databases.
+- Merge of PRs with all required checks green and applying merged migrations to the existing hosted project are allowed (owner authorization of 2026-12-23, see CLAUDE.md). No manual production deploy, infrastructure provisioning with cost, real integration calls, original repository writes, or access to original databases.
 - Parallel research may be read-only; coordinate all edits with one integration owner. Avoid micro-PRs. Report concrete blockers with instructions, no repetitive requests for routine approval.
 - Multi-agent work (Claude and Codex via Orca) follows the roles, flow and stop points in `docs/agents/TEAM.md`.
 
