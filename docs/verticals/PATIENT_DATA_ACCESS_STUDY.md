@@ -2,12 +2,12 @@
 
 Estudo feito com o fluxo `bmad-deep-recon` (modo código), em 23/12/2026, sobre o commit `1ba54a1` do `main`. Conduzido por um único agente, sem subagentes verificadores: o isolamento de pesquisa do método não valeu e as citações não passaram por segunda conferência. O estudo só descreve o que o código faz; o plano está em seção separada e depende de decisões do proprietário.
 
-Paciente, no código, é uma linha da tabela `leads`. Não existe tabela nem tela própria de "paciente".
+Na vertical da clínica, o paciente é guardado na tabela `leads` (o nome técnico vem do CRM original; na clínica ela guarda pacientes, e a Jornada do paciente é o funil sobre ela). Não existe tabela nem tela própria de ficha do paciente. As telas da clínica chamam os perfis de Administrador, Gerente, Financeiro, Recepção, Terapeuta e Consulta (`src/config/team-roles.ts:21-33`); no banco, Recepção é `vendedor` e Consulta é `support`.
 
 ## 1. Como o acesso funciona hoje
 
-1. **Perfis.** `admin`, `manager`, `vendedor`, `support`, `therapist` e `finance` (`src/lib/permission-matrix.ts:9-37`). O terapeuta não tem permissão alguma e só abre "Minha agenda" (`permission-matrix.ts:32-35`); o financeiro só abre as páginas financeiras (`src/lib/auth-server.ts:56`).
-2. **Lista de pacientes.** `getLeads` exige apenas sessão ativa (`src/app/(dashboard)/leads/actions.ts:80-83`) e devolve todas as colunas de todos os leads da organização (`src/services/LeadService.ts:42-52`). Não há filtro por perfil nem por profissional. `vendedor` e `support` veem todos os pacientes.
+1. **Perfis.** Administrador, Gerente, Recepção, Consulta, Terapeuta e Financeiro (`src/lib/permission-matrix.ts:9-37`). O Terapeuta não tem permissão alguma e só abre "Minha agenda", com os pacientes do dia dele (`permission-matrix.ts:32-35`, `src/config/team-roles.ts:30-31`); o Financeiro só abre as páginas financeiras (`src/lib/auth-server.ts:56`).
+2. **Lista de pacientes.** `getLeads` exige apenas sessão ativa (`src/app/(dashboard)/leads/actions.ts:80-83`) e devolve todas as colunas de todos os leads da organização (`src/services/LeadService.ts:42-52`). Não há filtro por perfil nem por profissional. Recepção e Consulta veem todos os pacientes da clínica, o que é esperado para a recepção, mas não há distinção de campos.
 3. **Ficha.** O painel `LeadDrawer` tem as abas Histórico, Tarefas e Notas, além de dados de contato, origem, pagamento e a seção de privacidade (`src/components/leads/LeadDrawer.tsx:322-330`). Não há aba de agenda, financeiro nem conversas; há só o link "Ver conversa" (`LeadDrawer.tsx:199-202`).
 4. **Anotações de atendimento (dado de saúde).** Têm a regra mais fina: administradores, usuários marcados e o próprio profissional vinculado; leitura e áudio ficam na auditoria (`docs/verticals/SESSION_NOTES.md`, seção "Quem lê").
 5. **Conversas.** Ficam na central `/atendimento`; a ficha só leva até lá.
@@ -25,13 +25,13 @@ Paciente, no código, é uma linha da tabela `leads`. Não existe tabela nem tel
 
 | # | Lacuna | Efeito |
 |---|---|---|
-| L1 | Qualquer sessão com `vendedor` ou `support` lista todos os pacientes, com todas as colunas | Dado pessoal exposto além do necessário |
+| L1 | Recepção e Consulta listam todos os pacientes com todas as colunas, sem separar o que cada perfil precisa | Dado pessoal exposto além do necessário |
 | L2 | Leitura da ficha não fica na auditoria (só exportação, exclusão e anotações) | Não há como saber quem consultou um paciente |
 | L3 | Sem tela única do paciente (agenda, financeiro, conversas, anotações) | A equipe junta a informação à mão em várias telas |
 | L4 | Exportação sem dados financeiros | Pedido do titular entregue incompleto |
 | L5 | Exclusão não transacional e sem regra para dados financeiros | Exclusão pela metade, com apagamento parcial |
 | L6 | Sem busca por CPF ou telefone com controle de acesso | A localização do paciente depende da lista completa |
-| L7 | Terapeuta não vê seus próprios pacientes (só anotações dele e a agenda) | Sem consulta ao histórico do próprio paciente |
+| L7 | O Terapeuta vê os pacientes do dia na agenda e as próprias anotações, mas não o histórico dos pacientes que atende | Sem consulta ao histórico do próprio paciente |
 | L8 | Dados do Clínica Total (prontuário oficial) ficam fora do CRM | Integração congelada por decisão do proprietário |
 
 ## 4. Plano em fases
@@ -39,7 +39,7 @@ Paciente, no código, é uma linha da tabela `leads`. Não existe tabela nem tel
 **Fase 0 — decisões do proprietário (nada é codificado antes).**
 1. Quem vê qual parte: contato, agenda, financeiro, conversas, anotações, por perfil (inclui o terapeuta ver os seus pacientes).
 2. Regra para dados financeiros na exclusão LGPD (apagar, anonimizar ou reter por prazo legal).
-3. Se `vendedor` e `support` continuam vendo todos os pacientes.
+3. Se Recepção e Consulta continuam vendo todos os pacientes e todos os campos, ou se o contato, o financeiro e as anotações passam a ter visões separadas.
 
 **Fase 1 — fechar riscos (L4, L5, L2).**
 - Exclusão em uma única função de banco, em transação, que recusa antes de apagar qualquer coisa quando a regra financeira impede.
@@ -50,7 +50,7 @@ Paciente, no código, é uma linha da tabela `leads`. Não existe tabela nem tel
 - Uma página por paciente com seções: Resumo, Agenda, Financeiro (usa o extrato por paciente desta PR), Conversas, Anotações. Cada seção respeita a permissão definida na Fase 0.
 
 **Fase 3 — acesso mínimo (L1, L6, L7).**
-- Lista com colunas reduzidas por perfil; busca por nome, telefone e CPF com limite e auditoria; visão do terapeuta limitada aos próprios pacientes.
+- Lista com campos conforme o perfil; busca por nome, telefone e CPF com limite e auditoria; visão do terapeuta limitada aos próprios pacientes.
 
 **Fase 4 — dados do Clínica Total (L8).**
 - Só depois de você liberar a integração. Leitura de prontuário e agenda oficiais, sem escrita.
