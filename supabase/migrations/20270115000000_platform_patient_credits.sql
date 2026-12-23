@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Credits recorded before this migration may already have been used outside the
 -- CRM. They are never available until Finance confirms the remaining amount.
 LOCK TABLE public.appointments IN SHARE ROW EXCLUSIVE MODE;
@@ -530,3 +532,4 @@ BEGIN
     RETURN true;
 END;
 $$;
+COMMIT;
