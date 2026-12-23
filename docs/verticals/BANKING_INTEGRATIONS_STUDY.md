@@ -15,6 +15,8 @@ sources:
 
 # Processo financeiro de geração e envio de QR Pix
 
+> **Atualização de 23/12/2026:** por decisão do proprietário, o fluxo de colar no CRM um código Pix gerado no banco (solicitação ao Financeiro, contas recebedoras e validação do código) foi **removido da aplicação**. O Pix de cobrança é gerado pelo CRM (estático, com TxID próprio) e conferido por extrato OFX. Este documento fica como histórico do estudo; as tabelas e funções de banco dessa solicitação continuam no esquema, sem uso. Ver [BANKING_INTEGRATION_WAVE2_STUDY.md](BANKING_INTEGRATION_WAVE2_STUDY.md).
+
 ## Table of Contents
 
 - [Resumo executivo](#resumo-executivo)
