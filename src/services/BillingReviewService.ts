@@ -10,6 +10,8 @@ export type BillingReviewRow = {
     price: { amountCents: number; coverageLabel: string } | null; priceMismatch: boolean;
     credit?: { id: string; status: 'review' | 'available' | 'exhausted'; availableCents: number };
     refund?: { refundedAt: string; reference: string | null };
+    /** Installments of a refund already returned, oldest first. */
+    refundInstallments?: Array<{ id: string; amountCents: number; refundedAt: string; reference: string | null; hasReceipt: boolean }>;
 };
 export type BillingReviewPage = { items: BillingReviewRow[]; next: BillingReviewCursor | null; timeZone: string };
 type RawRow = {
@@ -68,6 +70,19 @@ export class BillingReviewService {
                 refunds.set(row.appointment_id, { refundedAt: row.refunded_at, reference: row.reference });
             }
         }
+        const installments = new Map<string, NonNullable<BillingReviewRow['refundInstallments']>>();
+        if (refundIds.length) {
+            const result = await db.from('appointment_refund_installments').select('id,appointment_id,amount_cents,refunded_at,reference,receipt_path')
+                .eq('organization_id', organizationId).in('appointment_id', refundIds).order('refunded_at').order('id');
+            if (result.error || !Array.isArray(result.data)) throw new Error('BILLING_REFUNDS_UNAVAILABLE');
+            for (const row of result.data) {
+                if (!validId(row.id) || !validId(row.appointment_id) || !Number.isSafeInteger(row.amount_cents) || row.amount_cents <= 0 || !validTime(row.refunded_at)
+                    || (row.reference !== null && typeof row.reference !== 'string')) throw new Error('BILLING_REFUNDS_INVALID');
+                const list = installments.get(row.appointment_id) ?? [];
+                list.push({ id: row.id, amountCents: row.amount_cents, refundedAt: row.refunded_at, reference: row.reference, hasReceipt: typeof row.receipt_path === 'string' });
+                installments.set(row.appointment_id, list);
+            }
+        }
         const items = rows.slice(0, 50).map((row): BillingReviewRow => {
             if (!validId(row.appointment_id) || !validTime(row.starts_at) || (row.lead_id !== null && !validId(row.lead_id))
                 || typeof row.patient_name !== 'string' || typeof row.service_name !== 'string' || typeof row.professional_name !== 'string'
@@ -98,6 +113,7 @@ export class BillingReviewService {
             return {
                 resolution, credit: validId(row.appointment_id) ? credits.get(row.appointment_id) : undefined,
                 refund: validId(row.appointment_id) ? refunds.get(row.appointment_id) : undefined,
+                refundInstallments: validId(row.appointment_id) ? installments.get(row.appointment_id) : undefined,
                 outcome: row.outcome === 'cancel' ? 'Cancelamento' : row.outcome === 'reschedule' ? 'Remarcação'
                     : row.outcome === 'no_show' ? 'Falta sem aviso' : row.outcome === 'attended' ? 'Presença' : undefined,
                 appointmentId: row.appointment_id, startsAt: row.starts_at,

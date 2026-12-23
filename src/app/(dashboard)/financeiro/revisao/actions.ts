@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/server-authorization';
 import { BillingReviewService, parseBillingReviewCursor, type BillingReviewPage } from '@/services/BillingReviewService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidatePath } from 'next/cache';
+import { RefundReceiptService } from '@/services/RefundReceiptService';
 
 export async function getBillingReview(before?: string | null, id?: string | null, resolutions = false): Promise<BillingReviewPage> {
     const { organizationId } = await requirePermission('billing:view');
@@ -25,18 +26,45 @@ export async function reviewPatientCredit(creditId: unknown, remainingCents: unk
     return { success: true as const };
 }
 
-export async function recordAppointmentRefund(appointmentId: unknown, amountCents: unknown, reference: unknown) {
+/**
+ * One installment of a decided refund, with an optional receipt file. `totalCents` is the decided amount the screen
+ * showed; the database refuses the call if it changed or if the installments would pass it.
+ */
+export async function recordAppointmentRefund(form: FormData): Promise<{ success: true; remainingCents: number } | { success: false; error: string }> {
     const { organizationId, userId } = await requirePermission('billing:confirm');
+    const appointmentId = form.get('appointmentId');
+    const amountCents = Number(form.get('amountCents'));
+    const totalCents = Number(form.get('totalCents'));
+    const reference = form.get('reference');
     const note = typeof reference === 'string' ? reference.trim() : '';
+    const receipt = form.get('receipt');
+    const money = (value: number) => Number.isSafeInteger(value) && value > 0 && value <= 10000000;
     if (typeof appointmentId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appointmentId)
-        || !Number.isSafeInteger(amountCents) || (amountCents as number) <= 0 || (amountCents as number) > 10000000
-        || (reference !== undefined && reference !== null && typeof reference !== 'string') || note.length > 120) {
-        return { success: false as const, error: 'Confira os dados e atualize a página.' };
+        || !money(amountCents) || !money(totalCents) || amountCents > totalCents || note.length > 120
+        || (receipt !== null && !(receipt instanceof File))) {
+        return { success: false, error: 'Confira os dados e atualize a página.' };
     }
-    const { data, error } = await createAdminClient().rpc('record_appointment_refund', {
-        p_org: organizationId, p_appointment: appointmentId, p_actor: userId, p_amount: amountCents, p_reference: note || null,
+    let stored: { path: string; mime: string } | null = null;
+    if (receipt instanceof File && receipt.size > 0) {
+        const result = await RefundReceiptService.store(organizationId, receipt);
+        if (!result.ok) return { success: false, error: result.error };
+        stored = result;
+    }
+    const { data, error } = await createAdminClient().rpc('record_refund_installment', {
+        p_org: organizationId, p_appointment: appointmentId, p_actor: userId, p_amount: amountCents, p_total: totalCents,
+        p_reference: note || null, p_receipt_path: stored?.path ?? null, p_receipt_mime: stored?.mime ?? null,
     });
-    if (error || data !== true) return { success: false as const, error: 'Não foi possível registrar. A devolução pode já ter sido baixada; atualize a página.' };
+    if (error || typeof data !== 'number') {
+        if (stored) await RefundReceiptService.remove(stored.path);
+        return { success: false, error: 'Não foi possível registrar. O valor pode passar do que falta devolver; atualize a página.' };
+    }
     revalidatePath('/financeiro/revisao');
-    return { success: true as const };
+    revalidatePath('/financeiro/recebimentos');
+    return { success: true, remainingCents: data };
+}
+
+/** Short-lived link to the receipt of one refund installment. */
+export async function getRefundReceiptUrl(installmentId: unknown): Promise<string | null> {
+    const { organizationId } = await requirePermission('billing:view');
+    return typeof installmentId === 'string' ? RefundReceiptService.url(organizationId, installmentId) : null;
 }

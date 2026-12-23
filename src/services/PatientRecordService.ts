@@ -72,7 +72,7 @@ export class PatientRecordService {
         const refundIds = appointments.data!.map((row) => String(row.id));
         const [partials, refunds] = await Promise.all([
             chargeIds.length ? db.from('monthly_billing_charge_partials').select('charge_id,amount_cents,confirmed_at').eq('organization_id', organizationId).in('charge_id', chargeIds) : Promise.resolve({ data: [], error: null }),
-            refundIds.length ? db.from('appointment_refunds').select('appointment_id,amount_cents,reference,refunded_at').eq('organization_id', organizationId).in('appointment_id', refundIds) : Promise.resolve({ data: [], error: null }),
+            refundIds.length ? db.from('appointment_refund_installments').select('appointment_id,amount_cents,reference,refunded_at').eq('organization_id', organizationId).in('appointment_id', refundIds) : Promise.resolve({ data: [], error: null }),
         ]);
         if (partials.error || refunds.error) throw new Error('Não foi possível reunir os dados financeiros do paciente.');
         const withoutTenant = (rows: Array<Record<string, unknown>>) => rows.map(({ organization_id: _tenant, ...rest }) => rest);
