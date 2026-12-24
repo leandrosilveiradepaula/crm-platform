@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
+import { recordFinancialAudit } from '@/lib/financial-audit';
 import { PlanReceivableService } from '@/services/PlanReceivableService';
 
 type Result = { success: true } | { success: false; error: string };
@@ -9,9 +10,11 @@ type Result = { success: true } | { success: false; error: string };
 /** Marks one plan session as paid (with the amount received) or refused (glosa, with the reason). Admin and finance only. */
 export async function settlePlanSession(appointmentId: string, input: unknown): Promise<Result> {
     try {
-        const { organizationId, userId } = await requirePermission('billing:confirm');
+        const context = await requirePermission('billing:confirm');
+        const { organizationId, userId } = context;
         const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
         await PlanReceivableService.settle(organizationId, userId, appointmentId, { status: raw.status, receivedCents: raw.receivedCents, reason: raw.reason, settledOn: raw.settledOn });
+        await recordFinancialAudit(context, 'plan.settle', appointmentId);
         revalidatePath('/financeiro/convenios');
         return { success: true };
     } catch (error) {
@@ -21,8 +24,9 @@ export async function settlePlanSession(appointmentId: string, input: unknown): 
 
 export async function clearPlanSession(appointmentId: string): Promise<Result> {
     try {
-        const { organizationId, userId } = await requirePermission('billing:confirm');
-        await PlanReceivableService.clear(organizationId, userId, appointmentId);
+        const context = await requirePermission('billing:confirm');
+        await PlanReceivableService.clear(context.organizationId, context.userId, appointmentId);
+        await recordFinancialAudit(context, 'plan.clear', appointmentId);
         revalidatePath('/financeiro/convenios');
         return { success: true };
     } catch (error) {

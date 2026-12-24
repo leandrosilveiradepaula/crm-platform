@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
+import { recordFinancialAudit } from '@/lib/financial-audit';
 import { ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
 
 type Result<T = object> = ({ success: true } & T) | { success: false; error: string };
@@ -11,8 +12,9 @@ const fail = (error: unknown, fallback: string): { success: false; error: string
 /** Closing day, default percentage and one percentage per professional. Admin and finance only. */
 export async function savePayoutSettings(input: unknown): Promise<Result> {
     try {
-        const { organizationId } = await requirePermission('billing:confirm');
-        await ProfessionalPayoutService.saveSettings(organizationId, input);
+        const context = await requirePermission('billing:confirm');
+        await ProfessionalPayoutService.saveSettings(context.organizationId, input);
+        await recordFinancialAudit(context, 'payout.settings_save');
         revalidatePath('/financeiro/repasses');
         return { success: true };
     } catch (error) {
@@ -22,8 +24,9 @@ export async function savePayoutSettings(input: unknown): Promise<Result> {
 
 export async function resendPayoutAlert(id: string): Promise<Result<{ alert: string }>> {
     try {
-        const { organizationId } = await requirePermission('billing:confirm');
-        const alert = await ProfessionalPayoutService.resendAlert(organizationId, id);
+        const context = await requirePermission('billing:confirm');
+        const alert = await ProfessionalPayoutService.resendAlert(context.organizationId, id);
+        await recordFinancialAudit(context, 'payout.alert_resend', id);
         revalidatePath('/financeiro/repasses');
         return { success: true, alert };
     } catch (error) {
@@ -33,8 +36,9 @@ export async function resendPayoutAlert(id: string): Promise<Result<{ alert: str
 
 export async function markPayoutPaid(id: string, note: string): Promise<Result> {
     try {
-        const { organizationId, userId } = await requirePermission('billing:confirm');
-        await ProfessionalPayoutService.markPaid(organizationId, userId, id, note);
+        const context = await requirePermission('billing:confirm');
+        await ProfessionalPayoutService.markPaid(context.organizationId, context.userId, id, note);
+        await recordFinancialAudit(context, 'payout.mark_paid', id);
         revalidatePath('/financeiro/repasses');
         return { success: true };
     } catch (error) {
