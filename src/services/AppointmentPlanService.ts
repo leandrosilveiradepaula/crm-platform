@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { PLAN_PENDENCY_LABELS, evaluatePlanRules, isParticularDecision, isParticularReason, type ParticularReason } from '@/config/health-plan-rules';
-import { PATIENT_PLAN_LIMITS, type AppointmentPlanView } from '@/config/patient-health-plan';
+import { PLAN_PENDENCY_LABELS, evaluatePlanRules, isParticularDecision, isParticularReason, sessionNumbers, type ParticularReason } from '@/config/health-plan-rules';
+import { PATIENT_PLAN_LIMITS, type AppointmentPlanView, type PlanPendingItem } from '@/config/patient-health-plan';
 import { zonedParts, zonedTimeToUtc } from '@/config/scheduling';
 import { PatientHealthPlanService } from './PatientHealthPlanService';
 import { PatientReferralService } from './PatientReferralService';
@@ -8,6 +8,8 @@ import { SchedulingService } from './SchedulingService';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pad = (value: number) => String(value).padStart(2, '0');
+
+const chunks = <T,>(items: T[], size = 150): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 
 type AppointmentRow = { id: string; lead_id: string | null; service_id: string; starts_at: string; status: string; attendance: string | null; provider: string };
 
@@ -43,10 +45,8 @@ export class AppointmentPlanService {
             : { data: [], error: null };
         if (overrideError || !Array.isArray(overrides)) throw new Error('Não foi possível contar as sessões do mês.');
         const particular = new Set((overrides as Array<{ appointment_id: string; particular_reason: string | null }>).filter((row) => row.particular_reason).map((row) => row.appointment_id));
-        const counted = sessions.filter((row) => !particular.has(row.id) || row.id === appointment.id)
-            .sort((a, b) => a.starts_at.localeCompare(b.starts_at) || a.id.localeCompare(b.id));
-        const index = counted.findIndex((row) => row.id === appointment.id);
-        return index < 0 ? counted.length + 1 : index + 1;
+        const withThis = sessions.some((row) => row.id === appointment.id) ? sessions : [...sessions, { id: appointment.id, starts_at: appointment.starts_at, attendance: null }];
+        return sessionNumbers(withThis.map((row) => ({ id: row.id, startsAt: row.starts_at })), particular).get(appointment.id) ?? 1;
     }
 
     /** Null when the patient has no plan registered (the appointment is particular). */
@@ -107,5 +107,90 @@ export class AppointmentPlanService {
             particular_reason: null, particular_confirmed_by: null, particular_confirmed_at: null, updated_at: new Date().toISOString(),
         }).eq('organization_id', organizationId).eq('appointment_id', appointmentId);
         if (error) throw new Error('Não foi possível desfazer a confirmação.');
+    }
+
+    /**
+     * Consultations from two weeks ago to thirty days ahead, of patients with a registered plan, that still have something to
+     * settle (token, limit, carência, missing card or referral). One batch of queries, not one per consultation.
+     */
+    static async pendingList(organizationId: string): Promise<PlanPendingItem[]> {
+        const settings = await SchedulingService.settings(organizationId);
+        const timeZone = settings.timeZone;
+        const now = Date.now();
+        const day = 86_400_000;
+        const windowFrom = now - 14 * day;
+        const windowTo = now + 30 * day;
+        const monthStart = (at: number) => { const p = zonedParts(at, timeZone); return zonedTimeToUtc(p.year, p.month, 1, 0, 0, timeZone); };
+        const monthEnd = (at: number) => { const p = zonedParts(at, timeZone); return p.month === 12 ? zonedTimeToUtc(p.year + 1, 1, 1, 0, 0, timeZone) : zonedTimeToUtc(p.year, p.month + 1, 1, 0, 0, timeZone); };
+        const db = createAdminClient();
+        const { data: rows, error } = await db.from('appointments').select('id,lead_id,service_id,service_name,starts_at,attendance')
+            .eq('organization_id', organizationId).eq('provider', 'crm').eq('status', 'confirmed').not('lead_id', 'is', null)
+            .gte('starts_at', new Date(monthStart(windowFrom)).toISOString()).lt('starts_at', new Date(monthEnd(windowTo)).toISOString()).limit(3000);
+        if (error || !Array.isArray(rows)) throw new Error('Não foi possível carregar as consultas.');
+        type Row = { id: string; lead_id: string; service_id: string; service_name: string; starts_at: string; attendance: string | null };
+        const appointments = (rows as Row[]).filter((row) => row.attendance !== 'no_show');
+        const leadIds = [...new Set(appointments.map((row) => row.lead_id))];
+        if (!leadIds.length) return [];
+
+        const read = async <T,>(table: string, columns: string, key: string, ids: string[], extra?: (query: any) => any): Promise<T[]> => { // eslint-disable-line @typescript-eslint/no-explicit-any
+            const out: T[] = [];
+            for (const part of chunks(ids)) {
+                let query = db.from(table).select(columns).eq('organization_id', organizationId).in(key, part);
+                if (extra) query = extra(query);
+                const { data, error: readError } = await query;
+                if (readError || !Array.isArray(data)) throw new Error('Não foi possível carregar as pendências do plano.');
+                out.push(...(data as T[]));
+            }
+            return out;
+        };
+        const plans = await read<{ lead_id: string; plan_id: string; card_number: string | null; password_sealed: string | null; card_valid_until: string | null; started_on: string | null }>(
+            'patient_health_plans', 'lead_id,plan_id,card_number,password_sealed,card_valid_until,started_on', 'lead_id', leadIds);
+        const planByLead = new Map(plans.map((row) => [row.lead_id, row]));
+        const planned = appointments.filter((row) => planByLead.has(row.lead_id));
+        if (!planned.length) return [];
+        const plannedLeads = [...new Set(planned.map((row) => row.lead_id))];
+        const [auths, referrals, leads] = await Promise.all([
+            read<{ appointment_id: string; token: string | null; particular_reason: string | null }>('appointment_plan_authorizations', 'appointment_id,token,particular_reason', 'appointment_id', planned.map((row) => row.id)),
+            read<{ lead_id: string }>('patient_referrals', 'lead_id', 'lead_id', plannedLeads, (query) => query.eq('signature_confirmed', true)),
+            read<{ id: string; contact_name: string | null; company: string | null }>('leads', 'id,contact_name,company', 'id', plannedLeads),
+        ]);
+        const authByAppointment = new Map(auths.map((row) => [row.appointment_id, row]));
+        const withReferral = new Set(referrals.map((row) => row.lead_id));
+        const names = new Map(leads.map((row) => [row.id, row.contact_name?.trim() || row.company?.trim() || 'Paciente']));
+
+        const groups = new Map<string, Row[]>();
+        for (const row of planned) {
+            const local = zonedParts(Date.parse(row.starts_at), timeZone);
+            const key = `${row.lead_id}|${local.year}-${pad(local.month)}`;
+            groups.set(key, [...(groups.get(key) ?? []), row]);
+        }
+        const numbers = new Map<string, number>();
+        for (const group of groups.values()) {
+            const particular = new Set(group.filter((row) => authByAppointment.get(row.id)?.particular_reason).map((row) => row.id));
+            for (const [appointmentId, number] of sessionNumbers(group.map((row) => ({ id: row.id, startsAt: row.starts_at })), particular)) numbers.set(appointmentId, number);
+        }
+
+        const items: PlanPendingItem[] = [];
+        for (const row of planned) {
+            const at = Date.parse(row.starts_at);
+            if (at < windowFrom || at > windowTo) continue;
+            const patient = planByLead.get(row.lead_id)!;
+            const plan = settings.healthPlans.find((item) => item.id === patient.plan_id);
+            if (!plan) continue;
+            const auth = authByAppointment.get(row.id);
+            const local = zonedParts(at, timeZone);
+            const result = evaluatePlanRules({
+                plan, serviceId: row.service_id, date: `${local.year}-${pad(local.month)}-${pad(local.day)}`,
+                patient: { hasCard: Boolean(patient.card_number), hasPassword: Boolean(patient.password_sealed), cardValidUntil: patient.card_valid_until, startedOn: patient.started_on },
+                hasReferral: !plan.requiresReferral || withReferral.has(row.lead_id), hasToken: Boolean(auth?.token), sessionNumber: numbers.get(row.id) ?? 1,
+                particularReason: isParticularReason(auth?.particular_reason) ? auth!.particular_reason as ParticularReason : null,
+            });
+            if (!result.pendencies.length) continue;
+            items.push({
+                appointmentId: row.id, patientId: row.lead_id, patientName: names.get(row.lead_id) ?? 'Paciente', start: row.starts_at, serviceName: row.service_name, planName: plan.name,
+                pendencies: result.pendencies.map((key) => ({ key, label: PLAN_PENDENCY_LABELS[key], decision: isParticularDecision(key) })),
+            });
+        }
+        return items.sort((a, b) => a.start.localeCompare(b.start)).slice(0, 300);
     }
 }

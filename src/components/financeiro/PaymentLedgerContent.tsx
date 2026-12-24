@@ -11,6 +11,7 @@ export function PaymentLedgerContent({ ledger, error, range }: { ledger: Payment
     return <div className="flex-1 space-y-4 pb-10">
         <PageHeader title="Recebimentos" description="Pagamentos registrados nas consultas e devoluções concluídas, por período e por paciente.">
             {ledger && <Button asChild variant="outline" size="sm"><a href={`/api/financeiro/recebimentos?${query}`}>Baixar CSV</a></Button>}
+            <Button asChild variant="outline" size="sm"><Link href="/financeiro/convenios">Convênios</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/revisao">Revisão financeira</Link></Button>
         </PageHeader>
         <form method="get" className="flex flex-wrap items-end gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-4">

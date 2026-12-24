@@ -86,3 +86,16 @@ export function evaluatePlanRules(input: PlanRuleInput): PlanRuleResult {
     if (overLimit) pendencies.push('monthly_limit');
     return { pendencies, particular: false, waitingUntil };
 }
+
+/**
+ * Position of each session among the patient's plan sessions of one month (1 = first), ordered by time then id.
+ * Sessions already confirmed as particular do not count and get a number past the last counted one.
+ */
+export function sessionNumbers(sessions: ReadonlyArray<{ id: string; startsAt: string }>, particularIds: ReadonlySet<string>): Map<string, number> {
+    const ordered = [...sessions].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
+    const numbers = new Map<string, number>();
+    let counted = 0;
+    for (const session of ordered) if (!particularIds.has(session.id)) numbers.set(session.id, ++counted);
+    for (const session of ordered) if (particularIds.has(session.id)) numbers.set(session.id, counted + 1);
+    return numbers;
+}

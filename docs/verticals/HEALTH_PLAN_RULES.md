@@ -1,12 +1,13 @@
 # Planos de saúde: regras por plano, token, limite, carência e encaminhamento
 
-Estado em 24/12/2026 (PR 1 do faturamento de convênio). Fases seguintes: **PR 2** (a receber por plano) e **PR 3** (importar o malote que cada plano envia à clínica; depende de exemplos reais de cada plano). Nada é enviado ao plano pelo CRM: o plano já conhece as sessões pela autorização e pelo token.
+Estado em 24/12/2026: **PR 1** (regras, ficha, consulta, encaminhamento; migration `20270124000000`, aplicada) e **PR 2** (a receber por plano e pendências; migration `20270125000000`). Falta a **PR 3** (importar o malote que cada plano envia à clínica; depende de exemplos reais de cada plano). Nada é enviado ao plano pelo CRM: o plano já conhece as sessões pela autorização e pelo token.
 
 ## Regras de cada plano (Configurações → Agenda → Planos de saúde → “Regras do plano”)
 Ficam no cadastro do plano (`app_settings`, chave de agenda), sem migration:
 - pede carteirinha, senha, token a cada sessão, encaminhamento médico;
 - limite de sessões por mês (vazio: sem limite);
-- carência em dias, por serviço (ex.: psiquiatria), contada da data de início do plano do paciente.
+- carência em dias, por serviço (ex.: psiquiatria), contada da data de início do plano do paciente;
+- prazo de pagamento do plano, em dias após a sessão: passado o prazo, a sessão não paga aparece “em atraso”.
 Carências de serviços removidos da agenda são descartadas ao salvar.
 
 ## Ficha do paciente (Recepção, Gerente e Administrador: `leads:edit`)
@@ -26,12 +27,19 @@ O paciente envia o PDF/foto pelo WhatsApp. Na conversa ligada ao paciente, a Rec
 - A Recepção marca “conferi o arquivo: tem o CID e a assinatura do médico”. A IA não valida assinatura.
 - Acesso: Recepção, Gerente e Administrador; cada listagem e cada abertura gravam `clinical.referral.view`. O Terapeuta vê só o resumo (CID, médico, data) do último encaminhamento conferido dos **próprios** pacientes, dentro do histórico já auditado. Financeiro e Consulta não veem.
 
+## Pendências e a receber (PR 2)
+- **Pendências na Agenda** (`leads:edit`): o painel “Pendências dos planos de saúde” lista as consultas de duas semanas atrás até 30 dias à frente, de pacientes com plano, que ainda pedem token, decisão de limite/carência, carteirinha, senha, data de início ou encaminhamento. A conta é feita em lote, não consulta a consulta.
+- **Financeiro → Convênios** (`/financeiro/convenios`; ver: `billing:view`, registrar: `billing:confirm`, ou seja, Administrador e Financeiro): para cada sessão realizada de plano, o valor que o plano paga (o do “Valor da consulta” registrado) e a situação: **a receber**, **em atraso** (passou o prazo do plano), **paga** (com o valor recebido e a data), **glosada** (com o motivo) ou **sem valor do plano** (paciente com plano cuja sessão não tem valor registrado ou cadastrado). Resumo por plano e filtro por período e plano. Sessão de plano que exige token e não tem token aparece com o aviso de que o plano pode recusar.
+- Nada é enviado ao plano e nada confirma depósito: a equipe marca paga ou glosada depois de conferir o pagamento que o plano mandou. Tabela `appointment_plan_settlements` (só o resultado; escrita pelas funções `record_plan_settlement` e `clear_plan_settlement`, só Administrador e Financeiro, só para sessões cujo último valor registrado é de plano). É registro financeiro: continua quando o paciente é excluído pela LGPD.
+- A PR 3 vai preencher paga/glosada a partir do malote que o plano envia.
+
 ## LGPD
 - Exportação: plano (sem senha) e metadados dos encaminhamentos (sem o arquivo).
 - Exclusão do paciente: apaga plano, senha e encaminhamentos (linhas por gatilho em `leads.erased_at`; arquivos removidos antes pela aplicação — se a remoção falhar, nada é apagado e dá para repetir). Consultas, registros financeiros e anotações de atendimento continuam, como antes.
 
 ## Limites conhecidos
-- O aviso de pendências carrega ao abrir o painel de cada consulta; ainda não há lista “consultas com pendência” (vem com a PR 2).
+- O painel de cada consulta carrega ao abrir; a visão geral é a lista de pendências da Agenda.
+- A tela Convênios não exporta CSV (pode vir depois, se a clínica pedir).
 - “Salvar como encaminhamento” exige a conversa ligada a um paciente; sem paciente ligado, o botão pede a ligação.
 - Só consultas do CRM (não as lidas do Clínica Total) usam token e limite.
 - Validado só por testes, replay em PostgreSQL descartável e leitura de código; não foi testado no navegador nem com WhatsApp real.
