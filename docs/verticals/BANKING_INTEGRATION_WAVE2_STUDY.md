@@ -82,7 +82,7 @@ Reaproveita o que existe, sem mudar regra financeira:
 
 ## 8b. Decisão do proprietário (23/12/2026)
 
-Sem API do banco, o Pix de cobrança é **gerado pelo próprio CRM** (Pix estático de valor fixo, com a chave cadastrada em Configurações de pagamento e TxID próprio). A conferência do pagamento segue pelo extrato OFX. A colagem de código gerado no banco foi removida (tela, ações e configuração de contas recebedoras); as tabelas e funções de banco dessa solicitação continuam no esquema, sem uso. Integração bancária, Pix dinâmico e Pix Automático ficam fora do escopo até nova decisão.
+Sem API do banco, o Pix de cobrança é **gerado pelo próprio CRM** (Pix estático de valor fixo, com a chave cadastrada em Configurações de pagamento e TxID próprio). A conferência do pagamento segue pelo extrato OFX. A colagem de código gerado no banco foi removida (tela, ações, configuração de contas recebedoras, leitura das solicitações e ramos de envio ligados a elas); as tabelas, colunas e funções de banco dessa solicitação continuam no esquema, sem uso. Não foram apagadas porque a coluna `monthly_billing_charges.source_request_id` é citada em funções de dez migrations; apagar exigiria reescrevê-las. Integração bancária, Pix dinâmico e Pix Automático ficam fora do escopo até nova decisão.
 
 ## 9. Fontes
 

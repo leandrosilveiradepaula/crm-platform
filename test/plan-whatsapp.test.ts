@@ -42,7 +42,6 @@ vi.mock('@/services/ChannelConnectionService', () => ({
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === 'confirm_monthly_billing_pix_manual_delivery') return { data: false, error: null };
         if (name === 'begin_charge_manual_delivery' || name === 'resolve_charge_manual_delivery') {
             const row = (fixture.tables.monthly_billing_charges ?? []).find((c) => c.id === args.p_charge && c.organization_id === args.p_org && c.status === 'open' && !c.source_request_id);
             if (!row) return { data: false, error: null };
@@ -155,7 +154,6 @@ function seed(charges: Row[], extra: Partial<Record<string, Row[]>> = {}) {
         appointments: [],
         omnichannel_conversations: [],
         omnichannel_messages: [],
-        monthly_billing_pix_requests: [],
         ...extra,
     } as Record<string, Row[]>;
 }
@@ -301,11 +299,9 @@ describe('billing notice sent by the team', () => {
         expect(stored(0).whatsapp_notification_status).toBe('not_queued');
     });
 
-    it('requires authorization for the current number before preparing a bank-code draft', async () => {
-        const requestId = id(400);
+    it('requires authorization for the current number before preparing a manual draft', async () => {
         fixture.evolution = false;
-        seed([charge(0, { created_via: 'bank', source_request_id: requestId })], {
-            monthly_billing_pix_requests: [{ id: requestId, organization_id: 'org', status: 'ready' }],
+        seed([charge(0)], {
             patient_monthly_due_preferences: [consent(0, { whatsapp_billing_opt_in_phone: '5511900000000' })],
         });
         expect(await manual(0)).toMatchObject({ ok: false, message: expect.stringContaining('telefone mudou') });

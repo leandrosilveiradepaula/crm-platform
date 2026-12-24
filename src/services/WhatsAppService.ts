@@ -601,12 +601,12 @@ export class WhatsAppService {
         if (contactAuthorized !== true) return { ok: false, message: 'Confirme o número e a autorização do contato antes do envio.' };
         const db = createAdminClient();
         const { data: chargeData, error: chargeError } = await db.from('monthly_billing_charges')
-            .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids,source_request_id,whatsapp_notification_status,whatsapp_notification_detail')
+            .select('id,patient_id,amount_cents,due_on,pix_payload,status,appointment_ids,whatsapp_notification_status,whatsapp_notification_detail')
             .eq('organization_id', organizationId).eq('id', chargeId).eq('status', 'open').maybeSingle();
         if (chargeError || !chargeData) return { ok: false, message: 'Esta cobrança não está aberta. Atualize as cobranças.' };
         const charge = chargeData as {
             id: unknown; patient_id: unknown; amount_cents: unknown; due_on: unknown;
-            pix_payload: unknown; appointment_ids: unknown; status: unknown; source_request_id: unknown; whatsapp_notification_status: unknown; whatsapp_notification_detail: unknown;
+            pix_payload: unknown; appointment_ids: unknown; status: unknown; whatsapp_notification_status: unknown; whatsapp_notification_detail: unknown;
         };
         if (typeof charge.id !== 'string' || charge.id !== chargeId
             || typeof charge.patient_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(charge.patient_id)
@@ -631,23 +631,6 @@ export class WhatsAppService {
         const paid = await WhatsAppService.chargeHasPaidSession(organizationId, charge.appointment_ids as string[]);
         if (paid === null) return { ok: false, message: 'Não foi possível conferir os pagamentos desta cobrança. Nenhuma mensagem foi enviada.' };
         if (paid) return { ok: false, message: 'Há consulta desta cobrança já marcada como paga. Confira com o Financeiro antes de enviar.' };
-        const requestId = typeof charge.source_request_id === 'string' ? charge.source_request_id : null;
-        let requestStatus: string | null = null;
-        if (requestId) {
-            const { data: request, error: requestError } = await db.from('monthly_billing_pix_requests').select('status')
-                .eq('organization_id', organizationId).eq('id', requestId).maybeSingle();
-            if (requestError || !request) return { ok: false, message: 'Não foi possível carregar a solicitação Pix. Encaminhe para revisão.' };
-            requestStatus = (request as { status: string }).status;
-            if (requestStatus === 'sent') return { ok: false, message: 'Esta solicitação já foi enviada. Confira o histórico antes de qualquer novo envio.' };
-            if (requestStatus === 'manual_pending') return { ok: false, message: 'O envio manual ainda aguarda confirmação. Confirme-o ou revise a conversa antes de continuar.' };
-            if (requestStatus !== 'ready' && requestStatus !== 'needs_review') {
-                return { ok: false, message: 'Esta solicitação não está pronta para envio. Atualize a fila financeira.' };
-            }
-            if (requestStatus === 'needs_review' && !checkedConversation) {
-                return { ok: false, message: 'Confira a conversa e confirme que não há envio anterior antes de tentar novamente.' };
-            }
-        }
-
         const { data: leadData, error: leadError } = await db.from('leads')
             .select('id,contact_name,company,phone,mobile_phone')
             .eq('organization_id', organizationId).eq('id', charge.patient_id).maybeSingle();
@@ -699,21 +682,11 @@ export class WhatsAppService {
         if (body.length > 1024) return { ok: false, message: 'O texto excede o limite da legenda da imagem. Peça a revisão financeira antes de enviar.' };
 
         const recordManualPending = async (phone: string, notice: string) => {
-            if (requestId) {
-                const { data: recorded, error: deliveryError } = await db.rpc('begin_monthly_billing_pix_manual_delivery', {
-                    p_organization_id: organizationId, p_request_id: requestId, p_charge_id: chargeId,
-                    p_actor_id: userId, p_checked_conversation: checkedConversation,
-                });
-                if (deliveryError || recorded !== true) {
-                    return { ok: false as const, message: 'A solicitação já tem uma tentativa pendente ou não pode iniciar um novo envio manual.' };
-                }
-            } else {
-                const { data: recorded, error: deliveryError } = await db.rpc('begin_charge_manual_delivery', {
-                    p_org: organizationId, p_charge: chargeId, p_actor: userId, p_phone: phone, p_checked: checkedConversation,
-                });
-                if (deliveryError || recorded !== true) {
-                    return { ok: false as const, message: 'Já existe uma tentativa pendente ou a cobrança não pode iniciar um envio manual. Atualize e confira a cobrança.' };
-                }
+            const { data: recorded, error: deliveryError } = await db.rpc('begin_charge_manual_delivery', {
+                p_org: organizationId, p_charge: chargeId, p_actor: userId, p_phone: phone, p_checked: checkedConversation,
+            });
+            if (deliveryError || recorded !== true) {
+                return { ok: false as const, message: 'Já existe uma tentativa pendente ou a cobrança não pode iniciar um envio manual. Atualize e confira a cobrança.' };
             }
             return { ok: true as const, mode: 'manual' as const,
                 url: `https://wa.me/${phone}?text=${encodeURIComponent(body)}`, notice, qrCodeDataUrl };
@@ -798,40 +771,16 @@ export class WhatsAppService {
             .select('id').maybeSingle();
         if (claimError || !claim) return { ok: false, message: 'Já existe um envio em andamento ou esta cobrança precisa ser atualizada. Confira o relatório antes de tentar novamente.' };
 
-        const deliveryChannel = line.kind === 'evolution' ? 'whatsapp_evolution' : 'whatsapp_cloud';
-        let deliveryId: string | null = null;
-        if (requestId) {
-            const { data: delivery, error: deliveryError } = await db.from('monthly_billing_pix_request_deliveries').insert({
-                organization_id: organizationId, request_id: requestId, charge_id: chargeId, actor_id: userId,
-                status: 'attempting', channel: deliveryChannel,
-            }).select('id').single();
-            if (deliveryError || !delivery) {
-                await db.from('monthly_billing_charges').update({
-                    whatsapp_notification_status: 'not_queued',
-                    whatsapp_notification_attempted_at: null,
-                    whatsapp_notification_detail: null,
-                }).eq('id', chargeId).eq('organization_id', organizationId).eq('status', 'open')
-                    .eq('whatsapp_notification_status', 'sending');
-                return { ok: false, message: 'Não foi possível registrar a tentativa e nenhum envio foi iniciado. Atualize a fila antes de tentar novamente.' };
-            }
-            deliveryId = (delivery as { id: string }).id;
-        }
         let sent: { id: string };
         try { sent = await WhatsAppService.sendImageOn(line, conversation.external_id, qrCodeDataUrl, body); } catch (error) {
             await db.from('monthly_billing_charges').update({ whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_send_failed_check_conversation' })
                 .eq('id', chargeId).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
-            if (deliveryId) await db.from('monthly_billing_pix_request_deliveries').update({
-                status: 'needs_review', completed_at: new Date().toISOString(), detail: 'provider_result_uncertain',
-            }).eq('id', deliveryId).eq('organization_id', organizationId);
-            if (requestId) await db.from('monthly_billing_pix_requests').update({ status: 'needs_review', updated_at: new Date().toISOString() })
-                .eq('id', requestId).eq('organization_id', organizationId).in('status', ['ready', 'needs_review']);
             return { ok: false, message: `${describeWhatsAppError(error)} Confira a conversa antes de tentar novamente.` };
         }
         try {
             await WhatsAppService.storeOutbound(organizationId, conversation.id, 'human', userId, body, sent.id, {
                 monthly_pix_charge_id: chargeId, automation: 'monthly_pix_charge',
                 pix_qr_media: true, pix_qr_caption: true,
-                ...(requestId ? { monthly_pix_request_id: requestId } : {}),
                 contact_authorization_confirmed_by: userId, contact_authorization_confirmed_at: new Date().toISOString(),
             });
             const { error: sentStateError } = await db.from('monthly_billing_charges').update({
@@ -842,27 +791,11 @@ export class WhatsAppService {
                 whatsapp_notification_detail: null,
             }).eq('id', chargeId).eq('organization_id', organizationId).eq('status', 'open');
             if (sentStateError) throw new Error('WHATSAPP_CHARGE_STATE_SAVE_FAILED');
-            if (deliveryId) {
-                const { error: deliveryError } = await db.from('monthly_billing_pix_request_deliveries').update({
-                    status: 'sent', completed_at: new Date().toISOString(), message_id: sent.id,
-                }).eq('id', deliveryId).eq('organization_id', organizationId);
-                if (deliveryError) throw new Error('WHATSAPP_DELIVERY_STATE_SAVE_FAILED');
-            }
-            if (requestId) {
-                const { error: requestError } = await db.from('monthly_billing_pix_requests').update({ status: 'sent', updated_at: new Date().toISOString() })
-                    .eq('id', requestId).eq('organization_id', organizationId).in('status', ['ready', 'needs_review']);
-                if (requestError) throw new Error('WHATSAPP_REQUEST_STATE_SAVE_FAILED');
-            }
             await db.from('omnichannel_conversations').update({ handled_by: 'human', status: 'active', closed_at: null })
                 .eq('id', conversation.id).eq('organization_id', organizationId);
         } catch {
             await db.from('monthly_billing_charges').update({ whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'manual_send_state_uncertain' })
                 .eq('id', chargeId).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
-            if (deliveryId) await db.from('monthly_billing_pix_request_deliveries').update({
-                status: 'needs_review', completed_at: new Date().toISOString(), detail: 'provider_sent_state_uncertain',
-            }).eq('id', deliveryId).eq('organization_id', organizationId);
-            if (requestId) await db.from('monthly_billing_pix_requests').update({ status: 'needs_review', updated_at: new Date().toISOString() })
-                .eq('id', requestId).eq('organization_id', organizationId).in('status', ['ready', 'needs_review']);
             return { ok: false, message: 'O WhatsApp pode ter enviado a mensagem, mas o CRM não conseguiu registrá-la. Confira a conversa antes de tentar novamente.' };
         }
         return { ok: true, mode: 'crm' };
@@ -886,10 +819,6 @@ export class WhatsAppService {
     /** Explicit operator acknowledgement closes a manual delivery task, never its payment. */
     static async confirmManualPixDelivery(organizationId: string, userId: string, chargeId: string): Promise<boolean> {
         const db = createAdminClient();
-        const { data, error } = await db.rpc('confirm_monthly_billing_pix_manual_delivery', {
-            p_organization_id: organizationId, p_charge_id: chargeId, p_confirmed_by: userId,
-        });
-        if (!error && data === true) return true;
         const result = await db.rpc('resolve_charge_manual_delivery', {
             p_org: organizationId, p_charge: chargeId, p_actor: userId, p_sent: true,
         });
@@ -901,9 +830,7 @@ export class WhatsAppService {
         const { data, error } = await db.rpc('resolve_charge_manual_delivery', {
             p_org: organizationId, p_charge: chargeId, p_actor: userId, p_sent: false,
         });
-        if (!error && data === true) return true;
-        const bank = await db.rpc('cancel_bank_manual_delivery', { p_org: organizationId, p_charge: chargeId, p_actor: userId });
-        return !bank.error && bank.data === true;
+        return !error && data === true;
     }
 
     /** Automated delivery is limited to newly issued charges with recorded patient consent. */
