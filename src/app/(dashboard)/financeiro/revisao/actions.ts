@@ -1,6 +1,7 @@
 'use server';
 
 import { requirePermission } from '@/lib/server-authorization';
+import { recordFinancialAudit } from '@/lib/financial-audit';
 import { BillingReviewService, parseBillingReviewCursor, type BillingReviewPage } from '@/services/BillingReviewService';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { revalidatePath } from 'next/cache';
@@ -12,7 +13,8 @@ export async function getBillingReview(before?: string | null, id?: string | nul
 }
 
 export async function reviewPatientCredit(creditId: unknown, remainingCents: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     if (typeof creditId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(creditId)
         || !Number.isSafeInteger(remainingCents) || (remainingCents as number) < 0 || (remainingCents as number) > 10000000) {
         return { success: false as const, error: 'Informe um saldo válido e atualize a página.' };
@@ -21,6 +23,7 @@ export async function reviewPatientCredit(creditId: unknown, remainingCents: unk
         p_org: organizationId, p_credit: creditId, p_actor: userId, p_remaining: remainingCents,
     });
     if (error || data !== true) return { success: false as const, error: 'Não foi possível confirmar. Confira o saldo e atualize a página.' };
+    await recordFinancialAudit(context, 'review.credit', creditId);
     revalidatePath('/financeiro/revisao');
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
@@ -31,7 +34,8 @@ export async function reviewPatientCredit(creditId: unknown, remainingCents: unk
  * showed; the database refuses the call if it changed or if the installments would pass it.
  */
 export async function recordAppointmentRefund(form: FormData): Promise<{ success: true; remainingCents: number } | { success: false; error: string }> {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     const appointmentId = form.get('appointmentId');
     const amountCents = Number(form.get('amountCents'));
     const totalCents = Number(form.get('totalCents'));
@@ -58,6 +62,7 @@ export async function recordAppointmentRefund(form: FormData): Promise<{ success
         if (stored) await RefundReceiptService.remove(stored.path);
         return { success: false, error: 'Não foi possível registrar. O valor pode passar do que falta devolver; atualize a página.' };
     }
+    await recordFinancialAudit(context, 'refund.record', appointmentId);
     revalidatePath('/financeiro/revisao');
     revalidatePath('/financeiro/recebimentos');
     return { success: true, remainingCents: data };

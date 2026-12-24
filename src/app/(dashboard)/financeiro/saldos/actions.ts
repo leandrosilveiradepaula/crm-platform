@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
+import { recordFinancialAudit } from '@/lib/financial-audit';
 import { MonthlyBillingPreviewService } from '@/services/MonthlyBillingPreviewService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
@@ -33,57 +34,65 @@ export async function getMonthlyBillingPreview() {
 }
 
 export async function confirmMonthlyBalanceReceived(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen) return INVALID_BALANCE;
     const result = await MonthlyBillingPreviewService.confirmReceived(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents);
-    if (result.success) revalidateSettlement();
+    if (result.success) { await recordFinancialAudit(context, 'balance.confirm_received', chosen.patientId); revalidateSettlement(); }
     return result;
 }
 
 export async function settleMonthlyBalanceWithCredit(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, replacesIds: unknown = []) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen || !isIds(replacesIds, 0)) return INVALID_BALANCE;
     const result = await MonthlyBillingPreviewService.settleWithCredit(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, replacesIds);
-    if (result.success) revalidateSettlement();
+    if (result.success) { await recordFinancialAudit(context, 'balance.settle_credit', chosen.patientId); revalidateSettlement(); }
     return result;
 }
 
 export async function issueMonthlyPixCharge(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, replacesIds: unknown, expectedCredit: unknown = 0) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen || !isIds(replacesIds, 0) || !Number.isSafeInteger(expectedCredit) || (expectedCredit as number) < 0
         || (expectedCredit as number) > chosen.totalCents) return INVALID_BALANCE;
     const result = await MonthlyBillingPreviewService.issuePixCharge(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, replacesIds, expectedCredit as number);
-    if (result.success) revalidatePath('/financeiro/saldos');
+    if (result.success) { await recordFinancialAudit(context, 'balance.issue_pix', chosen.patientId); revalidatePath('/financeiro/saldos'); }
     return result;
 }
 
 export async function resolveBillingReview(reviewId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     if (!isId(reviewId) || !await MonthlyBillingPreviewService.resolveReview(organizationId, userId, reviewId)) {
         return { success: false as const, error: 'Não foi possível concluir a revisão. Atualize a lista.' };
     }
+    await recordFinancialAudit(context, 'balance.resolve_review', reviewId);
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
 }
 
 export async function confirmMonthlyPixChargeReceived(chargeId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     if (!isId(chargeId)) return { success: false as const, error: 'Pix inválido. Atualize o relatório e tente novamente.' };
     const result = await MonthlyBillingPreviewService.confirmPixChargeReceived(organizationId, userId, chargeId);
     if (!result.success) return { success: false as const, error: 'Não foi possível confirmar este Pix. Confira se o crédito integral consta no banco e atualize o relatório.' };
+    await recordFinancialAudit(context, 'pix.confirm_received', chargeId);
     revalidateSettlement();
     return result;
 }
 
 /** Sends only after a finance/admin user explicitly confirms the WhatsApp dialog. */
 export async function sendMonthlyPixChargeWhatsApp(chargeId: unknown, contactAuthorized: unknown, checkedConversation: unknown = false) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     if (typeof chargeId !== 'string' || !ID.test(chargeId)) {
         return { ok: false as const, message: 'Cobrança inválida. Atualize as cobranças.' };
     }
@@ -92,6 +101,7 @@ export async function sendMonthlyPixChargeWhatsApp(chargeId: unknown, contactAut
     }
     try {
         const result = await WhatsAppService.sendPixCharge(organizationId, userId, chargeId, true, checkedConversation === true);
+        if (result.ok) await recordFinancialAudit(context, 'pix.send_whatsapp', chargeId);
         if (result.ok && result.mode === 'crm') {
             revalidatePath('/financeiro/saldos');
             revalidatePath('/atendimento');
@@ -103,19 +113,23 @@ export async function sendMonthlyPixChargeWhatsApp(chargeId: unknown, contactAut
 }
 
 export async function confirmMonthlyPixManualDelivery(chargeId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     if (typeof chargeId !== 'string' || !ID.test(chargeId)) return { success: false as const, error: 'Cobrança inválida.' };
     const result = await WhatsAppService.confirmManualPixDelivery(organizationId, userId, chargeId);
     if (!result) return { success: false as const, error: 'Não foi possível registrar o envio manual. Confira a solicitação.' };
+    await recordFinancialAudit(context, 'pix.manual_delivery_confirm', chargeId);
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
 }
 
 export async function cancelMonthlyPixManualDelivery(chargeId: unknown) {
-    const { organizationId, userId } = await requirePermission('billing:confirm');
+    const context = await requirePermission('billing:confirm');
+    const { organizationId, userId } = context;
     if (typeof chargeId !== 'string' || !ID.test(chargeId)) return { success: false as const, error: 'Cobrança inválida.' };
     const result = await WhatsAppService.cancelManualPixDelivery(organizationId, userId, chargeId);
     if (!result) return { success: false as const, error: 'Não foi possível registrar que a mensagem não foi enviada. Atualize a cobrança.' };
+    await recordFinancialAudit(context, 'pix.manual_delivery_cancel', chargeId);
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
 }

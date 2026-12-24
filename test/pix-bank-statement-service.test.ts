@@ -86,7 +86,8 @@ describe('OFX server actions', () => {
                 { amountCents: 5000, postedOn: '2027-01-06', transactionType: 'CREDIT', reference: 'Pix sem id', fitId: null },
             ],
         });
-        expect(mocks.from).not.toHaveBeenCalled();
+        // Only the audit log is written next to the import; no statement table is read or written directly.
+        expect(mocks.from.mock.calls.every(([table]) => table === 'audit_logs')).toBe(true);
     });
 
     it('warns when the bank repeated a FITID and reads those entries without it', async () => {
