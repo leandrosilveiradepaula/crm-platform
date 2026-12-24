@@ -23,6 +23,8 @@ import { whatsappDigits } from '@/utils/whatsapp';
 import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 import { SessionNoteService, type SessionAudioSource } from './SessionNoteService';
 import { PixReceiptService } from './PixReceiptService';
+import { ProfessionalPayoutService } from './ProfessionalPayoutService';
+import { payoutReceivedText } from '@/config/professional-payouts';
 import QRCode from 'qrcode';
 import { SESSION_NOTE_LIMITS, SESSION_NOTE_TEXTS } from '@/config/session-notes';
 import { EvolutionError, EvolutionService, describeEvolutionError, type EvolutionLine } from './EvolutionService';
@@ -275,6 +277,14 @@ export class WhatsAppService {
             const owner = await SessionNoteService.professionalFor(organizationId, phoneFromWaId(inbound.waId)).catch(() => null);
             if (owner) return WhatsAppService.receiveSessionAudio(organizationId, inbound, externalId, simulated, owner.professional, channel);
         }
+        // A professional of the Agenda sends the invoice (PDF or photo) a payout is waiting for: it is kept for the Financeiro, not read as a Pix receipt.
+        if (!simulated && inbound.receiptAttachment) {
+            const owner = await ProfessionalPayoutService.professionalFor(organizationId, phoneFromWaId(inbound.waId)).catch(() => null);
+            if (owner) {
+                const handled = await WhatsAppService.receiveProfessionalInvoice(organizationId, inbound, externalId, owner, channel).catch(() => null);
+                if (handled) return handled;
+            }
+        }
         let conversation = await WhatsAppService.conversationFor(organizationId, externalId);
         let leadCreated = false;
         let linkedLead = false;
@@ -422,6 +432,70 @@ export class WhatsAppService {
         conversation = { ...conversation, last_inbound_at: inbound.timestamp };
         if (!simulated) await ChannelConnectionService.touch(organizationId, channel);
         return { conversationId: conversation.id, leadCreated: false, duplicate: false, handledBy, sessionNoteId: noteId };
+    }
+
+    /**
+     * The invoice a professional sent on WhatsApp. Returns null when no payout is waiting for one, so the message
+     * follows the normal path. The file is stored privately; the professional is told it arrived.
+     */
+    private static async receiveProfessionalInvoice(organizationId: string, inbound: WhatsAppInbound, externalId: string,
+        professional: SchedulingProfessional, channel: 'whatsapp' | typeof EVOLUTION_CHANNEL): Promise<InboundResult | null> {
+        const attachment = inbound.receiptAttachment;
+        if (!attachment) return null;
+        const received = await ProfessionalPayoutService.receiveInvoice(organizationId, professional.id,
+            { id: attachment.id, mimeType: attachment.mimeType, channel: channel === EVOLUTION_CHANNEL ? EVOLUTION_CHANNEL : 'whatsapp' }, inbound.messageId);
+        if (!received) return null;
+        const supabase = createAdminClient();
+        const conversation = await WhatsAppService.conversationFor(organizationId, externalId)
+            ?? await WhatsAppService.openTeamConversation(organizationId, inbound, externalId, false, professional.name)
+            ?? await WhatsAppService.conversationFor(organizationId, externalId);
+        if (!conversation) throw new Error('Não foi possível abrir a conversa.');
+        await supabase.from('omnichannel_messages').insert([{
+            organization_id: organizationId, conversation_id: conversation.id, direction: 'inbound', sender_type: 'contact',
+            content: 'Nota fiscal enviada pelo profissional.', external_id: inbound.messageId, created_at: inbound.timestamp,
+        }]);
+        await supabase.from('omnichannel_conversations').update({
+            last_message_at: inbound.timestamp, last_inbound_at: inbound.timestamp,
+            ...(conversation.status === 'closed' ? { status: 'active', closed_at: null } : {}),
+        }).eq('id', conversation.id).eq('organization_id', organizationId);
+        await ChannelConnectionService.touch(organizationId, channel);
+        await WhatsAppService.systemLine(organizationId, conversation.id, `Nota fiscal de ${professional.name} recebida e enviada ao Financeiro (Repasses).`);
+        await WhatsAppService.sendNotice(organizationId, conversation.id, payoutReceivedText(received.periodStart));
+        return { conversationId: conversation.id, leadCreated: false, duplicate: false, handledBy: 'human' };
+    }
+
+    /**
+     * A message of the CRM to a professional's own WhatsApp (the payout alert). Opens the professional's team
+     * conversation when there is none. With the official number it needs the 24-hour window; the Evolution line sends freely.
+     */
+    static async sendToProfessional(organizationId: string, professional: SchedulingProfessional, text: string): Promise<{ ok: true } | { ok: false; message: string }> {
+        const to = whatsappDigits(professional.phone);
+        const body = cleanOutgoingText(text);
+        if (!to || !body) return { ok: false, message: 'O profissional não tem um WhatsApp válido cadastrado.' };
+        const line = await WhatsAppService.line(organizationId);
+        if (!line) return { ok: false, message: 'O WhatsApp da organização não está conectado.' };
+        const supabase = createAdminClient();
+        let conversation = await WhatsAppService.conversationFor(organizationId, to);
+        if (!conversation) {
+            const now = new Date().toISOString();
+            const created = await supabase.from('omnichannel_conversations').insert([{
+                organization_id: organizationId, channel: 'whatsapp', external_id: to, lead_id: null, contact_name: professional.name,
+                contact_phone: normalizePhone(phoneFromWaId(to)) || to, handled_by: 'human', status: 'active', queue: TEAM_QUEUE, unread_count: 0,
+                is_simulated: false, last_message_at: now, last_inbound_at: null,
+            }]).select(CONVERSATION).single();
+            conversation = (created.data as ConversationRow | null) ?? await WhatsAppService.conversationFor(organizationId, to);
+            if (!conversation) return { ok: false, message: 'Não foi possível abrir a conversa com o profissional.' };
+        }
+        if (line.kind === 'cloud' && !isInsideCustomerWindow(conversation.last_inbound_at)) {
+            return { ok: false, message: 'Já passaram 24 horas da última mensagem do profissional e não há modelo aprovado para este aviso.' };
+        }
+        try {
+            const sent = await WhatsAppService.sendTextOn(line, to, body);
+            await WhatsAppService.storeOutbound(organizationId, conversation.id, 'agent', null, body, sent.id, { automation: 'professional_payout' });
+            return { ok: true };
+        } catch (error) {
+            return { ok: false, message: describeWhatsAppError(error) };
+        }
     }
 
     /** Download (Cloud API), transcription and patient of an audio note; the professional gets an answer on WhatsApp. */
