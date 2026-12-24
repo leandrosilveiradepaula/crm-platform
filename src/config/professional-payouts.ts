@@ -1,0 +1,84 @@
+/**
+ * Professional payouts (repasse): once a month the clinic closes the sessions a professional attended,
+ * applies the professional's percentage, alerts the professional on WhatsApp to issue the service invoice
+ * (NFS-e) and send it back, and the Financeiro marks the payout as paid. Pure helpers only.
+ */
+
+export const PROFESSIONAL_PAYOUT_SETTINGS_KEY = 'professional_payouts';
+export const PAYOUT_STATUSES = ['waiting_invoice', 'invoice_received', 'paid'] as const;
+export type PayoutStatus = typeof PAYOUT_STATUSES[number];
+export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
+    waiting_invoice: 'Aguardando nota',
+    invoice_received: 'Nota recebida',
+    paid: 'Paga',
+};
+export const PAYOUT_ALERT_LABELS = { pending: 'Alerta pendente', sent: 'Alerta enviado', failed: 'Alerta não enviado', no_phone: 'Sem WhatsApp cadastrado' } as const;
+export type PayoutAlertStatus = keyof typeof PAYOUT_ALERT_LABELS;
+
+export interface ProfessionalPayoutSettings {
+    enabled: boolean;
+    /** Day of the month the previous month is closed (1 to 28). */
+    closingDay: number;
+    /** Percentage of each attended session; a professional without their own uses this one. */
+    defaultPercent: number;
+    /** Percentage by professional id. */
+    percents: Record<string, number>;
+}
+
+export const DEFAULT_PAYOUT_SETTINGS: ProfessionalPayoutSettings = { enabled: false, closingDay: 5, defaultPercent: 60, percents: {} };
+
+const percent = (value: unknown): number | null => {
+    const number = typeof value === 'string' ? Number(value.replace(',', '.')) : Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= 100 ? Math.round(number * 100) / 100 : null;
+};
+
+export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettings {
+    const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    const day = Number(raw.closingDay);
+    const percents: Record<string, number> = {};
+    const source = raw.percents && typeof raw.percents === 'object' ? raw.percents as Record<string, unknown> : {};
+    for (const [id, item] of Object.entries(source).slice(0, 100)) {
+        const parsed = percent(item);
+        if (/^[\w-]{1,40}$/.test(id) && parsed !== null) percents[id] = parsed;
+    }
+    return {
+        enabled: raw.enabled === true,
+        closingDay: Number.isInteger(day) && day >= 1 && day <= 28 ? day : DEFAULT_PAYOUT_SETTINGS.closingDay,
+        defaultPercent: percent(raw.defaultPercent) ?? DEFAULT_PAYOUT_SETTINGS.defaultPercent,
+        percents,
+    };
+}
+
+export const percentFor = (settings: ProfessionalPayoutSettings, professionalId: string): number => settings.percents[professionalId] ?? settings.defaultPercent;
+
+/** The professional's part of a base in cents, rounded down so the clinic never pays a cent more than the percentage. */
+export const payoutAmountCents = (baseCents: number, percentValue: number): number =>
+    Math.max(0, Math.floor((Math.max(0, baseCents) * Math.round(percentValue * 100)) / 10_000));
+
+/** First day of the month before `year-month`, as YYYY-MM-DD. */
+export function previousMonthStart(year: number, month: number): string {
+    const date = new Date(Date.UTC(year, month - 2, 1));
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/** The period closes when the closing day of the next month arrives. */
+export const closingReached = (settings: Pick<ProfessionalPayoutSettings, 'closingDay'>, day: number): boolean => day >= settings.closingDay;
+
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+export const periodLabel = (periodStart: string): string => `${MONTHS[Number(periodStart.slice(5, 7)) - 1] ?? ''} de ${periodStart.slice(0, 4)}`;
+
+const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const firstName = (name: string) => name.replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || '';
+
+/** The alert the professional receives. The amount is the clinic's calculation; the file goes back in the same conversation. */
+export function payoutAlertText(input: { professionalName: string; periodStart: string; sessions: number; amountCents: number }): string {
+    const name = firstName(input.professionalName);
+    return [
+        `Olá${name ? `, ${name}` : ''}! Fechamos ${periodLabel(input.periodStart)}.`,
+        `Sessões atendidas: ${input.sessions}. Valor do repasse: ${brl(input.amountCents)}.`,
+        'Emita sua nota fiscal de serviço desse valor e envie o PDF aqui, nesta conversa. Depois que o Financeiro conferir, o pagamento é feito.',
+    ].join('\n');
+}
+
+export const payoutReceivedText = (periodStart: string): string =>
+    `Recebemos sua nota de ${periodLabel(periodStart)}. O Financeiro vai conferir e fazer o pagamento.`;

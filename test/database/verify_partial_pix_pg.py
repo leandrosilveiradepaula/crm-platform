@@ -254,4 +254,15 @@ assert scalar(admin, "SELECT count(*) FROM public.patient_health_plans WHERE lea
 assert scalar(admin, "SELECT count(*) FROM public.patient_referrals WHERE lead_id=%s", erase_patient) == 0
 assert scalar(admin, "SELECT count(*) FROM public.appointment_plan_settlements WHERE appointment_id=%s", plan_appt) == 1
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, uuid.uuid4(), manager)) is False
+# 6d. Professional payouts: one row per professional and month, the invoice is required once received, paid needs paid_at, server-only.
+pay_id = uuid.uuid4()
+admin.execute("INSERT INTO public.professional_payouts (id, organization_id, professional_id, professional_name, period_start, sessions_count, base_cents, percent, amount_cents) VALUES (%s,%s,'prof-1','Ana Teste','2026-11-01',3,30000,60,18000)", (pay_id, org))
+raises("professional_payouts_period_unique", lambda: admin.execute("INSERT INTO public.professional_payouts (organization_id, professional_id, professional_name, period_start, sessions_count, base_cents, percent, amount_cents) VALUES (%s,'prof-1','Ana Teste','2026-11-01',1,1,60,0)", (org,)))
+raises("professional_payouts_period_start_check", lambda: admin.execute("INSERT INTO public.professional_payouts (organization_id, professional_id, professional_name, period_start, sessions_count, base_cents, percent, amount_cents) VALUES (%s,'prof-2','Bia Teste','2026-11-15',1,1,60,0)", (org,)))
+raises("professional_payouts_invoice_check", lambda: admin.execute("UPDATE public.professional_payouts SET status='invoice_received' WHERE id=%s", (pay_id,)))
+raises("professional_payouts_path_check", lambda: admin.execute("UPDATE public.professional_payouts SET status='invoice_received', invoice_path='other/x.pdf', invoice_mime='application/pdf', invoice_received_at=now() WHERE id=%s", (pay_id,)))
+admin.execute("UPDATE public.professional_payouts SET status='invoice_received', invoice_path=%s, invoice_mime='application/pdf', invoice_received_at=now() WHERE id=%s", (f"{org}/{uuid.uuid4()}.pdf", pay_id))
+raises("professional_payouts_paid_check", lambda: admin.execute("UPDATE public.professional_payouts SET status='paid' WHERE id=%s", (pay_id,)))
+admin.execute("UPDATE public.professional_payouts SET status='paid', paid_at=now(), paid_by=%s WHERE id=%s", (user, pay_id))
+raises("permission denied", lambda: as_service(lambda: admin.execute("DELETE FROM public.professional_payouts WHERE id=%s", (pay_id,))))
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

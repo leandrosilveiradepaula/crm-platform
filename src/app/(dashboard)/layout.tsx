@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation';
 
 /** The only screen of a role confined to its own agenda (Terapeuta). */
 const OWN_AGENDA_PATH = '/minha-agenda';
-const BILLING_PATHS = ['/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios'];
+const BILLING_PATHS = ['/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses'];
 
 export default async function DashboardLayout({
     children,
