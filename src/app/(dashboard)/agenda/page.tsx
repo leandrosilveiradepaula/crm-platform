@@ -1,6 +1,7 @@
 import { PageHeader } from '@/components/layout/PageHeader';
 import { AgendaView } from '@/components/agenda/AgendaView';
 import { AgendaMonthView } from '@/components/agenda/AgendaMonthView';
+import { PlanPendingPanel } from '@/components/agenda/PlanPendingPanel';
 import { parseAgendaDate } from '@/config/agenda';
 import { getAgendaMonth, getAgendaWeek } from './actions';
 
@@ -23,6 +24,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: Promi
 
     return (
         <div className="flex-1 space-y-4 pb-10">
+            <PlanPendingPanel />
             {showMonth ? (
                 <AgendaMonthView month={month} />
             ) : typeof week === 'object' && week !== null ? (

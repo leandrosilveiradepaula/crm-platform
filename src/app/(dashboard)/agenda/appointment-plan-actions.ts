@@ -1,7 +1,7 @@
 'use server';
 
 import { requirePermission } from '@/lib/server-authorization';
-import type { AppointmentPlanView } from '@/config/patient-health-plan';
+import type { AppointmentPlanView, PlanPendingItem } from '@/config/patient-health-plan';
 import { AppointmentPlanService } from '@/services/AppointmentPlanService';
 
 type Result<T> = { success: true; value: T } | { success: false; error: string };
@@ -49,5 +49,15 @@ export async function clearAppointmentParticular(appointmentId: string): Promise
         return { success: true, value: null };
     } catch (error) {
         return fail(error, 'Não foi possível desfazer a confirmação.');
+    }
+}
+
+/** Consultations of patients with a plan that still need a token, a decision or data (two weeks back to thirty days ahead). */
+export async function getPlanPendencies(): Promise<Result<PlanPendingItem[]>> {
+    try {
+        const { organizationId } = await requirePermission('leads:edit');
+        return { success: true, value: await AppointmentPlanService.pendingList(organizationId) };
+    } catch (error) {
+        return fail(error, 'Não foi possível carregar as pendências dos planos.');
     }
 }

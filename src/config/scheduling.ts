@@ -92,9 +92,11 @@ export interface HealthPlan {
     monthlySessionLimit?: number | null;
     /** Days after the plan start date during which the service is not covered (carência). */
     waitingPeriods?: HealthPlanWaitingPeriod[];
+    /** Days after a session within which the plan is expected to pay the clinic; later it shows as overdue. Absent: no deadline. */
+    paymentDeadlineDays?: number;
 }
 export interface HealthPlanWaitingPeriod { serviceId: string; days: number }
-export const HEALTH_PLAN_LIMITS = { plans: 40, monthlySessions: 99, waitingDays: 720, waitingPeriods: 20 } as const;
+export const HEALTH_PLAN_LIMITS = { plans: 40, monthlySessions: 99, waitingDays: 720, waitingPeriods: 20, paymentDays: 365 } as const;
 export const SERVICE_DETAILS_MAX = 400;
 export const SERVICE_FORMATS = ['individual', 'group'] as const;
 export type ServiceFormat = typeof SERVICE_FORMATS[number];
@@ -514,6 +516,8 @@ export function sanitizeHealthPlans(value: unknown): HealthPlan[] {
             ...(row.requiresReferral === true ? { requiresReferral: true } : {}),
             ...(typeof row.monthlySessionLimit === 'number' && Number.isInteger(row.monthlySessionLimit) && row.monthlySessionLimit >= 1 && row.monthlySessionLimit <= HEALTH_PLAN_LIMITS.monthlySessions
                 ? { monthlySessionLimit: row.monthlySessionLimit } : {}),
+            ...(typeof row.paymentDeadlineDays === 'number' && Number.isInteger(row.paymentDeadlineDays) && row.paymentDeadlineDays >= 1 && row.paymentDeadlineDays <= HEALTH_PLAN_LIMITS.paymentDays
+                ? { paymentDeadlineDays: row.paymentDeadlineDays } : {}),
             ...waitingPeriodsOf(row.waitingPeriods),
         });
     }

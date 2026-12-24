@@ -212,6 +212,28 @@ assert scalar(admin, "SELECT count(*) FROM public.patient_financial_guardians WH
 assert scalar(admin, "SELECT erased_at IS NULL FROM public.leads WHERE id=%s", erase_patient) is True
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_financial_guardian(%s,%s,%s)", org, erase_patient, manager)) is False
 set_guardian(True, "Mae Silva", "(11) 97777-6666")  # back, to prove it also goes with the patient below
+# 6b2. Health plan settlements: only plan sessions, only admin/finance, outcome rules enforced.
+plan_appt, _ = appointment(erase_patient)
+other_appt, _ = appointment(erase_patient)
+admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id, appointment_id, lead_id, service_id, service_name, coverage_kind, plan_id, plan_name,
+    amount_cents, clinic_session_price_cents, recorded_by) VALUES (%s,%s,%s,'svc','Consulta','plan','pl1','Plano A',0,9000,%s)""", (org, plan_appt, erase_patient, user))
+admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id, appointment_id, lead_id, service_id, service_name, coverage_kind, amount_cents, recorded_by)
+    VALUES (%s,%s,%s,'svc','Consulta','particular',15000,%s)""", (org, other_appt, erase_patient, user))
+def settle(appt, status, cents, reason, who=user):
+    return as_service(lambda: admin.execute("SELECT public.record_plan_settlement(%s,%s,%s,%s,%s,%s,%s)", (org, appt, who, status, cents, reason, date(2026, 12, 20))))
+raises("PLAN_SETTLEMENT_NOT_PLAN_SESSION", lambda: settle(other_appt, "paid", 15000, None))
+raises("PAYMENT_POLICY_FORBIDDEN", lambda: settle(plan_appt, "paid", 9000, None, manager))
+raises("INVALID_PLAN_SETTLEMENT", lambda: settle(plan_appt, "denied", None, "  "))
+raises("INVALID_PLAN_SETTLEMENT", lambda: settle(plan_appt, "paid", None, None))
+raises("permission denied", lambda: as_service(lambda: admin.execute("INSERT INTO public.appointment_plan_settlements (organization_id, appointment_id, status, received_cents, settled_on, recorded_by) VALUES (%s,%s,'paid',1,'2026-12-20',%s)", (org, plan_appt, user))))
+settle(plan_appt, "paid", 8500, None)
+assert admin.execute("SELECT status, received_cents, reason FROM public.appointment_plan_settlements WHERE appointment_id=%s", (plan_appt,)).fetchone() == ("paid", 8500, None)
+settle(plan_appt, "denied", None, "Sem autorizacao")
+assert admin.execute("SELECT status, received_cents, reason FROM public.appointment_plan_settlements WHERE appointment_id=%s", (plan_appt,)).fetchone() == ("denied", None, "Sem autorizacao")
+raises("PAYMENT_POLICY_FORBIDDEN", lambda: as_service(lambda: scalar(admin, "SELECT public.clear_plan_settlement(%s,%s,%s)", org, plan_appt, manager)))
+assert as_service(lambda: scalar(admin, "SELECT public.clear_plan_settlement(%s,%s,%s)", org, plan_appt, user)) is True
+assert as_service(lambda: scalar(admin, "SELECT public.clear_plan_settlement(%s,%s,%s)", org, plan_appt, user)) is False
+settle(plan_appt, "paid", 9000, None)  # kept: a financial record that stays after the patient is erased
 # 6c. Health plan data and referrals go with the patient (the referral files are removed by the application).
 admin.execute("INSERT INTO public.patient_health_plans (organization_id, lead_id, plan_id, plan_name, card_number, password_sealed) VALUES (%s,%s,'pl1','Plano A','123','v1:a:b:c')", (org, erase_patient))
 ref_id = uuid.uuid4()
@@ -230,5 +252,6 @@ assert scalar(admin, "SELECT whatsapp_billing_opt_in_phone IS NULL AND NOT whats
 assert scalar(admin, "SELECT count(*) FROM public.patient_financial_guardians WHERE lead_id=%s", erase_patient) == 0
 assert scalar(admin, "SELECT count(*) FROM public.patient_health_plans WHERE lead_id=%s", erase_patient) == 0
 assert scalar(admin, "SELECT count(*) FROM public.patient_referrals WHERE lead_id=%s", erase_patient) == 0
+assert scalar(admin, "SELECT count(*) FROM public.appointment_plan_settlements WHERE appointment_id=%s", plan_appt) == 1
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, uuid.uuid4(), manager)) is False
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

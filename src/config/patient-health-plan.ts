@@ -58,3 +58,14 @@ export interface AppointmentPlanView {
     monthlyLimit: number | null;
     waitingUntil: string | null;
 }
+
+/** One consultation of a patient with a registered plan that still needs something from the Recepção. */
+export interface PlanPendingItem {
+    appointmentId: string;
+    patientId: string;
+    patientName: string;
+    start: string;
+    serviceName: string;
+    planName: string;
+    pendencies: Array<{ key: PlanPendency; label: string; decision: boolean }>;
+}

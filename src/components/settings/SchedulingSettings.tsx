@@ -124,7 +124,7 @@ function WeekHours({ hours, onChange, label = '' }: { hours: Week; onChange: (ne
 /** One line for the closed "Regras do plano" block. */
 function planRulesSummary(plan: HealthPlan): string {
     const rules = [plan.requiresCard && 'carteirinha', plan.requiresPassword && 'senha', plan.requiresToken && 'token', plan.requiresReferral && 'encaminhamento',
-        plan.monthlySessionLimit ? `${plan.monthlySessionLimit} sessões/mês` : false, plan.waitingPeriods?.length ? 'carência' : false].filter(Boolean);
+        plan.monthlySessionLimit ? `${plan.monthlySessionLimit} sessões/mês` : false, plan.waitingPeriods?.length ? 'carência' : false, plan.paymentDeadlineDays ? `paga em ${plan.paymentDeadlineDays} dias` : false].filter(Boolean);
     return rules.length ? rules.join(', ') : 'nenhuma regra';
 }
 
@@ -539,6 +539,12 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                                     <Input id={`plan-${plan.id}-limit`} type="number" min={1} max={HEALTH_PLAN_LIMITS.monthlySessions} className="w-28" value={plan.monthlySessionLimit ?? ''} placeholder="Sem limite"
                                                         onChange={(event) => { const value = Number(event.target.value); setPlan(plan.id, { monthlySessionLimit: event.target.value && Number.isInteger(value) && value >= 1 ? Math.min(value, HEALTH_PLAN_LIMITS.monthlySessions) : null }); }} />
                                                     <p className="text-metadata-ui text-muted-foreground">Passou do limite, o sistema avisa e a Recepção confirma que a sessão extra é particular.</p>
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label htmlFor={`plan-${plan.id}-deadline`} className="ds-type-body font-medium text-foreground">Prazo de pagamento do plano (dias após a sessão)</Label>
+                                                    <Input id={`plan-${plan.id}-deadline`} type="number" min={1} max={HEALTH_PLAN_LIMITS.paymentDays} className="w-28" value={plan.paymentDeadlineDays ?? ''} placeholder="Sem prazo"
+                                                        onChange={(event) => { const value = Number(event.target.value); setPlan(plan.id, { paymentDeadlineDays: event.target.value && Number.isInteger(value) && value >= 1 ? Math.min(value, HEALTH_PLAN_LIMITS.paymentDays) : undefined }); }} />
+                                                    <p className="text-metadata-ui text-muted-foreground">Depois desse prazo, a sessão que o plano ainda não pagou aparece como “em atraso” em Financeiro → Convênios.</p>
                                                 </div>
                                                 <div className="space-y-1">
                                                     <p className="ds-type-body font-medium text-foreground">Carência por serviço (dias a partir do início do plano)</p>

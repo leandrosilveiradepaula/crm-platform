@@ -183,6 +183,7 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
         { href: '/financeiro/recebimentos', label: 'Recebimentos', icon: 'reports' as const },
         { href: '/financeiro/conciliacao', label: 'Conciliação Pix', icon: 'reports' as const },
         { href: '/financeiro/comprovantes', label: 'Comprovantes Pix', icon: 'receipt' as const },
+        { href: '/financeiro/convenios', label: 'Convênios', icon: 'wallet' as const },
     ] }],
     tabs: [
         { href: '/financeiro/revisao', label: 'Revisão', icon: 'wallet' as const },
@@ -190,6 +191,7 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
         { href: '/financeiro/recebimentos', label: 'Recebido', icon: 'reports' as const },
         { href: '/financeiro/conciliacao', label: 'Pix', icon: 'reports' as const },
         { href: '/financeiro/comprovantes', label: 'Comprovantes', icon: 'receipt' as const },
+        { href: '/financeiro/convenios', label: 'Convênios', icon: 'wallet' as const },
     ],
 });
 
