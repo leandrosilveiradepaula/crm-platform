@@ -235,7 +235,7 @@ assert as_service(lambda: scalar(admin, "SELECT public.clear_plan_settlement(%s,
 assert as_service(lambda: scalar(admin, "SELECT public.clear_plan_settlement(%s,%s,%s)", org, plan_appt, user)) is False
 settle(plan_appt, "paid", 9000, None)  # kept: a financial record that stays after the patient is erased
 # 6c. Health plan data and referrals go with the patient (the referral files are removed by the application).
-admin.execute("INSERT INTO public.patient_health_plans (organization_id, lead_id, plan_id, plan_name, card_number, password_sealed) VALUES (%s,%s,'pl1','Plano A','123','v1:a:b:c')", (org, erase_patient))
+admin.execute("INSERT INTO public.patient_health_plans (organization_id, lead_id, plan_id, plan_name, card_number, plan_password) VALUES (%s,%s,'pl1','Plano A','123','senha')", (org, erase_patient))
 ref_id = uuid.uuid4()
 admin.execute("INSERT INTO public.patient_referrals (id, organization_id, lead_id, storage_path, mime_type, file_size, cid) VALUES (%s,%s,%s,%s,'application/pdf',10,'F41.1')", (ref_id, org, erase_patient, f"{org}/{ref_id}.pdf"))
 raises("patient_referrals_path_check", lambda: admin.execute("INSERT INTO public.patient_referrals (id, organization_id, lead_id, storage_path, mime_type, file_size) VALUES (gen_random_uuid(),%s,%s,'other/path.pdf','application/pdf',10)", (org, erase_patient)))

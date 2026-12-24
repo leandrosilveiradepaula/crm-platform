@@ -522,7 +522,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                             <div className="space-y-3 pt-2">
                                                 {([
                                                     ['requiresCard', 'Pede carteirinha', 'A consulta avisa quando o paciente não tem a carteirinha cadastrada.'],
-                                                    ['requiresPassword', 'Pede senha', 'A senha fica no cadastro do paciente, criptografada.'],
+                                                    ['requiresPassword', 'Pede senha', 'A senha fica no cadastro do paciente.'],
                                                     ['requiresToken', 'Pede token a cada sessão', 'A Recepção registra o token de cada consulta antes de ela ser faturada.'],
                                                     ['requiresReferral', 'Pede encaminhamento médico', 'Precisa do encaminhamento com CID e assinatura conferida, recebido pelo WhatsApp.'],
                                                 ] as const).map(([key, title, help]) => (

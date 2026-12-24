@@ -143,8 +143,8 @@ export class AppointmentPlanService {
             }
             return out;
         };
-        const plans = await read<{ lead_id: string; plan_id: string; card_number: string | null; password_sealed: string | null; card_valid_until: string | null; started_on: string | null }>(
-            'patient_health_plans', 'lead_id,plan_id,card_number,password_sealed,card_valid_until,started_on', 'lead_id', leadIds);
+        const plans = await read<{ lead_id: string; plan_id: string; card_number: string | null; plan_password: string | null; card_valid_until: string | null; started_on: string | null }>(
+            'patient_health_plans', 'lead_id,plan_id,card_number,plan_password,card_valid_until,started_on', 'lead_id', leadIds);
         const planByLead = new Map(plans.map((row) => [row.lead_id, row]));
         const planned = appointments.filter((row) => planByLead.has(row.lead_id));
         if (!planned.length) return [];
@@ -181,7 +181,7 @@ export class AppointmentPlanService {
             const local = zonedParts(at, timeZone);
             const result = evaluatePlanRules({
                 plan, serviceId: row.service_id, date: `${local.year}-${pad(local.month)}-${pad(local.day)}`,
-                patient: { hasCard: Boolean(patient.card_number), hasPassword: Boolean(patient.password_sealed), cardValidUntil: patient.card_valid_until, startedOn: patient.started_on },
+                patient: { hasCard: Boolean(patient.card_number), hasPassword: Boolean(patient.plan_password), cardValidUntil: patient.card_valid_until, startedOn: patient.started_on },
                 hasReferral: !plan.requiresReferral || withReferral.has(row.lead_id), hasToken: Boolean(auth?.token), sessionNumber: numbers.get(row.id) ?? 1,
                 particularReason: isParticularReason(auth?.particular_reason) ? auth!.particular_reason as ParticularReason : null,
             });

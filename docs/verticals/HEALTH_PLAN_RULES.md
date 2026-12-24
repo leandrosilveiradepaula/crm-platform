@@ -11,7 +11,7 @@ Ficam no cadastro do plano (`app_settings`, chave de agenda), sem migration:
 Carências de serviços removidos da agenda são descartadas ao salvar.
 
 ## Ficha do paciente (Recepção, Gerente e Administrador: `leads:edit`)
-Bloco “Plano de saúde” (tabela `patient_health_plans`, migration `20270124000000`): plano, carteirinha, titular, validade, início do plano e senha. A senha é guardada **criptografada** (AES-256-GCM, `CRM_SECRETS_KEY`), nunca volta ao navegador; “Mostrar senha” grava `clinical.health_plan_password.view` na auditoria antes de exibir. Sem a chave de segurança configurada o servidor recusa salvar a senha. Sem plano, o paciente é particular. A senha não entra na exportação LGPD (só “senha salva: sim/não”).
+Bloco “Plano de saúde” (tabela `patient_health_plans`, migration `20270124000000`): plano, carteirinha, titular, validade, início do plano e senha. A senha do plano é guardada em texto normal (decisão do proprietário em 24/12/2026; migration `20270126000000`), só no servidor: não volta ao navegador junto com o plano, só pelo botão “Mostrar senha”, que grava `clinical.health_plan_password.view` na auditoria antes de exibir. Não depende da `CRM_SECRETS_KEY`. Sem plano, o paciente é particular. A senha não entra na exportação LGPD (só “senha salva: sim/não”) e é apagada com o paciente.
 
 ## Consulta
 Painel “Plano de saúde” na Agenda e na ficha de agendamento (`appointment_plan_authorizations`):
