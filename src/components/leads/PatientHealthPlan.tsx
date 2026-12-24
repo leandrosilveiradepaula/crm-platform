@@ -94,7 +94,7 @@ export function PatientHealthPlan({ leadId }: { leadId: string }) {
                 <label className="space-y-1"><span className="text-metadata-ui text-muted-foreground">Início do plano (conta a carência)</span>
                     <input className={field} type="date" value={draft.startedOn} disabled={busy} onChange={set('startedOn')} /></label>
                 <div className="space-y-1 sm:col-span-2">
-                    <span className="text-metadata-ui text-muted-foreground">Senha do plano{chosen?.requires.password ? ' *' : ''} — guardada criptografada; cada leitura fica na auditoria</span>
+                    <span className="text-metadata-ui text-muted-foreground">Senha do plano{chosen?.requires.password ? ' *' : ''} — cada vez que for mostrada, fica na auditoria</span>
                     <div className="flex flex-wrap items-center gap-2">
                         <input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} maxLength={PATIENT_PLAN_LIMITS.password} disabled={busy}
                             placeholder={state.plan?.hasPassword ? 'Senha salva — digite para trocar' : 'Digite a senha'} onChange={(event) => setPassword(event.target.value)} />

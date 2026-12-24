@@ -92,10 +92,10 @@ describe('health plan data, token and referral safeguards', () => {
         expect(sql).toContain('DELETE FROM public.patient_referrals');
     });
 
-    it('seals the password, never returns it and audits each reading', () => {
+    it('keeps the password server-side, never returns it with the plan and audits each reading', () => {
         const service = read('src/services/PatientHealthPlanService.ts');
-        expect(service).toContain('sealSecret(input.password)');
-        expect(service).not.toMatch(/password: row\.password|password_sealed,\s*\n/);
+        expect(service).not.toContain('secret-box');
+        expect(service).not.toMatch(/password: row\.plan_password/);
         const actions = read('src/app/(dashboard)/leads/health-plan-actions.ts');
         expect(actions).toMatch(/revealPatientPlanPassword[\s\S]*?clinical\.health_plan_password\.view[\s\S]*?revealPassword/);
         expect(read('src/config/patient-health-plan.ts')).not.toMatch(/password: string/);
