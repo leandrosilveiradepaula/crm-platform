@@ -18,6 +18,8 @@ vi.mock('@/services/PatientSurveyService', () => ({ PatientSurveyService: { forL
 vi.mock('@/services/AppointmentPriceService', () => ({ AppointmentPriceService: { exportForLead: vi.fn(async () => []) } }));
 vi.mock('@/services/PatientRecordService', () => ({ PatientRecordService: { exportFinancial: vi.fn(async () => ({})) } }));
 vi.mock('@/services/FinancialGuardianService', () => ({ FinancialGuardianService: { get: vi.fn(async () => ({ enabled: false })) } }));
+vi.mock('@/services/PatientHealthPlanService', () => ({ PatientHealthPlanService: { exportForLead: vi.fn(async () => null) } }));
+vi.mock('@/services/PatientReferralService', () => ({ PatientReferralService: { exportForLead: vi.fn(async () => []), removeFilesForLead: vi.fn(async () => undefined) } }));
 vi.mock('@/services/SettingsService', () => ({ SettingsService: {} }));
 vi.mock('@/services/SchedulingService', () => ({ SchedulingService: {} }));
 vi.mock('@/services/WhatsAppService', () => ({ WhatsAppService: {} }));

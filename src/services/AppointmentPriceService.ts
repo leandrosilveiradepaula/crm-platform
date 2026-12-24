@@ -2,10 +2,14 @@ import { appointmentChargeable } from '@/config/payment';
 import { makeSessionPriceSnapshot, type BillingCoverage } from '@/config/monthly-billing';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { AppointmentPlanService } from './AppointmentPlanService';
+import { PatientHealthPlanService } from './PatientHealthPlanService';
 
 export type AppointmentPriceOption = { key: string; label: string; amountCents: number; clinicSessionPriceCents: number | null };
 export type AppointmentPriceSaved = { revision: number; label: string; amountCents: number; clinicSessionPriceCents: number | null };
-export type AppointmentPriceView = { serviceId: string; patientId: string; options: AppointmentPriceOption[]; saved: AppointmentPriceSaved | null; latestRevision: number | null; needsReview: boolean };
+export type AppointmentPriceView = { serviceId: string; patientId: string; options: AppointmentPriceOption[]; saved: AppointmentPriceSaved | null; latestRevision: number | null; needsReview: boolean;
+    /** Option the patient's registered plan points to: the plan, or particular when the Recepção confirmed it. */
+    suggestedKey: string | null };
 
 type AppointmentRow = { id: string; lead_id: string | null; service_id: string; status: string; attendance: string | null; no_show_chargeable: boolean | null; cancel_charged: boolean | null; change_kind: string | null; provider: string };
 type PriceRow = { revision: number; lead_id: string; service_id: string; coverage_kind: string; plan_name: string | null; amount_cents: number; clinic_session_price_cents: number | null };
@@ -69,10 +73,24 @@ export class AppointmentPriceService {
             throw new Error('PRICE_UNAVAILABLE');
         }
         const needsReview = Boolean(latest && (latest.lead_id !== appointment.lead_id || latest.service_id !== appointment.service_id));
+        const suggestedKey = await AppointmentPriceService.suggestedKey(organizationId, appointmentId, appointment.lead_id, options.map((item) => item.key));
         return { rawSettings: settingsResult.data?.value ?? null, view: {
-            serviceId: appointment.service_id, patientId: appointment.lead_id, options, latestRevision: latest?.revision ?? null, needsReview,
+            serviceId: appointment.service_id, patientId: appointment.lead_id, options, latestRevision: latest?.revision ?? null, needsReview, suggestedKey,
             saved: latest && !needsReview ? { revision: latest.revision, label: latest.coverage_kind === 'particular' ? 'Particular' : latest.plan_name!, amountCents: latest.amount_cents, clinicSessionPriceCents } : null,
         } };
+    }
+
+    /** The registered plan of the patient (or particular, once confirmed) as the starting choice; null when there is none. */
+    private static async suggestedKey(organizationId: string, appointmentId: string, leadId: string, keys: string[]): Promise<string | null> {
+        try {
+            const patientPlan = await PatientHealthPlanService.facts(organizationId, leadId);
+            if (!patientPlan) return null;
+            const planView = await AppointmentPlanService.view(organizationId, appointmentId).catch(() => null);
+            const key = planView?.particular ? 'particular' : `plan:${patientPlan.planId}`;
+            return keys.includes(key) ? key : null;
+        } catch {
+            return null;
+        }
     }
 
     static async view(organizationId: string, appointmentId: string): Promise<AppointmentPriceView> {

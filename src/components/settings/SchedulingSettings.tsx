@@ -121,6 +121,13 @@ function WeekHours({ hours, onChange, label = '' }: { hours: Week; onChange: (ne
 }
 
 /** What an older assistant configuration had and the agenda did not: brought in once, saved with the agenda. */
+/** One line for the closed "Regras do plano" block. */
+function planRulesSummary(plan: HealthPlan): string {
+    const rules = [plan.requiresCard && 'carteirinha', plan.requiresPassword && 'senha', plan.requiresToken && 'token', plan.requiresReferral && 'encaminhamento',
+        plan.monthlySessionLimit ? `${plan.monthlySessionLimit} sessões/mês` : false, plan.waitingPeriods?.length ? 'carência' : false].filter(Boolean);
+    return rules.length ? rules.join(', ') : 'nenhuma regra';
+}
+
 type Legacy = { services: ServiceAgentService[]; units: ServiceAgentUnit[]; insurance?: string[] };
 function withLegacy(settings: Settings, legacy: Legacy | null | undefined): Settings {
     if (!legacy || (!legacy.services.length && !legacy.units.length && !legacy.insurance?.length)) return settings;
@@ -508,6 +515,55 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                             </div>
                                             <Switch id={`plan-${plan.id}-copay-pix`} checked={plan.copayInPix === true} onCheckedChange={(value) => setPlan(plan.id, { copayInPix: value })} />
                                         </div>
+                                        <details>
+                                            <summary className="cursor-pointer ds-type-label font-medium text-foreground">
+                                                Regras do plano <span className="font-normal text-muted-foreground">· {planRulesSummary(plan)}</span>
+                                            </summary>
+                                            <div className="space-y-3 pt-2">
+                                                {([
+                                                    ['requiresCard', 'Pede carteirinha', 'A consulta avisa quando o paciente não tem a carteirinha cadastrada.'],
+                                                    ['requiresPassword', 'Pede senha', 'A senha fica no cadastro do paciente, criptografada.'],
+                                                    ['requiresToken', 'Pede token a cada sessão', 'A Recepção registra o token de cada consulta antes de ela ser faturada.'],
+                                                    ['requiresReferral', 'Pede encaminhamento médico', 'Precisa do encaminhamento com CID e assinatura conferida, recebido pelo WhatsApp.'],
+                                                ] as const).map(([key, title, help]) => (
+                                                    <div key={key} className="flex flex-wrap items-center justify-between gap-3">
+                                                        <div className="max-w-xl space-y-0.5">
+                                                            <Label htmlFor={`plan-${plan.id}-${key}`} className="ds-type-body font-medium text-foreground">{title}</Label>
+                                                            <p className="text-metadata-ui text-muted-foreground">{help}</p>
+                                                        </div>
+                                                        <Switch id={`plan-${plan.id}-${key}`} checked={plan[key] === true} onCheckedChange={(value) => setPlan(plan.id, { [key]: value })} />
+                                                    </div>
+                                                ))}
+                                                <div className="space-y-1">
+                                                    <Label htmlFor={`plan-${plan.id}-limit`} className="ds-type-body font-medium text-foreground">Limite de sessões por mês</Label>
+                                                    <Input id={`plan-${plan.id}-limit`} type="number" min={1} max={HEALTH_PLAN_LIMITS.monthlySessions} className="w-28" value={plan.monthlySessionLimit ?? ''} placeholder="Sem limite"
+                                                        onChange={(event) => { const value = Number(event.target.value); setPlan(plan.id, { monthlySessionLimit: event.target.value && Number.isInteger(value) && value >= 1 ? Math.min(value, HEALTH_PLAN_LIMITS.monthlySessions) : null }); }} />
+                                                    <p className="text-metadata-ui text-muted-foreground">Passou do limite, o sistema avisa e a Recepção confirma que a sessão extra é particular.</p>
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <p className="ds-type-body font-medium text-foreground">Carência por serviço (dias a partir do início do plano)</p>
+                                                    {settings.services.length === 0 ? <p className="text-metadata-ui text-muted-foreground">Cadastre os serviços primeiro.</p> : (
+                                                        <ul className="space-y-1">
+                                                            {settings.services.map((service) => {
+                                                                const period = (plan.waitingPeriods ?? []).find((item) => item.serviceId === service.id);
+                                                                return (
+                                                                    <li key={service.id} className="flex flex-wrap items-center justify-between gap-2">
+                                                                        <Label htmlFor={`plan-${plan.id}-wait-${service.id}`} className="ds-type-body text-foreground">{service.name || 'Serviço sem nome'}</Label>
+                                                                        <Input id={`plan-${plan.id}-wait-${service.id}`} type="number" min={1} max={HEALTH_PLAN_LIMITS.waitingDays} className="w-28" value={period?.days ?? ''} placeholder="Sem carência"
+                                                                            onChange={(event) => {
+                                                                                const value = Number(event.target.value);
+                                                                                const others = (plan.waitingPeriods ?? []).filter((item) => item.serviceId !== service.id);
+                                                                                setPlan(plan.id, { waitingPeriods: event.target.value && Number.isInteger(value) && value >= 1 ? [...others, { serviceId: service.id, days: Math.min(value, HEALTH_PLAN_LIMITS.waitingDays) }] : others });
+                                                                            }} />
+                                                                    </li>
+                                                                );
+                                                            })}
+                                                        </ul>
+                                                    )}
+                                                    <p className="text-metadata-ui text-muted-foreground">Em carência, o sistema avisa e a Recepção confirma o atendimento particular.</p>
+                                                </div>
+                                            </div>
+                                        </details>
                                         <details>
                                             <summary className="cursor-pointer ds-type-label font-medium text-foreground">
                                                 Serviços e valor pago pelo plano <span className="font-normal text-muted-foreground">· {plan.coveragePending ? 'cobertura a revisar' : covered === 0 ? 'nenhum serviço marcado' : covered === 1 ? '1 serviço' : `${covered} serviços`}</span>

@@ -12,12 +12,12 @@ const situation = (item: MyPatientHistoryItem) => item.status === 'cancelled' ? 
 
 /** Past appointments and the professional's own anotações de atendimento for a patient of "Minha agenda". */
 export function MyPatientHistory({ leadId }: { leadId: string }) {
-    const [data, setData] = useState<{ name: string; items: MyPatientHistoryItem[] } | null>(null);
+    const [data, setData] = useState<{ name: string; items: MyPatientHistoryItem[]; referral: { cid: string; doctorName: string; issuedOn: string | null } | null } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [pending, start] = useTransition();
     const load = () => start(async () => {
         const result = await getMyPatientHistory(leadId);
-        if (result.ok) { setData({ name: result.patientName, items: result.items }); setError(null); } else setError(result.error);
+        if (result.ok) { setData({ name: result.patientName, items: result.items, referral: result.referral }); setError(null); } else setError(result.error);
     });
     if (!data) {
         return (
@@ -32,6 +32,7 @@ export function MyPatientHistory({ leadId }: { leadId: string }) {
     return (
         <section aria-label={`Histórico de ${data.name}`} className="mt-3 space-y-3 rounded-[var(--radius-control)] bg-background/60 p-3">
             <h4 className="ds-type-body font-semibold [overflow-wrap:anywhere]">Histórico de {data.name}</h4>
+            {data.referral && <p className="text-metadata-ui">Encaminhamento: CID {data.referral.cid || 'não informado'}{data.referral.doctorName ? ` · ${data.referral.doctorName}` : ''}{data.referral.issuedOn ? ` · ${new Date(`${data.referral.issuedOn}T00:00:00`).toLocaleDateString('pt-BR')}` : ''}</p>}
             <ul className="space-y-1 text-metadata-ui">
                 {data.items.map((item) => (
                     <li key={item.id}>

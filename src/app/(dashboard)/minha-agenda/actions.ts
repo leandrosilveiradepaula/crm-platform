@@ -8,6 +8,7 @@ import { roleAllowsPermission } from '@/lib/permission-matrix';
 import { SchedulingService } from '@/services/SchedulingService';
 import { MonthlyBillingPreviewService, type RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { SessionNoteService } from '@/services/SessionNoteService';
+import { PatientReferralService } from '@/services/PatientReferralService';
 import { localToday, myAgendaProfessionals, pickProfessional, professionalColor, shiftDay, validDay, type ProfessionalColor } from '../../../config/my-agenda';
 import {
     APPOINTMENT_ATTENDANCE, SCHEDULING_PROVIDER_LABELS, isAppointmentModality, zonedTimeToUtc,
@@ -152,7 +153,7 @@ export interface MyPatientHistoryItem {
  * Refuses a patient who has none, and the reading is audited: without the record nothing is shown.
  */
 export async function getMyPatientHistory(leadId: string):
-    Promise<{ ok: true; patientName: string; items: MyPatientHistoryItem[] } | { ok: false; error: string }> {
+    Promise<{ ok: true; patientName: string; items: MyPatientHistoryItem[]; referral: { cid: string; doctorName: string; issuedOn: string | null } | null } | { ok: false; error: string }> {
     if (typeof leadId !== 'string' || !UUID.test(leadId)) return { ok: false, error: 'Paciente inválido.' };
     const { organizationId, userId, allowed } = await access();
     const professionalIds = allowed.visible.map((item) => item.id);
@@ -173,8 +174,11 @@ export async function getMyPatientHistory(leadId: string):
         details: `lead ${leadId}: histórico na minha agenda`, category: 'security',
     });
     if (audit.error) return { ok: false, error: 'Não foi possível registrar o acesso; tente de novo.' };
+    // CID of the latest checked referral (no file): the professional of this patient sees it; a failure only hides it.
+    const referral = await PatientReferralService.latestSummary(organizationId, leadId).catch(() => null);
     return {
         ok: true,
+        referral,
         patientName: person?.contact_name || person?.company || 'Paciente',
         items: rows.map((row) => ({
             id: row.id, start: row.starts_at, serviceName: row.service_name, professionalName: row.professional_name, status: row.status,

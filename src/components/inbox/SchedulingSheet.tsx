@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
+import { AppointmentPlanPanel } from '@/components/agenda/AppointmentPlanPanel';
 import { preferredAgendaSlot } from '@/config/agenda-booking';
 import { Input } from '@/components/ui/input';
 import type { WaitlistEntry } from '@/config/waitlist';
@@ -285,6 +286,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                             {item.status === 'cancelled' && item.cancelCharged ? ' · Cobrado' : ''}
                                         </p>
                                         {item.status === 'cancelled' && item.cancelCharged && !item.isSimulated && <AppointmentPriceEditor appointmentId={item.id} />}
+                                        {item.status === 'confirmed' && !item.isSimulated && <AppointmentPlanPanel appointmentId={item.id} />}
                                         {item.status === 'confirmed' && (item.cancelRequestedAt || item.rescheduleRequestedAt) && (
                                             <p className="ds-type-label font-medium text-warning-readable">
                                                 {item.cancelRequestedAt && 'Aviso de cancelamento registrado. '}
