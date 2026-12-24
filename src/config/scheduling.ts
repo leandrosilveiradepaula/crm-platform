@@ -79,8 +79,22 @@ export interface ServicePlanPrice {
     clinicSessionPrice: number | null;
 }
 /** A health plan (convênio) the clinic accepts: Configurações → Agenda → Planos de saúde. */
-export interface HealthPlan { id: string; name: string; coveragePending?: boolean; copayInPix?: boolean }
-export const HEALTH_PLAN_LIMITS = { plans: 40 } as const;
+export interface HealthPlan {
+    id: string; name: string; coveragePending?: boolean; copayInPix?: boolean;
+    /** What this plan asks of the patient or the team (Configurações → Agenda → Planos de saúde). */
+    requiresCard?: boolean;
+    requiresPassword?: boolean;
+    /** One token per session, informed by the Recepção before the session is billed. */
+    requiresToken?: boolean;
+    /** A medical referral (encaminhamento) with CID and signature, checked before the first sessions. */
+    requiresReferral?: boolean;
+    /** Sessions the plan pays per calendar month for one patient; null/absent: no limit. */
+    monthlySessionLimit?: number | null;
+    /** Days after the plan start date during which the service is not covered (carência). */
+    waitingPeriods?: HealthPlanWaitingPeriod[];
+}
+export interface HealthPlanWaitingPeriod { serviceId: string; days: number }
+export const HEALTH_PLAN_LIMITS = { plans: 40, monthlySessions: 99, waitingDays: 720, waitingPeriods: 20 } as const;
 export const SERVICE_DETAILS_MAX = 400;
 export const SERVICE_FORMATS = ['individual', 'group'] as const;
 export type ServiceFormat = typeof SERVICE_FORMATS[number];
@@ -468,7 +482,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         units,
         restrictedUnits: units.filter((unit) => unit.restricted).map((unit) => ({ name: unit.name, rule: unit.rule })),
         blockReasons: sanitizeBlockReasons(raw.blockReasons),
-        healthPlans,
+        healthPlans: healthPlans.map(withExistingWaitingServices(seen)),
         onlineSwitch: sanitizeOnlineSwitch(raw.onlineSwitch),
     };
 }
@@ -492,9 +506,43 @@ export function sanitizeHealthPlans(value: unknown): HealthPlan[] {
         if (!id || !label || ids.has(id) || names.has(folded) || plans.length >= HEALTH_PLAN_LIMITS.plans) continue;
         ids.add(id);
         names.add(folded);
-        plans.push({ id, name: label, ...(row.coveragePending === true ? { coveragePending: true } : {}), copayInPix: row.copayInPix === true });
+        plans.push({
+            id, name: label, ...(row.coveragePending === true ? { coveragePending: true } : {}), copayInPix: row.copayInPix === true,
+            ...(row.requiresCard === true ? { requiresCard: true } : {}),
+            ...(row.requiresPassword === true ? { requiresPassword: true } : {}),
+            ...(row.requiresToken === true ? { requiresToken: true } : {}),
+            ...(row.requiresReferral === true ? { requiresReferral: true } : {}),
+            ...(typeof row.monthlySessionLimit === 'number' && Number.isInteger(row.monthlySessionLimit) && row.monthlySessionLimit >= 1 && row.monthlySessionLimit <= HEALTH_PLAN_LIMITS.monthlySessions
+                ? { monthlySessionLimit: row.monthlySessionLimit } : {}),
+            ...waitingPeriodsOf(row.waitingPeriods),
+        });
     }
     return plans;
+}
+
+/** A waiting period of a removed service is dropped. */
+function withExistingWaitingServices(serviceIds: ReadonlySet<string>) {
+    return (plan: HealthPlan): HealthPlan => {
+        if (!plan.waitingPeriods) return plan;
+        const { waitingPeriods, ...rest } = plan;
+        const kept = waitingPeriods.filter((period) => serviceIds.has(period.serviceId));
+        return kept.length ? { ...rest, waitingPeriods: kept } : rest;
+    };
+}
+
+function waitingPeriodsOf(value: unknown): { waitingPeriods?: HealthPlanWaitingPeriod[] } {
+    const periods: HealthPlanWaitingPeriod[] = [];
+    const seen = new Set<string>();
+    for (const item of Array.isArray(value) ? value : []) {
+        const row = record(item);
+        const serviceId = typeof row.serviceId === 'string' && ID.test(row.serviceId) ? row.serviceId : '';
+        const days = row.days;
+        if (!serviceId || seen.has(serviceId) || typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > HEALTH_PLAN_LIMITS.waitingDays
+            || periods.length >= HEALTH_PLAN_LIMITS.waitingPeriods) continue;
+        seen.add(serviceId);
+        periods.push({ serviceId, days });
+    }
+    return periods.length ? { waitingPeriods: periods } : {};
 }
 
 /** Null means all current and future plans; an explicit list stays restricted. */

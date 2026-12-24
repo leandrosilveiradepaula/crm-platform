@@ -23,7 +23,7 @@ export function AppointmentPriceEditor({ appointmentId, onSaved }: { appointment
         let active = true;
         getAppointmentPrice(appointmentId).then((result) => {
             if (!active) return;
-            if (result.success) setView(result.value);
+            if (result.success) { setView(result.value); if (!result.value.saved && result.value.suggestedKey) setSelected(result.value.suggestedKey); }
             else setError(result.error);
         }).catch(() => { if (active) setError('Não foi possível carregar o valor desta consulta.'); })
             .finally(() => { if (active) setLoading(false); });

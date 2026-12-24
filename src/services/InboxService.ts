@@ -116,7 +116,7 @@ export class InboxService {
             .order('created_at', { ascending: true })
             .limit(500);
         if (error) throw new Error('Não foi possível carregar as mensagens.');
-        const rows = (data || []) as { id: string; sender_type: string | null; sender_id: string | null; content: string | null; created_at: string; metadata: { status?: unknown } | null }[];
+        const rows = (data || []) as { id: string; sender_type: string | null; sender_id: string | null; content: string | null; created_at: string; metadata: { status?: unknown; attachment?: { mimeType?: unknown } } | null }[];
         const senderIds = Array.from(new Set(rows.map((row) => row.sender_id).filter(Boolean))) as string[];
         const senders = senderIds.length
             ? (await supabase.from('profiles').select('id,full_name').eq('organization_id', organizationId).in('id', senderIds)).data || []
@@ -131,6 +131,7 @@ export class InboxService {
             content: row.content || '',
             createdAt: row.created_at,
             delivery: (['sent', 'delivered', 'read', 'failed'] as const).find((state) => state === row.metadata?.status) ?? null,
+            attachment: typeof row.metadata?.attachment?.mimeType === 'string' ? { mimeType: row.metadata.attachment.mimeType } : null,
         }));
     }
 

@@ -212,6 +212,11 @@ assert scalar(admin, "SELECT count(*) FROM public.patient_financial_guardians WH
 assert scalar(admin, "SELECT erased_at IS NULL FROM public.leads WHERE id=%s", erase_patient) is True
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_financial_guardian(%s,%s,%s)", org, erase_patient, manager)) is False
 set_guardian(True, "Mae Silva", "(11) 97777-6666")  # back, to prove it also goes with the patient below
+# 6c. Health plan data and referrals go with the patient (the referral files are removed by the application).
+admin.execute("INSERT INTO public.patient_health_plans (organization_id, lead_id, plan_id, plan_name, card_number, password_sealed) VALUES (%s,%s,'pl1','Plano A','123','v1:a:b:c')", (org, erase_patient))
+ref_id = uuid.uuid4()
+admin.execute("INSERT INTO public.patient_referrals (id, organization_id, lead_id, storage_path, mime_type, file_size, cid) VALUES (%s,%s,%s,%s,'application/pdf',10,'F41.1')", (ref_id, org, erase_patient, f"{org}/{ref_id}.pdf"))
+raises("patient_referrals_path_check", lambda: admin.execute("INSERT INTO public.patient_referrals (id, organization_id, lead_id, storage_path, mime_type, file_size) VALUES (gen_random_uuid(),%s,%s,'other/path.pdf','application/pdf',10)", (org, erase_patient)))
 raises("PATIENT_ERASURE_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, user)))
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
@@ -223,5 +228,7 @@ assert scalar(admin, "SELECT count(*) FROM public.activities WHERE lead_id=%s", 
 assert scalar(admin, "SELECT count(*) FROM public.lead_events WHERE lead_id=%s", erase_patient) == 0
 assert scalar(admin, "SELECT whatsapp_billing_opt_in_phone IS NULL AND NOT whatsapp_billing_opt_in FROM public.patient_monthly_due_preferences WHERE lead_id=%s", erase_patient) is True
 assert scalar(admin, "SELECT count(*) FROM public.patient_financial_guardians WHERE lead_id=%s", erase_patient) == 0
+assert scalar(admin, "SELECT count(*) FROM public.patient_health_plans WHERE lead_id=%s", erase_patient) == 0
+assert scalar(admin, "SELECT count(*) FROM public.patient_referrals WHERE lead_id=%s", erase_patient) == 0
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, uuid.uuid4(), manager)) is False
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

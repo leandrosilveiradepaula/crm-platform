@@ -17,6 +17,7 @@ export default defineConfig({
             { find: '@/components/agenda/AgendaBooking', replacement: stub },
             { find: '@/components/agenda/AgendaClosedTimes', replacement: stub },
             { find: '@/components/agenda/AppointmentPriceEditor', replacement: stub },
+            { find: '@/components/agenda/AppointmentPlanPanel', replacement: stub },
             { find: '@/components/agenda/BillingReviewLink', replacement: stub },
             { find: '@/components/agenda/UndoAttendanceDialog', replacement: stub },
             { find: '@/components/financeiro/announce-rebuild', replacement: stub },

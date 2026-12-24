@@ -16,6 +16,7 @@ import { LeadNextStep } from './LeadNextStep';
 import { LeadFrequency } from './LeadFrequency';
 import { PatientPaymentPolicy } from './PatientPaymentPolicy';
 import { FinancialGuardian } from './FinancialGuardian';
+import { PatientHealthPlan } from './PatientHealthPlan';
 import { createLeadTask, eraseLeadData, exportLeadData, getLeadConversationId, getLeadTimeline, startLeadConversation, getLeadTasks, saveLeadNotes, setLeadOwner, setLeadTaskDone } from '@/app/(dashboard)/leads/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { LeadMember } from '@/config/lead-journey';
@@ -308,6 +309,7 @@ function LeadDrawerBody({ lead, funnel, onClose, onEdit, onMove, onNotesSaved, m
                         <DetailRow icon={Tag} label="Interesse" value={lead.interest} />
                         {can('billing:view') && <PatientPaymentPolicy key={`policy-${lead.id}`} leadId={lead.id} showDueDay={can('leads:edit')} showWhatsApp={can('leads:edit') && can('billing:confirm')} />}
                         {can('billing:view') && funnel.contactModel === 'person' && <FinancialGuardian key={`guardian-${lead.id}`} leadId={lead.id} />}
+                        {can('leads:edit') && funnel.contactModel === 'person' && <PatientHealthPlan key={`health-plan-${lead.id}`} leadId={lead.id} />}
                     </DetailSection>
 
                     {can('leads:edit') && <FlowAnswers reloadKey={lead.id} load={() => getLeadFlow(lead.id)} />}
@@ -460,7 +462,7 @@ function PrivacySection({ lead, name, onErased, person = false }: { lead: Lead; 
                 <div role="group" aria-labelledby="lead-erase-title" className="space-y-3 rounded-[var(--radius-control)] border border-destructive bg-destructive/5 p-3">
                     <p id="lead-erase-title" className="ds-type-body font-semibold text-foreground [overflow-wrap:anywhere]">Excluir todos os dados de {name}?</p>
                     <ul className="list-disc space-y-1 pl-5 text-metadata-ui text-foreground">
-                        <li>Anonimiza {person ? 'o cadastro' : 'o lead'} e apaga o histórico, as tarefas, as notas e as conversas com as mensagens. Consultas, registros financeiros e anotações de atendimento são mantidos.</li>
+                        <li>Anonimiza {person ? 'o cadastro' : 'o lead'} e apaga o histórico, as tarefas, as notas, as conversas com as mensagens, o plano de saúde (carteirinha e senha) e os encaminhamentos com o arquivo e o CID. Consultas, registros financeiros e anotações de atendimento são mantidos.</li>
                         <li>Não dá para desfazer. Se precisar, exporte os dados antes.</li>
                         {!person && <li>Negócios e propostas criados a partir deste lead continuam e perdem o vínculo.</li>}
                     </ul>

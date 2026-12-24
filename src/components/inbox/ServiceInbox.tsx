@@ -29,6 +29,8 @@ import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider
 import { useWaitingAlert } from './useWaitingAlert';
 import { useDictation } from './useDictation';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
+import { saveMessageAsReferral } from '@/app/(dashboard)/leads/health-plan-actions';
+import { usePermissions } from '@/hooks/usePermissions';
 
 const initials = (value?: string | null) =>
     (value || '').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
@@ -837,7 +839,7 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
             <div ref={logRef} role="log" aria-label={`Mensagens com ${conversation.contactName}`} tabIndex={0} className="focus-ring min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-4">
                 {loading && <p className="text-center ds-type-label text-muted-foreground">Carregando mensagens...</p>}
                 {!loading && messages?.length === 0 && <p className="text-center ds-type-label text-muted-foreground">Sem mensagens nesta conversa.</p>}
-                {messages?.map((message) => <MessageBubble key={message.id} message={message} simple={simple} />)}
+                {messages?.map((message) => <MessageBubble key={message.id} message={message} simple={simple} conversationId={conversation.id} leadId={conversation.lead?.id ?? null} />)}
             </div>
 
             {!closed && !conversation.assignedTo && conversation.handledBy === 'human' && (
@@ -947,8 +949,18 @@ function ConversationPane({ conversation, messages, loading, userId, funnel, onB
     );
 }
 
-function MessageBubble({ message, simple = false }: { message: InboxMessage; simple?: boolean }) {
+function MessageBubble({ message, simple = false, conversationId, leadId }: { message: InboxMessage; simple?: boolean; conversationId: string; leadId: string | null }) {
     const time = formatMessageTime(message.createdAt);
+    const { can } = usePermissions();
+    const [saving, setSaving] = useState(false);
+    const saveReferral = async () => {
+        if (!leadId) return;
+        setSaving(true);
+        try {
+            const result = await saveMessageAsReferral(conversationId, message.id, leadId);
+            if (result.success) toast.success('Salvo como encaminhamento. Abra a ficha do paciente para conferir o CID e a assinatura.'); else toast.error(result.error);
+        } catch { toast.error('Não foi possível salvar o encaminhamento.'); } finally { setSaving(false); }
+    };
     if (message.senderType === 'system') {
         return (
             <p className="mx-auto flex w-fit max-w-full items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-card px-3 py-1 text-center ds-type-label text-muted-foreground">
@@ -978,6 +990,9 @@ function MessageBubble({ message, simple = false }: { message: InboxMessage; sim
                     </p>
                 )}
                 <p className="whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{message.content}</p>
+                {!outbound && message.attachment && can('leads:edit') && (leadId
+                    ? <Button type="button" size="sm" variant="outline" className="mt-2" disabled={saving} onClick={() => void saveReferral()}>{saving ? 'Salvando…' : 'Salvar como encaminhamento'}</Button>
+                    : <p className="mt-2 ds-type-label text-muted-foreground">Ligue a conversa a um paciente para salvar este arquivo como encaminhamento.</p>)}
                 <p className="mt-1 flex items-center justify-end gap-1 ds-type-label text-muted-foreground">
                     {time}
                     {outbound && message.delivery && <DeliveryMark state={message.delivery} />}

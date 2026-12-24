@@ -55,7 +55,7 @@ beforeEach(() => {
 describe('explicit appointment price registration', () => {
     it('offers only verified per-session values and saves the selected plan as its exact amount', async () => {
         const view = await getAppointmentPrice(appointmentId);
-        expect(view).toEqual({ success: true, value: { serviceId: 's1', patientId: 'lead-a', saved: null, latestRevision: null, needsReview: false, options: [
+        expect(view).toEqual({ success: true, value: { serviceId: 's1', patientId: 'lead-a', saved: null, latestRevision: null, needsReview: false, suggestedKey: null, options: [
             { key: 'particular', label: 'Particular', amountCents: 15000, clinicSessionPriceCents: null }, { key: 'plan:p1', label: 'Plano A', amountCents: 7000, clinicSessionPriceCents: 7000 },
         ] } });
         expect(await recordAppointmentPrice(appointmentId, 'plan:p1', 7000, 7000, null, 's1', 'lead-a')).toEqual({ success: true, value: null });

@@ -315,7 +315,13 @@ export class WhatsAppService {
         const message = await supabase.from('omnichannel_messages').insert([{
             organization_id: organizationId, conversation_id: conversation.id, direction: 'inbound',
             sender_type: 'contact', content: inbound.text, external_id: inbound.messageId,
-            metadata: inbound.referral ? { referral: inbound.referral } : {}, created_at: inbound.timestamp,
+            // The file handle stays so the Recepção can save a received PDF/photo as the patient's referral (encaminhamento).
+            metadata: {
+                ...(inbound.referral ? { referral: inbound.referral } : {}),
+                ...(!simulated && inbound.receiptAttachment ? { attachment: {
+                    id: inbound.receiptAttachment.id, mimeType: inbound.receiptAttachment.mimeType, channel: channel === EVOLUTION_CHANNEL ? EVOLUTION_CHANNEL : 'whatsapp',
+                } } : {}),
+            }, created_at: inbound.timestamp,
         }]);
         const handledBy = conversation.handled_by === 'human' ? 'human' : 'agent';
         if (message.error) {

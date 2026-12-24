@@ -15,6 +15,7 @@ import { ExternalAgendaActions, ExternalAgendaBooking } from '@/components/agend
 import { appointmentChargeable } from '@/config/payment';
 import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
+import { AppointmentPlanPanel } from '@/components/agenda/AppointmentPlanPanel';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
 import { announceRebuild } from '@/components/financeiro/announce-rebuild';
@@ -581,6 +582,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
             {appointmentChargeable(appointment.status, appointment.attendance === 'no_show' && !appointment.noShowChargeable ? null : appointment.attendance, appointment.cancelCharged, appointment.changeKind) && !external && !appointment.isSimulated && appointment.leadId && (
                 <AppointmentPriceEditor key={appointment.id} appointmentId={appointment.id} />
             )}
+            {!external && !appointment.isSimulated && appointment.status === 'confirmed' && appointment.leadId && <AppointmentPlanPanel key={`plan-${appointment.id}`} appointmentId={appointment.id} />}
             {!markable && !external && appointment.status === 'confirmed' && appointment.leadId && (
                 <div className="mt-1 flex flex-wrap gap-1">
                     <Button type="button" size="sm" variant="outline" className="h-7 px-2" onClick={() => onReschedule(appointment)}>

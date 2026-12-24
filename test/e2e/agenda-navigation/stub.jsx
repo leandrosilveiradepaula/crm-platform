@@ -12,6 +12,7 @@ export const SchedulingSheet = ({ cancelId }) => <div role="dialog" aria-label="
 export const AgendaBooking = ({ slot }) => <div role="dialog" aria-label="Agendar horário" data-professional={slot.professionalId} data-start={slot.start}>Escolher pessoa</div>;
 export const AgendaClosedTimes = () => null;
 export const AppointmentPriceEditor = () => null;
+export const AppointmentPlanPanel = () => null;
 export const BillingReviewLink = () => null;
 export const UndoAttendanceDialog = () => null;
 export const usePermissions = () => ({ can: () => false });

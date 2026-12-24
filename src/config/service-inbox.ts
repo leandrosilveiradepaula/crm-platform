@@ -66,6 +66,8 @@ export interface InboxMessage {
     createdAt: string;
     /** Delivery state of a message sent to the contact. */
     delivery?: 'sent' | 'delivered' | 'read' | 'failed' | null;
+    /** A PDF or photo the contact sent; the Recepção may save it as the patient's referral (encaminhamento). */
+    attachment?: { mimeType: string } | null;
 }
 
 export const INBOX_VIEWS = ['all', 'mine', 'unassigned', 'agent', 'team', 'closed'] as const;
