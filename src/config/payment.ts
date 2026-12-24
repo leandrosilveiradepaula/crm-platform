@@ -54,24 +54,11 @@ export interface PaymentSettings {
         pixWhatsAppTemplateLanguage: string;
         /** Public Pix details used to prepare a manual, patient-paid Pix request. */
         pixRecipient: { key: string; name: string; city: string };
-        /** Organization-scoped receiving profiles for bank-generated Pix requests. */
-        pixRecipientProfiles: PixRecipientProfile[];
     };
-}
-
-export interface PixRecipientProfile {
-    id: string;
-    institution: string;
-    nickname: string;
-    key: string;
-    name: string;
-    city: string;
-    active: boolean;
 }
 
 export const PAYMENT_LIMITS = {
     methods: 10, method: 60, instructions: 600, pixKey: 77, pixName: 25, pixCity: 15,
-    pixProfiles: 20, pixInstitution: 80, pixNickname: 60,
 } as const;
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
@@ -81,7 +68,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
     monthlyBilling: {
         startsOn: null, automaticPixIssuanceEnabled: false, automaticPixWhatsAppEnabled: false,
         pixWhatsAppTemplateName: null, pixWhatsAppTemplateLanguage: 'pt_BR',
-        pixRecipient: { key: '', name: '', city: '' }, pixRecipientProfiles: [],
+        pixRecipient: { key: '', name: '', city: '' },
     },
 }) as PaymentSettings;
 
@@ -105,7 +92,6 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
     const cancellation = record(raw.cancellation);
     const monthlyBilling = record(raw.monthlyBilling);
     const pixRecipient = record(monthlyBilling.pixRecipient);
-    const profilesValue = Array.isArray(monthlyBilling.pixRecipientProfiles) ? monthlyBilling.pixRecipientProfiles : [];
     const templateName = typeof monthlyBilling.pixWhatsAppTemplateName === 'string'
         ? monthlyBilling.pixWhatsAppTemplateName.trim().toLowerCase() : '';
     const templateLanguage = typeof monthlyBilling.pixWhatsAppTemplateLanguage === 'string'
@@ -142,32 +128,6 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
                 name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),
                 city: pixText(pixRecipient.city, PAYMENT_LIMITS.pixCity),
             },
-            pixRecipientProfiles: (() => {
-                const seenIds = new Set<string>();
-                const profiles = profilesValue.flatMap((candidate): PixRecipientProfile[] => {
-                    const item = record(candidate);
-                    const id = typeof item.id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(item.id) ? item.id : '';
-                    if (!id || seenIds.has(id)) return [];
-                    seenIds.add(id);
-                    return [{
-                        id,
-                        institution: text(item.institution, PAYMENT_LIMITS.pixInstitution),
-                        nickname: text(item.nickname, PAYMENT_LIMITS.pixNickname),
-                        key: pixText(item.key, PAYMENT_LIMITS.pixKey),
-                        name: pixText(item.name, PAYMENT_LIMITS.pixName),
-                        city: pixText(item.city, PAYMENT_LIMITS.pixCity),
-                        active: item.active === true,
-                    }];
-                }).slice(0, PAYMENT_LIMITS.pixProfiles);
-                // Settings written before recipient profiles existed remain a usable default.
-                if (profiles.length || !pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey)
-                    || !pixText(pixRecipient.name, PAYMENT_LIMITS.pixName) || !pixText(pixRecipient.city, PAYMENT_LIMITS.pixCity)) return profiles;
-                return [{
-                    id: 'legacy-pix-recipient', institution: '', nickname: 'Recebedor padrão atual',
-                    key: pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey), name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),
-                    city: pixText(pixRecipient.city, PAYMENT_LIMITS.pixCity), active: true,
-                }];
-            })(),
         },
     };
 }

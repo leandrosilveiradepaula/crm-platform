@@ -13,12 +13,11 @@ import {
 import { formatPrice } from '@/config/scheduling';
 import { cancelMonthlyPixManualDelivery, confirmMonthlyPixChargeReceived, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
 import { usePermissions } from '@/hooks/usePermissions';
-import type { MonthlyBillingPixCharge, MonthlyBillingPixRequest } from '@/services/MonthlyBillingPreviewService';
+import type { MonthlyBillingPixCharge } from '@/services/MonthlyBillingPreviewService';
 
 export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     charge: MonthlyBillingPixCharge; patientName: string; timeZone: string;
 }) {
-    const request: MonthlyBillingPixRequest | null = charge.request;
     const router = useRouter();
     const { can } = usePermissions();
     const [copied, setCopied] = useState(false);
@@ -53,10 +52,10 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         needs_review: 'O envio automático precisa de revisão. Confira a conversa antes de tentar novamente.',
         suppressed: 'Não enviada automaticamente: a autorização do paciente não estava ativa quando a cobrança foi preparada.',
     };
-    const localManualPending = !request && (manualPrepared || (charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'manual_link_pending'));
-    const manualDeliveryPending = request?.status === 'manual_pending' || localManualPending;
-    const needsConversationReview = request?.status === 'needs_review' || (charge.whatsappNotificationStatus === 'needs_review' && !localManualPending);
-    const alreadySent = sent || request?.status === 'sent' || charge.whatsappNotificationStatus === 'sent_automatic' || charge.whatsappNotificationStatus === 'sent_manual';
+    const localManualPending = (manualPrepared || (charge.whatsappNotificationStatus === 'needs_review' && charge.whatsappNotificationDetail === 'manual_link_pending'));
+    const manualDeliveryPending = localManualPending;
+    const needsConversationReview = (charge.whatsappNotificationStatus === 'needs_review' && !localManualPending);
+    const alreadySent = sent || charge.whatsappNotificationStatus === 'sent_automatic' || charge.whatsappNotificationStatus === 'sent_manual';
     const notificationMessage = localManualPending
         ? 'Mensagem preparada para envio manual. Ainda não há confirmação de envio.'
         : charge.whatsappNotificationStatus === 'suppressed' && charge.whatsappNotificationDetail === 'operator_confirmed_not_sent'
@@ -119,7 +118,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                 setSent(true);
                 setSendNotice('QR e código Pix enviados pela conexão do CRM e registrados na conversa. O pagamento continua aberto até a conferência bancária.');
             } else {
-                if (!request) setManualPrepared(true);
+                setManualPrepared(true);
                 setManualUrl(result.url);
                 setManualQr(result.qrCodeDataUrl);
                 setSendNotice(result.notice);
@@ -212,7 +211,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         {sendError && <p role="alert" className="mt-2 ds-type-label text-destructive-readable">{sendError}</p>}
         {sendNotice && <div role="status" className="mt-2 space-y-2 ds-type-label text-muted-foreground">
             <p>{sendNotice}</p>
-            {manualQr && request?.status !== 'manual_pending' && <a href={manualQr} download={`pix-${charge.txid}.png`} className="inline-flex rounded-[var(--radius-control)] border border-border bg-background p-2 ds-type-label text-foreground">Baixar imagem do QR Pix</a>}
+            {manualQr && <a href={manualQr} download={`pix-${charge.txid}.png`} className="inline-flex rounded-[var(--radius-control)] border border-border bg-background p-2 ds-type-label text-foreground">Baixar imagem do QR Pix</a>}
             {manualUrl && <Button asChild size="sm" variant="outline">
                 <a href={manualUrl} target="_blank" rel="noopener noreferrer">Revisar e enviar no WhatsApp</a>
             </Button>}

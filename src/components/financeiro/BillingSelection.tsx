@@ -30,7 +30,7 @@ export function BillingSelection({ patient, timeZone, pixRecipientReady }: {
 }) {
     const router = useRouter();
     const { can } = usePermissions();
-    const canCharge = can('billing:confirm') && patient.status === 'ready' && !patient.pixRequest;
+    const canCharge = can('billing:confirm') && patient.status === 'ready';
     const listedIds = patient.items.filter((item) => item.selectable).map((item) => item.appointmentId);
     const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
     const [saving, setSaving] = useState(false);

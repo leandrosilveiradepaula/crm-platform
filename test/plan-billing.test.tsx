@@ -93,7 +93,6 @@ beforeEach(() => {
         app_settings: [{ organization_id: 'org', key: 'payment_policy', value: { monthlyBilling: { startsOn: '2027-01-01', pixRecipient: { key: 'fixture', name: 'TEST', city: 'TEST' } } } }],
         monthly_billing_charges: [storedCharge(charge, inCharge), storedCharge(old, marked, { status: 'replaced', replaced_reason: 'new_charge' })],
         monthly_billing_charge_items: [item(charge, inCharge), item(old, marked)],
-        monthly_billing_pix_requests: [],
         monthly_billing_charge_reviews: [{ organization_id: 'org', id: id(31), patient_id: patient, charge_id: charge, appointment_id: inCharge, kind: 'old_code_excess', amount_cents: 7000, created_at: '2027-01-05T12:00:00Z', resolved_at: null }],
         appointments: [],
         leads: [{ organization_id: 'org', id: patient, contact_name: 'Paciente Teste', company: null }],
@@ -133,7 +132,7 @@ describe('charges of any plan', () => {
         expect(entry.charges.map((value) => value.id)).toEqual([charge]);
         expect(entry.replacedCharges.map((value) => value.id)).toEqual([old]);
         expect(result.reviews).toMatchObject([{ kind: 'old_code_excess', amountCents: 7000, patientName: 'Paciente Teste' }]);
-        for (const table of ['monthly_billing_charges', 'monthly_billing_charge_items', 'monthly_billing_pix_requests', 'monthly_billing_charge_reviews', 'leads']) {
+        for (const table of ['monthly_billing_charges', 'monthly_billing_charge_items', 'monthly_billing_charge_reviews', 'leads']) {
             expect(fixture.filters).toContainEqual([table, 'organization_id', 'org']);
         }
         expect(fixture.calls.find((call) => call.name === 'list_plan_charge_items')).toMatchObject({ name: 'list_plan_charge_items', args: { p_org: 'org' } });

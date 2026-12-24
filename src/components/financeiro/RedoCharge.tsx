@@ -15,7 +15,7 @@ export function RedoCharge({ patient, timeZone, pixRecipientReady }: {
 }) {
     const { can } = usePermissions();
     const [open, setOpen] = useState(false);
-    if (!can('billing:confirm') || patient.pixRequest) return null;
+    if (!can('billing:confirm')) return null;
     return <>
         <Button type="button" variant="outline" className="mt-3" onClick={() => setOpen(true)}>Refazer cobrança</Button>
         <Dialog open={open} onOpenChange={setOpen}>
