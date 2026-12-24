@@ -1,6 +1,4 @@
 
-// import * as XLSX from 'xlsx'; // NOTE: Requires 'npm install xlsx'
-
 export interface ColumnMapping {
     sku?: string;
     name?: string;
@@ -25,30 +23,8 @@ export interface ParsedRow {
  * Parse Excel file and return rows as 2D array
  */
 export const parseExcel = async (file: File): Promise<any[][]> => {
-    // Dynamic import to avoid build errors if package is missing
-    let XLSX;
-    try {
-        XLSX = await import('xlsx');
-    } catch (e) {
-        throw new Error('Biblioteca XLSX não encontrada. Por favor, instale com "npm install xlsx"');
-    }
-
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const data = new Uint8Array(e.target?.result as ArrayBuffer);
-                const workbook = XLSX.read(data, { type: 'array' });
-                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
-                resolve(rows as any[][]);
-            } catch (error) {
-                reject(error);
-            }
-        };
-        reader.onerror = reject;
-        reader.readAsArrayBuffer(file);
-    });
+    const { readFirstSheetRows } = await import('./spreadsheet');
+    return readFirstSheetRows(await file.arrayBuffer());
 };
 
 /**
