@@ -8,9 +8,12 @@
  *   and passes the conversation to the team; nothing changes in the agenda.
  * - "A IA faz sozinha" changes the agenda only when booking is allowed in
  *   that conversation (real agenda, or the simulator), only outside the
- *   clinic's free-cancellation period and only after the person says yes.
- *   Inside that period the request always goes to the team: the clinic's
- *   charge rule is never applied or waived by the AI.
+ *   only after the person says yes. Rescheduling inside the clinic's
+ *   free-cancellation period always goes to the team. A cancellation inside
+ *   it is made only after the assistant states the clinic's charge rule in
+ *   the clinic's own words and the person confirms; the database applies the
+ *   rule (the AI never waives or invents a charge). Every cancellation needs
+ *   the reason the person gave and leaves a task for the reception.
  * - When one phone has several patients, the assistant names each one and
  *   asks which appointment it is.
  */
@@ -23,7 +26,7 @@ export type AppointmentChangeMode = typeof APPOINTMENT_CHANGE_MODES[number];
 export const APPOINTMENT_CHANGE_MODE_LABELS: Record<AppointmentChangeMode, { name: string; description: string }> = {
     off: { name: 'Desligado', description: 'O assistente só anota o pedido e passa a conversa para a recepção.' },
     approve: { name: 'A recepção aprova', description: 'O assistente mostra os horários marcados, entende o que a pessoa quer e cria uma tarefa para a recepção confirmar.' },
-    auto: { name: 'A IA faz sozinha', description: 'Depois do "sim" da pessoa, o assistente remarca com o mesmo profissional ou cancela. Dentro do prazo de cancelamento grátis, sempre passa para a recepção.' },
+    auto: { name: 'A IA faz sozinha', description: 'Depois do "sim" da pessoa, o assistente remarca com o mesmo profissional ou cancela, e a recepção recebe uma tarefa de cada cancelamento. Dentro do prazo de cancelamento grátis, remarcar sempre passa para a recepção; cancelar só depois de a pessoa ouvir a regra de cobrança e confirmar.' },
 };
 
 export const APPOINTMENT_CHANGE_TOOLS = {
@@ -61,27 +64,36 @@ export function appointmentsForAgent(items: readonly UpcomingAppointment[], form
     const lines = items.map((item) => {
         const inside = insideNoticePeriod(item.start, freeHours, now);
         return `ref ${item.ref}: ${item.patientName}, ${item.serviceName} com ${item.professionalName}, ${format(item.start)}`
-            + (inside ? ` (faltam menos de ${freeHours} horas: só a recepção pode mudar)` : '');
+            + (inside ? ` (faltam menos de ${freeHours} horas: dentro do prazo de cancelamento; remarcar só pela recepção)` : '');
     });
     if (patients.size > 1) lines.push('Este telefone tem mais de um paciente: pergunte de quem é o agendamento antes de qualquer mudança.');
     return lines.join('\n');
 }
 
 /** What the assistant is told when the feature is on. */
-export function appointmentChangeAgentNote(mode: AppointmentChangeMode, canChange: boolean, freeHours: number): string | null {
+export function appointmentChangeAgentNote(mode: AppointmentChangeMode, canChange: boolean, freeHours: number, chargeRule: string | null = null): string | null {
     if (mode === 'off') return null;
     const T = APPOINTMENT_CHANGE_TOOLS;
+    const direct = mode === 'auto' && canChange;
     const lines = [
         `Remarcar ou cancelar uma consulta já marcada: esta regra substitui a de só coletar o pedido. Primeiro use ${T.list} para ver os agendamentos deste telefone.`,
         'Se houver mais de um paciente ou mais de um horário, pergunte qual é. Nunca escolha sozinho.',
-        `Com menos de ${freeHours} horas para a consulta, não remarque nem cancele: use ${T.request} e diga que a recepção vai responder. Nunca fale em cobrança ou isenção. A regra é automática.`,
+        direct
+            ? `Com menos de ${freeHours} horas para a consulta, não remarque: use ${T.request} e diga que a recepção vai responder. Cancelar dentro desse prazo é permitido, com a regra de cobrança abaixo quando a clínica tiver uma.`
+            : `Com menos de ${freeHours} horas para a consulta, não remarque nem cancele: use ${T.request} e diga que a recepção vai responder. Nunca fale em cobrança ou isenção. A regra é automática.`,
     ];
-    if (mode === 'auto' && canChange) {
+    if (direct) {
         lines.push(
             `Para remarcar: use ${T.slots}, ofereça até três horários e, depois que a pessoa escolher, pergunte "Posso remarcar para ...?". Só use ${T.reschedule} com confirmado=true depois do "sim".`,
-            `Para cancelar: antes, ofereça remarcar. Se a pessoa quiser mesmo cancelar, pergunte com gentileza o motivo, uma vez só (ex.: "Se puder contar, qual o motivo? Isso ajuda a gente a achar um horário melhor para você."). Se ela não quiser dizer, tudo bem: não insista. Não peça detalhes de saúde. Depois pergunte "Posso cancelar a consulta de ...?" e só use ${T.cancel} com confirmado=true depois do "sim", com motivo_categoria e motivo.`,
-            'Só diga que remarcou ou cancelou depois que a ferramenta confirmar.',
+            `Para cancelar: antes, ofereça remarcar. Se a pessoa quiser mesmo cancelar, o motivo é obrigatório: pergunte com gentileza qual é (ex.: "Pode me contar o motivo? Isso ajuda a gente a achar um horário melhor para você."). Não peça detalhes de saúde. Se a pessoa não quiser dizer o motivo, não cancele: use ${T.request} para a recepção.`,
+            `Depois do motivo, pergunte "Posso cancelar a consulta de ...?" e só use ${T.cancel} com confirmado=true depois do "sim", com motivo_categoria e motivo.`,
         );
+        if (chargeRule) {
+            lines.push(
+                `Cobrança de falta: se faltam menos de ${freeHours} horas para a consulta, antes de perguntar "Posso cancelar...?" avise a pessoa, com estas palavras e sem inventar valores: "${chargeRule}" Pergunte "Quer cancelar mesmo assim?". Só use ${T.cancel} depois do "sim" a essa pergunta. Isto substitui a orientação de não falar de cobrança, só neste caso. Quem decide o valor e a cobrança é a regra da clínica, nunca você: não prometa isenção nem desconto.`,
+            );
+        }
+        lines.push('Só diga que remarcou ou cancelou depois que a ferramenta confirmar.');
     } else {
         lines.push(`Entenda o que a pessoa quer (remarcar ou cancelar, e a preferência de dia e horário) e use ${T.request}. Se for cancelar, pergunte com gentileza o motivo, uma vez só, sem insistir e sem pedir detalhes de saúde, e coloque-o em preferencia. Diga que a recepção vai confirmar. Não diga que já mudou.`);
     }
@@ -93,6 +105,12 @@ const KIND_WORDS: Record<AppointmentChangeKind, string> = { reschedule: 'Remarca
 /** The team's task for one request. */
 export function changeRequestTaskTitle(kind: AppointmentChangeKind, item: Pick<UpcomingAppointment, 'patientName' | 'serviceName' | 'start'>, format: (iso: string) => string): string {
     return `${KIND_WORDS[kind]} consulta de ${item.patientName} (${item.serviceName}, ${format(item.start)}): pedido no WhatsApp`.slice(0, 200);
+}
+
+/** The reception's task for a cancellation the assistant made itself. */
+export function autoCancelTaskTitle(item: Pick<UpcomingAppointment, 'patientName' | 'serviceName' | 'start'>, format: (iso: string) => string, reason: string, charged: boolean): string {
+    const why = reason ? `, motivo: ${reason}` : '';
+    return `Cancelada pelo assistente: consulta de ${item.patientName} (${item.serviceName}, ${format(item.start)})${why}${charged ? '. Cobrança de falta aplicada' : ''}`.slice(0, 200);
 }
 
 /** The line the team sees in the conversation. */

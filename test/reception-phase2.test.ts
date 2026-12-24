@@ -14,6 +14,7 @@ import { AppointmentChangeService, mergeAgentTools } from '../src/services/Appoi
 import { SchedulingService } from '../src/services/SchedulingService';
 import { ServiceFlowService } from '../src/services/ServiceFlowService';
 import { sanitizeSchedulingSettings } from '../src/config/scheduling';
+import { sanitizePaymentSettings, type PaymentSettings } from '../src/config/payment';
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 const HOUR = 3_600_000;
@@ -40,9 +41,9 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): rules', () => {
             { ref: 'A2', patientName: 'Davi Teste', serviceName: 'Avaliação', professionalName: 'Dr. Exemplo', start: new Date(now + 100 * HOUR).toISOString() },
         ], format, 48, now);
         expect(text).toContain('ref A1: Ana Teste');
-        expect(text).toContain('só a recepção pode mudar');
+        expect(text).toContain('remarcar só pela recepção');
         expect(text).toContain('mais de um paciente');
-        expect(text.split('\n')[1]).not.toContain('só a recepção');
+        expect(text.split('\n')[1]).not.toContain('dentro do prazo');
     });
 
     it('tells the model to confirm first and never to talk about charges', () => {
@@ -54,6 +55,13 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): rules', () => {
         const auto = appointmentChangeAgentNote('auto', true, 24)!;
         expect(auto).toContain('confirmado=true depois do "sim"');
         expect(auto).toContain('menos de 24 horas');
+        expect(auto).toContain('o motivo é obrigatório');
+        expect(auto).not.toContain('Cobrança de falta');
+        const charged = appointmentChangeAgentNote('auto', true, 24, 'Cancelamentos com menos de 24 horas geram cobrança.')!;
+        expect(charged).toContain('Quer cancelar mesmo assim?');
+        expect(charged).toContain('Cancelamentos com menos de 24 horas geram cobrança.');
+        // Where the agenda may not change the assistant still never talks about charges.
+        expect(appointmentChangeAgentNote('auto', false, 24, 'regra')).not.toContain('Cobrança de falta');
         // "auto" where the agenda may not change (real person, simulated agenda) behaves as "approve".
         expect(appointmentChangeAgentNote('auto', false, 48)).not.toContain(APPOINTMENT_CHANGE_TOOLS.reschedule);
     });
@@ -72,14 +80,14 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
         ref, id: `appt-${ref}`, leadId: 'lead-1', serviceId: 'svc-1', professionalId: 'prof-1', patientName: 'Ana Teste', serviceName: 'Psicoterapia',
         professionalName: 'Dra. Exemplo', start: new Date(now + hours * HOUR).toISOString(),
     });
-    const setup = (mode: 'approve' | 'auto', items: ReturnType<typeof item>[], blocked: string | null = null) => {
+    const setup = (mode: 'approve' | 'auto', items: ReturnType<typeof item>[], blocked: string | null = null, payment: PaymentSettings | null = null) => {
         vi.spyOn(AppointmentChangeService, 'upcoming').mockResolvedValue(items);
         vi.spyOn(SchedulingService, 'blockedReason').mockReturnValue(blocked);
         vi.spyOn(AppointmentChangeService, 'registerRequest').mockResolvedValue(undefined);
         const task = vi.spyOn(ServiceFlowService, 'task').mockResolvedValue(undefined);
         const reschedule = vi.spyOn(SchedulingService, 'reschedule').mockResolvedValue({ ok: false, message: 'not expected' });
         const cancel = vi.spyOn(SchedulingService, 'cancel').mockResolvedValue({ ok: true });
-        const changes = AppointmentChangeService.agentTools('org-1', { id: 'conv-1', leadId: 'lead-1', isSimulated: true }, { mode, scheduling, payment: null })!;
+        const changes = AppointmentChangeService.agentTools('org-1', { id: 'conv-1', leadId: 'lead-1', isSimulated: true }, { mode, scheduling, payment })!;
         return { changes, task, reschedule, cancel };
     };
 
@@ -94,19 +102,43 @@ describe('Remarcar e cancelar pelo assistente (A5/A6): tools', () => {
         expect(changes.handoffNote()).toContain('Pedido para cancelar a consulta de Ana Teste');
     });
 
-    it('in "A IA faz sozinha" cancels only after the yes and outside the free period', async () => {
+    it('in "A IA faz sozinha" cancels only after the yes and the reason, and leaves a task', async () => {
         const { changes, cancel, task } = setup('auto', [item(100), item(10, 'A2')]);
-        const refused = await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: false });
+        const refused = await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', motivo_categoria: 'Viagem', confirmado: false });
         expect(refused.isError).toBe(true);
+        expect(cancel).not.toHaveBeenCalled();
+        // The reason is required: without it nothing is cancelled.
+        const noReason = await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true });
+        expect(noReason.isError).toBe(true);
+        expect((await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', motivo_categoria: 'Paciente não disse', confirmado: true })).isError).toBe(true);
         expect(cancel).not.toHaveBeenCalled();
         await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true, motivo_categoria: 'Viagem', motivo: 'vou viajar a trabalho' });
         // The reason the person gave goes with it; their words only for administrators.
-        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', 'Viagem', { leadId: 'lead-1', by: { type: 'agent' }, note: 'vou viajar a trabalho' });
-        // Inside the free period: a request for the team, never a cancellation.
-        await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A2', confirmado: true });
-        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', 'Viagem', { leadId: 'lead-1', by: { type: 'agent' }, note: 'vou viajar a trabalho', decision: undefined });
+        // The reception gets a task for every cancellation the assistant makes.
         expect(task).toHaveBeenCalledTimes(1);
+        expect(task.mock.calls[0][2]).toContain('Cancelada pelo assistente');
+        expect(task.mock.calls[0][2]).toContain('Viagem');
+        expect(changes.handoffNote()).toBeNull();
+        // Inside the free period without a known charge rule: a request for the team, never a cancellation.
+        await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A2', confirmado: true, motivo_categoria: 'Viagem' });
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(task).toHaveBeenCalledTimes(2);
         expect(changes.handoffNote()).toContain('prazo de cancelamento');
+    });
+
+    it('cancels inside the free period under the clinic charge rule and tells the task', async () => {
+        const payment = sanitizePaymentSettings({ cancellation: { enabled: true, freeHours: 48 } });
+        const { changes, cancel, task } = setup('auto', [item(10)], null, payment);
+        cancel.mockResolvedValueOnce({ ok: true, charged: true });
+        const done = await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true, motivo_categoria: 'Viagem' });
+        expect(cancel).toHaveBeenCalledWith('org-1', 'appt-A1', 'Viagem', expect.objectContaining({ decision: { expectedCharged: true } }));
+        expect(done.text).toContain('cobrança');
+        expect(task.mock.calls[0][2]).toContain('Cobrança de falta aplicada');
+        // The database refused (for example a payment to settle): the team decides.
+        cancel.mockResolvedValueOnce({ ok: false, message: 'x' });
+        await changes.tools.run(APPOINTMENT_CHANGE_TOOLS.cancel, { agendamento: 'A1', confirmado: true, motivo_categoria: 'Viagem' });
+        expect(changes.handoffNote()).toContain('A agenda não confirmou');
     });
 
     it('does not claim a failed request was recorded', async () => {

@@ -355,7 +355,7 @@ export function ServiceAgentSettings({ initial, initialDocuments = [], initialLl
                 </div>
                 <fieldset className="space-y-2 rounded-[var(--radius-control)] border border-border bg-card p-3" data-qa-region="agent-appointment-changes" disabled={disabled}>
                     <legend className="px-1 ds-type-body font-semibold text-foreground">Remarcar e cancelar pelo WhatsApp</legend>
-                    <p className="text-metadata-ui text-muted-foreground">O assistente confere a consulta marcada, pergunta de qual paciente é quando o telefone tem mais de um e só muda depois do &quot;sim&quot;. Dentro do prazo de cancelamento grátis (Configurações → Agenda → Pagamento), sempre passa para a recepção.</p>
+                    <p className="text-metadata-ui text-muted-foreground">O assistente confere a consulta marcada, pergunta de qual paciente é quando o telefone tem mais de um e só muda depois do &quot;sim&quot;. Para cancelar, pergunta o motivo e a recepção recebe uma tarefa. Dentro do prazo de cancelamento grátis (Configurações → Agenda → Pagamento), remarcar sempre passa para a recepção; cancelar só depois de avisar a regra de cobrança e a pessoa confirmar.</p>
                     <div className="grid gap-2 md:grid-cols-3">
                         {APPOINTMENT_CHANGE_MODES.map((mode) => (
                             <label key={mode} className={cn('flex cursor-pointer gap-2 rounded-[var(--radius-control)] border p-3 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',

@@ -1,8 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { formatSlotTime, parseSlotRef, slotsForAgent, SCHEDULING_LIMITS, type SchedulingSettings } from '@/config/scheduling';
-import { CHANGE_NOTICE_REASON_MAX, type PaymentSettings } from '@/config/payment';
+import { CHANGE_NOTICE_REASON_MAX, cancellationCharged, cancellationRuleText, type PaymentSettings } from '@/config/payment';
 import {
-    APPOINTMENT_CHANGE_KINDS, APPOINTMENT_CHANGE_LIMITS, APPOINTMENT_CHANGE_TOOLS, appointmentChangeAgentNote, appointmentsForAgent, changeRequestLine,
+    APPOINTMENT_CHANGE_KINDS, APPOINTMENT_CHANGE_LIMITS, APPOINTMENT_CHANGE_TOOLS, appointmentChangeAgentNote, appointmentsForAgent, autoCancelTaskTitle, changeRequestLine,
     changeRequestTaskTitle, cleanPreference, insideNoticePeriod, type AppointmentChangeKind, type AppointmentChangeMode, type UpcomingAppointment,
 } from '@/config/reception-automation';
 import { CANCEL_REASON_GROUPS } from '@/config/agenda-insights';
@@ -17,8 +17,9 @@ type Item = UpcomingAppointment & { id: string; leadId: string; serviceId: strin
 
 /** Reasons the assistant can record: the patient's side only (the clinic's are for the team). */
 export const PATIENT_CANCEL_REASONS: readonly string[] = CANCEL_REASON_GROUPS.filter((group) => group.key !== 'clinic').flatMap((group) => group.reasons);
+const NO_REASON = 'Paciente não disse';
 const patientCancelReason = (value: unknown): string =>
-    typeof value === 'string' && PATIENT_CANCEL_REASONS.includes(value) ? value : 'Paciente não disse';
+    typeof value === 'string' && PATIENT_CANCEL_REASONS.includes(value) ? value : NO_REASON;
 /** What the team reads on a cancel request: the reason chosen and the person's words. */
 const cancelRequestWish = (args: Record<string, unknown>): string =>
     [typeof args.motivo_categoria === 'string' && PATIENT_CANCEL_REASONS.includes(args.motivo_categoria) ? args.motivo_categoria : '', cleanPreference(args.motivo)]
@@ -104,6 +105,9 @@ export class AppointmentChangeService {
         const load = async () => (items ??= await AppointmentChangeService.upcoming(organizationId, leadId));
         const find = async (ref: unknown) => typeof ref === 'string' ? (await load()).find((item) => item.ref === ref.trim().toUpperCase()) ?? null : null;
 
+        // A cancellation inside the free period is decided only where the clinic's rule is known and the date is valid.
+        const lateDecision = (start: string) => context.payment && Number.isFinite(Date.parse(start))
+            ? { expectedCharged: cancellationCharged(context.payment, start) } : undefined;
         const request = async (item: Item, kind: AppointmentChangeKind, preference: string, reason: 'approve' | 'notice' | 'failed') => {
             await AppointmentChangeService.registerRequest(organizationId, item, kind, { type: 'agent' },
                 `Pedido do paciente ao assistente${preference ? `: ${preference}` : ''}`);
@@ -136,12 +140,12 @@ export class AppointmentChangeService {
                 },
                 {
                     name: T.cancel,
-                    description: 'Cancela o agendamento. Só depois do sim da pessoa. Informe o motivo que a pessoa deu, se ela quis dizer.',
+                    description: 'Cancela o agendamento. Só depois do sim da pessoa e do motivo dela. Dentro do prazo, só depois de a pessoa ouvir a regra de cobrança e confirmar.',
                     input_schema: {
                         type: 'object',
                         properties: {
                             agendamento: appointment,
-                            motivo_categoria: { type: 'string', enum: [...PATIENT_CANCEL_REASONS], description: 'A opção que melhor resume o motivo. "Paciente não disse" quando a pessoa não quis contar.' },
+                            motivo_categoria: { type: 'string', enum: PATIENT_CANCEL_REASONS.filter((reason) => reason !== NO_REASON), description: 'A opção que melhor resume o motivo que a pessoa deu. Obrigatório.' },
                             motivo: { type: 'string', description: 'O motivo nas palavras da pessoa, em poucas palavras. Nada de saúde ou diagnóstico.' },
                             confirmado: confirmed,
                         },
@@ -152,7 +156,7 @@ export class AppointmentChangeService {
         }
 
         return {
-            note: appointmentChangeAgentNote(mode, canChange, freeHours) || '',
+            note: appointmentChangeAgentNote(mode, canChange, freeHours, context.payment ? cancellationRuleText(context.payment) : null) || '',
             handoffNote: () => requests.length ? requests.join(' ') : null,
             tools: {
                 definitions,
@@ -189,14 +193,21 @@ export class AppointmentChangeService {
                                 : await request(item, 'reschedule', '', 'failed');
                         }
                         if (name === T.cancel) {
-                            if (late) return await request(item, 'cancel', cancelRequestWish(args), 'notice');
-                            const result = await SchedulingService.cancel(organizationId, item.id, patientCancelReason(args.motivo_categoria), {
-                                leadId: item.leadId, by: { type: 'agent' }, note: cleanPreference(args.motivo) || null,
+                            // The reason is required: without it the request goes to the team.
+                            const reason = patientCancelReason(args.motivo_categoria);
+                            if (reason === NO_REASON) return { text: `Pergunte o motivo à pessoa e informe motivo_categoria. Se ela não quiser dizer, use ${T.request}.`, isError: true };
+                            // Inside the free period the clinic's charge rule decides; the database aborts if it records another outcome.
+                            const decision = late ? lateDecision(item.start) : undefined;
+                            if (late && !decision) return await request(item, 'cancel', cancelRequestWish(args), 'notice');
+                            const result = await SchedulingService.cancel(organizationId, item.id, reason, {
+                                leadId: item.leadId, by: { type: 'agent' }, note: cleanPreference(args.motivo) || null, decision,
                             });
                             items = null;
                             if (!result.ok) return await request(item, 'cancel', cancelRequestWish(args), 'failed');
+                            const charged = result.charged === true;
+                            await ServiceFlowService.task(organizationId, item.leadId, autoCancelTaskTitle(item, format, cancelRequestWish(args), charged)).catch(() => undefined);
                             await WaitlistOfferService.offerFreedTime(organizationId, scheduling, item, item.leadId).catch(() => 0);
-                            return { text: `Cancelado: consulta de ${item.patientName}, ${format(item.start)}.` };
+                            return { text: `Cancelado: consulta de ${item.patientName}, ${format(item.start)}.${charged ? ' A cobrança do horário foi registrada pela regra da clínica. Não informe valores: a recepção explica se a pessoa perguntar.' : ''}` };
                         }
                     } catch {
                         return { text: 'A agenda não respondeu agora. Passe para a equipe.', isError: true };
