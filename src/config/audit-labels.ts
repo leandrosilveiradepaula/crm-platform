@@ -25,6 +25,7 @@ const ADMIN_EVENT_LABELS: Record<string, string> = {
     'service_flows.save': 'Salvou os fluxos de atendimento',
     'leads.data_export': 'Exportou os dados de uma pessoa (LGPD)',
     'leads.data_erase': 'Excluiu os dados de uma pessoa (LGPD)',
+    'leads.guardian_erase': 'Excluiu os dados do responsável financeiro de um paciente (LGPD)',
     'scheduling.save': 'Salvou a configuração da Agenda',
     'scheduling.agent_can_book': 'Mudou se o assistente pode marcar horários',
     'payment.save': 'Salvou as regras de pagamento',

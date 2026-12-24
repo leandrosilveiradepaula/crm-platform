@@ -88,6 +88,13 @@ export class FinancialGuardianService {
             ? 'Informe o nome e um telefone com DDD do responsável.' : 'Não foi possível salvar o responsável financeiro.');
     }
 
+    /** LGPD request of the guardian: erases their data only; the patient and the financial records stay. */
+    static async erase(organizationId: string, userId: string, leadId: string): Promise<boolean> {
+        const { data, error } = await createAdminClient().rpc('erase_patient_financial_guardian', { p_org: organizationId, p_lead: leadId, p_actor: userId });
+        if (error) throw new Error('Não foi possível excluir os dados do responsável.');
+        return data === true;
+    }
+
     static async setConsent(organizationId: string, userId: string, leadId: string, optedIn: boolean) {
         const { error } = await createAdminClient().rpc('set_financial_guardian_whatsapp_consent', {
             p_org: organizationId, p_user: userId, p_lead: leadId, p_opted: optedIn,

@@ -23,6 +23,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'service_flows.save': 'settings:manage_organization',
   'leads.data_export': 'leads:delete',
   'leads.data_erase': 'leads:delete',
+  'leads.guardian_erase': 'leads:delete',
   'scheduling.save': 'settings:manage_organization',
   'scheduling.agent_can_book': 'settings:manage_organization',
   'payment.save': 'settings:manage_organization',

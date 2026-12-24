@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { getFinancialGuardian, saveFinancialGuardian, saveFinancialGuardianConsent } from '@/app/(dashboard)/leads/payment-preference-actions';
+import { usePermissions } from '@/hooks/usePermissions';
+import { eraseFinancialGuardian, getFinancialGuardian, saveFinancialGuardian, saveFinancialGuardianConsent } from '@/app/(dashboard)/leads/payment-preference-actions';
 import { GUARDIAN_RELATIONSHIPS, GUARDIAN_RELATIONSHIP_LABELS, type FinancialGuardian as Guardian, type GuardianRelationship } from '@/config/financial-guardian';
 
 type Draft = { name: string; relationship: GuardianRelationship | ''; cpf: string; phone: string; email: string };
@@ -18,6 +19,8 @@ const field = 'h-9 w-full rounded-[var(--radius-control)] border border-input bg
 /** "Responsável financeiro" of the patient: who is billed (and consents to the WhatsApp charge) instead of the patient. */
 export function FinancialGuardian({ leadId }: { leadId: string }) {
     const id = useId();
+    const { can } = usePermissions();
+    const [erasing, setErasing] = useState(false);
     const [state, setState] = useState<{ guardian: Guardian; canEdit: boolean } | null>(null);
     const [draft, setDraft] = useState<Draft>(emptyDraft(null));
     const [open, setOpen] = useState(false);
@@ -94,6 +97,16 @@ export function FinancialGuardian({ leadId }: { leadId: string }) {
                 <Button type="button" size="sm" disabled={saving || !authorized} onClick={() => void run(async () => { const r = await saveFinancialGuardianConsent(leadId, true); setAuthorized(false); return r; }, 'Autorização registrada.')}>Registrar autorização</Button>
             </>}
         </div>}
+        {(guardian.enabled || guardian.name) && can('leads:delete') && (erasing
+            ? <div role="group" className="space-y-2 rounded-[var(--radius-control)] border border-destructive bg-destructive/5 p-3">
+                <p className="text-metadata-ui text-foreground">Exclui nome, CPF, telefone, e-mail e autorização do responsável. O paciente, as consultas e os registros financeiros continuam, e as cobranças voltam a ir para o paciente. Não dá para desfazer.</p>
+                <div className="flex gap-2">
+                    <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => setErasing(false)}>Cancelar</Button>
+                    <Button type="button" size="sm" variant="destructive" disabled={saving}
+                        onClick={() => void run(async () => { const r = await eraseFinancialGuardian(leadId); if (r.success) setErasing(false); return r; }, 'Dados do responsável excluídos.')}>Excluir dados do responsável</Button>
+                </div>
+            </div>
+            : <Button type="button" size="sm" variant="outline" className="text-destructive-readable" onClick={() => setErasing(true)}>Excluir dados do responsável (LGPD)</Button>)}
         {error && <p role="alert" className="text-destructive-readable">{error}</p>}
     </section>;
 }

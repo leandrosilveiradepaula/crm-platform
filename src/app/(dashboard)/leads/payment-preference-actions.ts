@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { isMonthlyDueDay } from '@/config/payment';
 import { requirePermission } from '@/lib/server-authorization';
+import { requireAuditedAdminAction } from '@/lib/admin-audit';
 import { PaymentService } from '@/services/PaymentService';
 import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 import { GUARDIAN_RELATIONSHIPS, type FinancialGuardian, type GuardianRelationship } from '@/config/financial-guardian';
@@ -122,5 +123,18 @@ export async function saveFinancialGuardianConsent(leadId: string, optedIn: unkn
         return { success: true };
     } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Não foi possível salvar a autorização.' };
+    }
+}
+
+/** LGPD request of the guardian: erases their data and keeps the patient. Audited; admins and managers only. */
+export async function eraseFinancialGuardian(leadId: string): Promise<{ success: true } | { success: false; error: string }> {
+    try {
+        const { organizationId, userId } = await requireAuditedAdminAction('leads.guardian_erase');
+        if (!isId(leadId)) return { success: false, error: 'Ficha inválida.' };
+        await FinancialGuardianService.erase(organizationId, userId, leadId);
+        revalidatePath('/leads');
+        return { success: true };
+    } catch (error) {
+        return { success: false, error: error instanceof Error && !error.message.startsWith('Forbidden') ? error.message : 'Acesso negado ou não foi possível excluir.' };
     }
 }
