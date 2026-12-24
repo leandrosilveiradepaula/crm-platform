@@ -31,4 +31,13 @@ describe('financial guardian', () => {
         expect(whatsapp.indexOf('LeadService.findByPhone(organizationId, phone)')).toBeLessThan(whatsapp.indexOf('FinancialGuardianService.patientByPhone'));
         expect(whatsapp.indexOf('FinancialGuardianService.patientByPhone')).toBeLessThan(whatsapp.indexOf('LeadService.createIntegrationLead('));
     });
+
+    it('erases only the guardian on request, audited and for admins and managers', () => {
+        const sql = read('supabase/migrations/20270122000000_platform_financial_guardian_erasure.sql');
+        expect(sql).toContain("role IN ('admin', 'manager')");
+        expect(sql).toContain('DELETE FROM public.patient_financial_guardians');
+        expect(sql).not.toContain('public.leads');
+        expect(read('src/lib/admin-audit.ts')).toContain("'leads.guardian_erase': 'leads:delete'");
+        expect(read('src/app/(dashboard)/leads/payment-preference-actions.ts')).toContain("requireAuditedAdminAction('leads.guardian_erase')");
+    });
 });

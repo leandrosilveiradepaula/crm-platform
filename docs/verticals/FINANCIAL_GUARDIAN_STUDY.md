@@ -66,4 +66,5 @@ Sugestão: fases 1 e 2 em uma PR (uma migration), fase 3 em outra só se o fluxo
 - Exportação LGPD inclui o responsável.
 - Decisões adotadas na v1: um responsável por paciente; recibo/nota e base legal para menores seguem fora do sistema.
 - **Fase 3 (sem migration):** quando o WhatsApp do responsável escreve (por exemplo, o comprovante), a conversa é ligada ao paciente dele em vez de criar um paciente novo; o comprovante entra na cobrança aberta do paciente como antes. Só liga quando o número pertence a exatamente um paciente (irmãos com o mesmo responsável ficam sem ligação automática). Recebimentos e o CSV mostram o "Responsável financeiro" do paciente (nome atual, não histórico).
-- **Não feito:** pedido de exclusão feito pelo próprio responsável; mais de um responsável por paciente.
+- **Exclusão a pedido do responsável (migration `20270122000000`):** na ficha, "Excluir dados do responsável (LGPD)" (Administrador e Gerente, auditado como `leads.guardian_erase`) apaga nome, CPF, telefone, e-mail e autorização do responsável. O paciente, as consultas e os registros financeiros ficam, e as cobranças voltam a ir ao paciente.
+- **Não feito:** mais de um responsável por paciente.

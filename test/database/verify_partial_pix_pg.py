@@ -206,6 +206,12 @@ assert scalar(admin, "SELECT whatsapp_billing_opt_in FROM public.patient_financi
 raises("FINANCIAL_GUARDIAN_NOT_ENABLED", lambda: (set_guardian(False, None, None), as_service(lambda: admin.execute("SELECT public.set_financial_guardian_whatsapp_consent(%s,%s,%s,true)", (org, user, erase_patient)))))
 set_guardian(True, "Mae Silva", "(11) 97777-6666")
 assert scalar(admin, "SELECT count(*) FROM public.patient_financial_guardians WHERE lead_id=%s", erase_patient) == 1
+raises("FINANCIAL_GUARDIAN_ERASURE_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.erase_patient_financial_guardian(%s,%s,%s)", org, erase_patient, user)))
+assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_financial_guardian(%s,%s,%s)", org, erase_patient, manager)) is True
+assert scalar(admin, "SELECT count(*) FROM public.patient_financial_guardians WHERE lead_id=%s", erase_patient) == 0
+assert scalar(admin, "SELECT erased_at IS NULL FROM public.leads WHERE id=%s", erase_patient) is True
+assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_financial_guardian(%s,%s,%s)", org, erase_patient, manager)) is False
+set_guardian(True, "Mae Silva", "(11) 97777-6666")  # back, to prove it also goes with the patient below
 raises("PATIENT_ERASURE_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, user)))
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
