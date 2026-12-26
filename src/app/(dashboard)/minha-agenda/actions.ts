@@ -11,8 +11,8 @@ import { SessionNoteService } from '@/services/SessionNoteService';
 import { PatientReferralService } from '@/services/PatientReferralService';
 import { localToday, myAgendaProfessionals, pickProfessional, professionalColor, shiftDay, validDay, type ProfessionalColor } from '../../../config/my-agenda';
 import {
-    APPOINTMENT_ATTENDANCE, SCHEDULING_PROVIDER_LABELS, isAppointmentModality, zonedTimeToUtc,
-    type AppointmentAttendance, type AppointmentModality, type AppointmentView, type SchedulingProviderId,
+    APPOINTMENT_ATTENDANCE, SCHEDULING_PROVIDER_LABELS, isAppointmentModality, isAppointmentPlace, zonedTimeToUtc,
+    type AppointmentAttendance, type AppointmentModality, type AppointmentPlace, type AppointmentView, type SchedulingProviderId,
 } from '../../../config/scheduling';
 
 export type MyAgendaAppointment = AppointmentView & { leadId: string | null; leadName: string | null };
@@ -123,6 +123,19 @@ export async function getMyAttendanceCharge(appointmentId: string):
     } catch {
         return { success: false, error: 'Não foi possível conferir a cobrança desta consulta.' };
     }
+}
+
+/** Clinic or the professional's own office, for an in-person appointment the user may open. */
+export async function setMyAppointmentPlace(appointmentId: string, place: AppointmentPlace | null):
+    Promise<{ success: true } | { success: false; error: string }> {
+    if (place !== null && !isAppointmentPlace(place)) return { success: false, error: 'Opção inválida.' };
+    const context = await guardAppointment(appointmentId);
+    if (!context) return { success: false, error: 'Agendamento não encontrado.' };
+    const result = await SchedulingService.setDetails(context.organizationId, appointmentId, { place }, [context.professional]);
+    if (!result.ok) return { success: false, error: result.message };
+    revalidatePath('/minha-agenda');
+    revalidatePath('/agenda');
+    return { success: true };
 }
 
 /** Online or in person (or not informed) on an appointment the user may open. */

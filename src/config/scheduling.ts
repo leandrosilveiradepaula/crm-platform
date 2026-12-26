@@ -40,6 +40,13 @@ export function isRealAgenda(provider: SchedulingProviderId): provider is 'crm' 
 export const APPOINTMENT_MODALITIES = ['in_person', 'online'] as const;
 export type AppointmentModality = typeof APPOINTMENT_MODALITIES[number];
 export const APPOINTMENT_MODALITY_LABELS: Readonly<Record<AppointmentModality, string>> = Object.freeze({ in_person: 'Presencial', online: 'Online' });
+/** Where an in-person session happens: the clinic's premises or the professional's own office (empty = clinic). */
+export const APPOINTMENT_PLACES = ['clinic', 'professional_office'] as const;
+export type AppointmentPlace = typeof APPOINTMENT_PLACES[number];
+export const APPOINTMENT_PLACE_LABELS: Readonly<Record<AppointmentPlace, string>> = Object.freeze({ clinic: 'Clínica', professional_office: 'Consultório do profissional' });
+export function isAppointmentPlace(value: unknown): value is AppointmentPlace {
+    return typeof value === 'string' && (APPOINTMENT_PLACES as readonly string[]).includes(value);
+}
 export function isAppointmentModality(value: unknown): value is AppointmentModality {
     return typeof value === 'string' && (APPOINTMENT_MODALITIES as readonly string[]).includes(value);
 }
@@ -948,6 +955,8 @@ export interface AppointmentView {
     modality?: AppointmentModality | null;
     /** Unit where it happens (names from Agente de IA → Unidades); null when not informed. */
     unit?: string | null;
+    /** In person: the clinic or the professional's own office; null counts as the clinic. */
+    place?: AppointmentPlace | null;
     /** The fixed weekly time this date belongs to, if any. */
     seriesId?: string | null;
     /** Read from the Clínica Total: shown only; booking, presence and changes are made there. */

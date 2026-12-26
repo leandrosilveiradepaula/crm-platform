@@ -21,7 +21,7 @@ import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
     AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
-    isAppointmentModality, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
+    isAppointmentModality, isAppointmentPlace, type AppointmentPlace, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
     type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
@@ -94,7 +94,7 @@ function providerReady(provider: SchedulingProvider | null): provider is Schedul
 type SeriesRow = {
     id: string; organization_id: string; lead_id: string | null; provider: 'simulated' | 'crm'; service_id: string; service_name: string;
     professional_id: string; professional_name: string; weekday: number; start_time: string; duration_minutes: number;
-    modality: string | null; unit: string | null; starts_on: string; ends_on: string | null; booked_until: string | null; created_by: string | null;
+    modality: string | null; unit: string | null; place: string | null; starts_on: string; ends_on: string | null; booked_until: string | null; created_by: string | null;
 };
 const seriesView = (row: Pick<SeriesRow, 'id' | 'professional_id' | 'weekday' | 'start_time' | 'duration_minutes' | 'starts_on' | 'ends_on'>): WeeklySeries => ({
     id: row.id, professionalId: row.professional_id, weekday: row.weekday, startTime: row.start_time,
@@ -110,10 +110,10 @@ type AppointmentRow = {
     service_name: string; professional_name: string; professional_id?: string | null; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
     reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
     service_id?: string | null; attendance?: 'attended' | 'no_show' | null;
-    modality?: string | null; unit?: string | null; series_id?: string | null;
+    modality?: string | null; unit?: string | null; place?: string | null; series_id?: string | null;
     cancel_reason?: string | null; no_show_reason?: string | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,series_id,cancel_reason,no_show_reason';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,place,series_id,cancel_reason,no_show_reason';
 
 const view = (row: AppointmentRow): AppointmentView => ({
     id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name, professionalId: row.professional_id ?? null,
@@ -123,6 +123,7 @@ const view = (row: AppointmentRow): AppointmentView => ({
     attendance: row.attendance === 'attended' || row.attendance === 'no_show' ? row.attendance : null,
     modality: isAppointmentModality(row.modality) ? row.modality : null,
     unit: row.unit ?? null,
+    place: isAppointmentPlace(row.place) ? row.place : null,
     seriesId: row.series_id ?? null,
     cancelReason: row.status === 'cancelled' ? cleanCancelReason(row.cancel_reason) : null,
     noShowReason: row.attendance === 'no_show' ? cleanNoShowReason(row.no_show_reason) : null,
@@ -186,7 +187,7 @@ export class SchedulingService {
      * lead moves to the scheduled stage when the funnel has it and the lead
      * is still in an open stage.
      */
-    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null },
+    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null; place?: AppointmentPlace | null },
         move?: { originalId: string; reason: string | null; confirmation?: ChangeConfirmation }): Promise<BookingResult> {
         const parsed = parseSlotRef(input.slotRef);
         if (!parsed) return { ok: false, message: 'Horário inválido.' };
@@ -222,10 +223,13 @@ export class SchedulingService {
             professional_id: slot.professionalId, professional_name: slot.professionalName, starts_at: slot.start, ends_at: slot.end,
             booked_by_type: input.actor.type, booked_by: input.actor.type === 'user' ? input.actor.userId : null,
             modality: isAppointmentModality(input.modality) ? input.modality : null, unit: leadUnit,
+            place: input.modality !== 'online' && isAppointmentPlace(input.place) ? input.place : null,
         };
         let row: AppointmentRow;
         let charges: RebuildResult | undefined;
         if (move) {
+            // The replacement keeps where the original session was held.
+            const { data: original } = await supabase.from('appointments').select('place').eq('id', move.originalId).eq('organization_id', organizationId).maybeSingle();
             const result = await PaymentService.recordCancellation(organizationId, move.originalId, input.leadId,
                 input.actor, move.reason, move.confirmation, null, booking);
             if (!result.ok) {
@@ -235,6 +239,11 @@ export class SchedulingService {
             }
             row = result.replacement as AppointmentRow;
             charges = result.charges;
+            const originalPlace = (original as { place?: string | null } | null)?.place;
+            if (isAppointmentPlace(originalPlace) && row.id) {
+                await supabase.from('appointments').update({ place: originalPlace }).eq('id', row.id).eq('organization_id', organizationId);
+                row.place = originalPlace;
+            }
         } else {
             const { data, error } = await supabase.from('appointments').insert([{ ...booking, organization_id: organizationId }]).select(COLUMNS).single();
             if (error || !data) {
@@ -453,12 +462,16 @@ export class SchedulingService {
      * Callers check who may change it; a unit must be one of the names the
      * organization lists, checked by the caller.
      */
-    static async setDetails(organizationId: string, appointmentId: string, details: { modality?: AppointmentModality | null; unit?: string | null }, professionalIds?: string[]):
+    static async setDetails(organizationId: string, appointmentId: string, details: { modality?: AppointmentModality | null; unit?: string | null; place?: AppointmentPlace | null }, professionalIds?: string[]):
         Promise<{ ok: true } | { ok: false; message: string }> {
         const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
         if (details.modality !== undefined) {
             if (details.modality !== null && !isAppointmentModality(details.modality)) return { ok: false, message: 'Opção inválida.' };
             patch.modality = details.modality;
+        }
+        if (details.place !== undefined) {
+            if (details.place !== null && !isAppointmentPlace(details.place)) return { ok: false, message: 'Opção inválida.' };
+            patch.place = details.place;
         }
         if (details.unit !== undefined) {
             const unit = typeof details.unit === 'string' ? details.unit.replace(/\s+/g, ' ').trim().slice(0, SCHEDULING_LIMITS.name) : '';
@@ -697,7 +710,7 @@ export class SchedulingService {
      * taken are skipped and returned, so the team can sort them out. Only the
      * agendas kept in the CRM hold series.
      */
-    static async bookWeekly(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null }, now = Date.now()):
+    static async bookWeekly(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null; place?: AppointmentPlace | null }, now = Date.now()):
         Promise<(Extract<BookingResult, { ok: true }> & { seriesId: string; skipped: string[] }) | { ok: false; message: string }> {
         const settings = await SchedulingService.settings(organizationId);
         if (!agendaIsLocal(settings.provider)) return { ok: false, message: 'Horário fixo só funciona com a agenda do CRM.' };
@@ -714,7 +727,7 @@ export class SchedulingService {
             weekday: new Date(Date.UTC(startLocal.year, startLocal.month - 1, startLocal.day)).getUTCDay(),
             start_time: `${pad(startLocal.hour)}:${pad(startLocal.minute)}`,
             duration_minutes: Math.round((Date.parse(booked.slot.end) - Date.parse(booked.slot.start)) / 60_000),
-            modality: booked.appointment.modality ?? null, unit: booked.appointment.unit ?? null,
+            modality: booked.appointment.modality ?? null, unit: booked.appointment.unit ?? null, place: booked.appointment.place ?? null,
             starts_on: startsOn, booked_until: startsOn,
             created_by: input.actor.type === 'user' ? input.actor.userId : null,
         }]).select('*').single();
@@ -765,7 +778,7 @@ export class SchedulingService {
                 service_id: series.service_id, service_name: series.service_name,
                 professional_id: series.professional_id, professional_name: series.professional_name,
                 starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(),
-                booked_by_type: 'user', booked_by: series.created_by, modality: series.modality, unit: series.unit, series_id: series.id,
+                booked_by_type: 'user', booked_by: series.created_by, modality: series.modality, unit: series.unit, place: series.place, series_id: series.id,
             }]);
             if (error) skipped.push(date); else booked++;
         }

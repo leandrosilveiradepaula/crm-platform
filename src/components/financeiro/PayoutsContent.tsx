@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/usePermissions';
 import { markPayoutPaid, openPayoutInvoice, resendPayoutAlert, savePayoutSettings } from '@/app/(dashboard)/financeiro/repasses/actions';
-import { PAYOUT_ALERT_LABELS, PAYOUT_COVERAGE_LABELS, PAYOUT_STATUS_LABELS, dateLabel, percentFor, periodLabel } from '@/config/professional-payouts';
+import { PAYOUT_ALERT_LABELS, PAYOUT_COVERAGE_LABELS, PAYOUT_STATUS_LABELS, PAYOUT_PLACES, PAYOUT_PLACE_LABELS, dateLabel, percentFor, periodLabel } from '@/config/professional-payouts';
 import { formatPrice } from '@/config/scheduling';
 import type { PayoutRow, ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
 
@@ -47,15 +47,18 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
     const [payDays, setPayDays] = useState(String(report.settings.paymentDays));
     const [base, setBase] = useState(String(report.settings.defaultPercent).replace('.', ','));
     const [own, setOwn] = useState<Record<string, string>>(Object.fromEntries(Object.entries(report.settings.percents).map(([id, value]) => [id, String(value).replace('.', ',')])));
+    const [table, setTable] = useState<Record<string, Record<string, string>>>(Object.fromEntries(Object.entries(report.settings.servicePercents)
+        .map(([id, cells]) => [id, Object.fromEntries(Object.entries(cells).map(([place, value]) => [place, String(value).replace('.', ',')]))])));
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     const save = async () => {
         setBusy(true); setMessage('');
         try {
             const percents = Object.fromEntries(Object.entries(own).filter(([, value]) => value.trim()).map(([id, value]) => [id, Number(value.replace(',', '.'))]));
+            const servicePercents = Object.fromEntries(Object.entries(table).map(([id, cells]) => [id, Object.fromEntries(Object.entries(cells).filter(([, value]) => value.trim()).map(([place, value]) => [place, Number(value.replace(',', '.'))]))]));
             const result = await savePayoutSettings({
                 enabled, closingDay: Number(day), planClosingDay: planDay.trim() ? Number(planDay) : null, invoiceDueDays: Number(dueDays),
-                reminderEveryDays: Number(remindDays), paymentDays: Number(payDays), defaultPercent: Number(base.replace(',', '.')), percents,
+                reminderEveryDays: Number(remindDays), paymentDays: Number(payDays), defaultPercent: Number(base.replace(',', '.')), percents, servicePercents,
             });
             setMessage(result.success ? 'Salvo.' : result.error);
         } catch { setMessage('Não foi possível salvar.'); } finally { setBusy(false); }
@@ -72,8 +75,21 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
             <label className="ds-type-label">Pagar em até (dias após a nota)<input inputMode="numeric" value={payDays} disabled={!canChange} onChange={(event) => setPayDays(event.target.value)} className={`mt-1 block w-24 ${input}`} /></label>
             <label className="ds-type-label">Percentual padrão (%)<input inputMode="decimal" value={base} disabled={!canChange} onChange={(event) => setBase(event.target.value)} className={`mt-1 block w-24 ${input}`} /></label>
         </div>
+        {report.services.length > 0 && <div className="space-y-2">
+            <p className="ds-type-label text-muted-foreground">Percentual por serviço e local do atendimento (clínica, consultório do profissional ou online). Campo vazio usa o percentual padrão. O percentual próprio de um profissional, se existir, vale no lugar desta tabela.</p>
+            <div className="overflow-x-auto"><table className="w-full ds-type-label">
+                <caption className="sr-only">Percentual do repasse por serviço e local</caption>
+                <thead><tr className="text-left text-muted-foreground"><th scope="col" className="p-1">Serviço</th>{PAYOUT_PLACES.map((place) => <th key={place} scope="col" className="p-1">{PAYOUT_PLACE_LABELS[place]} (%)</th>)}</tr></thead>
+                <tbody>{report.services.map((service) => <tr key={service.id}>
+                    <th scope="row" className="p-1 text-left font-medium">{service.name}</th>
+                    {PAYOUT_PLACES.map((place) => <td key={place} className="p-1">
+                        <input inputMode="decimal" aria-label={`${service.name}, ${PAYOUT_PLACE_LABELS[place]} (%)`} placeholder={String(report.settings.defaultPercent).replace('.', ',')} value={table[service.id]?.[place] ?? ''} disabled={!canChange}
+                            onChange={(event) => setTable((current) => ({ ...current, [service.id]: { ...current[service.id], [place]: event.target.value } }))} className={`block w-24 ${input}`} /></td>)}
+                </tr>)}</tbody>
+            </table></div>
+        </div>}
         {report.professionals.length > 0 && <div className="space-y-2">
-            <p className="ds-type-label text-muted-foreground">Por profissional: percentual. Campo vazio segue o padrão da clínica.</p>
+            <p className="ds-type-label text-muted-foreground">Por profissional (opcional): percentual único que vale no lugar da tabela acima. Campo vazio usa a tabela.</p>
             {report.professionals.map((item) => <fieldset key={item.id} className="grid gap-2 rounded-[var(--radius-control)] border border-border p-2">
                 <legend className="px-1 ds-type-label font-medium">{item.name}</legend>
                 <label className="ds-type-label">Percentual (%)

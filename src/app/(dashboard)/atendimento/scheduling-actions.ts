@@ -15,8 +15,8 @@ import { CHANGE_NOTICE_REASON_MAX, type ChangeConfirmation, type PaymentSettings
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
-    SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, rescheduleMessage, weeklyLabel, weeklyOf,
-    type AppointmentModality, type AppointmentView, type SchedulingProfessional, type HealthPlan, type SchedulingServiceItem, type Slot,
+    SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, isAppointmentPlace, rescheduleMessage, weeklyLabel, weeklyOf,
+    type AppointmentModality, type AppointmentPlace, type AppointmentView, type SchedulingProfessional, type HealthPlan, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
 /**
@@ -152,7 +152,7 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
     return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
 }
 
-export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean; weekly?: boolean; modality?: AppointmentModality | null }):
+export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean; weekly?: boolean; modality?: AppointmentModality | null; place?: AppointmentPlace | null }):
     Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null; paymentNote: string | null; weekly: string | null; skippedWeeks: string[] }>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
@@ -164,6 +164,7 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
         slotRef: typeof input?.slotRef === 'string' ? input.slotRef : '',
         leadId: conversation.leadId, conversationId: conversation.id, actor: { type: 'user' as const, userId },
         modality: isAppointmentModality(input?.modality) ? input.modality : null,
+        place: isAppointmentPlace(input?.place) ? input.place : null,
     };
     const result = input?.weekly === true
         ? await SchedulingService.bookWeekly(organizationId, booking)

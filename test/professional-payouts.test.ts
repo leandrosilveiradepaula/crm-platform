@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-    addDays, closingDayFor, closingReached, payoutAlertText, payoutAmountCents, payoutReceivedText, percentFor, periodLabel, previousMonthStart, sanitizePayoutSettings,
+    addDays, closingDayFor, closingReached, payoutAlertText, payoutAmountCents, payoutReceivedText, percentFor, percentForSession, payoutPlaceOf, periodLabel, previousMonthStart, sanitizePayoutSettings,
 } from '../src/config/professional-payouts';
 
 describe('Repasse dos profissionais', () => {
     it('cleans the settings: day 1 to 28, percentage 0 to 100, off by default', () => {
         expect(sanitizePayoutSettings(null)).toEqual({
-            enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, defaultPercent: 60, percents: {},
+            enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, defaultPercent: 60, percents: {}, servicePercents: {},
         });
         const value = sanitizePayoutSettings({ enabled: true, closingDay: 31, defaultPercent: '55,5', percents: { 'prof-1': '70', 'prof 2': 50, ok: 120, bad: 'x' } });
         expect(value).toMatchObject({ enabled: true, closingDay: 5, defaultPercent: 55.5, percents: { 'prof-1': 70 } });
@@ -53,6 +53,27 @@ describe('Repasse dos profissionais', () => {
         expect(closingDayFor(settings, 'particular')).toBe(5);
         expect(closingDayFor(settings, 'plan')).toBe(20);
         expect(closingDayFor(sanitizePayoutSettings({ closingDay: 5 }), 'plan')).toBe(5);
+    });
+
+    it('picks the percentage by professional, then by service and place, then the default', () => {
+        const settings = sanitizePayoutSettings({
+            defaultPercent: 50, percents: { own: 70 },
+            servicePercents: { psico: { clinic: '60', office: 80, online: '', bad: 5 }, 'bad id': { clinic: 10 }, empty: {}, over: { clinic: 150 } },
+        });
+        expect(settings.servicePercents).toEqual({ psico: { clinic: 60, office: 80 } });
+        expect(percentForSession(settings, 'x', 'psico', 'clinic')).toBe(60);
+        expect(percentForSession(settings, 'x', 'psico', 'office')).toBe(80);
+        expect(percentForSession(settings, 'x', 'psico', 'online')).toBe(50);
+        expect(percentForSession(settings, 'x', 'other', 'clinic')).toBe(50);
+        expect(percentForSession(settings, 'x', null, 'clinic')).toBe(50);
+        expect(percentForSession(settings, 'own', 'psico', 'office')).toBe(70);
+    });
+
+    it('reads the place of a session: online wins, the office only when chosen, else the clinic', () => {
+        expect(payoutPlaceOf('online', 'professional_office')).toBe('online');
+        expect(payoutPlaceOf('in_person', 'professional_office')).toBe('office');
+        expect(payoutPlaceOf('in_person', 'clinic')).toBe('clinic');
+        expect(payoutPlaceOf(null, null)).toBe('clinic');
     });
 
     it('adds days across months and years', () => {
