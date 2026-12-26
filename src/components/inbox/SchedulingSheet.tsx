@@ -23,7 +23,7 @@ import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField
 import { parseAmountCents } from '@/config/payment';
 import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
-import { APPOINTMENT_MODALITY_LABELS, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
+import { APPOINTMENT_MODALITY_LABELS, APPOINTMENT_PLACES, APPOINTMENT_PLACE_LABELS, type AppointmentPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -75,6 +75,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
     /** Book as a fixed weekly time ("toda terça às 16h"). */
     const [weekly, setWeekly] = useState(false);
     const [modality, setModality] = useState<AppointmentModality | ''>('');
+    const [place, setPlace] = useState<AppointmentPlace | ''>('');
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(cancelId);
     const [cancelForm, setCancelForm] = useState(emptyChange);
@@ -183,7 +184,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         const weeklyChosen = weekly && !movingItem && Boolean(data?.weeklyAllowed);
         const result = movingItem
             ? await rescheduleSlot(target, movingItem.id, { confirmation: movePreview?.confirmation, reason: movePreview?.moveReason, serviceId, slotRef: selected.ref, notifyContact })
-            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null });
+            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null, place: modality === 'online' ? null : place || null });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
@@ -492,6 +493,16 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                     <Button key={value} type="button" size="sm" variant={modality === value ? 'default' : 'outline'} aria-pressed={modality === value}
                                         onClick={() => setModality((current) => (current === value ? '' : value))}>
                                         {APPOINTMENT_MODALITY_LABELS[value]}
+                                    </Button>
+                                ))}
+                            </div>
+                        )}
+                        {!movingItem && modality !== 'online' && (
+                            <div role="group" aria-label="Local do atendimento" className="flex flex-wrap gap-2">
+                                {APPOINTMENT_PLACES.map((value) => (
+                                    <Button key={value} type="button" size="sm" variant={place === value ? 'default' : 'outline'} aria-pressed={place === value}
+                                        onClick={() => setPlace((current) => (current === value ? '' : value))}>
+                                        {APPOINTMENT_PLACE_LABELS[value]}
                                     </Button>
                                 ))}
                             </div>

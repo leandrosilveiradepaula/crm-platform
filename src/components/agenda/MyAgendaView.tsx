@@ -14,12 +14,12 @@ import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
 import { MyPatientHistory } from '@/components/agenda/MyPatientHistory';
 import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
 import { announceRebuild } from '@/components/financeiro/announce-rebuild';
-import { getMyAttendanceCharge, markMyAttendance, setMyAppointmentModality, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
+import { getMyAttendanceCharge, markMyAttendance, setMyAppointmentModality, setMyAppointmentPlace, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
 import {
     MY_AGENDA_SITUATION_HELP, MY_AGENDA_SITUATION_LABELS, daySummary, longDayLabel, shiftDay, shortDayLabel, situationOf,
     type MyAgendaSituation,
 } from '@/config/my-agenda';
-import { APPOINTMENT_MODALITY_LABELS, canMarkAttendance, formatSlotHour, type AppointmentAttendance, type AppointmentModality } from '@/config/scheduling';
+import { APPOINTMENT_MODALITY_LABELS, APPOINTMENT_PLACES, APPOINTMENT_PLACE_LABELS, canMarkAttendance, formatSlotHour, type AppointmentAttendance, type AppointmentModality, type AppointmentPlace } from '@/config/scheduling';
 
 const SITUATION_CLASS: Record<MyAgendaSituation, string> = {
     booked: 'ds-situation-booked',
@@ -91,6 +91,9 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
     };
     const modality = (item: MyAgendaAppointment, value: AppointmentModality | null) =>
         run(`${item.id}:modality`, () => setMyAppointmentModality(item.id, value), value ? `Marcado como ${APPOINTMENT_MODALITY_LABELS[value].toLowerCase()}.` : 'Modalidade apagada.');
+
+    const place = (item: MyAgendaAppointment, value: AppointmentPlace | null) =>
+        run(`${item.id}:place`, () => setMyAppointmentPlace(item.id, value), value ? `Local: ${APPOINTMENT_PLACE_LABELS[value].toLowerCase()}.` : 'Local apagado (conta como clínica).');
 
     if (!day.professionals.length) {
         return (
@@ -227,6 +230,17 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                                     </button>
                                                 ))}
                                             </div>
+                                            {item.modality !== 'online' && (
+                                                <div role="group" aria-label="Local do atendimento" className="flex flex-1 basis-56 gap-1 rounded-[var(--radius-control)] bg-background/60 p-1">
+                                                    {APPOINTMENT_PLACES.map((value) => (
+                                                        <button key={value} type="button" disabled={working} aria-pressed={item.place === value}
+                                                            onClick={() => place(item, item.place === value ? null : value)}
+                                                            className={`flex min-h-9 flex-1 items-center justify-center rounded-[var(--radius-control)] px-3 text-metadata-ui font-semibold ${item.place === value ? 'bg-card text-foreground shadow-[var(--shadow-card)]' : 'text-muted-foreground'}`}>
+                                                            {APPOINTMENT_PLACE_LABELS[value]}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                     {day.canManageAgenda && item.leadId && item.source !== 'clinica_total' && (

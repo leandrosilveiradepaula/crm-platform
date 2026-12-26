@@ -21,6 +21,16 @@ export const PAYOUT_COVERAGE_LABELS: Record<PayoutCoverage, string> = { particul
 /** Reminders stop after this many; the Financeiro can still alert by hand. */
 export const MAX_PAYOUT_REMINDERS = 3;
 
+/** Where a session happened for the payout: the clinic's premises, the professional's own office, or online. */
+export const PAYOUT_PLACES = ['clinic', 'office', 'online'] as const;
+export type PayoutPlace = typeof PAYOUT_PLACES[number];
+export const PAYOUT_PLACE_LABELS: Record<PayoutPlace, string> = { clinic: 'Clínica', office: 'Consultório', online: 'Online' };
+export type ServicePercents = Partial<Record<PayoutPlace, number>>;
+
+/** The place of a session: online wins; in person is the clinic unless the office was chosen (empty = clinic). */
+export const payoutPlaceOf = (modality: string | null | undefined, place: string | null | undefined): PayoutPlace =>
+    modality === 'online' ? 'online' : place === 'professional_office' ? 'office' : 'clinic';
+
 export interface ProfessionalPayoutSettings {
     enabled: boolean;
     /** Day of the month the previous month is closed (1 to 28). */
@@ -35,12 +45,14 @@ export interface ProfessionalPayoutSettings {
     paymentDays: number;
     /** Percentage of each attended session; a professional without their own uses this one. */
     defaultPercent: number;
-    /** Percentage by professional id. */
+    /** Percentage by professional id; when set it wins over the table of services. */
     percents: Record<string, number>;
+    /** Percentage by service id and place; a missing cell uses `defaultPercent`. */
+    servicePercents: Record<string, ServicePercents>;
 }
 
 export const DEFAULT_PAYOUT_SETTINGS: ProfessionalPayoutSettings = {
-    enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, defaultPercent: 60, percents: {},
+    enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, defaultPercent: 60, percents: {}, servicePercents: {},
 };
 
 const percent = (value: unknown): number | null => {
@@ -62,6 +74,18 @@ export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettin
         const parsed = percent(item);
         if (/^[\w-]{1,40}$/.test(id) && parsed !== null) percents[id] = parsed;
     }
+    const servicePercents: Record<string, ServicePercents> = {};
+    const tableSource = raw.servicePercents && typeof raw.servicePercents === 'object' ? raw.servicePercents as Record<string, unknown> : {};
+    for (const [id, item] of Object.entries(tableSource).slice(0, 40)) {
+        if (!/^[\w-]{1,40}$/.test(id) || !item || typeof item !== 'object') continue;
+        const cells: ServicePercents = {};
+        for (const place of PAYOUT_PLACES) {
+            const cell = (item as Record<string, unknown>)[place];
+            const parsed = cell === null || cell === undefined || cell === '' ? null : percent(cell);
+            if (parsed !== null) cells[place] = parsed;
+        }
+        if (Object.keys(cells).length) servicePercents[id] = cells;
+    }
     return {
         enabled: raw.enabled === true,
         closingDay: whole(raw.closingDay, 1, 28) ?? DEFAULT_PAYOUT_SETTINGS.closingDay,
@@ -71,10 +95,15 @@ export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettin
         paymentDays: whole(raw.paymentDays, 0, 60) ?? DEFAULT_PAYOUT_SETTINGS.paymentDays,
         defaultPercent: percent(raw.defaultPercent) ?? DEFAULT_PAYOUT_SETTINGS.defaultPercent,
         percents,
+        servicePercents,
     };
 }
 
 export const percentFor = (settings: ProfessionalPayoutSettings, professionalId: string): number => settings.percents[professionalId] ?? settings.defaultPercent;
+
+/** The percentage of one session: the professional's own, else the service × place table, else the clinic default. */
+export const percentForSession = (settings: ProfessionalPayoutSettings, professionalId: string, serviceId: string | null | undefined, place: PayoutPlace): number =>
+    settings.percents[professionalId] ?? (serviceId ? settings.servicePercents[serviceId]?.[place] : undefined) ?? settings.defaultPercent;
 
 /** The professional's part of a base in cents, rounded down so the clinic never pays a cent more than the percentage. */
 export const payoutAmountCents = (baseCents: number, percentValue: number): number =>

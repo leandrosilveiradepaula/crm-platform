@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { samePhone } from '@/lib/phone-match';
 import {
     DEFAULT_PAYOUT_SETTINGS, MAX_PAYOUT_REMINDERS, PROFESSIONAL_PAYOUT_SETTINGS_KEY, addDays, closingDayFor, closingReached, payoutAlertText, payoutAmountCents,
-    percentFor, previousMonthStart, sanitizePayoutSettings,
+    percentForSession, payoutPlaceOf, previousMonthStart, sanitizePayoutSettings,
     type PayoutAlertStatus, type PayoutCoverage, type PayoutStatus, type ProfessionalPayoutSettings,
 } from '@/config/professional-payouts';
 import { zonedParts, zonedTimeToUtc, type SchedulingProfessional } from '@/config/scheduling';
@@ -59,6 +59,8 @@ export class ProfessionalPayoutService {
         const scheduling = await SchedulingService.settings(organizationId);
         const known = new Set(scheduling.professionals.map((item) => item.id));
         value.percents = Object.fromEntries(Object.entries(value.percents).filter(([id]) => known.has(id)));
+        const knownServices = new Set(scheduling.services.map((item) => item.id));
+        value.servicePercents = Object.fromEntries(Object.entries(value.servicePercents).filter(([id]) => knownServices.has(id)));
         const { error } = await createAdminClient().from('app_settings').upsert({
             key: PROFESSIONAL_PAYOUT_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
         }, { onConflict: 'organization_id,key' });
@@ -66,7 +68,7 @@ export class ProfessionalPayoutService {
         return value;
     }
 
-    static async report(organizationId: string): Promise<{ settings: ProfessionalPayoutSettings; professionals: Array<{ id: string; name: string; hasPhone: boolean }>; rows: PayoutRow[] }> {
+    static async report(organizationId: string): Promise<{ settings: ProfessionalPayoutSettings; professionals: Array<{ id: string; name: string; hasPhone: boolean }>; services: Array<{ id: string; name: string }>; rows: PayoutRow[] }> {
         const [settings, scheduling, { data, error }] = await Promise.all([
             ProfessionalPayoutService.settings(organizationId),
             SchedulingService.settings(organizationId),
@@ -77,6 +79,7 @@ export class ProfessionalPayoutService {
         return {
             settings,
             professionals: scheduling.professionals.map((item) => ({ id: item.id, name: item.name, hasPhone: Boolean(item.phone.replace(/\D/g, '')) })),
+            services: scheduling.services.map((item) => ({ id: item.id, name: item.name })),
             rows: (data as DbRow[]).map(toRow),
         };
     }
@@ -134,11 +137,11 @@ export class ProfessionalPayoutService {
 
     private static async createPeriod(organizationId: string, settings: ProfessionalPayoutSettings, professionals: SchedulingProfessional[], periodStart: string, from: number, until: number, reached: Set<string>, invoiceDueOn: string): Promise<number> {
         const db = createAdminClient();
-        const { data, error } = await db.from('appointments').select('id,professional_id')
+        const { data, error } = await db.from('appointments').select('id,professional_id,service_id,modality,place')
             .eq('organization_id', organizationId).eq('provider', 'crm').eq('status', 'confirmed').eq('attendance', 'attended')
             .gte('starts_at', new Date(from).toISOString()).lt('starts_at', new Date(until).toISOString()).limit(MAX_SESSIONS + 1);
         if (error || !Array.isArray(data) || data.length > MAX_SESSIONS) throw new Error('PAYOUTS_SESSIONS_UNAVAILABLE');
-        const sessions = data as Array<{ id: string; professional_id: string }>;
+        const sessions = data as Array<{ id: string; professional_id: string; service_id: string | null; modality: string | null; place: string | null }>;
         if (!sessions.length) return 0;
 
         const latest = new Map<string, { kind: string; amount: number | string; clinic: number | string | null }>();
@@ -151,15 +154,19 @@ export class ProfessionalPayoutService {
                 if (!latest.has(snapshot.appointment_id)) latest.set(snapshot.appointment_id, { kind: snapshot.coverage_kind, amount: snapshot.amount_cents, clinic: snapshot.clinic_session_price_cents });
             }
         }
-        const byKey = new Map<string, { sessions: number; unpriced: number; base: number }>();
+        const byKey = new Map<string, { sessions: number; unpriced: number; base: number; amount: number }>();
         for (const session of sessions) {
             const price = latest.get(session.id);
             const key = `${session.professional_id}|${price?.kind === 'plan' ? 'plan' : 'particular'}`;
-            const entry = byKey.get(key) ?? { sessions: 0, unpriced: 0, base: 0 };
+            const entry = byKey.get(key) ?? { sessions: 0, unpriced: 0, base: 0, amount: 0 };
             // A session of a health plan counts at the plan's value for the clinic; a private one at what was set for the patient.
             const value = price ? Number(price.kind === 'plan' ? price.clinic : price.amount) : NaN;
             entry.sessions++;
-            if (Number.isFinite(value) && value >= 0) entry.base += value; else entry.unpriced++;
+            if (Number.isFinite(value) && value >= 0) {
+                entry.base += value;
+                // The percentage depends on the service and on where the session was held; each session is rounded down on its own.
+                entry.amount += payoutAmountCents(value, percentForSession(settings, session.professional_id, session.service_id, payoutPlaceOf(session.modality, session.place)));
+            } else entry.unpriced++;
             byKey.set(key, entry);
         }
 
@@ -169,10 +176,11 @@ export class ProfessionalPayoutService {
                 const key = `${professional.id}|${coverage}`;
                 const entry = byKey.get(key);
                 if (!entry || !reached.has(key)) continue;
-                const percent = percentFor(settings, professional.id);
+                // The percentage shown is the blended one (what the professional receives over the base).
+                const percent = entry.base > 0 ? Math.min(100, Math.round((entry.amount / entry.base) * 10_000) / 100) : percentForSession(settings, professional.id, null, 'clinic');
                 records.push({
                     organization_id: organizationId, professional_id: professional.id, professional_name: professional.name.slice(0, 120), period_start: periodStart, coverage,
-                    sessions_count: entry.sessions, unpriced_count: entry.unpriced, base_cents: entry.base, percent, amount_cents: payoutAmountCents(entry.base, percent),
+                    sessions_count: entry.sessions, unpriced_count: entry.unpriced, base_cents: entry.base, percent, amount_cents: entry.amount,
                     invoice_due_on: invoiceDueOn,
                 });
             }
