@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { samePhone } from '@/lib/phone-match';
 import {
-    DEFAULT_PAYOUT_SETTINGS, PROFESSIONAL_PAYOUT_SETTINGS_KEY, closingReached, payoutAlertText, payoutAmountCents, percentFor, previousMonthStart,
-    sanitizePayoutSettings, type PayoutAlertStatus, type PayoutStatus, type ProfessionalPayoutSettings,
+    DEFAULT_PAYOUT_SETTINGS, MAX_PAYOUT_REMINDERS, PROFESSIONAL_PAYOUT_SETTINGS_KEY, addDays, closingDayFor, closingReached, payoutAlertText, payoutAmountCents,
+    percentFor, previousMonthStart, sanitizePayoutSettings,
+    type PayoutAlertStatus, type PayoutCoverage, type PayoutStatus, type ProfessionalPayoutSettings,
 } from '@/config/professional-payouts';
 import { zonedParts, zonedTimeToUtc, type SchedulingProfessional } from '@/config/scheduling';
 import { EvolutionService } from './EvolutionService';
@@ -23,19 +24,22 @@ export interface PayoutRow {
     id: string; professionalId: string; professionalName: string; periodStart: string; sessions: number; unpriced: number;
     baseCents: number; percent: number; amountCents: number; status: PayoutStatus; alertStatus: PayoutAlertStatus;
     alertedAt: string | null; invoiceReceivedAt: string | null; hasInvoice: boolean; paidAt: string | null; paidNote: string | null;
+    coverage: PayoutCoverage; invoiceDueOn: string | null; expectedPayOn: string | null; remindersCount: number;
 }
 
 type DbRow = {
     id: string; professional_id: string; professional_name: string; period_start: string; sessions_count: number; unpriced_count: number;
     base_cents: number | string; percent: number | string; amount_cents: number | string; status: PayoutStatus; alert_status: PayoutAlertStatus;
     alerted_at: string | null; invoice_path: string | null; invoice_received_at: string | null; paid_at: string | null; paid_note: string | null;
+    coverage: PayoutCoverage; invoice_due_on: string | null; expected_pay_on: string | null; last_reminder_at: string | null; reminders_count: number;
 };
-const COLUMNS = 'id,professional_id,professional_name,period_start,sessions_count,unpriced_count,base_cents,percent,amount_cents,status,alert_status,alerted_at,invoice_path,invoice_received_at,paid_at,paid_note';
+const COLUMNS = 'id,professional_id,professional_name,period_start,sessions_count,unpriced_count,base_cents,percent,amount_cents,status,alert_status,alerted_at,invoice_path,invoice_received_at,paid_at,paid_note,coverage,invoice_due_on,expected_pay_on,last_reminder_at,reminders_count';
 const toRow = (row: DbRow): PayoutRow => ({
     id: row.id, professionalId: row.professional_id, professionalName: row.professional_name, periodStart: row.period_start,
     sessions: row.sessions_count, unpriced: row.unpriced_count, baseCents: Number(row.base_cents), percent: Number(row.percent), amountCents: Number(row.amount_cents),
     status: row.status, alertStatus: row.alert_status, alertedAt: row.alerted_at, invoiceReceivedAt: row.invoice_received_at,
     hasInvoice: Boolean(row.invoice_path), paidAt: row.paid_at, paidNote: row.paid_note,
+    coverage: row.coverage, invoiceDueOn: row.invoice_due_on, expectedPayOn: row.expected_pay_on, remindersCount: row.reminders_count,
 });
 
 /**
@@ -55,6 +59,7 @@ export class ProfessionalPayoutService {
         const scheduling = await SchedulingService.settings(organizationId);
         const known = new Set(scheduling.professionals.map((item) => item.id));
         value.percents = Object.fromEntries(Object.entries(value.percents).filter(([id]) => known.has(id)));
+        value.days = Object.fromEntries(Object.entries(value.days).filter(([id]) => known.has(id)));
         const { error } = await createAdminClient().from('app_settings').upsert({
             key: PROFESSIONAL_PAYOUT_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
         }, { onConflict: 'organization_id,key' });
@@ -67,7 +72,7 @@ export class ProfessionalPayoutService {
             ProfessionalPayoutService.settings(organizationId),
             SchedulingService.settings(organizationId),
             createAdminClient().from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId)
-                .order('period_start', { ascending: false }).order('professional_name', { ascending: true }).limit(500),
+                .order('period_start', { ascending: false }).order('professional_name', { ascending: true }).order('coverage', { ascending: true }).limit(500),
         ]);
         if (error || !Array.isArray(data)) throw new Error('PAYOUTS_UNAVAILABLE');
         return {
@@ -108,18 +113,27 @@ export class ProfessionalPayoutService {
     static async closeOrganization(organizationId: string, settings: ProfessionalPayoutSettings, now = Date.now()): Promise<{ created: number; alerted: number }> {
         const scheduling = await SchedulingService.settings(organizationId);
         const today = zonedParts(now, scheduling.timeZone);
+        const todayDate = `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
+        // Each professional closes each coverage on their own day; only the pairs whose day has arrived are created.
+        const reached = new Set<string>();
+        for (const professional of scheduling.professionals) {
+            for (const coverage of ['particular', 'plan'] as const) {
+                if (closingReached(closingDayFor(settings, professional.id, coverage), today.day)) reached.add(`${professional.id}|${coverage}`);
+            }
+        }
         let created = 0;
-        if (closingReached(settings, today.day)) {
+        if (reached.size) {
             const periodStart = previousMonthStart(today.year, today.month);
             const from = zonedTimeToUtc(Number(periodStart.slice(0, 4)), Number(periodStart.slice(5, 7)), 1, 0, 0, scheduling.timeZone);
             const until = zonedTimeToUtc(today.year, today.month, 1, 0, 0, scheduling.timeZone);
-            created = await ProfessionalPayoutService.createPeriod(organizationId, settings, scheduling.professionals, periodStart, from, until);
+            created = await ProfessionalPayoutService.createPeriod(organizationId, settings, scheduling.professionals, periodStart, from, until, reached, addDays(todayDate, settings.invoiceDueDays));
         }
-        const alerted = await ProfessionalPayoutService.alertPending(organizationId, scheduling.professionals);
+        const alerted = await ProfessionalPayoutService.alertPending(organizationId, scheduling.professionals)
+            + await ProfessionalPayoutService.remindPending(organizationId, settings, scheduling.professionals, now);
         return { created, alerted };
     }
 
-    private static async createPeriod(organizationId: string, settings: ProfessionalPayoutSettings, professionals: SchedulingProfessional[], periodStart: string, from: number, until: number): Promise<number> {
+    private static async createPeriod(organizationId: string, settings: ProfessionalPayoutSettings, professionals: SchedulingProfessional[], periodStart: string, from: number, until: number, reached: Set<string>, invoiceDueOn: string): Promise<number> {
         const db = createAdminClient();
         const { data, error } = await db.from('appointments').select('id,professional_id')
             .eq('organization_id', organizationId).eq('provider', 'crm').eq('status', 'confirmed').eq('attendance', 'attended')
@@ -138,31 +152,36 @@ export class ProfessionalPayoutService {
                 if (!latest.has(snapshot.appointment_id)) latest.set(snapshot.appointment_id, { kind: snapshot.coverage_kind, amount: snapshot.amount_cents, clinic: snapshot.clinic_session_price_cents });
             }
         }
-        const byProfessional = new Map<string, { sessions: number; unpriced: number; base: number }>();
+        const byKey = new Map<string, { sessions: number; unpriced: number; base: number }>();
         for (const session of sessions) {
-            const entry = byProfessional.get(session.professional_id) ?? { sessions: 0, unpriced: 0, base: 0 };
             const price = latest.get(session.id);
+            const key = `${session.professional_id}|${price?.kind === 'plan' ? 'plan' : 'particular'}`;
+            const entry = byKey.get(key) ?? { sessions: 0, unpriced: 0, base: 0 };
             // A session of a health plan counts at the plan's value for the clinic; a private one at what was set for the patient.
             const value = price ? Number(price.kind === 'plan' ? price.clinic : price.amount) : NaN;
             entry.sessions++;
             if (Number.isFinite(value) && value >= 0) entry.base += value; else entry.unpriced++;
-            byProfessional.set(session.professional_id, entry);
+            byKey.set(key, entry);
         }
 
         const records = [];
         for (const professional of professionals) {
-            const entry = byProfessional.get(professional.id);
-            if (!entry) continue;
-            const percent = percentFor(settings, professional.id);
-            records.push({
-                organization_id: organizationId, professional_id: professional.id, professional_name: professional.name.slice(0, 120), period_start: periodStart,
-                sessions_count: entry.sessions, unpriced_count: entry.unpriced, base_cents: entry.base, percent, amount_cents: payoutAmountCents(entry.base, percent),
-            });
+            for (const coverage of ['particular', 'plan'] as const) {
+                const key = `${professional.id}|${coverage}`;
+                const entry = byKey.get(key);
+                if (!entry || !reached.has(key)) continue;
+                const percent = percentFor(settings, professional.id);
+                records.push({
+                    organization_id: organizationId, professional_id: professional.id, professional_name: professional.name.slice(0, 120), period_start: periodStart, coverage,
+                    sessions_count: entry.sessions, unpriced_count: entry.unpriced, base_cents: entry.base, percent, amount_cents: payoutAmountCents(entry.base, percent),
+                    invoice_due_on: invoiceDueOn,
+                });
+            }
         }
         if (!records.length) return 0;
         // Already closed periods are kept as they were (values are frozen at the first closing).
         const { data: inserted, error: insertError } = await db.from('professional_payouts')
-            .upsert(records, { onConflict: 'organization_id,professional_id,period_start', ignoreDuplicates: true }).select('id');
+            .upsert(records, { onConflict: 'organization_id,professional_id,period_start,coverage', ignoreDuplicates: true }).select('id');
         if (insertError) throw new Error('PAYOUTS_CREATE_FAILED');
         return Array.isArray(inserted) ? inserted.length : 0;
     }
@@ -179,15 +198,36 @@ export class ProfessionalPayoutService {
         return sent;
     }
 
-    private static async alertOne(organizationId: string, row: PayoutRow, professional: SchedulingProfessional | null): Promise<PayoutAlertStatus> {
+    /** Repeats the alert while the invoice is missing: every `reminderEveryDays` days, at most MAX_PAYOUT_REMINDERS times. */
+    private static async remindPending(organizationId: string, settings: ProfessionalPayoutSettings, professionals: SchedulingProfessional[], now: number): Promise<number> {
+        if (settings.reminderEveryDays < 1) return 0;
+        const { data } = await createAdminClient().from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId)
+            .eq('status', 'waiting_invoice').eq('alert_status', 'sent').gt('amount_cents', 0).lt('reminders_count', MAX_PAYOUT_REMINDERS).limit(100);
+        let sent = 0;
+        for (const row of (data || []) as DbRow[]) {
+            const last = Math.max(Date.parse(row.alerted_at ?? '') || 0, Date.parse(row.last_reminder_at ?? '') || 0);
+            if (!last || now - last < settings.reminderEveryDays * 86_400_000) continue;
+            const outcome = await ProfessionalPayoutService.alertOne(organizationId, toRow(row), professionals.find((item) => item.id === row.professional_id) ?? null, true);
+            if (outcome === 'sent') sent++;
+        }
+        return sent;
+    }
+
+    private static async alertOne(organizationId: string, row: PayoutRow, professional: SchedulingProfessional | null, reminder = false): Promise<PayoutAlertStatus> {
         let status: PayoutAlertStatus = 'no_phone';
         if (professional?.phone.replace(/\D/g, '')) {
             const result = await WhatsAppService.sendToProfessional(organizationId, professional, payoutAlertText({
                 professionalName: row.professionalName, periodStart: row.periodStart, sessions: row.sessions, amountCents: row.amountCents,
+                coverage: row.coverage, dueOn: row.invoiceDueOn, reminder,
             }));
             status = result.ok ? 'sent' : 'failed';
         }
-        await createAdminClient().from('professional_payouts').update({ alert_status: status, alerted_at: status === 'sent' ? new Date().toISOString() : null })
+        const now = new Date().toISOString();
+        const change = reminder
+            // A reminder never changes how the first alert went; a failed one is tried again after the same interval.
+            ? { last_reminder_at: now, ...(status === 'sent' ? { reminders_count: row.remindersCount + 1 } : {}) }
+            : { alert_status: status, alerted_at: status === 'sent' ? now : null };
+        await createAdminClient().from('professional_payouts').update(change)
             .eq('organization_id', organizationId).eq('id', row.id).eq('status', 'waiting_invoice');
         return status;
     }
@@ -207,7 +247,7 @@ export class ProfessionalPayoutService {
      * A file the professional sent on WhatsApp becomes the invoice of the oldest payout awaiting one.
      * Returns the period, or null when nothing is waiting (the message then follows the normal path).
      */
-    static async receiveInvoice(organizationId: string, professionalId: string, attachment: { id: string; mimeType: string; channel: 'whatsapp' | 'whatsapp_evolution' }, messageId: string): Promise<{ periodStart: string } | null> {
+    static async receiveInvoice(organizationId: string, professionalId: string, attachment: { id: string; mimeType: string; channel: 'whatsapp' | 'whatsapp_evolution' }, messageId: string): Promise<{ periodStart: string; expectedPayOn: string } | null> {
         const db = createAdminClient();
         const source = messageId.slice(0, 200);
         const { data: waiting } = await db.from('professional_payouts').select('id,period_start').eq('organization_id', organizationId)
@@ -223,14 +263,18 @@ export class ProfessionalPayoutService {
         const path = `${organizationId}/${randomUUID()}.${extension(mime)}`;
         const stored = await db.storage.from(BUCKET).upload(path, file.bytes, { contentType: mime, upsert: false });
         if (stored.error) return null;
+        const [settings, scheduling] = await Promise.all([ProfessionalPayoutService.settings(organizationId), SchedulingService.settings(organizationId)]);
+        const received = Date.now();
+        const day = zonedParts(received, scheduling.timeZone);
+        const expectedPayOn = addDays(`${day.year}-${String(day.month).padStart(2, '0')}-${String(day.day).padStart(2, '0')}`, settings.paymentDays);
         const { data: updated, error } = await db.from('professional_payouts').update({
-            status: 'invoice_received', invoice_path: path, invoice_mime: mime, invoice_message_id: source, invoice_received_at: new Date().toISOString(),
+            status: 'invoice_received', invoice_path: path, invoice_mime: mime, invoice_message_id: source, invoice_received_at: new Date(received).toISOString(), expected_pay_on: expectedPayOn,
         }).eq('organization_id', organizationId).eq('id', target.id).eq('status', 'waiting_invoice').select('id').maybeSingle();
         if (error || !updated) {
             await db.storage.from(BUCKET).remove([path]);
             return null;
         }
-        return { periodStart: target.period_start };
+        return { periodStart: target.period_start, expectedPayOn };
     }
 
     /** Financeiro: checked the invoice and paid the professional. */

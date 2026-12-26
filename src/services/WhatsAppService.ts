@@ -460,7 +460,7 @@ export class WhatsAppService {
         }).eq('id', conversation.id).eq('organization_id', organizationId);
         await ChannelConnectionService.touch(organizationId, channel);
         await WhatsAppService.systemLine(organizationId, conversation.id, `Nota fiscal de ${professional.name} recebida e enviada ao Financeiro (Repasses).`);
-        await WhatsAppService.sendNotice(organizationId, conversation.id, payoutReceivedText(received.periodStart));
+        await WhatsAppService.sendNotice(organizationId, conversation.id, payoutReceivedText(received.periodStart, received.expectedPayOn));
         return { conversationId: conversation.id, leadCreated: false, duplicate: false, handledBy: 'human' };
     }
 
