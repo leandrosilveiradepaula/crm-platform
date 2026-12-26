@@ -15,26 +15,65 @@ export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = {
 export const PAYOUT_ALERT_LABELS = { pending: 'Alerta pendente', sent: 'Alerta enviado', failed: 'Alerta não enviado', no_phone: 'Sem WhatsApp cadastrado' } as const;
 export type PayoutAlertStatus = keyof typeof PAYOUT_ALERT_LABELS;
 
+export const PAYOUT_COVERAGES = ['particular', 'plan'] as const;
+export type PayoutCoverage = typeof PAYOUT_COVERAGES[number];
+export const PAYOUT_COVERAGE_LABELS: Record<PayoutCoverage, string> = { particular: 'Particular', plan: 'Convênio' };
+/** Reminders stop after this many; the Financeiro can still alert by hand. */
+export const MAX_PAYOUT_REMINDERS = 3;
+
+export interface PayoutDayOverride {
+    /** Closing day of the professional's private sessions. */
+    closingDay?: number;
+    /** Closing day of the professional's health-plan sessions. */
+    planClosingDay?: number;
+}
+
 export interface ProfessionalPayoutSettings {
     enabled: boolean;
     /** Day of the month the previous month is closed (1 to 28). */
     closingDay: number;
+    /** Closing day of the health-plan sessions; null follows `closingDay`. */
+    planClosingDay: number | null;
+    /** Days the professional has to send the invoice, counted from the closing (1 to 60). */
+    invoiceDueDays: number;
+    /** While the invoice is missing, the alert is repeated this often in days (0 turns the reminders off). */
+    reminderEveryDays: number;
+    /** Expected payment date: days after the invoice is received (0 to 60). */
+    paymentDays: number;
+    /** Closing days of one professional, over the clinic's. */
+    days: Record<string, PayoutDayOverride>;
     /** Percentage of each attended session; a professional without their own uses this one. */
     defaultPercent: number;
     /** Percentage by professional id. */
     percents: Record<string, number>;
 }
 
-export const DEFAULT_PAYOUT_SETTINGS: ProfessionalPayoutSettings = { enabled: false, closingDay: 5, defaultPercent: 60, percents: {} };
+export const DEFAULT_PAYOUT_SETTINGS: ProfessionalPayoutSettings = {
+    enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, days: {}, defaultPercent: 60, percents: {},
+};
 
 const percent = (value: unknown): number | null => {
     const number = typeof value === 'string' ? Number(value.replace(',', '.')) : Number(value);
     return Number.isFinite(number) && number >= 0 && number <= 100 ? Math.round(number * 100) / 100 : null;
 };
 
+const whole = (value: unknown, min: number, max: number): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    return Number.isInteger(number) && number >= min && number <= max ? number : null;
+};
+
 export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettings {
     const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-    const day = Number(raw.closingDay);
+    const days: Record<string, PayoutDayOverride> = {};
+    const daySource = raw.days && typeof raw.days === 'object' ? raw.days as Record<string, unknown> : {};
+    for (const [id, item] of Object.entries(daySource).slice(0, 100)) {
+        if (!/^[\w-]{1,40}$/.test(id) || !item || typeof item !== 'object') continue;
+        const entry = item as Record<string, unknown>;
+        const closingDay = whole(entry.closingDay, 1, 28);
+        const planClosingDay = whole(entry.planClosingDay, 1, 28);
+        if (closingDay !== null || planClosingDay !== null) days[id] = { ...(closingDay !== null ? { closingDay } : {}), ...(planClosingDay !== null ? { planClosingDay } : {}) };
+    }
     const percents: Record<string, number> = {};
     const source = raw.percents && typeof raw.percents === 'object' ? raw.percents as Record<string, unknown> : {};
     for (const [id, item] of Object.entries(source).slice(0, 100)) {
@@ -43,7 +82,12 @@ export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettin
     }
     return {
         enabled: raw.enabled === true,
-        closingDay: Number.isInteger(day) && day >= 1 && day <= 28 ? day : DEFAULT_PAYOUT_SETTINGS.closingDay,
+        closingDay: whole(raw.closingDay, 1, 28) ?? DEFAULT_PAYOUT_SETTINGS.closingDay,
+        planClosingDay: whole(raw.planClosingDay, 1, 28),
+        invoiceDueDays: whole(raw.invoiceDueDays, 1, 60) ?? DEFAULT_PAYOUT_SETTINGS.invoiceDueDays,
+        reminderEveryDays: whole(raw.reminderEveryDays, 0, 30) ?? DEFAULT_PAYOUT_SETTINGS.reminderEveryDays,
+        paymentDays: whole(raw.paymentDays, 0, 60) ?? DEFAULT_PAYOUT_SETTINGS.paymentDays,
+        days,
         defaultPercent: percent(raw.defaultPercent) ?? DEFAULT_PAYOUT_SETTINGS.defaultPercent,
         percents,
     };
@@ -61,8 +105,23 @@ export function previousMonthStart(year: number, month: number): string {
     return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-01`;
 }
 
+/** The day a professional's sessions of one coverage close: their own day, else the clinic's (plan sessions: the plan day, else the general one). */
+export function closingDayFor(settings: ProfessionalPayoutSettings, professionalId: string, coverage: PayoutCoverage): number {
+    const own = settings.days[professionalId];
+    if (coverage === 'plan') return own?.planClosingDay ?? settings.planClosingDay ?? own?.closingDay ?? settings.closingDay;
+    return own?.closingDay ?? settings.closingDay;
+}
+
 /** The period closes when the closing day of the next month arrives. */
-export const closingReached = (settings: Pick<ProfessionalPayoutSettings, 'closingDay'>, day: number): boolean => day >= settings.closingDay;
+export const closingReached = (closingDay: number, day: number): boolean => day >= closingDay;
+
+/** YYYY-MM-DD plus whole days (calendar arithmetic, no time zone involved). */
+export function addDays(date: string, days: number): string {
+    const [year, month, day] = date.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+export const dateLabel = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
 
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export const periodLabel = (periodStart: string): string => `${MONTHS[Number(periodStart.slice(5, 7)) - 1] ?? ''} de ${periodStart.slice(0, 4)}`;
@@ -71,14 +130,17 @@ const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'c
 const firstName = (name: string) => name.replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || '';
 
 /** The alert the professional receives. The amount is the clinic's calculation; the file goes back in the same conversation. */
-export function payoutAlertText(input: { professionalName: string; periodStart: string; sessions: number; amountCents: number }): string {
+export function payoutAlertText(input: { professionalName: string; periodStart: string; sessions: number; amountCents: number; coverage?: PayoutCoverage; dueOn?: string | null; reminder?: boolean }): string {
     const name = firstName(input.professionalName);
+    const kind = input.coverage === 'plan' ? ' (convênio)' : input.coverage === 'particular' ? ' (particular)' : '';
     return [
-        `Olá${name ? `, ${name}` : ''}! Fechamos ${periodLabel(input.periodStart)}.`,
+        input.reminder
+            ? `Olá${name ? `, ${name}` : ''}! Lembrete: ainda não recebemos sua nota de ${periodLabel(input.periodStart)}${kind}.`
+            : `Olá${name ? `, ${name}` : ''}! Fechamos ${periodLabel(input.periodStart)}${kind}.`,
         `Sessões atendidas: ${input.sessions}. Valor do repasse: ${brl(input.amountCents)}.`,
-        'Emita sua nota fiscal de serviço desse valor e envie o PDF aqui, nesta conversa. Depois que o Financeiro conferir, o pagamento é feito.',
+        `Emita sua nota fiscal de serviço desse valor e envie o PDF aqui, nesta conversa${input.dueOn ? ` até ${dateLabel(input.dueOn)}` : ''}. Depois que o Financeiro conferir, o pagamento é feito.`,
     ].join('\n');
 }
 
-export const payoutReceivedText = (periodStart: string): string =>
-    `Recebemos sua nota de ${periodLabel(periodStart)}. O Financeiro vai conferir e fazer o pagamento.`;
+export const payoutReceivedText = (periodStart: string, expectedPayOn?: string | null): string =>
+    `Recebemos sua nota de ${periodLabel(periodStart)}. O Financeiro vai conferir e fazer o pagamento${expectedPayOn ? ` até ${dateLabel(expectedPayOn)}` : ''}.`;
