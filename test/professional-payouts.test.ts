@@ -6,7 +6,7 @@ import {
 describe('Repasse dos profissionais', () => {
     it('cleans the settings: day 1 to 28, percentage 0 to 100, off by default', () => {
         expect(sanitizePayoutSettings(null)).toEqual({
-            enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, days: {}, defaultPercent: 60, percents: {},
+            enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, defaultPercent: 60, percents: {},
         });
         const value = sanitizePayoutSettings({ enabled: true, closingDay: 31, defaultPercent: '55,5', percents: { 'prof-1': '70', 'prof 2': 50, ok: 120, bad: 'x' } });
         expect(value).toMatchObject({ enabled: true, closingDay: 5, defaultPercent: 55.5, percents: { 'prof-1': 70 } });
@@ -39,26 +39,20 @@ describe('Repasse dos profissionais', () => {
     it('cleans the dates: each one has its own range and a bad value falls back', () => {
         const value = sanitizePayoutSettings({
             planClosingDay: 20, invoiceDueDays: 90, reminderEveryDays: 0, paymentDays: '10',
-            days: { 'prof-1': { closingDay: 10, planClosingDay: 29 }, 'prof 2': { closingDay: 3 }, empty: {}, bad: { closingDay: 'x' } },
         });
         expect(value.planClosingDay).toBe(20);
         expect(value.invoiceDueDays).toBe(7);
         expect(value.reminderEveryDays).toBe(0);
         expect(value.paymentDays).toBe(10);
-        expect(value.days).toEqual({ 'prof-1': { closingDay: 10 } });
+        expect(value).not.toHaveProperty('days');
         expect(sanitizePayoutSettings({ planClosingDay: 31 }).planClosingDay).toBeNull();
     });
 
-    it('picks the closing day: the professional first, then the plan day, then the clinic day', () => {
-        const settings = sanitizePayoutSettings({ closingDay: 5, planClosingDay: 20, days: { a: { closingDay: 8 }, b: { planClosingDay: 25 } } });
-        expect(closingDayFor(settings, 'x', 'particular')).toBe(5);
-        expect(closingDayFor(settings, 'x', 'plan')).toBe(20);
-        expect(closingDayFor(settings, 'a', 'particular')).toBe(8);
-        expect(closingDayFor(settings, 'a', 'plan')).toBe(20);
-        expect(closingDayFor(settings, 'b', 'plan')).toBe(25);
-        const same = sanitizePayoutSettings({ closingDay: 5, days: { a: { closingDay: 8 } } });
-        expect(closingDayFor(same, 'x', 'plan')).toBe(5);
-        expect(closingDayFor(same, 'a', 'plan')).toBe(8);
+    it('uses one closing day for every professional: the plan day for plan sessions, else the clinic day', () => {
+        const settings = sanitizePayoutSettings({ closingDay: 5, planClosingDay: 20 });
+        expect(closingDayFor(settings, 'particular')).toBe(5);
+        expect(closingDayFor(settings, 'plan')).toBe(20);
+        expect(closingDayFor(sanitizePayoutSettings({ closingDay: 5 }), 'plan')).toBe(5);
     });
 
     it('adds days across months and years', () => {

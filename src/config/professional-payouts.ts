@@ -21,13 +21,6 @@ export const PAYOUT_COVERAGE_LABELS: Record<PayoutCoverage, string> = { particul
 /** Reminders stop after this many; the Financeiro can still alert by hand. */
 export const MAX_PAYOUT_REMINDERS = 3;
 
-export interface PayoutDayOverride {
-    /** Closing day of the professional's private sessions. */
-    closingDay?: number;
-    /** Closing day of the professional's health-plan sessions. */
-    planClosingDay?: number;
-}
-
 export interface ProfessionalPayoutSettings {
     enabled: boolean;
     /** Day of the month the previous month is closed (1 to 28). */
@@ -40,8 +33,6 @@ export interface ProfessionalPayoutSettings {
     reminderEveryDays: number;
     /** Expected payment date: days after the invoice is received (0 to 60). */
     paymentDays: number;
-    /** Closing days of one professional, over the clinic's. */
-    days: Record<string, PayoutDayOverride>;
     /** Percentage of each attended session; a professional without their own uses this one. */
     defaultPercent: number;
     /** Percentage by professional id. */
@@ -49,7 +40,7 @@ export interface ProfessionalPayoutSettings {
 }
 
 export const DEFAULT_PAYOUT_SETTINGS: ProfessionalPayoutSettings = {
-    enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, days: {}, defaultPercent: 60, percents: {},
+    enabled: false, closingDay: 5, planClosingDay: null, invoiceDueDays: 7, reminderEveryDays: 3, paymentDays: 5, defaultPercent: 60, percents: {},
 };
 
 const percent = (value: unknown): number | null => {
@@ -65,15 +56,6 @@ const whole = (value: unknown, min: number, max: number): number | null => {
 
 export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettings {
     const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-    const days: Record<string, PayoutDayOverride> = {};
-    const daySource = raw.days && typeof raw.days === 'object' ? raw.days as Record<string, unknown> : {};
-    for (const [id, item] of Object.entries(daySource).slice(0, 100)) {
-        if (!/^[\w-]{1,40}$/.test(id) || !item || typeof item !== 'object') continue;
-        const entry = item as Record<string, unknown>;
-        const closingDay = whole(entry.closingDay, 1, 28);
-        const planClosingDay = whole(entry.planClosingDay, 1, 28);
-        if (closingDay !== null || planClosingDay !== null) days[id] = { ...(closingDay !== null ? { closingDay } : {}), ...(planClosingDay !== null ? { planClosingDay } : {}) };
-    }
     const percents: Record<string, number> = {};
     const source = raw.percents && typeof raw.percents === 'object' ? raw.percents as Record<string, unknown> : {};
     for (const [id, item] of Object.entries(source).slice(0, 100)) {
@@ -87,7 +69,6 @@ export function sanitizePayoutSettings(value: unknown): ProfessionalPayoutSettin
         invoiceDueDays: whole(raw.invoiceDueDays, 1, 60) ?? DEFAULT_PAYOUT_SETTINGS.invoiceDueDays,
         reminderEveryDays: whole(raw.reminderEveryDays, 0, 30) ?? DEFAULT_PAYOUT_SETTINGS.reminderEveryDays,
         paymentDays: whole(raw.paymentDays, 0, 60) ?? DEFAULT_PAYOUT_SETTINGS.paymentDays,
-        days,
         defaultPercent: percent(raw.defaultPercent) ?? DEFAULT_PAYOUT_SETTINGS.defaultPercent,
         percents,
     };
@@ -105,12 +86,9 @@ export function previousMonthStart(year: number, month: number): string {
     return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-01`;
 }
 
-/** The day a professional's sessions of one coverage close: their own day, else the clinic's (plan sessions: the plan day, else the general one). */
-export function closingDayFor(settings: ProfessionalPayoutSettings, professionalId: string, coverage: PayoutCoverage): number {
-    const own = settings.days[professionalId];
-    if (coverage === 'plan') return own?.planClosingDay ?? settings.planClosingDay ?? own?.closingDay ?? settings.closingDay;
-    return own?.closingDay ?? settings.closingDay;
-}
+/** The one day of the month a coverage closes, the same for every professional (plan sessions: the plan day, else the general one). */
+export const closingDayFor = (settings: ProfessionalPayoutSettings, coverage: PayoutCoverage): number =>
+    coverage === 'plan' ? settings.planClosingDay ?? settings.closingDay : settings.closingDay;
 
 /** The period closes when the closing day of the next month arrives. */
 export const closingReached = (closingDay: number, day: number): boolean => day >= closingDay;
