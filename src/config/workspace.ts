@@ -176,8 +176,9 @@ const CARE_SECTIONS: readonly NavSection[] = [
 
 /** Financial profile: one destination and no person or sales search. */
 export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
-    home: '/financeiro/revisao',
+    home: '/financeiro',
     sections: [{ items: [
+        { href: '/financeiro', label: 'Painel', icon: 'indicators' as const },
         { href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet' as const },
         { href: '/financeiro/saldos', label: 'Cobranças', icon: 'receipt' as const },
         { href: '/financeiro/recebimentos', label: 'Recebimentos', icon: 'reports' as const },
@@ -187,6 +188,7 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
         { href: '/financeiro/repasses', label: 'Repasses', icon: 'wallet' as const },
     ] }],
     tabs: [
+        { href: '/financeiro', label: 'Painel', icon: 'indicators' as const },
         { href: '/financeiro/revisao', label: 'Revisão', icon: 'wallet' as const },
         { href: '/financeiro/saldos', label: 'Saldos', icon: 'receipt' as const },
         { href: '/financeiro/recebimentos', label: 'Recebido', icon: 'reports' as const },
