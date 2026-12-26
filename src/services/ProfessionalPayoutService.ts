@@ -59,7 +59,6 @@ export class ProfessionalPayoutService {
         const scheduling = await SchedulingService.settings(organizationId);
         const known = new Set(scheduling.professionals.map((item) => item.id));
         value.percents = Object.fromEntries(Object.entries(value.percents).filter(([id]) => known.has(id)));
-        value.days = Object.fromEntries(Object.entries(value.days).filter(([id]) => known.has(id)));
         const { error } = await createAdminClient().from('app_settings').upsert({
             key: PROFESSIONAL_PAYOUT_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
         }, { onConflict: 'organization_id,key' });
@@ -114,11 +113,11 @@ export class ProfessionalPayoutService {
         const scheduling = await SchedulingService.settings(organizationId);
         const today = zonedParts(now, scheduling.timeZone);
         const todayDate = `${today.year}-${String(today.month).padStart(2, '0')}-${String(today.day).padStart(2, '0')}`;
-        // Each professional closes each coverage on their own day; only the pairs whose day has arrived are created.
+        // One closing day for every professional (own day for plan sessions when set); only the kinds whose day has arrived are created.
         const reached = new Set<string>();
         for (const professional of scheduling.professionals) {
             for (const coverage of ['particular', 'plan'] as const) {
-                if (closingReached(closingDayFor(settings, professional.id, coverage), today.day)) reached.add(`${professional.id}|${coverage}`);
+                if (closingReached(closingDayFor(settings, coverage), today.day)) reached.add(`${professional.id}|${coverage}`);
             }
         }
         let created = 0;

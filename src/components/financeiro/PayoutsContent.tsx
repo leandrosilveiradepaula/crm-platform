@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/usePermissions';
 import { markPayoutPaid, openPayoutInvoice, resendPayoutAlert, savePayoutSettings } from '@/app/(dashboard)/financeiro/repasses/actions';
-import { PAYOUT_ALERT_LABELS, PAYOUT_COVERAGE_LABELS, PAYOUT_STATUS_LABELS, dateLabel, percentFor, periodLabel, type PayoutDayOverride } from '@/config/professional-payouts';
+import { PAYOUT_ALERT_LABELS, PAYOUT_COVERAGE_LABELS, PAYOUT_STATUS_LABELS, dateLabel, percentFor, periodLabel } from '@/config/professional-payouts';
 import { formatPrice } from '@/config/scheduling';
 import type { PayoutRow, ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
 
@@ -45,8 +45,6 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
     const [dueDays, setDueDays] = useState(String(report.settings.invoiceDueDays));
     const [remindDays, setRemindDays] = useState(String(report.settings.reminderEveryDays));
     const [payDays, setPayDays] = useState(String(report.settings.paymentDays));
-    const [ownDays, setOwnDays] = useState<Record<string, { closingDay: string; planClosingDay: string }>>(Object.fromEntries(
-        Object.entries(report.settings.days).map(([id, value]) => [id, { closingDay: value.closingDay ? String(value.closingDay) : '', planClosingDay: value.planClosingDay ? String(value.planClosingDay) : '' }])));
     const [base, setBase] = useState(String(report.settings.defaultPercent).replace('.', ','));
     const [own, setOwn] = useState<Record<string, string>>(Object.fromEntries(Object.entries(report.settings.percents).map(([id, value]) => [id, String(value).replace('.', ',')])));
     const [busy, setBusy] = useState(false);
@@ -55,15 +53,9 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
         setBusy(true); setMessage('');
         try {
             const percents = Object.fromEntries(Object.entries(own).filter(([, value]) => value.trim()).map(([id, value]) => [id, Number(value.replace(',', '.'))]));
-            const days: Record<string, PayoutDayOverride> = {};
-            for (const [id, value] of Object.entries(ownDays)) {
-                if (value.closingDay.trim() || value.planClosingDay.trim()) days[id] = {
-                    ...(value.closingDay.trim() ? { closingDay: Number(value.closingDay) } : {}), ...(value.planClosingDay.trim() ? { planClosingDay: Number(value.planClosingDay) } : {}),
-                };
-            }
             const result = await savePayoutSettings({
                 enabled, closingDay: Number(day), planClosingDay: planDay.trim() ? Number(planDay) : null, invoiceDueDays: Number(dueDays),
-                reminderEveryDays: Number(remindDays), paymentDays: Number(payDays), days, defaultPercent: Number(base.replace(',', '.')), percents,
+                reminderEveryDays: Number(remindDays), paymentDays: Number(payDays), defaultPercent: Number(base.replace(',', '.')), percents,
             });
             setMessage(result.success ? 'Salvo.' : result.error);
         } catch { setMessage('Não foi possível salvar.'); } finally { setBusy(false); }
@@ -81,22 +73,16 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
             <label className="ds-type-label">Percentual padrão (%)<input inputMode="decimal" value={base} disabled={!canChange} onChange={(event) => setBase(event.target.value)} className={`mt-1 block w-24 ${input}`} /></label>
         </div>
         {report.professionals.length > 0 && <div className="space-y-2">
-            <p className="ds-type-label text-muted-foreground">Por profissional: percentual e dias de fechamento. Campo vazio segue o padrão da clínica.</p>
-            {report.professionals.map((item) => <fieldset key={item.id} className="grid gap-2 rounded-[var(--radius-control)] border border-border p-2 sm:grid-cols-4">
+            <p className="ds-type-label text-muted-foreground">Por profissional: percentual. Campo vazio segue o padrão da clínica.</p>
+            {report.professionals.map((item) => <fieldset key={item.id} className="grid gap-2 rounded-[var(--radius-control)] border border-border p-2">
                 <legend className="px-1 ds-type-label font-medium">{item.name}</legend>
                 <label className="ds-type-label">Percentual (%)
                     <input inputMode="decimal" placeholder={`Padrão: ${String(percentFor(report.settings, item.id)).replace('.', ',')}`} value={own[item.id] ?? ''} disabled={!canChange}
                         onChange={(event) => setOwn((current) => ({ ...current, [item.id]: event.target.value }))} className={`mt-1 block w-full ${input}`} /></label>
-                <label className="ds-type-label">Fechamento particular
-                    <input inputMode="numeric" placeholder={`Padrão: ${day}`} value={ownDays[item.id]?.closingDay ?? ''} disabled={!canChange}
-                        onChange={(event) => setOwnDays((current) => ({ ...current, [item.id]: { closingDay: event.target.value, planClosingDay: current[item.id]?.planClosingDay ?? '' } }))} className={`mt-1 block w-full ${input}`} /></label>
-                <label className="ds-type-label">Fechamento convênio
-                    <input inputMode="numeric" placeholder={`Padrão: ${planDay || day}`} value={ownDays[item.id]?.planClosingDay ?? ''} disabled={!canChange}
-                        onChange={(event) => setOwnDays((current) => ({ ...current, [item.id]: { closingDay: current[item.id]?.closingDay ?? '', planClosingDay: event.target.value } }))} className={`mt-1 block w-full ${input}`} /></label>
             </fieldset>)}
         </div>}
         {missingPhone.length > 0 && <p role="note" className="text-metadata-ui text-warning-readable">Sem WhatsApp cadastrado (Configurações → Agenda → Profissionais): {missingPhone.map((item) => item.name).join(', ')}.</p>}
-        <p role="note" className="text-metadata-ui text-muted-foreground">O valor é o percentual sobre as sessões atendidas do mês: o valor particular de cada sessão ou, em convênio, o valor do plano registrado em “Valor da consulta”. Sessões sem valor registrado ficam de fora e são mostradas na linha. Cada profissional pode ter o próprio dia de fechamento, separado para o particular e para o convênio (por exemplo, depois que o plano paga). O aviso informa o prazo da nota e é repetido até 3 vezes enquanto a nota não chegar; ao receber a nota, o profissional é informado da data prevista de pagamento. O aviso sai pelo WhatsApp conectado da clínica. Com o número oficial, só vai se o profissional escreveu nas últimas 24 horas; com a linha Evolution, sai sempre. A nota deve ser enviada em PDF ou foto.</p>
+        <p role="note" className="text-metadata-ui text-muted-foreground">O valor é o percentual sobre as sessões atendidas do mês: o valor particular de cada sessão ou, em convênio, o valor do plano registrado em “Valor da consulta”. Sessões sem valor registrado ficam de fora e são mostradas na linha. O dia de fechamento é o mesmo para todos os profissionais, com um dia próprio opcional para o convênio (por exemplo, depois que o plano paga). O aviso informa o prazo da nota e é repetido até 3 vezes enquanto a nota não chegar; ao receber a nota, o profissional é informado da data prevista de pagamento. O aviso sai pelo WhatsApp conectado da clínica. Com o número oficial, só vai se o profissional escreveu nas últimas 24 horas; com a linha Evolution, sai sempre. A nota deve ser enviada em PDF ou foto.</p>
         {canChange && <div className="flex items-center gap-3"><Button type="button" size="sm" disabled={busy} onClick={() => void save()}>Salvar regras</Button>{message && <span role="status" className="ds-type-label">{message}</span>}</div>}
     </section>;
 }
