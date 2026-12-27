@@ -25,21 +25,29 @@ export interface PayoutRow {
     baseCents: number; percent: number; amountCents: number; status: PayoutStatus; alertStatus: PayoutAlertStatus;
     alertedAt: string | null; invoiceReceivedAt: string | null; hasInvoice: boolean; paidAt: string | null; paidNote: string | null;
     coverage: PayoutCoverage; invoiceDueOn: string | null; expectedPayOn: string | null; remindersCount: number;
+    /** Already taken off `amountCents`: sessions the plan refused and the Financeiro decided to deduct. */
+    deductionCents: number;
+}
+
+/** A plan session the plan refused (glosa), with what the professional received for it and what the Financeiro decided. */
+export interface GlosaItem {
+    appointmentId: string; startsAt: string; patientName: string; professionalId: string; professionalName: string; serviceName: string;
+    reason: string; payoutCents: number | null; decision: 'clinic_absorbs' | 'deduct' | null; deductCents: number; appliedCents: number; note: string | null;
 }
 
 type DbRow = {
     id: string; professional_id: string; professional_name: string; period_start: string; sessions_count: number; unpriced_count: number;
     base_cents: number | string; percent: number | string; amount_cents: number | string; status: PayoutStatus; alert_status: PayoutAlertStatus;
     alerted_at: string | null; invoice_path: string | null; invoice_received_at: string | null; paid_at: string | null; paid_note: string | null;
-    coverage: PayoutCoverage; invoice_due_on: string | null; expected_pay_on: string | null; last_reminder_at: string | null; reminders_count: number;
+    coverage: PayoutCoverage; invoice_due_on: string | null; expected_pay_on: string | null; last_reminder_at: string | null; reminders_count: number; deduction_cents: number | string;
 };
-const COLUMNS = 'id,professional_id,professional_name,period_start,sessions_count,unpriced_count,base_cents,percent,amount_cents,status,alert_status,alerted_at,invoice_path,invoice_received_at,paid_at,paid_note,coverage,invoice_due_on,expected_pay_on,last_reminder_at,reminders_count';
+const COLUMNS = 'id,professional_id,professional_name,period_start,sessions_count,unpriced_count,base_cents,percent,amount_cents,status,alert_status,alerted_at,invoice_path,invoice_received_at,paid_at,paid_note,coverage,invoice_due_on,expected_pay_on,last_reminder_at,reminders_count,deduction_cents';
 const toRow = (row: DbRow): PayoutRow => ({
     id: row.id, professionalId: row.professional_id, professionalName: row.professional_name, periodStart: row.period_start,
     sessions: row.sessions_count, unpriced: row.unpriced_count, baseCents: Number(row.base_cents), percent: Number(row.percent), amountCents: Number(row.amount_cents),
     status: row.status, alertStatus: row.alert_status, alertedAt: row.alerted_at, invoiceReceivedAt: row.invoice_received_at,
     hasInvoice: Boolean(row.invoice_path), paidAt: row.paid_at, paidNote: row.paid_note,
-    coverage: row.coverage, invoiceDueOn: row.invoice_due_on, expectedPayOn: row.expected_pay_on, remindersCount: row.reminders_count,
+    coverage: row.coverage, invoiceDueOn: row.invoice_due_on, expectedPayOn: row.expected_pay_on, remindersCount: row.reminders_count, deductionCents: Number(row.deduction_cents),
 });
 
 /**
@@ -68,12 +76,13 @@ export class ProfessionalPayoutService {
         return value;
     }
 
-    static async report(organizationId: string): Promise<{ settings: ProfessionalPayoutSettings; professionals: Array<{ id: string; name: string; hasPhone: boolean }>; services: Array<{ id: string; name: string }>; rows: PayoutRow[] }> {
-        const [settings, scheduling, { data, error }] = await Promise.all([
+    static async report(organizationId: string): Promise<{ settings: ProfessionalPayoutSettings; professionals: Array<{ id: string; name: string; hasPhone: boolean }>; services: Array<{ id: string; name: string }>; rows: PayoutRow[]; glosas: GlosaItem[] }> {
+        const [settings, scheduling, { data, error }, glosas] = await Promise.all([
             ProfessionalPayoutService.settings(organizationId),
             SchedulingService.settings(organizationId),
             createAdminClient().from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId)
                 .order('period_start', { ascending: false }).order('professional_name', { ascending: true }).order('coverage', { ascending: true }).limit(500),
+            ProfessionalPayoutService.glosas(organizationId),
         ]);
         if (error || !Array.isArray(data)) throw new Error('PAYOUTS_UNAVAILABLE');
         return {
@@ -81,7 +90,97 @@ export class ProfessionalPayoutService {
             professionals: scheduling.professionals.map((item) => ({ id: item.id, name: item.name, hasPhone: Boolean(item.phone.replace(/\D/g, '')) })),
             services: scheduling.services.map((item) => ({ id: item.id, name: item.name })),
             rows: (data as DbRow[]).map(toRow),
+            glosas,
         };
+    }
+
+    /** What the professional receives for one plan session: the clinic's value of the plan times the professional's percentage. */
+    private static sessionPayoutCents(settings: ProfessionalPayoutSettings, session: { professional_id: string; service_id: string | null; modality: string | null; place: string | null }, clinicCents: number | string | null): number | null {
+        const value = clinicCents === null ? NaN : Number(clinicCents);
+        if (!Number.isFinite(value) || value < 0) return null;
+        return payoutAmountCents(value, percentForSession(settings, session.professional_id, session.service_id, payoutPlaceOf(session.modality, session.place)));
+    }
+
+    /** Plan sessions the plan refused and the professional was (or will be) paid for, newest first, with the decision taken. */
+    static async glosas(organizationId: string): Promise<GlosaItem[]> {
+        const db = createAdminClient();
+        const { data: denied, error } = await db.from('appointment_plan_settlements').select('appointment_id,reason')
+            .eq('organization_id', organizationId).eq('status', 'denied').order('recorded_at', { ascending: false }).limit(300);
+        if (error || !Array.isArray(denied)) throw new Error('PAYOUTS_GLOSAS_UNAVAILABLE');
+        const reasons = new Map((denied as Array<{ appointment_id: string; reason: string | null }>).map((row) => [row.appointment_id, row.reason ?? '']));
+        const ids = Array.from(reasons.keys());
+        if (!ids.length) return [];
+        const settings = await ProfessionalPayoutService.settings(organizationId);
+        const appointments: Array<{ id: string; lead_id: string | null; professional_id: string; professional_name: string; service_id: string | null; service_name: string; starts_at: string; modality: string | null; place: string | null }> = [];
+        const prices = new Map<string, number | string | null>();
+        const decisions = new Map<string, { decision: 'clinic_absorbs' | 'deduct'; deduct_cents: number | string; applied_cents: number | string; note: string | null }>();
+        for (const part of chunks(ids)) {
+            const [appts, snapshots, decided] = await Promise.all([
+                db.from('appointments').select('id,lead_id,professional_id,professional_name,service_id,service_name,starts_at,modality,place')
+                    .eq('organization_id', organizationId).eq('provider', 'crm').eq('status', 'confirmed').eq('attendance', 'attended').in('id', part),
+                db.from('appointment_price_snapshots').select('appointment_id,clinic_session_price_cents').eq('organization_id', organizationId).in('appointment_id', part).order('revision', { ascending: false }),
+                db.from('payout_glosa_decisions').select('appointment_id,decision,deduct_cents,applied_cents,note').eq('organization_id', organizationId).in('appointment_id', part),
+            ]);
+            if (appts.error || snapshots.error || decided.error) throw new Error('PAYOUTS_GLOSAS_UNAVAILABLE');
+            appointments.push(...(appts.data ?? []) as typeof appointments);
+            for (const row of (snapshots.data ?? []) as Array<{ appointment_id: string; clinic_session_price_cents: number | string | null }>) {
+                if (!prices.has(row.appointment_id)) prices.set(row.appointment_id, row.clinic_session_price_cents);
+            }
+            for (const row of (decided.data ?? []) as Array<{ appointment_id: string; decision: 'clinic_absorbs' | 'deduct'; deduct_cents: number | string; applied_cents: number | string; note: string | null }>) decisions.set(row.appointment_id, row);
+        }
+        const names = new Map<string, string>();
+        const leadIds = Array.from(new Set(appointments.map((row) => row.lead_id).filter((id): id is string => Boolean(id))));
+        for (const part of chunks(leadIds)) {
+            const { data: leads } = await db.from('leads').select('id,contact_name,company').eq('organization_id', organizationId).in('id', part);
+            for (const lead of (leads ?? []) as Array<{ id: string; contact_name: string | null; company: string | null }>) names.set(lead.id, lead.contact_name?.trim() || lead.company?.trim() || 'Paciente');
+        }
+        return appointments.sort((a, b) => b.starts_at.localeCompare(a.starts_at)).map((row) => {
+            const decided = decisions.get(row.id);
+            return {
+                appointmentId: row.id, startsAt: row.starts_at, patientName: row.lead_id ? names.get(row.lead_id) ?? 'Paciente' : 'Paciente',
+                professionalId: row.professional_id, professionalName: row.professional_name, serviceName: row.service_name, reason: reasons.get(row.id) ?? '',
+                payoutCents: ProfessionalPayoutService.sessionPayoutCents(settings, row, prices.get(row.id) ?? null),
+                decision: decided?.decision ?? null, deductCents: decided ? Number(decided.deduct_cents) : 0, appliedCents: decided ? Number(decided.applied_cents) : 0, note: decided?.note ?? null,
+            };
+        });
+    }
+
+    /**
+     * The Financeiro's decision about a refused plan session: the clinic absorbs it, or what the professional received for it
+     * (computed here, never taken from the screen) is deducted from the next payout. Can be changed until something was deducted.
+     */
+    static async decideGlosa(organizationId: string, userId: string, appointmentId: string, decision: unknown, note: unknown): Promise<void> {
+        if (!UUID.test(appointmentId)) throw new Error('Consulta inválida.');
+        if (decision !== 'clinic_absorbs' && decision !== 'deduct') throw new Error('Escolha uma decisão.');
+        const clean = typeof note === 'string' ? note.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
+        let cents = 0;
+        if (decision === 'deduct') {
+            const item = (await ProfessionalPayoutService.glosas(organizationId)).find((entry) => entry.appointmentId === appointmentId);
+            if (!item) throw new Error('Esta sessão não está na lista de glosas.');
+            if (!item.payoutCents || item.payoutCents <= 0) throw new Error('Esta sessão não gerou valor de repasse para descontar.');
+            cents = item.payoutCents;
+        }
+        const { error } = await createAdminClient().rpc('decide_payout_glosa', {
+            p_org: organizationId, p_appointment: appointmentId, p_actor: userId, p_decision: decision, p_deduct_cents: cents, p_note: clean || null,
+        });
+        if (error) {
+            if (/ALREADY_APPLIED/.test(error.message)) throw new Error('O desconto desta sessão já foi aplicado em um repasse.');
+            if (/NOT_DENIED|NOT_FOUND/.test(error.message)) throw new Error('Esta sessão não está glosada ou não foi atendida.');
+            throw new Error('Não foi possível registrar a decisão.');
+        }
+    }
+
+    static async clearGlosa(organizationId: string, userId: string, appointmentId: string): Promise<void> {
+        if (!UUID.test(appointmentId)) throw new Error('Consulta inválida.');
+        const { data, error } = await createAdminClient().rpc('clear_payout_glosa', { p_org: organizationId, p_appointment: appointmentId, p_actor: userId });
+        if (error) throw new Error('Não foi possível desfazer a decisão.');
+        if (data !== true) throw new Error('Não há decisão para desfazer, ou o desconto já foi aplicado.');
+    }
+
+    /** Takes the pending glosa deductions off the payouts that are about to be announced (once per payout). */
+    private static async applyDeductions(organizationId: string): Promise<void> {
+        const { error } = await createAdminClient().rpc('apply_payout_deductions', { p_org: organizationId });
+        if (error) throw new Error('PAYOUTS_DEDUCTIONS_FAILED');
     }
 
     /** The professional behind a phone, or null. */
@@ -194,6 +293,8 @@ export class ProfessionalPayoutService {
     }
 
     private static async alertPending(organizationId: string, professionals: SchedulingProfessional[]): Promise<number> {
+        // A payout is never announced before its deductions were taken off; on failure nothing is sent and the next run tries again.
+        await ProfessionalPayoutService.applyDeductions(organizationId);
         const db = createAdminClient();
         const { data } = await db.from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId)
             .eq('status', 'waiting_invoice').eq('alert_status', 'pending').gt('amount_cents', 0).limit(100);
@@ -224,7 +325,7 @@ export class ProfessionalPayoutService {
         let status: PayoutAlertStatus = 'no_phone';
         if (professional?.phone.replace(/\D/g, '')) {
             const result = await WhatsAppService.sendToProfessional(organizationId, professional, payoutAlertText({
-                professionalName: row.professionalName, periodStart: row.periodStart, sessions: row.sessions, amountCents: row.amountCents,
+                professionalName: row.professionalName, periodStart: row.periodStart, sessions: row.sessions, amountCents: row.amountCents, deductionCents: row.deductionCents,
                 coverage: row.coverage, dueOn: row.invoiceDueOn, reminder,
             }));
             status = result.ok ? 'sent' : 'failed';
@@ -242,6 +343,7 @@ export class ProfessionalPayoutService {
     /** The team sends the alert again (it failed, or the professional lost it). */
     static async resendAlert(organizationId: string, id: string): Promise<PayoutAlertStatus> {
         if (!UUID.test(id)) throw new Error('Repasse inválido.');
+        await ProfessionalPayoutService.applyDeductions(organizationId);
         const { data } = await createAdminClient().from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId).eq('id', id).maybeSingle();
         const row = data as DbRow | null;
         if (!row || row.status !== 'waiting_invoice') throw new Error('Este repasse não está aguardando a nota.');

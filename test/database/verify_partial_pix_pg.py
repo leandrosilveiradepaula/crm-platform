@@ -269,4 +269,44 @@ admin.execute("UPDATE public.professional_payouts SET status='invoice_received',
 raises("professional_payouts_paid_check", lambda: admin.execute("UPDATE public.professional_payouts SET status='paid' WHERE id=%s", (pay_id,)))
 admin.execute("UPDATE public.professional_payouts SET status='paid', paid_at=now(), paid_by=%s WHERE id=%s", (user, pay_id))
 raises("permission denied", lambda: as_service(lambda: admin.execute("DELETE FROM public.professional_payouts WHERE id=%s", (pay_id,))))
+# 6e. Glosa decisions: only a refused plan session, only admin/finance; a deduction comes off the next announced payouts, never below zero, once.
+g_appt, _ = appointment(erase_patient)
+g_prof = scalar(admin, "SELECT professional_id FROM public.appointments WHERE id=%s", g_appt)
+admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id, appointment_id, lead_id, service_id, service_name, coverage_kind, plan_id, plan_name,
+    amount_cents, clinic_session_price_cents, recorded_by) VALUES (%s,%s,%s,'svc','Consulta','plan','pl1','Plano A',0,9000,%s)""", (org, g_appt, erase_patient, user))
+def glosa(appt, decision, cents, who=user, note=None):
+    return as_service(lambda: admin.execute("SELECT public.decide_payout_glosa(%s,%s,%s,%s,%s,%s)", (org, appt, who, decision, cents, note)))
+raises("PAYOUT_GLOSA_NOT_DENIED", lambda: glosa(g_appt, "deduct", 3000))
+settle(g_appt, "denied", None, "Sem autorizacao")
+raises("PAYMENT_POLICY_FORBIDDEN", lambda: glosa(g_appt, "deduct", 3000, manager))
+raises("INVALID_PAYOUT_GLOSA", lambda: glosa(g_appt, "deduct", 0))
+raises("INVALID_PAYOUT_GLOSA", lambda: glosa(g_appt, "clinic_absorbs", 100))
+raises("INVALID_PAYOUT_GLOSA", lambda: glosa(g_appt, "other", None))
+raises("PAYOUT_GLOSA_APPOINTMENT_NOT_FOUND", lambda: glosa(uuid.uuid4(), "clinic_absorbs", 0))
+raises("permission denied", lambda: as_service(lambda: admin.execute("INSERT INTO public.payout_glosa_decisions (organization_id, appointment_id, professional_id, decision) VALUES (%s,%s,'x','clinic_absorbs')", (org, g_appt))))
+glosa(g_appt, "clinic_absorbs", 0)
+assert admin.execute("SELECT decision, deduct_cents, professional_id FROM public.payout_glosa_decisions WHERE appointment_id=%s", (g_appt,)).fetchone() == ("clinic_absorbs", 0, g_prof)
+glosa(g_appt, "deduct", 3000, note="Plano recusou")  # changed before anything was deducted
+assert admin.execute("SELECT decision, deduct_cents FROM public.payout_glosa_decisions WHERE appointment_id=%s", (g_appt,)).fetchone() == ("deduct", 3000)
+admin.execute("UPDATE public.professional_payouts SET deductions_applied_at = now() WHERE deductions_applied_at IS NULL")  # payouts of the sections above
+for start, coverage, amount in (("2026-12-01", "particular", 2000), ("2027-01-01", "plan", 5000)):
+    admin.execute("INSERT INTO public.professional_payouts (organization_id, professional_id, professional_name, period_start, coverage, sessions_count, base_cents, percent, amount_cents) VALUES (%s,%s,'Prof',%s,%s,1,10000,50,%s)", (org, g_prof, start, coverage, amount))
+assert as_service(lambda: scalar(admin, "SELECT public.apply_payout_deductions(%s)", org)) == 2
+assert admin.execute("SELECT amount_cents, deduction_cents FROM public.professional_payouts WHERE professional_id=%s ORDER BY period_start", (g_prof,)).fetchall() == [(0, 2000), (4000, 1000)]
+assert scalar(admin, "SELECT applied_cents FROM public.payout_glosa_decisions WHERE appointment_id=%s", g_appt) == 3000
+assert as_service(lambda: scalar(admin, "SELECT public.apply_payout_deductions(%s)", org)) == 0  # once per payout
+raises("PAYOUT_GLOSA_ALREADY_APPLIED", lambda: glosa(g_appt, "clinic_absorbs", 0))
+assert as_service(lambda: scalar(admin, "SELECT public.clear_payout_glosa(%s,%s,%s)", org, g_appt, user)) is False
+# A deduction larger than the payout carries over to the next one.
+g2, _ = appointment(erase_patient)
+admin.execute("UPDATE public.appointments SET professional_id=%s WHERE id=%s", (g_prof, g2))
+admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id, appointment_id, lead_id, service_id, service_name, coverage_kind, plan_id, plan_name,
+    amount_cents, clinic_session_price_cents, recorded_by) VALUES (%s,%s,%s,'svc','Consulta','plan','pl1','Plano A',0,9000,%s)""", (org, g2, erase_patient, user))
+settle(g2, "denied", None, "Fora da cobertura")
+glosa(g2, "deduct", 5000)
+admin.execute("INSERT INTO public.professional_payouts (organization_id, professional_id, professional_name, period_start, coverage, sessions_count, base_cents, percent, amount_cents) VALUES (%s,%s,'Prof','2027-02-01','particular',1,10000,50,3000)", (org, g_prof))
+assert as_service(lambda: scalar(admin, "SELECT public.apply_payout_deductions(%s)", org)) == 1
+assert admin.execute("SELECT amount_cents, deduction_cents FROM public.professional_payouts WHERE professional_id=%s AND period_start='2027-02-01'", (g_prof,)).fetchone() == (0, 3000)
+assert scalar(admin, "SELECT applied_cents FROM public.payout_glosa_decisions WHERE appointment_id=%s", g2) == 3000
+assert as_service(lambda: scalar(admin, "SELECT public.clear_payout_glosa(%s,%s,%s)", org, g2, user)) is False
 print("PARTIAL_PIX_AND_REFUND_DB_OK")
