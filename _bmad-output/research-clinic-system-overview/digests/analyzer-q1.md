@@ -1,0 +1,11 @@
+# Analyzer Q1 — agenda offers and books a time (@ 63b259f, 2 files read of 15)
+- Defaults: notice 2 h, new patient 48 h, offerSize 6, rotation 7 d, horizon 14 d; Mon–Fri 08–12 / 13–18. src/config/scheduling.ts:394-415 (DEFAULT_SCHEDULING_SETTINGS)
+- availableSlots (load-bearing): drops group services; keeps professionals who accept new patients, offer the service, attend in person (non-online); earliest = now + notice (48 h if newPatient); skips busy overlaps; kind single_date/every_week; sorted, cap 200. src/config/scheduling.ts:933-991
+- search gathers busy (confirmed appointments + agenda blocks), series, room busy. src/services/SchedulingService.ts:170-192 (load-bearing)
+- Places clinic/online/office; online hours only per professional, none = closed. src/config/scheduling.ts:257-281 (professionalHours, load-bearing)
+- Rooms: needsRoom false for online/office; roomPlan; pickRoom; roomFull drops the slot. src/config/scheduling.ts:672-689, 977; assignRoom SchedulingService.ts:562-577
+- New patient: isNewPatient (DB error => treated as return) :195-201; newPatientTurns (5000 rows, error => empty) :208-225; offerForNewPatient :228-233 (load-bearing); rotationOrder/rotationOffer scheduling.ts:997-1040
+- Rotation not applied when one professional is asked for; book re-checks isNewPatient (:265). Moves/reschedules never new.
+- book flow: parse ref, lead, conversation, fresh search, assignRoom, provider.book, insert, move lead, waitlist, PaymentService.afterBooking, alert; provider booking cancelled if insert fails. SchedulingService.ts:241-343
+- Rejections: provider none/clinica_total, unknown service, bad ref, unknown lead/conversation, slot not free, simulated agenda on real lead, 23505 slot taken, no free room.
+- Not found: ClinicUnit.hours (free text) not parsed into slots; no age check on in-person search except matchingProfessionals (triage). Not read: AgendaBlockService, series, reschedule, bookWeekly, DB uniqueness constraint.

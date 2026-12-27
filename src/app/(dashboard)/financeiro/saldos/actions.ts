@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
-import { recordFinancialAudit } from '@/lib/financial-audit';
+import { financialAuditBlock, recordFinancialAudit } from '@/lib/financial-audit';
 import { MonthlyBillingPreviewService } from '@/services/MonthlyBillingPreviewService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
@@ -38,9 +38,11 @@ export async function confirmMonthlyBalanceReceived(patientId: unknown, listedId
     const { organizationId, userId } = context;
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen) return INVALID_BALANCE;
+    const blocked = await financialAuditBlock(context, 'balance.confirm_received', chosen.patientId);
+    if (blocked) return blocked;
     const result = await MonthlyBillingPreviewService.confirmReceived(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents);
-    if (result.success) { await recordFinancialAudit(context, 'balance.confirm_received', chosen.patientId); revalidateSettlement(); }
+    if (result.success) revalidateSettlement();
     return result;
 }
 
@@ -49,9 +51,11 @@ export async function settleMonthlyBalanceWithCredit(patientId: unknown, listedI
     const { organizationId, userId } = context;
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen || !isIds(replacesIds, 0)) return INVALID_BALANCE;
+    const blocked = await financialAuditBlock(context, 'balance.settle_credit', chosen.patientId);
+    if (blocked) return blocked;
     const result = await MonthlyBillingPreviewService.settleWithCredit(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, replacesIds);
-    if (result.success) { await recordFinancialAudit(context, 'balance.settle_credit', chosen.patientId); revalidateSettlement(); }
+    if (result.success) revalidateSettlement();
     return result;
 }
 
@@ -61,19 +65,23 @@ export async function issueMonthlyPixCharge(patientId: unknown, listedIds: unkno
     const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
     if (!chosen || !isIds(replacesIds, 0) || !Number.isSafeInteger(expectedCredit) || (expectedCredit as number) < 0
         || (expectedCredit as number) > chosen.totalCents) return INVALID_BALANCE;
+    const blocked = await financialAuditBlock(context, 'balance.issue_pix', chosen.patientId);
+    if (blocked) return blocked;
     const result = await MonthlyBillingPreviewService.issuePixCharge(organizationId, userId,
         chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents, replacesIds, expectedCredit as number);
-    if (result.success) { await recordFinancialAudit(context, 'balance.issue_pix', chosen.patientId); revalidatePath('/financeiro/saldos'); }
+    if (result.success) revalidatePath('/financeiro/saldos');
     return result;
 }
 
 export async function resolveBillingReview(reviewId: unknown) {
     const context = await requirePermission('billing:confirm');
     const { organizationId, userId } = context;
-    if (!isId(reviewId) || !await MonthlyBillingPreviewService.resolveReview(organizationId, userId, reviewId)) {
+    if (!isId(reviewId)) return { success: false as const, error: 'Não foi possível concluir a revisão. Atualize a lista.' };
+    const blocked = await financialAuditBlock(context, 'balance.resolve_review', reviewId);
+    if (blocked) return blocked;
+    if (!await MonthlyBillingPreviewService.resolveReview(organizationId, userId, reviewId)) {
         return { success: false as const, error: 'Não foi possível concluir a revisão. Atualize a lista.' };
     }
-    await recordFinancialAudit(context, 'balance.resolve_review', reviewId);
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
 }
@@ -82,9 +90,10 @@ export async function confirmMonthlyPixChargeReceived(chargeId: unknown) {
     const context = await requirePermission('billing:confirm');
     const { organizationId, userId } = context;
     if (!isId(chargeId)) return { success: false as const, error: 'Pix inválido. Atualize o relatório e tente novamente.' };
+    const blocked = await financialAuditBlock(context, 'pix.confirm_received', chargeId);
+    if (blocked) return blocked;
     const result = await MonthlyBillingPreviewService.confirmPixChargeReceived(organizationId, userId, chargeId);
     if (!result.success) return { success: false as const, error: 'Não foi possível confirmar este Pix. Confira se o crédito integral consta no banco e atualize o relatório.' };
-    await recordFinancialAudit(context, 'pix.confirm_received', chargeId);
     revalidateSettlement();
     return result;
 }

@@ -1,0 +1,7 @@
+# Analyzer Q6 — health plans (@ 63b259f, 7 files)
+- HealthPlan in scheduling settings: card/password/token/referral required flags, monthly limit, waiting periods, payment deadline (src/config/scheduling.ts:89-106). Patient plan row patient_health_plans; password stored as plain text on server, client sees only hasPassword (PatientHealthPlanService.ts:6-10, 80-85; patient-health-plan.ts:13).
+- Eight pendency keys (src/config/health-plan-rules.ts:7-26); monthly_limit and waiting_period are 'particular decisions' confirmed by Recepção.
+- evaluatePlanRules pure function (:65-88) — load-bearing; sessionNumbers (:94-100); AppointmentPlanService.view (:53-78) and pendingList (14 days back to 30 ahead, 3000 rows, 300 items) (:116-195) — load-bearing.
+- Billing: PlanReceivableService.report counts attended (or chargeable no-show) crm sessions with plan snapshot; status open/overdue/paid/denied/unpriced (PlanReceivableService.ts:35-93; plan-receivables.ts:41-48) — load-bearing. Settlement RPCs record_plan_settlement / clear_plan_settlement need billing:confirm and write a financial audit (convenios/actions.ts:13-29).
+- Rejections: sanitizeHealthPlans drops bad/duplicate plans; save rejects unknown plan, bad dates, password > 200 chars; settle rejects bad value/date/status; denied needs a reason.
+- Not verified: permission checks on report (billing:view) and pending list (leads:edit) were not seen in files read; Convênios page/UI, SQL not read. No file src/config/health-plans*.ts exists.

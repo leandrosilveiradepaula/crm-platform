@@ -13,6 +13,8 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+// The audit log is covered in financial-hardening.test.ts; here it must not stand in the way.
+vi.mock('@/lib/financial-audit', () => ({ financialAuditBlock: async () => null, requireFinancialAudit: async () => undefined, recordFinancialAudit: async () => undefined }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => '/financeiro/saldos' }));
 vi.mock('@/hooks/usePermissions', async () => {
     const { roleAllowsPermission } = await import('@/lib/permission-matrix');
