@@ -263,17 +263,21 @@ export const sessionPlaceOf = (modality: string | null | undefined, place: strin
 /** The stored fields of an appointment for a place. */
 export const sessionPlaceFields = (value: SessionPlace): { modality: AppointmentModality; place: AppointmentPlace | null } =>
     value === 'online' ? { modality: 'online', place: null } : { modality: 'in_person', place: value === 'office' ? 'professional_office' : 'clinic' };
-/** Weekly hours of the places other than the clinic; null follows the clinic's hours. */
+/** Own weekly hours of a professional online and at their office; null online = does not attend online, null office = follows the clinic's. */
 export interface PlaceHours { online: TimeInterval[][] | null; office: TimeInterval[][] | null }
-export const EMPTY_PLACE_HOURS: PlaceHours = { online: null, office: null };
+/** The clinic's grid for the professional's office (online hours exist only per professional); null follows the clinic hours. */
+export interface ClinicPlaceHours { office: TimeInterval[][] | null }
+export const EMPTY_PLACE_HOURS: ClinicPlaceHours = { office: null };
+const CLOSED_WEEK: TimeInterval[][] = [[], [], [], [], [], [], []];
 /**
- * The hours a professional attends in a place: their own for that place, else the clinic's grid of that place,
- * else the clinic hours (their own, or the clinic's).
+ * The hours a professional attends in a place. Clinic: their own, or the clinic's. Online: only their own
+ * (none registered = does not attend online). Office: their own, else the clinic's office grid, else the clinic hours.
  */
-export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'> & { placeHours?: PlaceHours }, professional: Pick<SchedulingProfessional, 'hours'> & { placeHours?: PlaceHours }, place: SessionPlace = 'clinic'): TimeInterval[][] => {
+export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'> & { placeHours?: ClinicPlaceHours }, professional: Pick<SchedulingProfessional, 'hours'> & { placeHours?: PlaceHours }, place: SessionPlace = 'clinic'): TimeInterval[][] => {
     const clinic = professional.hours ?? settings.hours;
     if (place === 'clinic') return clinic;
-    return professional.placeHours?.[place] ?? settings.placeHours?.[place] ?? clinic;
+    if (place === 'online') return professional.placeHours?.online ?? CLOSED_WEEK;
+    return professional.placeHours?.office ?? settings.placeHours?.office ?? clinic;
 };
 export interface TimeInterval { start: string; end: string }
 
@@ -284,8 +288,8 @@ export interface SchedulingSettings {
     professionals: SchedulingProfessional[];
     /** Seven entries, Sunday first; each holds the open intervals of that weekday. */
     hours: TimeInterval[][];
-    /** Hours of the clinic for online and for the professional's office; null follows `hours`. */
-    placeHours: PlaceHours;
+    /** Hours of the clinic for the professional's office; null follows `hours`. */
+    placeHours: ClinicPlaceHours;
     minNoticeHours: number;
     horizonDays: number;
     /** The assistant may search and book on its own; otherwise it hands scheduling to the team. */
@@ -533,7 +537,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         services,
         professionals,
         hours: hoursInput.map(cleanIntervals),
-        placeHours: sanitizePlaceHours(raw.placeHours),
+        placeHours: { office: sanitizePlaceHours(raw.placeHours).office },
         minNoticeHours: int(raw.minNoticeHours, 0, SCHEDULING_LIMITS.maxNoticeHours, DEFAULT_SCHEDULING_SETTINGS.minNoticeHours),
         horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
         agentCanBook: raw.agentCanBook === true,
@@ -1007,6 +1011,13 @@ export const AGENT_SCHEDULING_TOOLS = {
     book: 'agendar_horario',
 } as const;
 
+/** Presencial (the clinic) or online; presencial when the assistant says nothing. */
+export const AGENT_MODALITIES = ['presencial', 'online'] as const;
+export const agentWantsOnline = (value: unknown): boolean => value === 'online';
+/** Who may be offered online by the assistant: has online hours and an online minimum age set. */
+export const attendsOnline = (settings: Pick<SchedulingSettings, 'hours'>, professional: Pick<SchedulingProfessional, 'hours' | 'onlineMinAge'> & { placeHours?: PlaceHours }): boolean =>
+    professional.onlineMinAge !== null && professionalHours(settings, professional, 'online').some((day) => day.length > 0);
+
 /** What the assistant learns about the agenda: services and professionals by id. */
 export function schedulingAgentNote(settings: SchedulingSettings): string {
     const services = settings.services.map((service) => `- ${service.id}: ${service.name} (${serviceFacts(service, settings.services, settings.healthPlans ?? [])})`).join('\n');
@@ -1017,12 +1028,14 @@ export function schedulingAgentNote(settings: SchedulingSettings): string {
             const plans = Array.isArray(item.healthPlanIds) && settings.healthPlans?.length
                 ? `; planos: ${settings.healthPlans.filter((plan) => item.healthPlanIds!.includes(plan.id)).map((plan) => plan.name).join(', ') || 'nenhum, só particular'}`
                 : '';
-            return `- ${item.id}: ${item.name} (atende: ${offered}${plans})`;
+            const online = attendsOnline(settings, item) ? ` · online a partir de ${item.onlineMinAge} anos` : '';
+            return `- ${item.id}: ${item.name} (atende: ${offered}${plans})${online}`;
         }).join('\n');
     return [
         `Você pode consultar horários livres com ${AGENT_SCHEDULING_TOOLS.search} e marcar com ${AGENT_SCHEDULING_TOOLS.book}.`,
         'Ofereça no máximo três horários por mensagem. Antes de marcar, confirme com o contato o horário e o profissional escolhidos.',
         `Só diga que está agendado depois que ${AGENT_SCHEDULING_TOOLS.book} confirmar. Se a ferramenta falhar, avise o contato e passe para a equipe.`,
+        'Pergunte ao contato se prefere presencial ou online (quando o profissional atende os dois) e use modalidade nas duas ferramentas: "presencial" (padrão) ou "online". Sem essa marca o profissional é só presencial. Online só para quem a lista marca com "online a partir de N anos": confirme a idade do paciente antes de oferecer.',
         'Remarcações, cancelamentos e casos fora destas opções: colete o pedido e passe para a equipe.',
         'Serviço em grupo não tem horário livre para marcar: explique como funciona e passe para a equipe. Serviço que pede outro antes: marque primeiro o que vem antes.',
         'Cada horário vem marcado como "vaga só nesta data" (um paciente fixo desmarcou só aquele dia; serve para triagem ou consulta avulsa) ou "livre toda semana" (pode virar horário fixo). Para triagem prefira as vagas só nesta data. Quem quer um horário fixo toda semana: ofereça um horário livre toda semana e diga que a equipe confirma o horário fixo.',
@@ -1031,10 +1044,10 @@ export function schedulingAgentNote(settings: SchedulingSettings): string {
     ].join('\n');
 }
 
-export function slotsForAgent(slots: Slot[], timeZone: string): string {
+export function slotsForAgent(slots: Slot[], timeZone: string, online = false): string {
     if (!slots.length) return 'Nenhum horário livre encontrado nesse período.';
     return slots.slice(0, SCHEDULING_LIMITS.agentSlots)
-        .map((slot) => `ref ${slot.ref}: ${formatSlotTime(slot.start, timeZone)}, ${slot.professionalName}, ${slot.serviceName}, ${SLOT_KIND_LABELS[slot.kind].toLowerCase()}`).join('\n');
+        .map((slot) => `ref ${slot.ref}: ${formatSlotTime(slot.start, timeZone)}, ${slot.professionalName}, ${slot.serviceName}, ${SLOT_KIND_LABELS[slot.kind].toLowerCase()}${online ? ', online' : ''}`).join('\n');
 }
 
 // ── Appointments ────────────────────────────────────────────────────────────
