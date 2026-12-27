@@ -173,14 +173,17 @@ export class ServiceFlowService {
                         const ids = wanted ? [wanted] : allowed;
                         const online = agentWantsOnline(raw.modalidade);
                         const slots: Slot[] = [];
+                        const newPatient = await SchedulingService.isNewPatient(organizationId, conversation.leadId);
                         for (const professionalId of ids) {
                             // Online only with who sets an online minimum age (the assistant confirms the patient's age).
                             if (online && input.scheduling.professionals.find((item) => item.id === professionalId)?.onlineMinAge == null) continue;
-                            const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: SCHEDULING_LIMITS.agentSlots, place: online ? 'online' : 'clinic' }, input.scheduling);
+                            const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: newPatient ? 200 : SCHEDULING_LIMITS.agentSlots, place: online ? 'online' : 'clinic', newPatient }, input.scheduling);
                             if (found.ok) slots.push(...found.slots);
                         }
                         slots.sort((a, b) => a.start.localeCompare(b.start));
-                        return { text: slotsForAgent(slots.slice(0, SCHEDULING_LIMITS.agentSlots), input.scheduling.timeZone, online) };
+                        // A new patient sees the times of the qualified professionals in turns, unless one was asked for.
+                        const offered = newPatient && !wanted ? await SchedulingService.offerForNewPatient(organizationId, input.scheduling, slots) : slots.slice(0, SCHEDULING_LIMITS.agentSlots);
+                        return { text: slotsForAgent(offered, input.scheduling.timeZone, online) };
                     }
                     if (name === AGENT_SCHEDULING_TOOLS.book && Array.isArray(allowed)) {
                         const raw = args && typeof args === 'object' ? args as Record<string, unknown> : {};

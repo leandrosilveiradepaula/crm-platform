@@ -147,14 +147,20 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
     if (!ready) return { success: false, error: notFound(target) };
     const blocked = SchedulingService.blockedReason(ready.settings, ready.conversation);
     if (blocked) return { success: false, error: blocked };
+    const wanted = typeof professionalId === 'string' && professionalId ? professionalId : null;
+    const newPatient = await SchedulingService.isNewPatient(ready.organizationId, ready.conversation.leadId);
     const found = await SchedulingService.search(ready.organizationId, {
         serviceId: typeof serviceId === 'string' ? serviceId : '',
-        professionalId: typeof professionalId === 'string' && professionalId ? professionalId : null,
-        limit: includeMore === true ? 200 : undefined,
+        professionalId: wanted,
+        newPatient,
+        limit: includeMore === true || newPatient ? 200 : undefined,
         includeRoomFull: true,
         place: (SESSION_PLACES as readonly string[]).includes(place) ? place : 'clinic',
     }, ready.settings);
-    return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
+    if (!found.ok) return { success: false, error: found.message };
+    // A new patient is first shown the times of the qualified professionals in turns; "see more" or one professional shows all.
+    const slots = newPatient && !wanted && includeMore !== true ? await SchedulingService.offerForNewPatient(ready.organizationId, ready.settings, found.slots) : found.slots;
+    return { success: true, data: slots };
 }
 
 export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean; weekly?: boolean; modality?: AppointmentModality | null; place?: AppointmentPlace | null; roomId?: string | null }):

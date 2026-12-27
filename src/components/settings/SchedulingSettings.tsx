@@ -784,7 +784,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                             onChange={(hours) => update({ placeHours: { office: hours } })} />
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="space-y-1">
-                                <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima (horas)</Label>
+                                <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima: retorno e remarcação (horas)</Label>
                                 <Input id="scheduling-notice" type="number" inputMode="numeric" min={0} max={SCHEDULING_LIMITS.maxNoticeHours} value={settings.minNoticeHours}
                                     onChange={(event) => update({ minNoticeHours: Math.max(0, Math.min(SCHEDULING_LIMITS.maxNoticeHours, Math.trunc(Number(event.target.value) || 0))) })} />
                             </div>
@@ -794,6 +794,26 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                     onChange={(event) => update({ horizonDays: Math.max(1, Math.min(SCHEDULING_LIMITS.maxHorizonDays, Math.trunc(Number(event.target.value) || 1))) })} />
                             </div>
                         </div>
+                        <div className="grid gap-4 sm:grid-cols-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="scheduling-new-notice" className={labelClass}>Antecedência para paciente novo (horas)</Label>
+                                <Input id="scheduling-new-notice" type="number" inputMode="numeric" min={0} max={SCHEDULING_LIMITS.maxNoticeHours} value={settings.newPatientNoticeHours}
+                                    onChange={(event) => update({ newPatientNoticeHours: Math.max(0, Math.min(SCHEDULING_LIMITS.maxNoticeHours, Math.trunc(Number(event.target.value) || 0))) })} />
+                            </div>
+                            <div className="space-y-1">
+                                <Label htmlFor="scheduling-offer-size" className={labelClass}>Horários mostrados ao paciente novo</Label>
+                                <Input id="scheduling-offer-size" type="number" inputMode="numeric" min={1} max={SCHEDULING_LIMITS.agentSlots} value={settings.offerSize}
+                                    onChange={(event) => update({ offerSize: Math.max(1, Math.min(SCHEDULING_LIMITS.agentSlots, Math.trunc(Number(event.target.value) || 1))) })} />
+                            </div>
+                            <div className="space-y-1">
+                                <Label htmlFor="scheduling-rotation-days" className={labelClass}>Rodízio: dias a partir do primeiro horário</Label>
+                                <Input id="scheduling-rotation-days" type="number" inputMode="numeric" min={1} max={SCHEDULING_LIMITS.maxRotationDays} value={settings.rotationWindowDays}
+                                    onChange={(event) => update({ rotationWindowDays: Math.max(1, Math.min(SCHEDULING_LIMITS.maxRotationDays, Math.trunc(Number(event.target.value) || 1))) })} />
+                            </div>
+                        </div>
+                        <p className="text-metadata-ui text-muted-foreground">
+                            O paciente novo vê horários de vários profissionais qualificados, em rodízio: quem recebeu um paciente novo há mais tempo aparece primeiro. A antecedência dele é maior para o profissional se organizar.
+                        </p>
                         <p className="text-metadata-ui text-muted-foreground">Fuso horário: {settings.timeZone.replace('_', ' ')}.</p>
                     </Block>
                     <div className="mt-4"><BlockReasonsEditor reasons={settings.blockReasons} disabled={!canManage} onChange={(blockReasons) => update({ blockReasons })} /></div>
