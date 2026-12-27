@@ -11,3 +11,12 @@ A agenda depende das salas: um atendimento presencial na clínica ocupa uma sala
 - **Horários por local:** a clínica tem a grade de atendimento na clínica e uma grade do consultório do profissional (`settings.placeHours.office`; vazio segue o horário da clínica). **O horário online é só de cada profissional** (`placeHours.online` do profissional, aba Horários): sem horário online cadastrado, ele não atende online. No consultório, cada profissional pode ter a sua grade (vazio segue a da clínica). Os horários livres saem da grade do local escolhido; a Recepção escolhe o local antes dos horários. Salas só entram no local "Clínica". Profissional que não atende presencial só tem horários online.
 - **Assistente de IA:** as ferramentas de buscar e agendar têm `modalidade` (presencial, padrão, ou online). O assistente pergunta a preferência e só oferece online para quem tem horário online **e** idade mínima online preenchida (aba Presencial e online); ele confirma a idade do paciente antes. O fluxo de triagem usa as mesmas regras.
 - **Remarcação:** a nova sessão recebe uma sala livre do novo horário.
+
+## Paciente novo: rodízio e antecedência
+
+- **Quem é novo:** o paciente sem nenhuma sessão que não esteja cancelada. Retorno e remarcação ficam fora das regras abaixo.
+- **Antecedência:** paciente novo usa `newPatientNoticeHours` (padrão 48 h, horas corridas); retorno e remarcação usam `minNoticeHours` (padrão 2 h). O `book` repete a conferência, então um horário oferecido antes e agora perto demais é recusado.
+- **Rodízio:** a lista do paciente novo (assistente, triagem e Recepção) tem um horário de cada profissional qualificado, na ordem de quem recebeu paciente novo há mais tempo, repetindo até `offerSize` (padrão 6). Só entram horários até `rotationWindowDays` (padrão 7) depois do primeiro horário livre; se faltarem, os mais cedo completam.
+- **A vez:** vem das sessões (a primeira sessão de cada paciente é a vez de quem a recebeu). Quem apareceu na lista e não foi escolhido mantém a posição; quem nunca recebeu vem antes de todos. Não há tabela nova.
+- **Profissional pedido:** quando se escolhe um profissional, a lista mostra todos os horários dele, sem rodízio, mas a antecedência de paciente novo continua valendo.
+- **Limite:** o histórico lido para calcular a vez é o das últimas 5.000 sessões da organização.

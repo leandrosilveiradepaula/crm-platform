@@ -20,7 +20,7 @@ import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/sessio
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
-    AGENT_MODALITIES, AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
+    AGENT_MODALITIES, AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, rotationOffer, rotationOrder, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
     isAppointmentModality, isAppointmentPlace, needsRoom, sessionPlaceOf, type SessionPlace, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
     type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type SchedulingProfessional, type ClinicRoom, type Slot,
 } from '@/config/scheduling';
@@ -167,7 +167,7 @@ export class SchedulingService {
     }
 
     /** Free slots of a service; never throws. */
-    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null; includeRoomFull?: boolean; place?: SessionPlace }, known?: SchedulingSettings):
+    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null; includeRoomFull?: boolean; place?: SessionPlace; newPatient?: boolean }, known?: SchedulingSettings):
         Promise<{ ok: true; slots: Slot[]; settings: SchedulingSettings } | { ok: false; message: string }> {
         const settings = known ?? await SchedulingService.settings(organizationId);
         const provider = providerFor(settings);
@@ -189,6 +189,47 @@ export class SchedulingService {
         } catch {
             return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' };
         }
+    }
+
+    /** A patient with no session yet: nothing booked for the lead, or only cancelled sessions. */
+    static async isNewPatient(organizationId: string, leadId: string | null): Promise<boolean> {
+        if (!leadId) return false;
+        const { data, error } = await createAdminClient().from('appointments').select('id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).neq('status', 'cancelled').limit(1);
+        // When unsure, the patient is treated as a return: no extra notice, no turns.
+        return !error && !(data && data.length);
+    }
+
+    /**
+     * When each professional last received a new patient: the first session ever
+     * booked for a lead counts as a turn of whoever got it. Derived from the
+     * sessions, so there is nothing else to keep in step.
+     */
+    static async newPatientTurns(organizationId: string): Promise<Map<string, string>> {
+        const turns = new Map<string, string>();
+        const { data, error } = await createAdminClient().from('appointments').select('lead_id,professional_id,created_at')
+            .eq('organization_id', organizationId).not('lead_id', 'is', null).not('professional_id', 'is', null)
+            .order('created_at', { ascending: false }).limit(5000);
+        if (error) return turns;
+        const rows = (data || []) as { lead_id: string; professional_id: string; created_at: string }[];
+        const seen = new Set<string>();
+        // Oldest first: the first row of a lead is the one that was a new patient.
+        for (let index = rows.length - 1; index >= 0; index--) {
+            const row = rows[index];
+            if (seen.has(row.lead_id)) continue;
+            seen.add(row.lead_id);
+            const current = turns.get(row.professional_id);
+            if (!current || row.created_at > current) turns.set(row.professional_id, row.created_at);
+        }
+        return turns;
+    }
+
+    /** What a new patient is shown: the times of the qualified professionals, taken in turns. */
+    static async offerForNewPatient(organizationId: string, settings: SchedulingSettings, slots: Slot[]): Promise<Slot[]> {
+        const ids = Array.from(new Set(slots.map((slot) => slot.professionalId)));
+        if (ids.length < 2) return slots.slice(0, settings.offerSize);
+        const order = rotationOrder(ids, await SchedulingService.newPatientTurns(organizationId));
+        return rotationOffer(slots, order, { size: settings.offerSize, windowDays: settings.rotationWindowDays });
     }
 
     /**
@@ -220,7 +261,9 @@ export class SchedulingService {
             const original = originalRow as { modality: string | null; place: string | null } | null;
             if (original) effective = { modality: original.modality, place: original.place };
         }
-        const found = await SchedulingService.search(organizationId, { serviceId: input.serviceId, professionalId: parsed.professionalId, limit: 200, includeRoomFull: true, place: sessionPlaceOf(effective.modality, effective.place) });
+        // A patient with no session yet needs the longer notice, even when the slot was offered earlier.
+        const newPatient = !move && await SchedulingService.isNewPatient(organizationId, input.leadId);
+        const found = await SchedulingService.search(organizationId, { serviceId: input.serviceId, professionalId: parsed.professionalId, limit: 200, includeRoomFull: true, place: sessionPlaceOf(effective.modality, effective.place), newPatient });
         if (!found.ok) return found;
         const slot = found.slots.find((item) => item.ref === input.slotRef);
         if (!slot) return { ok: false, message: 'Este horário não está mais livre. Escolha outro.' };
@@ -710,10 +753,13 @@ export class SchedulingService {
                 if (name === AGENT_SCHEDULING_TOOLS.search) {
                     const professionalId = typeof args.profissional_id === 'string' && professionalIds.includes(args.profissional_id) ? args.profissional_id : null;
                     const online = agentWantsOnline(args.modalidade);
-                    const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: online ? 200 : SCHEDULING_LIMITS.agentSlots, place: online ? 'online' : 'clinic' }, settings);
+                    const newPatient = await SchedulingService.isNewPatient(organizationId, leadId);
+                    const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: online || newPatient ? 200 : SCHEDULING_LIMITS.agentSlots, place: online ? 'online' : 'clinic', newPatient }, settings);
                     if (!found.ok) return { text: found.message, isError: true };
                     // Online only with who sets an online minimum age (the assistant confirms the patient's age).
-                    const slots = online ? found.slots.filter((slot) => settings.professionals.find((item) => item.id === slot.professionalId)?.onlineMinAge != null).slice(0, SCHEDULING_LIMITS.agentSlots) : found.slots;
+                    const open = online ? found.slots.filter((slot) => settings.professionals.find((item) => item.id === slot.professionalId)?.onlineMinAge != null) : found.slots;
+                    // A new patient sees the times of several professionals in turns; asking for one professional shows all of theirs.
+                    const slots = newPatient && !professionalId ? await SchedulingService.offerForNewPatient(organizationId, settings, open) : open.slice(0, SCHEDULING_LIMITS.agentSlots);
                     return { text: slotsForAgent(slots, settings.timeZone, online) };
                 }
                 if (name === AGENT_SCHEDULING_TOOLS.book) {

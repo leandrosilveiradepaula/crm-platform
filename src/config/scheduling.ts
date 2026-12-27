@@ -53,7 +53,7 @@ export function isAppointmentModality(value: unknown): value is AppointmentModal
 
 export const SCHEDULING_LIMITS = {
     services: 20, professionals: 60, intervalsPerDay: 6, name: 80,
-    minDuration: 15, maxDuration: 240, maxNoticeHours: 168, maxHorizonDays: 60, slots: 40, agentSlots: 12,
+    minDuration: 15, maxDuration: 240, maxNoticeHours: 168, maxHorizonDays: 60, slots: 40, agentSlots: 12, maxRotationDays: 30,
 } as const;
 export const SCHEDULING_DURATIONS = [30, 45, 50, 60, 90, 120, 180, 210, 240] as const;
 export const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
@@ -290,7 +290,14 @@ export interface SchedulingSettings {
     hours: TimeInterval[][];
     /** Hours of the clinic for the professional's office; null follows `hours`. */
     placeHours: ClinicPlaceHours;
+    /** Notice for returns and reschedules; a new patient follows `newPatientNoticeHours`. */
     minNoticeHours: number;
+    /** Notice for a patient with no session yet: the professional needs time to get ready. */
+    newPatientNoticeHours: number;
+    /** How many times a new patient sees at once, taken in turns from the qualified professionals. */
+    offerSize: number;
+    /** The turns only look at times within this many days after the first free time. */
+    rotationWindowDays: number;
     horizonDays: number;
     /** The assistant may search and book on its own; otherwise it hands scheduling to the team. */
     agentCanBook: boolean;
@@ -393,6 +400,9 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     hours: [[], WORKDAY, WORKDAY, WORKDAY, WORKDAY, WORKDAY, []],
     placeHours: EMPTY_PLACE_HOURS,
     minNoticeHours: 2,
+    newPatientNoticeHours: 48,
+    offerSize: 6,
+    rotationWindowDays: 7,
     horizonDays: 14,
     agentCanBook: false,
     reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
@@ -539,6 +549,9 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         hours: hoursInput.map(cleanIntervals),
         placeHours: { office: sanitizePlaceHours(raw.placeHours).office },
         minNoticeHours: int(raw.minNoticeHours, 0, SCHEDULING_LIMITS.maxNoticeHours, DEFAULT_SCHEDULING_SETTINGS.minNoticeHours),
+        newPatientNoticeHours: int(raw.newPatientNoticeHours, 0, SCHEDULING_LIMITS.maxNoticeHours, DEFAULT_SCHEDULING_SETTINGS.newPatientNoticeHours),
+        offerSize: int(raw.offerSize, 1, SCHEDULING_LIMITS.agentSlots, DEFAULT_SCHEDULING_SETTINGS.offerSize),
+        rotationWindowDays: int(raw.rotationWindowDays, 1, SCHEDULING_LIMITS.maxRotationDays, DEFAULT_SCHEDULING_SETTINGS.rotationWindowDays),
         horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
         agentCanBook: raw.agentCanBook === true,
         reminder: sanitizeReminder(raw.reminder),
@@ -928,6 +941,8 @@ export function availableSlots(settings: SchedulingSettings, query: {
     includeRoomFull?: boolean;
     /** Where the session happens; each place has its own hours. Default: the clinic. */
     place?: SessionPlace;
+    /** A patient with no session yet: the longer `newPatientNoticeHours` applies. */
+    newPatient?: boolean;
 }): Slot[] {
     const service = settings.services.find((item) => item.id === query.serviceId);
     // A group (one session, many patients and professionals) is arranged by the team, not offered as a free slot.
@@ -938,7 +953,7 @@ export function availableSlots(settings: SchedulingSettings, query: {
         && (place === 'online' || item.attendsInPerson !== false));
     if (!professionals.length) return [];
     const now = query.now ?? Date.now();
-    const earliest = now + settings.minNoticeHours * 3_600_000;
+    const earliest = now + (query.newPatient ? settings.newPatientNoticeHours : settings.minNoticeHours) * 3_600_000;
     const duration = service.durationMinutes * 60_000;
     const limit = Math.min(query.limit ?? SCHEDULING_LIMITS.slots, 200);
     const busy = (query.busy || []).map((item) => ({ professionalId: item.professionalId, start: Date.parse(item.start), end: Date.parse(item.end) }));
@@ -973,6 +988,55 @@ export function availableSlots(settings: SchedulingSettings, query: {
         slots.push(...daySlots.slice(0, limit - slots.length));
     }
     return slots;
+}
+
+/**
+ * Professionals in the order of their turn: whoever received a new patient
+ * the longest ago goes first; who never did goes before everyone.
+ */
+export function rotationOrder(professionalIds: string[], lastTurnAt: ReadonlyMap<string, string>): string[] {
+    return professionalIds.map((id, index) => ({ id, index, at: lastTurnAt.get(id) ?? '' }))
+        .sort((a, b) => a.at.localeCompare(b.at) || a.index - b.index).map((item) => item.id);
+}
+
+/**
+ * The times a new patient is shown: one from each professional, in the order of
+ * the turns, again and again until `size` are taken. Only times inside the
+ * window after the first free time take part; if they are too few, the next
+ * earliest ones complete the list. The result is in time order.
+ */
+export function rotationOffer(slots: Slot[], order: string[], options: { size: number; windowDays: number }): Slot[] {
+    const sorted = [...slots].sort((a, b) => a.start.localeCompare(b.start) || a.professionalName.localeCompare(b.professionalName, 'pt-BR'));
+    if (!sorted.length) return [];
+    const size = Math.max(1, options.size);
+    const limit = Date.parse(sorted[0].start) + options.windowDays * 86_400_000;
+    const queues = new Map<string, Slot[]>();
+    for (const slot of sorted) {
+        if (Date.parse(slot.start) > limit) continue;
+        const list = queues.get(slot.professionalId);
+        if (list) list.push(slot); else queues.set(slot.professionalId, [slot]);
+    }
+    const picked: Slot[] = [];
+    const ranked = [...order, ...Array.from(queues.keys()).filter((id) => !order.includes(id))];
+    // Each round gives each professional their next earliest time.
+    while (picked.length < size) {
+        let took = false;
+        for (const id of ranked) {
+            const next = queues.get(id)?.shift();
+            if (!next) continue;
+            picked.push(next);
+            took = true;
+            if (picked.length >= size) break;
+        }
+        if (!took) break;
+    }
+    if (picked.length < size) {
+        for (const slot of sorted) {
+            if (picked.length >= size) break;
+            if (!picked.includes(slot)) picked.push(slot);
+        }
+    }
+    return picked.sort((a, b) => a.start.localeCompare(b.start) || a.professionalName.localeCompare(b.professionalName, 'pt-BR'));
 }
 
 /** "seg. 1 de dez. às 09:00" in the organization's time zone. */
