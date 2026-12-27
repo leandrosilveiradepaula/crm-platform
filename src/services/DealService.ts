@@ -59,7 +59,8 @@ export class DealService {
         // 3. Fetch Profiles for mapping
         const { data: allProfiles } = await supabase
             .from('profiles')
-            .select('id, full_name, avatar_url, commission_rules');
+            .select('id, full_name, avatar_url, commission_rules')
+            .eq('organization_id', organizationId);
 
         const profilesMap = (allProfiles || []).reduce((acc: Record<string, Profile>, p) => {
             acc[p.id] = p as Profile;
@@ -172,6 +173,7 @@ export class DealService {
                 .from('profiles')
                 .select('id, full_name, avatar_url, commission_rules')
                 .eq('id', deal.owner_id)
+                .eq('organization_id', organizationId)
                 .single();
             if (profile) {
                 owner_profile = profile as Profile;

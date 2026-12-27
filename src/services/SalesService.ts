@@ -38,7 +38,8 @@ export class SalesService {
                 const { data: profiles } = await supabase
                     .from('profiles')
                     .select('id, full_name, commission_rules')
-                    .in('id', Array.from(userIds));
+                    .in('id', Array.from(userIds))
+                    .eq('organization_id', organizationId);
                 
                 if (profiles) {
                     profilesMap = (profiles as any[]).reduce((acc, p) => {

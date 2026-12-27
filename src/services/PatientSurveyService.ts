@@ -394,7 +394,7 @@ export class PatientSurveyService {
         const { data, error } = await supabase.from('patient_surveys').update({
             status: 'answered', answered_at: at, scores: answers.value.scores, nps: answers.value.nps, comment: answers.value.comment,
             alert_status: low ? 'open' : null, updated_at: at,
-        }).eq('id', row.id).in('status', ['waiting', 'sent']).select('id');
+        }).eq('id', row.id).eq('organization_id', row.organization_id).in('status', ['waiting', 'sent']).select('id');
         if (error) return { ok: false, message: 'Não foi possível registrar sua resposta. Tente de novo.' };
         if (!data?.length) return { ok: false, message: 'Esta pesquisa já foi respondida. Obrigado!' };
         return { ok: true, thanks: settings.thanks };
