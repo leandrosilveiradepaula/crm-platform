@@ -4,10 +4,10 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/usePermissions';
-import { markPayoutPaid, openPayoutInvoice, resendPayoutAlert, savePayoutSettings } from '@/app/(dashboard)/financeiro/repasses/actions';
+import { clearPayoutGlosa, decidePayoutGlosa, markPayoutPaid, openPayoutInvoice, resendPayoutAlert, savePayoutSettings } from '@/app/(dashboard)/financeiro/repasses/actions';
 import { PAYOUT_ALERT_LABELS, PAYOUT_COVERAGE_LABELS, PAYOUT_STATUS_LABELS, PAYOUT_PLACES, PAYOUT_PLACE_LABELS, dateLabel, percentFor, periodLabel } from '@/config/professional-payouts';
 import { formatPrice } from '@/config/scheduling';
-import type { PayoutRow, ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
+import type { GlosaItem, PayoutRow, ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
 
 type Report = Awaited<ReturnType<typeof ProfessionalPayoutService.report>>;
 const money = (cents: number) => formatPrice(cents / 100);
@@ -22,6 +22,7 @@ export function PayoutsContent({ report, error }: { report: Report | null; error
         {error && <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">{error}</p>}
         {report && <>
             <Settings report={report} canChange={canChange} />
+            <Glosas items={report.glosas} canChange={canChange} />
             {report.rows.length === 0
                 ? <p role="status" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhum repasse ainda. O primeiro é criado no dia de fechamento, com as sessões atendidas no mês anterior.</p>
                 : <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-border bg-card">
@@ -103,6 +104,61 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
     </section>;
 }
 
+/** Sessions a health plan refused (glosa): the payout of the professional does not change by itself; the Financeiro decides. */
+function Glosas({ items, canChange }: { items: GlosaItem[]; canChange: boolean }) {
+    if (!items.length) return null;
+    const pending = items.filter((item) => !item.decision).length;
+    return <section className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-4" aria-labelledby="payout-glosas">
+        <h2 id="payout-glosas" className="ds-type-body font-semibold">Glosas do convênio{pending > 0 ? ` (${pending} para decidir)` : ''}</h2>
+        <p className="text-metadata-ui text-muted-foreground">O profissional recebe pela sessão realizada, mesmo que o plano não pague. Para cada sessão que o plano recusou, decida: a clínica assume a perda, ou o valor que o profissional recebeu por ela é descontado do próximo repasse (o que não couber em um repasse passa para o seguinte).</p>
+        <div className="overflow-x-auto"><table className="w-full ds-type-label">
+            <caption className="sr-only">Sessões de convênio recusadas pelo plano</caption>
+            <thead><tr className="text-left text-muted-foreground">
+                <th scope="col" className="p-2">Sessão</th><th scope="col" className="p-2">Profissional</th><th scope="col" className="p-2">Motivo da glosa</th>
+                <th scope="col" className="p-2 text-right">Repasse da sessão</th><th scope="col" className="p-2">Decisão</th>{canChange && <th scope="col" className="p-2">Ação</th>}
+            </tr></thead>
+            <tbody>{items.map((item) => <GlosaRow key={item.appointmentId} item={item} canChange={canChange} />)}</tbody>
+        </table></div>
+    </section>;
+}
+
+function GlosaRow({ item, canChange }: { item: GlosaItem; canChange: boolean }) {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const run = async (action: () => Promise<{ success: boolean; error?: string }>) => {
+        setBusy(true); setError('');
+        try {
+            const result = await action();
+            if (!result.success) { setError(result.error || 'Não foi possível concluir.'); return; }
+            window.location.reload();
+        } catch { setError('Não foi possível concluir.'); } finally { setBusy(false); }
+    };
+    const day = item.startsAt.slice(0, 10);
+    const applied = item.appliedCents > 0;
+    return <tr className="border-t border-border align-top">
+        <td className="p-2">{dateLabel(day)}<span className="block text-muted-foreground">{item.patientName} · {item.serviceName}</span></td>
+        <td className="p-2">{item.professionalName}</td>
+        <td className="p-2">{item.reason || '—'}</td>
+        <td className="p-2 text-right">{item.payoutCents === null ? 'sem valor' : money(item.payoutCents)}</td>
+        <td className="p-2">
+            {!item.decision && <span className="text-warning-readable">Para decidir</span>}
+            {item.decision === 'clinic_absorbs' && <span className="font-medium">A clínica assume</span>}
+            {item.decision === 'deduct' && <>
+                <span className="font-medium">Descontar do profissional</span>
+                <span className="block text-muted-foreground">{applied ? `${money(item.appliedCents)} de ${money(item.deductCents)} já descontado` : `${money(item.deductCents)} no próximo repasse`}</span>
+            </>}
+        </td>
+        {canChange && <td className="space-y-1 p-2">
+            {!item.decision && <div className="flex flex-wrap gap-1">
+                <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => decidePayoutGlosa(item.appointmentId, 'clinic_absorbs'))}>A clínica assume</Button>
+                <Button type="button" size="sm" disabled={busy || !item.payoutCents} onClick={() => void run(() => decidePayoutGlosa(item.appointmentId, 'deduct'))}>Descontar do profissional</Button>
+            </div>}
+            {item.decision && !applied && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => clearPayoutGlosa(item.appointmentId))}>Desfazer decisão</Button>}
+            {error && <p role="alert" className="text-destructive-readable">{error}</p>}
+        </td>}
+    </tr>;
+}
+
 function Row({ row, canChange }: { row: PayoutRow; canChange: boolean }) {
     const [busy, setBusy] = useState(false);
     const [paying, setPaying] = useState(false);
@@ -127,7 +183,7 @@ function Row({ row, canChange }: { row: PayoutRow; canChange: boolean }) {
         <td className="p-2">{PAYOUT_COVERAGE_LABELS[row.coverage]}</td>
         <td className="p-2 text-right">{row.sessions}{row.unpriced > 0 && <span className="block text-warning-readable">{row.unpriced} sem valor</span>}</td>
         <td className="p-2 text-right">{money(row.baseCents)}<span className="block text-muted-foreground">{String(row.percent).replace('.', ',')}%</span></td>
-        <td className="p-2 text-right font-medium">{money(row.amountCents)}</td>
+        <td className="p-2 text-right font-medium">{money(row.amountCents)}{row.deductionCents > 0 && <span className="block font-normal text-muted-foreground">já sem {money(row.deductionCents)} de glosa</span>}</td>
         <td className="p-2">
             <span className="font-medium">{PAYOUT_STATUS_LABELS[row.status]}</span>
             {row.status === 'waiting_invoice' && row.invoiceDueOn && <span className="block text-muted-foreground">Nota até {dateLabel(row.invoiceDueOn)}{row.remindersCount > 0 ? ` · ${row.remindersCount} lembrete(s)` : ''}</span>}

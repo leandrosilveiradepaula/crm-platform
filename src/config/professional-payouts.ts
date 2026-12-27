@@ -137,14 +137,14 @@ const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'c
 const firstName = (name: string) => name.replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || '';
 
 /** The alert the professional receives. The amount is the clinic's calculation; the file goes back in the same conversation. */
-export function payoutAlertText(input: { professionalName: string; periodStart: string; sessions: number; amountCents: number; coverage?: PayoutCoverage; dueOn?: string | null; reminder?: boolean }): string {
+export function payoutAlertText(input: { professionalName: string; periodStart: string; sessions: number; amountCents: number; deductionCents?: number; coverage?: PayoutCoverage; dueOn?: string | null; reminder?: boolean }): string {
     const name = firstName(input.professionalName);
     const kind = input.coverage === 'plan' ? ' (convênio)' : input.coverage === 'particular' ? ' (particular)' : '';
     return [
         input.reminder
             ? `Olá${name ? `, ${name}` : ''}! Lembrete: ainda não recebemos sua nota de ${periodLabel(input.periodStart)}${kind}.`
             : `Olá${name ? `, ${name}` : ''}! Fechamos ${periodLabel(input.periodStart)}${kind}.`,
-        `Sessões atendidas: ${input.sessions}. Valor do repasse: ${brl(input.amountCents)}.`,
+        `Sessões atendidas: ${input.sessions}. Valor do repasse: ${brl(input.amountCents)}${input.deductionCents ? ` (já com o desconto de ${brl(input.deductionCents)} de sessões recusadas pelo plano)` : ''}.`,
         `Emita sua nota fiscal de serviço desse valor e envie o PDF aqui, nesta conversa${input.dueOn ? ` até ${dateLabel(input.dueOn)}` : ''}. Depois que o Financeiro conferir, o pagamento é feito.`,
     ].join('\n');
 }

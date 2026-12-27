@@ -22,12 +22,14 @@ vi.mock('@/services/ProfessionalPayoutService', () => ({ ProfessionalPayoutServi
     saveSettings: async () => undefined,
     resendAlert: async () => 'sent',
     markPaid: async () => { fixture.markPaid++; },
+    decideGlosa: async () => undefined,
+    clearGlosa: async () => undefined,
     invoiceUrl: async () => 'https://example.test/x',
 } }));
 vi.mock('@/services/PlanReceivableService', () => ({ PlanReceivableService: { settle: async () => undefined, clear: async () => undefined } }));
 
 import { FINANCIAL_AUDIT_FAILED, recordFinancialAudit, requireFinancialAudit } from '../src/lib/financial-audit';
-import { markPayoutPaid, resendPayoutAlert, savePayoutSettings } from '../src/app/(dashboard)/financeiro/repasses/actions';
+import { clearPayoutGlosa, decidePayoutGlosa, markPayoutPaid, resendPayoutAlert, savePayoutSettings } from '../src/app/(dashboard)/financeiro/repasses/actions';
 import { clearPlanSession, settlePlanSession } from '../src/app/(dashboard)/financeiro/convenios/actions';
 
 beforeEach(() => { fixture.role = 'admin'; fixture.inserts = []; fixture.insertError = false; fixture.markPaid = 0; });
@@ -51,6 +53,7 @@ describe('financial audit log', () => {
         expect(await markPayoutPaid('id', '')).toEqual({ success: false, error: FINANCIAL_AUDIT_FAILED });
         expect(fixture.markPaid).toBe(0);
         expect(await settlePlanSession('id', {})).toEqual({ success: false, error: FINANCIAL_AUDIT_FAILED });
+        expect(await decidePayoutGlosa('id', 'deduct')).toEqual({ success: false, error: FINANCIAL_AUDIT_FAILED });
     });
 });
 
@@ -63,6 +66,8 @@ describe('payout and plan actions', () => {
             expect((await resendPayoutAlert('id')).success).toBe(false);
             expect((await settlePlanSession('id', {})).success).toBe(false);
             expect((await clearPlanSession('id')).success).toBe(false);
+            expect((await decidePayoutGlosa('id', 'deduct')).success).toBe(false);
+            expect((await clearPayoutGlosa('id')).success).toBe(false);
         }
         expect(fixture.markPaid).toBe(0);
         expect(fixture.inserts).toHaveLength(0);
@@ -73,9 +78,11 @@ describe('payout and plan actions', () => {
             expect((await resendPayoutAlert('id')).success).toBe(true);
             expect((await settlePlanSession('id', {})).success).toBe(true);
             expect((await clearPlanSession('id')).success).toBe(true);
+            expect((await decidePayoutGlosa('id', 'deduct')).success).toBe(true);
+            expect((await clearPayoutGlosa('id')).success).toBe(true);
         }
         expect(fixture.inserts.map((row) => row.action)).toEqual(Array(2).fill(
-            ['finance.payout.mark_paid', 'finance.payout.settings_save', 'finance.payout.alert_resend', 'finance.plan.settle', 'finance.plan.clear']).flat());
+            ['finance.payout.mark_paid', 'finance.payout.settings_save', 'finance.payout.alert_resend', 'finance.plan.settle', 'finance.plan.clear', 'finance.payout.glosa_decide', 'finance.payout.glosa_clear']).flat());
     });
 
     it('lets the manager open the invoice (view only)', async () => {

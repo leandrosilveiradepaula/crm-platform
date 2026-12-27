@@ -46,6 +46,31 @@ export async function markPayoutPaid(id: string, note: string): Promise<Result> 
     }
 }
 
+/** The Financeiro decides about a session the plan refused: the clinic absorbs it, or it is deducted from the next payout. */
+export async function decidePayoutGlosa(appointmentId: string, decision: string, note?: string): Promise<Result> {
+    try {
+        const context = await requirePermission('billing:confirm');
+        await requireFinancialAudit(context, 'payout.glosa_decide', appointmentId);
+        await ProfessionalPayoutService.decideGlosa(context.organizationId, context.userId, appointmentId, decision, note);
+        revalidatePath('/financeiro/repasses');
+        return { success: true };
+    } catch (error) {
+        return fail(error, 'Não foi possível registrar a decisão.');
+    }
+}
+
+export async function clearPayoutGlosa(appointmentId: string): Promise<Result> {
+    try {
+        const context = await requirePermission('billing:confirm');
+        await requireFinancialAudit(context, 'payout.glosa_clear', appointmentId);
+        await ProfessionalPayoutService.clearGlosa(context.organizationId, context.userId, appointmentId);
+        revalidatePath('/financeiro/repasses');
+        return { success: true };
+    } catch (error) {
+        return fail(error, 'Não foi possível desfazer a decisão.');
+    }
+}
+
 export async function openPayoutInvoice(id: string): Promise<Result<{ url: string }>> {
     try {
         const { organizationId } = await requirePermission('billing:view');
