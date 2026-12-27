@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { changeAppointmentRoom, endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaBooking } from '@/components/agenda/AgendaBooking';
@@ -29,7 +29,7 @@ import {
     type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
 import {
-    APPOINTMENT_ATTENDANCE_LABELS, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn,
+    APPOINTMENT_ATTENDANCE_LABELS, type ClinicRoom, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn,
     type AppointmentAttendance, type SchedulingSettings, type SlotKind, type WeeklySeries,
 } from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
@@ -116,7 +116,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
     const entry = (item: AgendaItem, hideProfessional = false, compact = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
-            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} onChanged={() => router.refresh()} onReschedule={setMoving} onCancel={setCancelling} onManage={setManaging} onBook={setBookingSlot} />
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} rooms={settings.rooms} onChanged={() => router.refresh()} onReschedule={setMoving} onCancel={setCancelling} onManage={setManaging} onBook={setBookingSlot} />
     );
     const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
@@ -396,8 +396,8 @@ const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
     every_week: 'border-success border-l-success bg-success-subtle',
 });
 
-function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onCancel, onManage, onBook }: {
-    item: AgendaItem; timeZone: string; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
+function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onCancel, onManage, onBook }: {
+    item: AgendaItem; timeZone: string; rooms: ClinicRoom[]; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
     hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void; onCancel: (appointment: AgendaAppointment) => void; onManage: (appointment: AgendaAppointment) => void; onBook: (slot: FreeWindow) => void;
 }) {
     const [saving, setSaving] = useState(false);
@@ -530,7 +530,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                 {appointment.status === 'confirmed' && appointment.payment === 'paid' && <span className="block ds-type-label text-success-readable">Pago</span>}
                 {appointment.status === 'cancelled' && appointment.cancelCharged && <span className="block ds-type-label text-destructive">Cancelado com cobrança</span>}
                 {past && !appointment.attendance && <span className="block ds-type-label text-muted-foreground">passou</span>}
-            {(appointment.modality || appointment.seriesId || appointment.unit) && (
+            {(appointment.modality || appointment.seriesId || appointment.unit || appointment.roomId) && (
                 <p className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 ds-type-label text-muted-foreground">
                     {appointment.modality && (
                         <span className="inline-flex items-center gap-1">
@@ -539,6 +539,7 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         </span>
                     )}
                     {appointment.unit && <span>{appointment.unit}</span>}
+                    {appointment.roomId && <span>{rooms.find((room) => room.id === appointment.roomId)?.name ?? 'Sala'}</span>}
                     {appointment.seriesId && <span className="inline-flex items-center gap-1"><Repeat aria-hidden="true" className="h-3.5 w-3.5" />toda semana</span>}
                 </p>
             )}
@@ -573,6 +574,21 @@ function AgendaEntry({ item, timeZone, tone, now, series, fromClinicaTotal, free
                         <UserX className="h-3.5 w-3.5" /> Faltou{appointment.noShowChargeable && !appointment.isSimulated && ' (cobrável)'}
                     </Button>
                 </div>
+            )}
+            {appointment.status === 'confirmed' && !external && !appointment.isSimulated && rooms.length > 0 && appointment.modality !== 'online' && appointment.place !== 'professional_office' && (
+                <label className="mt-1 flex items-center gap-2 ds-type-label text-muted-foreground">Sala
+                    <select value={appointment.roomId ?? ''} disabled={saving} className="rounded-[var(--radius-control)] border border-input bg-background px-2 py-1 text-foreground"
+                        onChange={(event) => void (async () => {
+                            setSaving(true);
+                            try {
+                                const result = await changeAppointmentRoom(appointment.id, event.target.value || null);
+                                if (result.success) { toast.success('Sala atualizada.'); onChanged(); } else toast.error(result.error);
+                            } catch { toast.error('Não foi possível trocar a sala.'); } finally { setSaving(false); }
+                        })()}>
+                        <option value="">Sem sala</option>
+                        {rooms.filter((room) => room.active && (!appointment.unit || room.unit === appointment.unit)).map((room) => <option key={room.id} value={room.id}>{room.unit} · {room.name}</option>)}
+                    </select>
+                </label>
             )}
             {appointment.attendance && !external && (
                 <button type="button" className="focus-ring mt-1 rounded-[var(--radius-control)] ds-type-label text-muted-foreground underline-offset-4 hover:underline" disabled={saving} onClick={() => void undo()}>

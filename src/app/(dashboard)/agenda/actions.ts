@@ -160,6 +160,17 @@ export async function removeWaitlistEntry(entryId: string): Promise<{ success: t
  * mark). Needs `leads:edit`; the appointment must belong to the caller's
  * organization and have started.
  */
+/** Moves a confirmed session to another room of the unit (or clears it). */
+export async function changeAppointmentRoom(appointmentId: string, roomId: string | null): Promise<{ success: true } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (typeof appointmentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(appointmentId)) return { success: false, error: 'Agendamento não encontrado.' };
+    if (roomId !== null && (typeof roomId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(roomId))) return { success: false, error: 'Sala inválida.' };
+    const result = await SchedulingService.changeRoom(organizationId, appointmentId, roomId);
+    if (!result.ok) return { success: false, error: result.message };
+    revalidatePath('/agenda');
+    return { success: true };
+}
+
 export async function markAppointmentAttendance(appointmentId: string, attendance: AppointmentAttendance | null):
     Promise<{ success: true; leadMoved: boolean; charges?: RebuildResult } | { success: false; error: string }> {
     const { organizationId, userId } = await requirePermission('leads:edit');

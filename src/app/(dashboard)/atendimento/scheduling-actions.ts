@@ -16,7 +16,7 @@ import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
     SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, isAppointmentPlace, rescheduleMessage, weeklyLabel, weeklyOf,
-    type AppointmentModality, type AppointmentPlace, type AppointmentView, type SchedulingProfessional, type HealthPlan, type SchedulingServiceItem, type Slot,
+    type AppointmentModality, type AppointmentPlace, type ClinicRoom, type AppointmentView, type SchedulingProfessional, type HealthPlan, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
 /**
@@ -52,6 +52,8 @@ export interface ConversationScheduling {
     /** Plan the contact told in the conversation (Fluxos), when it is one of the list. */
     contactPlanId: string | null;
     professionals: SchedulingProfessional[];
+    /** Active rooms of the units, to pick one when booking. */
+    rooms: ClinicRoom[];
     appointments: AppointmentView[];
     blocked: string | null;
     /** The contact can be told on WhatsApp now (conversation inside the 24-hour window). */
@@ -124,6 +126,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
                 healthPlans: settings.healthPlans,
                 contactPlanId: await contactPlan(organizationId, conversation, settings).catch(() => null),
                 professionals: settings.professionals.filter((professional) => professional.serviceIds.length),
+                rooms: settings.rooms.filter((room) => room.active),
                 appointments: conversation.leadId ? await SchedulingService.forLead(organizationId, conversation.leadId) : [],
                 blocked: SchedulingService.blockedReason(settings, conversation),
                 canNotify: canNotifyOn(conversation),
@@ -148,11 +151,12 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
         serviceId: typeof serviceId === 'string' ? serviceId : '',
         professionalId: typeof professionalId === 'string' && professionalId ? professionalId : null,
         limit: includeMore === true ? 200 : undefined,
+        includeRoomFull: true,
     }, ready.settings);
     return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
 }
 
-export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean; weekly?: boolean; modality?: AppointmentModality | null; place?: AppointmentPlace | null }):
+export async function bookSlot(target: SchedulingTarget, input: { serviceId: string; slotRef: string; notifyContact: boolean; weekly?: boolean; modality?: AppointmentModality | null; place?: AppointmentPlace | null; roomId?: string | null }):
     Promise<Result<{ appointment: AppointmentView; leadMoved: boolean; notified: boolean; notifyError: string | null; paymentNote: string | null; weekly: string | null; skippedWeeks: string[] }>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
@@ -165,6 +169,7 @@ export async function bookSlot(target: SchedulingTarget, input: { serviceId: str
         leadId: conversation.leadId, conversationId: conversation.id, actor: { type: 'user' as const, userId },
         modality: isAppointmentModality(input?.modality) ? input.modality : null,
         place: isAppointmentPlace(input?.place) ? input.place : null,
+        roomId: typeof input?.roomId === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(input.roomId) ? input.roomId : null,
     };
     const result = input?.weekly === true
         ? await SchedulingService.bookWeekly(organizationId, booking)

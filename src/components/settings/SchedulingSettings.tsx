@@ -27,9 +27,9 @@ import { EMPTY_PROFESSIONAL_RECORD, unregisteredProfessionalPlans, type Professi
 import type { ServiceAgentService, ServiceAgentUnit } from '@/config/service-agent';
 import { clinicKnowledgeGaps } from '@/config/clinic-knowledge';
 import {
-    CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, HEALTH_PLAN_LIMITS, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
+    CLINIC_ROOM_LIMITS, CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, HEALTH_PLAN_LIMITS, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
     ONLINE_SWITCH_LIMITS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
-    newProfessional, reminderTimingLabel, schedulingIssues, type ClinicUnit, type ClinicUnitModality, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type SchedulingSettings as Settings,
+    newProfessional, reminderTimingLabel, schedulingIssues, type ClinicRoom, type ClinicUnit, type ClinicUnitModality, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -239,6 +239,13 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
         services: settings.services.filter((item) => item.id !== id),
         professionals: settings.professionals.map((item) => ({ ...item, serviceIds: item.serviceIds.filter((serviceId) => serviceId !== id) })),
     });
+    const setRoom = (id: string, patch: Partial<ClinicRoom>) =>
+        setSettings((current) => ({ ...current, rooms: current.rooms.map((room) => (room.id === id ? { ...room, ...patch } : room)) }));
+    const removeRoom = (id: string) => setSettings((current) => ({
+        ...current,
+        rooms: current.rooms.filter((room) => room.id !== id),
+        professionals: current.professionals.map((item) => ({ ...item, preferredRoomIds: item.preferredRoomIds.filter((roomId) => roomId !== id) })),
+    }));
     const setProfessional = (id: string, patch: Partial<SchedulingProfessional>) =>
         setSettings((current) => ({ ...current, professionals: current.professionals.map((item) => (item.id === id ? { ...item, ...patch } : item)) }));
     const setUnit = (index: number, patch: Partial<ClinicUnit>) => setSettings((current) => {
@@ -249,7 +256,9 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
         const professionals = renamed
             ? current.professionals.map((item) => ({ ...item, units: item.units.map((unit) => (unit === before.name ? patch.name! : unit)) }))
             : current.professionals;
-        return { ...current, units, professionals };
+        // The rooms of the unit follow its new name.
+        const rooms = renamed ? current.rooms.map((room) => (room.unit === before.name ? { ...room, unit: patch.name! } : room)) : current.rooms;
+        return { ...current, units, professionals, rooms };
     });
     const removeUnit = (index: number) => setSettings((current) => {
         const name = current.units[index]?.name;
@@ -257,6 +266,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
             ...current,
             units: current.units.filter((_, position) => position !== index),
             professionals: current.professionals.map((item) => ({ ...item, units: item.units.filter((unit) => unit !== name) })),
+            rooms: current.rooms.filter((room) => room.unit !== name),
         };
     });
 
@@ -642,6 +652,37 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                                     onChange={(event) => setUnit(index, { rule: event.target.value })} />
                                             </div>
                                         )}
+                                        <div className="space-y-2 rounded-[var(--radius-control)] border border-border p-2">
+                                            <p className="ds-type-label font-medium text-foreground">Salas</p>
+                                            {unit.name && settings.rooms.filter((room) => room.unit === unit.name).length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma sala. Sem salas, a agenda não limita os atendimentos desta unidade.</p>}
+                                            {unit.name && settings.rooms.filter((room) => room.unit === unit.name).map((room) => (
+                                                <div key={room.id} className="space-y-2 rounded-[var(--radius-control)] border border-border bg-background p-2">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <Label htmlFor={`room-${room.id}`} className="sr-only">Nome da sala</Label>
+                                                        <Input id={`room-${room.id}`} value={room.name} maxLength={CLINIC_ROOM_LIMITS.name} placeholder="Sala 1" className="min-w-0 flex-1 basis-40"
+                                                            onChange={(event) => setRoom(room.id, { name: event.target.value })} />
+                                                        <label className="flex items-center gap-2 ds-type-label"><Switch checked={room.active} onCheckedChange={(value) => setRoom(room.id, { active: value })} aria-label={`${room.name || 'Sala'} ativa`} />Ativa</label>
+                                                        <Button type="button" variant="ghost" size="icon" aria-label={`Remover ${room.name || 'sala'}`} onClick={() => removeRoom(room.id)}><Trash2 className="h-4 w-4" /></Button>
+                                                    </div>
+                                                    {settings.services.length > 0 && (
+                                                        <fieldset className="space-y-1">
+                                                            <legend className="text-metadata-ui text-muted-foreground">Serviços desta sala (nenhum marcado: todos)</legend>
+                                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                                {settings.services.map((service) => (
+                                                                    <CheckCard key={service.id} id={`room-${room.id}-${service.id}`} label={service.name || 'Serviço sem nome'}
+                                                                        checked={room.serviceIds.includes(service.id)}
+                                                                        onChange={(on) => setRoom(room.id, { serviceIds: on ? [...room.serviceIds, service.id] : room.serviceIds.filter((value) => value !== service.id) })} />
+                                                                ))}
+                                                            </div>
+                                                        </fieldset>
+                                                    )}
+                                                </div>
+                                            ))}
+                                            <Button type="button" variant="outline" size="sm" disabled={!unit.name || settings.rooms.length >= CLINIC_ROOM_LIMITS.rooms}
+                                                onClick={() => update({ rooms: [...settings.rooms, { id: newId('r'), name: '', unit: unit.name, serviceIds: [], active: true }] })}>
+                                                <Plus className="h-4 w-4" /> Adicionar sala
+                                            </Button>
+                                        </div>
                                         <p className="text-metadata-ui text-muted-foreground">{attending === 1 ? '1 profissional atende aqui.' : `${attending} profissionais atendem aqui.`}</p>
                                     </li>
                                 );
@@ -1028,6 +1069,20 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                                 ) : <p className="text-metadata-ui text-muted-foreground">Cadastre as unidades em Agenda → Unidades.</p>}
                                 {unitNames.length > 0 && professional.units.length === 0 && <p className="text-metadata-ui text-muted-foreground">Nenhuma marcada: atende em todas.</p>}
                             </fieldset>
+
+                            {settings.rooms.some((room) => room.active) && (
+                                <fieldset className="space-y-2">
+                                    <legend className="ds-type-body font-semibold text-foreground">Sala preferida</legend>
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {settings.rooms.filter((room) => room.active && (!professional.units.length || professional.units.includes(room.unit))).map((room) => (
+                                            <CheckCard key={room.id} id={`professional-${id}-room-${room.id}`} label={`${room.unit} · ${room.name}`}
+                                                checked={professional.preferredRoomIds.includes(room.id)}
+                                                onChange={(on) => onChange({ preferredRoomIds: toggle(professional.preferredRoomIds, room.id, on) })} />
+                                        ))}
+                                    </div>
+                                    <p className="text-metadata-ui text-muted-foreground">A agenda tenta primeiro estas salas; sem nenhuma marcada, usa a primeira livre.</p>
+                                </fieldset>
+                            )}
 
                             <fieldset className="space-y-2">
                                 <legend className="ds-type-body font-semibold text-foreground">Presencial e online</legend>

@@ -21,8 +21,8 @@ import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
     AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
-    isAppointmentModality, isAppointmentPlace, type AppointmentPlace, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
-    type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type Slot,
+    isAppointmentModality, isAppointmentPlace, needsRoom, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
+    type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type SchedulingProfessional, type ClinicRoom, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
 
@@ -49,6 +49,14 @@ async function localBusy(organizationId: string, from: string, to: string): Prom
     if (error) throw new Error('AGENDA_UNAVAILABLE');
     return ((data || []) as { professional_id: string; starts_at: string; ends_at: string }[])
         .map((row) => ({ professionalId: row.professional_id, start: row.starts_at, end: row.ends_at }));
+}
+
+/** Rooms taken by confirmed sessions in a period. */
+async function localRoomBusy(organizationId: string, from: string, to: string): Promise<RoomBusy[]> {
+    const { data, error } = await createAdminClient().from('appointments').select('room_id,starts_at,ends_at')
+        .eq('organization_id', organizationId).eq('status', 'confirmed').not('room_id', 'is', null).lt('starts_at', to).gt('ends_at', from).limit(2000);
+    if (error) throw new Error('AGENDA_UNAVAILABLE');
+    return ((data || []) as { room_id: string; starts_at: string; ends_at: string }[]).map((row) => ({ roomId: row.room_id, start: row.starts_at, end: row.ends_at }));
 }
 
 const simulatedProvider: SchedulingProvider = {
@@ -94,7 +102,7 @@ function providerReady(provider: SchedulingProvider | null): provider is Schedul
 type SeriesRow = {
     id: string; organization_id: string; lead_id: string | null; provider: 'simulated' | 'crm'; service_id: string; service_name: string;
     professional_id: string; professional_name: string; weekday: number; start_time: string; duration_minutes: number;
-    modality: string | null; unit: string | null; place: string | null; starts_on: string; ends_on: string | null; booked_until: string | null; created_by: string | null;
+    modality: string | null; unit: string | null; place: string | null; room_id: string | null; starts_on: string; ends_on: string | null; booked_until: string | null; created_by: string | null;
 };
 const seriesView = (row: Pick<SeriesRow, 'id' | 'professional_id' | 'weekday' | 'start_time' | 'duration_minutes' | 'starts_on' | 'ends_on'>): WeeklySeries => ({
     id: row.id, professionalId: row.professional_id, weekday: row.weekday, startTime: row.start_time,
@@ -110,10 +118,10 @@ type AppointmentRow = {
     service_name: string; professional_name: string; professional_id?: string | null; starts_at: string; ends_at: string; status: 'confirmed' | 'cancelled'; booked_by_type: 'user' | 'agent';
     reminder_status: 'sending' | 'sent' | 'failed' | null; contact_confirmed_at: string | null;
     service_id?: string | null; attendance?: 'attended' | 'no_show' | null;
-    modality?: string | null; unit?: string | null; place?: string | null; series_id?: string | null;
+    modality?: string | null; unit?: string | null; place?: string | null; room_id?: string | null; series_id?: string | null;
     cancel_reason?: string | null; no_show_reason?: string | null;
 };
-const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,place,series_id,cancel_reason,no_show_reason';
+const COLUMNS = 'id,lead_id,conversation_id,provider,external_id,service_id,service_name,professional_name,professional_id,starts_at,ends_at,status,booked_by_type,reminder_status,contact_confirmed_at,attendance,modality,unit,place,room_id,series_id,cancel_reason,no_show_reason';
 
 const view = (row: AppointmentRow): AppointmentView => ({
     id: row.id, start: row.starts_at, end: row.ends_at, serviceName: row.service_name, professionalName: row.professional_name, professionalId: row.professional_id ?? null,
@@ -124,6 +132,7 @@ const view = (row: AppointmentRow): AppointmentView => ({
     modality: isAppointmentModality(row.modality) ? row.modality : null,
     unit: row.unit ?? null,
     place: isAppointmentPlace(row.place) ? row.place : null,
+    roomId: row.room_id ?? null,
     seriesId: row.series_id ?? null,
     cancelReason: row.status === 'cancelled' ? cleanCancelReason(row.cancel_reason) : null,
     noShowReason: row.attendance === 'no_show' ? cleanNoShowReason(row.no_show_reason) : null,
@@ -158,7 +167,7 @@ export class SchedulingService {
     }
 
     /** Free slots of a service; never throws. */
-    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null }, known?: SchedulingSettings):
+    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null; includeRoomFull?: boolean }, known?: SchedulingSettings):
         Promise<{ ok: true; slots: Slot[]; settings: SchedulingSettings } | { ok: false; message: string }> {
         const settings = known ?? await SchedulingService.settings(organizationId);
         const provider = providerFor(settings);
@@ -169,13 +178,14 @@ export class SchedulingService {
         try {
             const from = new Date(now).toISOString();
             const to = new Date(now + (settings.horizonDays + 1) * 86_400_000).toISOString();
-            const [busy, series, blocks] = await Promise.all([
+            const [busy, series, blocks, roomBusy] = await Promise.all([
                 provider.busy(organizationId, from, to),
                 SchedulingService.activeSeries(organizationId, settings.timeZone, now),
                 // A period the professional closed is never offered, by the team or by the assistant.
                 AgendaBlockService.between(organizationId, from, to),
+                settings.rooms.length && agendaIsLocal(settings.provider) ? localRoomBusy(organizationId, from, to) : Promise.resolve([] as RoomBusy[]),
             ]);
-            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy: [...busy, ...blocksAsBusy(blocks)], series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
+            return { ok: true, settings, slots: availableSlots(settings, { ...query, busy: [...busy, ...blocksAsBusy(blocks)], roomBusy, series, now, limit: query.limit ?? SCHEDULING_LIMITS.slots }) };
         } catch {
             return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' };
         }
@@ -187,7 +197,7 @@ export class SchedulingService {
      * lead moves to the scheduled stage when the funnel has it and the lead
      * is still in an open stage.
      */
-    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null; place?: AppointmentPlace | null },
+    static async book(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null; place?: AppointmentPlace | null; roomId?: string | null },
         move?: { originalId: string; reason: string | null; confirmation?: ChangeConfirmation }): Promise<BookingResult> {
         const parsed = parseSlotRef(input.slotRef);
         if (!parsed) return { ok: false, message: 'Horário inválido.' };
@@ -203,10 +213,14 @@ export class SchedulingService {
             if (!conversation) return { ok: false, message: 'Conversa não encontrada.' };
             simulatedConversation = Boolean((conversation as { is_simulated: boolean }).is_simulated);
         }
-        const found = await SchedulingService.search(organizationId, { serviceId: input.serviceId, professionalId: parsed.professionalId, limit: 200 });
+        const found = await SchedulingService.search(organizationId, { serviceId: input.serviceId, professionalId: parsed.professionalId, limit: 200, includeRoomFull: true });
         if (!found.ok) return found;
         const slot = found.slots.find((item) => item.ref === input.slotRef);
         if (!slot) return { ok: false, message: 'Este horário não está mais livre. Escolha outro.' };
+        // In-person sessions at the clinic need a free room; online and the professional's office do not.
+        const professional = found.settings.professionals.find((item) => item.id === slot.professionalId);
+        const chosenRoom = await SchedulingService.assignRoom(organizationId, found.settings, professional ?? null, slot, leadUnit, input);
+        if (!chosenRoom.ok) return chosenRoom;
         const provider = providerFor(found.settings)!;
         // A simulated booking must never reach a real contact or a real lead's journey.
         if (provider.simulated && !simulatedConversation) {
@@ -222,7 +236,7 @@ export class SchedulingService {
             provider: provider.id, external_id: externalId, service_id: slot.serviceId, service_name: slot.serviceName,
             professional_id: slot.professionalId, professional_name: slot.professionalName, starts_at: slot.start, ends_at: slot.end,
             booked_by_type: input.actor.type, booked_by: input.actor.type === 'user' ? input.actor.userId : null,
-            modality: isAppointmentModality(input.modality) ? input.modality : null, unit: leadUnit,
+            modality: isAppointmentModality(input.modality) ? input.modality : null, unit: chosenRoom.room?.unit ?? leadUnit, room_id: chosenRoom.room?.id ?? null,
             place: input.modality !== 'online' && isAppointmentPlace(input.place) ? input.place : null,
         };
         let row: AppointmentRow;
@@ -243,6 +257,11 @@ export class SchedulingService {
             if (isAppointmentPlace(originalPlace) && row.id) {
                 await supabase.from('appointments').update({ place: originalPlace }).eq('id', row.id).eq('organization_id', organizationId);
                 row.place = originalPlace;
+            }
+            if (chosenRoom.room && row.id) {
+                // The replacement RPC does not know rooms: record it right after.
+                await supabase.from('appointments').update({ room_id: chosenRoom.room.id }).eq('id', row.id).eq('organization_id', organizationId);
+                row.room_id = chosenRoom.room.id;
             }
         } else {
             const { data, error } = await supabase.from('appointments').insert([{ ...booking, organization_id: organizationId }]).select(COLUMNS).single();
@@ -486,6 +505,52 @@ export class SchedulingService {
         return { ok: true };
     }
 
+    /**
+     * The room of a session being booked: the one asked for (when free and allowed) or the first free one.
+     * No room is needed online, at the professional's office, or where the units have no rooms registered.
+     */
+    private static async assignRoom(organizationId: string, settings: SchedulingSettings, professional: SchedulingProfessional | null, slot: Slot, unitHint: string | null,
+        input: { modality?: AppointmentModality | null; place?: AppointmentPlace | null; roomId?: string | null }):
+        Promise<{ ok: true; room: ClinicRoom | null } | { ok: false; message: string }> {
+        if (!professional || !needsRoom(input.modality, input.place)) return { ok: true, room: null };
+        const plan = roomPlan(settings, professional, slot.serviceId, unitHint);
+        if (!plan.constrained) return { ok: true, room: null };
+        let busy: RoomBusy[];
+        try { busy = await localRoomBusy(organizationId, slot.start, slot.end); } catch { return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' }; }
+        const start = Date.parse(slot.start);
+        const end = Date.parse(slot.end);
+        const wanted = input.roomId ? plan.rooms.find((room) => room.id === input.roomId) : null;
+        if (input.roomId && !wanted) return { ok: false, message: 'Esta sala não atende este serviço ou unidade.' };
+        const room = wanted ? pickRoom([wanted], busy, start, end) : pickRoom(plan.rooms, busy, start, end);
+        if (!room) return { ok: false, message: wanted ? 'Esta sala já está ocupada neste horário.' : 'Sem sala livre neste horário. Escolha outro horário, ou marque online ou no consultório do profissional.' };
+        return { ok: true, room };
+    }
+
+    /** Moves a confirmed session to another room (free, active, allowed for the service). */
+    static async changeRoom(organizationId: string, appointmentId: string, roomId: string | null): Promise<{ ok: true } | { ok: false; message: string }> {
+        const supabase = createAdminClient();
+        const { data } = await supabase.from('appointments').select('id,service_id,professional_id,starts_at,ends_at,status')
+            .eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
+        const row = data as { id: string; service_id: string | null; professional_id: string | null; starts_at: string; ends_at: string; status: string } | null;
+        if (!row || row.status !== 'confirmed') return { ok: false, message: 'Agendamento não encontrado.' };
+        if (roomId === null) {
+            const { error } = await supabase.from('appointments').update({ room_id: null, updated_at: new Date().toISOString() }).eq('id', appointmentId).eq('organization_id', organizationId);
+            return error ? { ok: false, message: 'Não foi possível salvar.' } : { ok: true };
+        }
+        const settings = await SchedulingService.settings(organizationId);
+        const room = settings.rooms.find((item) => item.id === roomId);
+        if (!room || !room.active || (room.serviceIds.length && (!row.service_id || !room.serviceIds.includes(row.service_id)))) return { ok: false, message: 'Esta sala não atende este serviço.' };
+        let busy: RoomBusy[];
+        try { busy = (await localRoomBusy(organizationId, row.starts_at, row.ends_at)).filter((item) => item.roomId === roomId); } catch { return { ok: false, message: 'A agenda não respondeu agora. Tente de novo.' }; }
+        // The session's own booking does not count against itself.
+        const { data: own } = await supabase.from('appointments').select('room_id').eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
+        const ownRoom = (own as { room_id: string | null } | null)?.room_id;
+        if (ownRoom !== roomId && pickRoom([room], busy, Date.parse(row.starts_at), Date.parse(row.ends_at)) === null) return { ok: false, message: 'Esta sala já está ocupada neste horário.' };
+        const { error } = await supabase.from('appointments').update({ room_id: roomId, unit: room.unit, updated_at: new Date().toISOString() }).eq('id', appointmentId).eq('organization_id', organizationId);
+        if (error) return { ok: false, message: error.code === '23505' ? 'Esta sala acabou de ser ocupada.' : 'Não foi possível salvar.' };
+        return { ok: true };
+    }
+
     /** One appointment's professional, to check who may act on it. */
     static async professionalOf(organizationId: string, appointmentId: string): Promise<string | null> {
         const supabase = createAdminClient();
@@ -710,7 +775,7 @@ export class SchedulingService {
      * taken are skipped and returned, so the team can sort them out. Only the
      * agendas kept in the CRM hold series.
      */
-    static async bookWeekly(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null; place?: AppointmentPlace | null }, now = Date.now()):
+    static async bookWeekly(organizationId: string, input: { serviceId: string; slotRef: string; leadId: string; conversationId?: string | null; actor: BookingActor; modality?: AppointmentModality | null; place?: AppointmentPlace | null; roomId?: string | null }, now = Date.now()):
         Promise<(Extract<BookingResult, { ok: true }> & { seriesId: string; skipped: string[] }) | { ok: false; message: string }> {
         const settings = await SchedulingService.settings(organizationId);
         if (!agendaIsLocal(settings.provider)) return { ok: false, message: 'Horário fixo só funciona com a agenda do CRM.' };
@@ -727,7 +792,7 @@ export class SchedulingService {
             weekday: new Date(Date.UTC(startLocal.year, startLocal.month - 1, startLocal.day)).getUTCDay(),
             start_time: `${pad(startLocal.hour)}:${pad(startLocal.minute)}`,
             duration_minutes: Math.round((Date.parse(booked.slot.end) - Date.parse(booked.slot.start)) / 60_000),
-            modality: booked.appointment.modality ?? null, unit: booked.appointment.unit ?? null, place: booked.appointment.place ?? null,
+            modality: booked.appointment.modality ?? null, unit: booked.appointment.unit ?? null, place: booked.appointment.place ?? null, room_id: booked.appointment.roomId ?? null,
             starts_on: startsOn, booked_until: startsOn,
             created_by: input.actor.type === 'user' ? input.actor.userId : null,
         }]).select('*').single();
@@ -736,7 +801,7 @@ export class SchedulingService {
         await supabase.from('appointments').update({ series_id: (series as SeriesRow).id })
             .eq('id', booked.appointment.id).eq('organization_id', organizationId);
         booked.appointment.seriesId = (series as SeriesRow).id;
-        const extended = await SchedulingService.extendSeries(organizationId, series as SeriesRow, settings.timeZone, now);
+        const extended = await SchedulingService.extendSeries(organizationId, series as SeriesRow, settings, now);
         return { ...booked, seriesId: (series as SeriesRow).id, skipped: extended.skipped };
     }
 
@@ -745,8 +810,9 @@ export class SchedulingService {
      * whose time is already taken is skipped (it stays a conflict for the
      * team, never a double booking). Idempotent: runs daily.
      */
-    static async extendSeries(organizationId: string, series: SeriesRow, timeZone: string, now = Date.now()): Promise<{ booked: number; skipped: string[] }> {
+    static async extendSeries(organizationId: string, series: SeriesRow, settings: SchedulingSettings, now = Date.now()): Promise<{ booked: number; skipped: string[] }> {
         const supabase = createAdminClient();
+        const timeZone = settings.timeZone;
         const today = localDate(now, timeZone);
         const horizon = weeklyDates(today, WEEKLY_SERIES_WEEKS_AHEAD + 1)[WEEKLY_SERIES_WEEKS_AHEAD];
         const last = series.booked_until ?? series.starts_on;
@@ -772,13 +838,27 @@ export class SchedulingService {
                 }).catch(() => undefined);
                 continue;
             }
+            // A fixed weekly time keeps its room when free, else another free one; with none free the date is left for the team.
+            let roomId: string | null = null;
+            let roomUnit: string | null = series.unit;
+            if (needsRoom(series.modality, series.place)) {
+                const professional = settings.professionals.find((item) => item.id === series.professional_id) ?? null;
+                const plan = professional ? roomPlan(settings, professional, series.service_id, series.unit) : { constrained: false, rooms: [] };
+                if (plan.constrained) {
+                    const taken = await localRoomBusy(organizationId, new Date(start).toISOString(), new Date(end).toISOString()).catch(() => null);
+                    const preferred = series.room_id ? plan.rooms.filter((room) => room.id === series.room_id) : [];
+                    const room = taken ? pickRoom([...preferred, ...plan.rooms.filter((item) => !preferred.includes(item))], taken, start, end) : null;
+                    if (!room) { skipped.push(date); continue; }
+                    roomId = room.id; roomUnit = room.unit;
+                }
+            }
             const { error } = await supabase.from('appointments').insert([{
                 organization_id: organizationId, lead_id: series.lead_id, provider: series.provider,
                 external_id: `${series.provider === 'simulated' ? 'sim' : 'crm'}-${randomUUID()}`,
                 service_id: series.service_id, service_name: series.service_name,
                 professional_id: series.professional_id, professional_name: series.professional_name,
                 starts_at: new Date(start).toISOString(), ends_at: new Date(end).toISOString(),
-                booked_by_type: 'user', booked_by: series.created_by, modality: series.modality, unit: series.unit, place: series.place, series_id: series.id,
+                booked_by_type: 'user', booked_by: series.created_by, modality: series.modality, unit: roomUnit, place: series.place, room_id: roomId, series_id: series.id,
             }]);
             if (error) skipped.push(date); else booked++;
         }
@@ -801,10 +881,10 @@ export class SchedulingService {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('appointment_series').select('*').is('ends_on', null).limit(5000);
         if (error) return 0;
-        const zones = new Map<string, string>();
+        const zones = new Map<string, SchedulingSettings>();
         let booked = 0;
         for (const row of (data || []) as SeriesRow[]) {
-            if (!zones.has(row.organization_id)) zones.set(row.organization_id, (await SchedulingService.settings(row.organization_id)).timeZone);
+            if (!zones.has(row.organization_id)) zones.set(row.organization_id, await SchedulingService.settings(row.organization_id));
             booked += (await SchedulingService.extendSeries(row.organization_id, row, zones.get(row.organization_id)!, now).catch(() => ({ booked: 0 }))).booked;
         }
         return booked;
