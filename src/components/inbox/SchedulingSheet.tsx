@@ -23,7 +23,7 @@ import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField
 import { parseAmountCents } from '@/config/payment';
 import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
-import { needsRoom, roomPlan, APPOINTMENT_MODALITY_LABELS, APPOINTMENT_PLACES, APPOINTMENT_PLACE_LABELS, type AppointmentPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
+import { needsRoom, roomPlan, sessionPlaceFields, sessionPlaceOf, SESSION_PLACES, SESSION_PLACE_LABELS, type SessionPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -74,8 +74,8 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
     const [notify, setNotify] = useState(true);
     /** Book as a fixed weekly time ("toda terça às 16h"). */
     const [weekly, setWeekly] = useState(false);
-    const [modality, setModality] = useState<AppointmentModality | ''>('');
-    const [place, setPlace] = useState<AppointmentPlace | ''>('');
+    /** Where the session happens: each place has its own hours, so it is chosen before the times. */
+    const [chosenWhere, setChosenWhere] = useState<SessionPlace>('clinic');
     const [roomId, setRoomId] = useState('');
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(cancelId);
@@ -134,7 +134,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         const sequence = ++searchSequence.current;
         setSearching(true); setSelected(null); setShowAll(false);
         try {
-            const result = await searchSlots(target, serviceId, professionalId || null, Boolean(preferredSlot));
+            const result = await searchSlots(target, serviceId, professionalId || null, Boolean(preferredSlot), where);
             if (sequence !== searchSequence.current) return;
             if (result.success) {
                 setSlots(result.data);
@@ -150,14 +150,6 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         }
     };
 
-    // The next free times show by themselves: no "search" click needed.
-    useEffect(() => {
-        if (!data || data.blocked || !serviceId) return;
-        const timer = window.setTimeout(() => void search(), 0);
-        return () => window.clearTimeout(timer);
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- search when the choice changes
-    }, [Boolean(data), data?.blocked, serviceId, professionalId]);
-
     const reload = async () => {
         const result = await getScheduling(target);
         if (result.success) { setData(result.data); setLoadedAt(Date.parse(result.data.loadedAt)); }
@@ -165,7 +157,17 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
 
     const movingItem = useMemo(() => (rescheduling ? upcoming.find((item) => item.id === rescheduling) ?? null : null), [rescheduling, upcoming]);
 
+    const where: SessionPlace = movingItem ? sessionPlaceOf(movingItem.modality, movingItem.place) : chosenWhere;
+    const { modality, place } = sessionPlaceFields(where);
     const movePreview = data && movingItem ? changePreview(data, movingItem, moveForm, true) : null;
+
+    // The next free times show by themselves: no "search" click needed.
+    useEffect(() => {
+        if (!data || data.blocked || !serviceId) return;
+        const timer = window.setTimeout(() => void search(), 0);
+        return () => window.clearTimeout(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- search when the choice changes
+    }, [Boolean(data), data?.blocked, serviceId, professionalId, where]);
     const cancelling = upcoming.find((item) => item.id === confirmCancel);
     const cancelPreview = data && cancelling && cancelReason ? changePreview(data, cancelling, cancelForm, false, cancelReason) : null;
 
@@ -185,7 +187,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         const weeklyChosen = weekly && !movingItem && Boolean(data?.weeklyAllowed);
         const result = movingItem
             ? await rescheduleSlot(target, movingItem.id, { confirmation: movePreview?.confirmation, reason: movePreview?.moveReason, serviceId, slotRef: selected.ref, notifyContact })
-            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null, place: modality === 'online' ? null : place || null, roomId: needsRoom(modality || null, place || null) ? roomId || null : null });
+            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality, place: modality === 'online' ? null : place, roomId: needsRoom(modality, place) ? roomId || null : null });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
@@ -413,6 +415,16 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                     </ThemeSelect>
                                 </label>
                             </div>
+                            {!movingItem && (
+                                <div role="group" aria-label="Onde será o atendimento" className="flex flex-wrap gap-2">
+                                    {SESSION_PLACES.map((value) => (
+                                        <Button key={value} type="button" size="sm" variant={chosenWhere === value ? 'default' : 'outline'} aria-pressed={chosenWhere === value}
+                                            onClick={() => { searchSequence.current++; setChosenWhere(value); setSlots(null); setSelected(null); setRoomId(''); }}>
+                                            {SESSION_PLACE_LABELS[value]}
+                                        </Button>
+                                    ))}
+                                </div>
+                            )}
                             <Button type="button" variant="outline" onClick={search} disabled={!serviceId || searching}>
                                 {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} {searching ? 'Buscando horários...' : 'Atualizar horários'}
                             </Button>
@@ -489,27 +501,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                 </span>
                             </label>
                         )}
-                        {!movingItem && (
-                            <div role="group" aria-label="Online ou presencial" className="flex gap-2">
-                                {(['in_person', 'online'] as const).map((value) => (
-                                    <Button key={value} type="button" size="sm" variant={modality === value ? 'default' : 'outline'} aria-pressed={modality === value}
-                                        onClick={() => setModality((current) => (current === value ? '' : value))}>
-                                        {APPOINTMENT_MODALITY_LABELS[value]}
-                                    </Button>
-                                ))}
-                            </div>
-                        )}
-                        {!movingItem && modality !== 'online' && (
-                            <div role="group" aria-label="Local do atendimento" className="flex flex-wrap gap-2">
-                                {APPOINTMENT_PLACES.map((value) => (
-                                    <Button key={value} type="button" size="sm" variant={place === value ? 'default' : 'outline'} aria-pressed={place === value}
-                                        onClick={() => setPlace((current) => (current === value ? '' : value))}>
-                                        {APPOINTMENT_PLACE_LABELS[value]}
-                                    </Button>
-                                ))}
-                            </div>
-                        )}
-                        {selected && !movingItem && needsRoom(modality || null, place || null) && (() => {
+                        {selected && !movingItem && needsRoom(modality, place) && (() => {
                             const professional = data.professionals.find((item) => item.id === selected.professionalId);
                             const options = professional ? roomPlan({ rooms: data.rooms, units: [...new Set(data.rooms.map((room) => room.unit))].map((name) => ({ name })) }, professional, selected.serviceId).rooms : [];
                             return options.length > 0 ? (
@@ -522,7 +514,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                 </div>
                             ) : null;
                         })()}
-                        {selected?.roomFull && needsRoom(modality || null, place || null) && <p role="note" className="text-metadata-ui text-warning-readable">Sem sala livre neste horário. Escolha online ou consultório do profissional, ou outro horário.</p>}
+                        {selected?.roomFull && needsRoom(modality, place) && <p role="note" className="text-metadata-ui text-warning-readable">Sem sala livre neste horário. Escolha online ou consultório do profissional, ou outro horário.</p>}
                         <label className={`flex items-start gap-2 ds-type-label ${canNotify ? 'text-foreground' : 'text-muted-foreground'}`}>
                             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={notify && canNotify} disabled={!canNotify} onChange={(event) => setNotify(event.target.checked)} />
                             <span>

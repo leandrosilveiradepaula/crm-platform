@@ -232,6 +232,8 @@ export interface SchedulingProfessional {
     healthPlanIds?: string[] | null;
     /** Rooms this professional prefers (one per unit); tried first when a room is picked automatically. */
     preferredRoomIds: string[];
+    /** Own hours online and at the professional's office; null follows the clinic's grid of that place. */
+    placeHours?: PlaceHours;
 }
 export const PROFESSIONAL_NOTES_MAX = 500;
 /** A unit offered only to a specific public (e.g. children in institutional care): never to the general public. */
@@ -251,9 +253,28 @@ export function toggleProfessionalPlan(professional: Pick<SchedulingProfessional
     const next = enabled ? [...new Set([...current, planId])] : current.filter((id) => id !== planId);
     return next.length === planIds.length ? null : next;
 }
-/** The hours a professional attends: their own, or the clinic's. */
-export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'>, professional: Pick<SchedulingProfessional, 'hours'>): TimeInterval[][] =>
-    professional.hours ?? settings.hours;
+/** Where a session happens, as the agenda's hours see it: the clinic, online, or the professional's own office. */
+export const SESSION_PLACES = ['clinic', 'online', 'office'] as const;
+export type SessionPlace = typeof SESSION_PLACES[number];
+export const SESSION_PLACE_LABELS: Readonly<Record<SessionPlace, string>> = Object.freeze({ clinic: 'Clínica', online: 'Online', office: 'Consultório do profissional' });
+/** Online wins; in person is the clinic unless the office was chosen (empty = clinic). */
+export const sessionPlaceOf = (modality: string | null | undefined, place: string | null | undefined): SessionPlace =>
+    modality === 'online' ? 'online' : place === 'professional_office' ? 'office' : 'clinic';
+/** The stored fields of an appointment for a place. */
+export const sessionPlaceFields = (value: SessionPlace): { modality: AppointmentModality; place: AppointmentPlace | null } =>
+    value === 'online' ? { modality: 'online', place: null } : { modality: 'in_person', place: value === 'office' ? 'professional_office' : 'clinic' };
+/** Weekly hours of the places other than the clinic; null follows the clinic's hours. */
+export interface PlaceHours { online: TimeInterval[][] | null; office: TimeInterval[][] | null }
+export const EMPTY_PLACE_HOURS: PlaceHours = { online: null, office: null };
+/**
+ * The hours a professional attends in a place: their own for that place, else the clinic's grid of that place,
+ * else the clinic hours (their own, or the clinic's).
+ */
+export const professionalHours = (settings: Pick<SchedulingSettings, 'hours'> & { placeHours?: PlaceHours }, professional: Pick<SchedulingProfessional, 'hours'> & { placeHours?: PlaceHours }, place: SessionPlace = 'clinic'): TimeInterval[][] => {
+    const clinic = professional.hours ?? settings.hours;
+    if (place === 'clinic') return clinic;
+    return professional.placeHours?.[place] ?? settings.placeHours?.[place] ?? clinic;
+};
 export interface TimeInterval { start: string; end: string }
 
 export interface SchedulingSettings {
@@ -263,6 +284,8 @@ export interface SchedulingSettings {
     professionals: SchedulingProfessional[];
     /** Seven entries, Sunday first; each holds the open intervals of that weekday. */
     hours: TimeInterval[][];
+    /** Hours of the clinic for online and for the professional's office; null follows `hours`. */
+    placeHours: PlaceHours;
     minNoticeHours: number;
     horizonDays: number;
     /** The assistant may search and book on its own; otherwise it hands scheduling to the team. */
@@ -364,6 +387,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     services: [],
     professionals: [],
     hours: [[], WORKDAY, WORKDAY, WORKDAY, WORKDAY, WORKDAY, []],
+    placeHours: EMPTY_PLACE_HOURS,
     minNoticeHours: 2,
     horizonDays: 14,
     agentCanBook: false,
@@ -393,6 +417,12 @@ export function isValidTimeZone(value: unknown): value is string {
 }
 
 /** Keeps only valid, non-overlapping intervals, in order. */
+function sanitizePlaceHours(value: unknown): PlaceHours {
+    const raw = record(value);
+    const week = (item: unknown) => Array.isArray(item) && item.length === 7 ? item.map(cleanIntervals) : null;
+    return { online: week(raw.online), office: week(raw.office) };
+}
+
 function cleanIntervals(value: unknown): TimeInterval[] {
     const list = (Array.isArray(value) ? value : [])
         .map((item) => record(item))
@@ -486,6 +516,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
             profession, acceptsNewPatients: row.acceptsNewPatients !== false, attendsInPerson: row.attendsInPerson !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
             hours: Array.isArray(row.hours) && row.hours.length === 7 ? row.hours.map(cleanIntervals) : null,
             healthPlanIds: professionalPlans(row.healthPlanIds, healthPlans.map((plan) => plan.id)),
+            placeHours: sanitizePlaceHours(row.placeHours),
             preferredRoomIds: [...new Set((Array.isArray(row.preferredRoomIds) ? row.preferredRoomIds : []).filter((value): value is string => typeof value === 'string' && ID.test(value)))].slice(0, 10),
         });
     }
@@ -502,6 +533,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         services,
         professionals,
         hours: hoursInput.map(cleanIntervals),
+        placeHours: sanitizePlaceHours(raw.placeHours),
         minNoticeHours: int(raw.minNoticeHours, 0, SCHEDULING_LIMITS.maxNoticeHours, DEFAULT_SCHEDULING_SETTINGS.minNoticeHours),
         horizonDays: int(raw.horizonDays, 1, SCHEDULING_LIMITS.maxHorizonDays, DEFAULT_SCHEDULING_SETTINGS.horizonDays),
         agentCanBook: raw.agentCanBook === true,
@@ -890,12 +922,16 @@ export function availableSlots(settings: SchedulingSettings, query: {
     /** Rooms taken by confirmed sessions; a slot where every room is taken is dropped, or marked `roomFull` with `includeRoomFull`. */
     roomBusy?: RoomBusy[];
     includeRoomFull?: boolean;
+    /** Where the session happens; each place has its own hours. Default: the clinic. */
+    place?: SessionPlace;
 }): Slot[] {
     const service = settings.services.find((item) => item.id === query.serviceId);
     // A group (one session, many patients and professionals) is arranged by the team, not offered as a free slot.
     if (!service || service.format === 'group') return [];
+    const place = query.place ?? 'clinic';
     const professionals = settings.professionals.filter((item) =>
-        item.acceptsNewPatients !== false && item.serviceIds.includes(service.id) && (!query.professionalId || item.id === query.professionalId));
+        item.acceptsNewPatients !== false && item.serviceIds.includes(service.id) && (!query.professionalId || item.id === query.professionalId)
+        && (place === 'online' || item.attendsInPerson !== false));
     if (!professionals.length) return [];
     const now = query.now ?? Date.now();
     const earliest = now + settings.minNoticeHours * 3_600_000;
@@ -909,7 +945,7 @@ export function availableSlots(settings: SchedulingSettings, query: {
         const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
         const daySlots: Slot[] = [];
         for (const professional of professionals) {
-            for (const interval of professionalHours(settings, professional)[date.getUTCDay()] || []) {
+            for (const interval of professionalHours(settings, professional, place)[date.getUTCDay()] || []) {
                 const open = zonedTimeToUtc(year, month, day, Number(interval.start.slice(0, 2)), Number(interval.start.slice(3)), settings.timeZone);
                 const close = zonedTimeToUtc(year, month, day, Number(interval.end.slice(0, 2)), Number(interval.end.slice(3)), settings.timeZone);
                 for (let start = open; start + duration <= close; start += duration) {
@@ -919,7 +955,7 @@ export function availableSlots(settings: SchedulingSettings, query: {
                     const kind: SlotKind = seriesCovers(query.series || [], { professionalId: professional.id, start, end }, settings.timeZone) ? 'single_date' : 'every_week';
                     if (query.kind && query.kind !== kind) continue;
                     const plan = roomPlan(settings, professional, service.id);
-                    const roomFull = professional.attendsInPerson !== false && plan.constrained && !pickRoom(plan.rooms, query.roomBusy || [], start, end);
+                    const roomFull = place === 'clinic' && plan.constrained && !pickRoom(plan.rooms, query.roomBusy || [], start, end);
                     if (roomFull && !query.includeRoomFull) continue;
                     const startIso = new Date(start).toISOString();
                     daySlots.push({

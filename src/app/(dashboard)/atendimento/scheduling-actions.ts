@@ -15,7 +15,7 @@ import { CHANGE_NOTICE_REASON_MAX, type ChangeConfirmation, type PaymentSettings
 import type { WaitlistEntry } from '../../../config/waitlist';
 import { isInsideCustomerWindow } from '../../../config/whatsapp';
 import {
-    SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, isAppointmentPlace, rescheduleMessage, weeklyLabel, weeklyOf,
+    SCHEDULING_PROVIDER_LABELS, agendaIsLocal, bookingMessage, isAppointmentModality, isAppointmentPlace, SESSION_PLACES, type SessionPlace, rescheduleMessage, weeklyLabel, weeklyOf,
     type AppointmentModality, type AppointmentPlace, type ClinicRoom, type AppointmentView, type SchedulingProfessional, type HealthPlan, type SchedulingServiceItem, type Slot,
 } from '../../../config/scheduling';
 
@@ -142,7 +142,7 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
     }
 }
 
-export async function searchSlots(target: SchedulingTarget, serviceId: string, professionalId: string | null, includeMore = false): Promise<Result<Slot[]>> {
+export async function searchSlots(target: SchedulingTarget, serviceId: string, professionalId: string | null, includeMore = false, place: SessionPlace = 'clinic'): Promise<Result<Slot[]>> {
     const ready = await context(target);
     if (!ready) return { success: false, error: notFound(target) };
     const blocked = SchedulingService.blockedReason(ready.settings, ready.conversation);
@@ -152,6 +152,7 @@ export async function searchSlots(target: SchedulingTarget, serviceId: string, p
         professionalId: typeof professionalId === 'string' && professionalId ? professionalId : null,
         limit: includeMore === true ? 200 : undefined,
         includeRoomFull: true,
+        place: (SESSION_PLACES as readonly string[]).includes(place) ? place : 'clinic',
     }, ready.settings);
     return found.ok ? { success: true, data: found.slots } : { success: false, error: found.message };
 }

@@ -50,7 +50,7 @@ export function shiftAgendaWeek(weekStart: string, weeks: number): string {
 }
 
 /** Seven local days from the week start, with their instants and whether the organization opens. */
-export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings, 'timeZone' | 'hours'> & { professionals?: Pick<SchedulingSettings['professionals'][number], 'hours'>[] }, now: number): AgendaDay[] {
+export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings, 'timeZone' | 'hours'> & { placeHours?: SchedulingSettings['placeHours']; professionals?: Pick<SchedulingSettings['professionals'][number], 'hours' | 'placeHours'>[] }, now: number): AgendaDay[] {
     const parsed = parseAgendaDate(weekStart);
     if (!parsed) return [];
     const today = zonedParts(now, settings.timeZone);
@@ -66,7 +66,8 @@ export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings,
             isToday: key === todayKey,
             from: zonedTimeToUtc(year, month, day, 0, 0, settings.timeZone),
             to: zonedTimeToUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0, settings.timeZone),
-            open: (settings.hours[date.getUTCDay()] || []).length > 0 || (settings.professionals ?? []).some((item) => (item.hours?.[date.getUTCDay()] || []).length > 0),
+            open: [settings.hours, settings.placeHours?.online, settings.placeHours?.office].some((week) => (week?.[date.getUTCDay()] || []).length > 0)
+                || (settings.professionals ?? []).some((item) => [item.hours, item.placeHours?.online, item.placeHours?.office].some((week) => (week?.[date.getUTCDay()] || []).length > 0)),
         };
     });
 }
