@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { normalizePhone } from '@/lib/string-utils';
 import { LEAD_STATUS_CONTACTED, LEAD_STATUS_NEW, isLeadStageKey, leadCompanyFor, leadStageKeyFor, leadStageKind, leadStageLabel, resolveLeadFunnel } from '@/config/lead-funnel';
-import { buildServiceAgentInstructions } from '@/config/service-agent';
+import { AGENT_REPLIES_PER_HOUR, agentRepliesInLastHour, buildServiceAgentInstructions } from '@/config/service-agent';
 import {
     WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, WHATSAPP_LIMITS, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, isOngoingAgentConversation, cleanOutgoingText, isInsideCustomerWindow,
     phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
@@ -1068,9 +1068,13 @@ export class WhatsAppService {
         const { data } = await supabase.from('omnichannel_messages').select('sender_type,content,created_at')
             .eq('organization_id', organizationId).eq('conversation_id', conversationId)
             .order('created_at', { ascending: false }).limit(40);
-        const history = agentConversation(((data || []) as { sender_type: string; content: string | null }[]).reverse()
-            .map((row) => ({ senderType: row.sender_type, content: row.content || '' })));
+        const rows = ((data || []) as { sender_type: string; content: string | null; created_at: string }[]).reverse();
+        const history = agentConversation(rows.map((row) => ({ senderType: row.sender_type, content: row.content || '' })));
         if (!history) return 'skipped';
+        if (agentRepliesInLastHour(rows.map((row) => ({ senderType: row.sender_type, createdAt: row.created_at }))) >= AGENT_REPLIES_PER_HOUR) {
+            await WhatsAppService.handToTeam(organizationId, conversationId, 'O assistente chegou ao limite de respostas por hora nesta conversa e passou para a equipe.');
+            return 'handed_over';
+        }
 
         const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
         const [settings, org, documents, scheduling, payment, policyNames] = await Promise.all([

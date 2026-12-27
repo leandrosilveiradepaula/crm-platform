@@ -71,6 +71,18 @@ export const SERVICE_AGENT_LIMITS = {
     services: 30, units: 10, insurance: 30, faq: 80, handoffTopics: 20,
 } as const;
 
+/**
+ * The assistant answers at most this many times in one conversation per hour. A contact (or a loop between two
+ * automatic senders) that goes past it is handed to the team, so nobody pays for or waits on an endless exchange.
+ */
+export const AGENT_REPLIES_PER_HOUR = 20;
+
+/** Replies the assistant already sent in the last hour, from the latest messages of the conversation. */
+export function agentRepliesInLastHour(messages: { senderType: string; createdAt: string }[], now = Date.now()): number {
+    const since = now - 3_600_000;
+    return messages.filter((message) => message.senderType === 'agent' && Date.parse(message.createdAt) > since).length;
+}
+
 /** Reference documents: only their extracted text is kept. */
 export const SERVICE_AGENT_DOCUMENT_LIMITS = {
     fileBytes: 5 * 1024 * 1024,
