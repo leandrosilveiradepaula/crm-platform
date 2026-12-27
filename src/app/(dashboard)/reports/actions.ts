@@ -45,7 +45,8 @@ export async function getDealsForReports() {
     // Fetch profiles to map owner names (since FK join is failing)
     const { data: profiles } = await supabase
         .from('profiles')
-        .select('id, full_name');
+        .select('id, full_name')
+        .eq('organization_id', organizationId);
 
     const profileMap = (profiles || []).reduce((acc: any, p: any) => {
         acc[p.id] = p.full_name;

@@ -225,7 +225,7 @@ export async function processInvoiceAction(orderId: string, formData: FormData) 
             }
 
             // 4. Register as Document
-            const { data: order } = await supabase.from('sales_orders').select('deal_id').eq('id', orderId).single();
+            const { data: order } = await supabase.from('sales_orders').select('deal_id').eq('id', orderId).eq('organization_id', organizationId).single();
             if (order?.deal_id) {
                 await DocumentService.uploadDocument(userId, organizationId, 'deal', order.deal_id, {
                     name: file.name,

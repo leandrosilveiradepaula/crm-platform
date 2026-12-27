@@ -222,7 +222,8 @@ export class ActivityAiService {
                 status: 'accepted',
                 accepted_activity_id: activity.id
             })
-            .eq('id', suggestionId);
+            .eq('id', suggestionId)
+            .eq('organization_id', organizationId);
 
         return activity;
     }

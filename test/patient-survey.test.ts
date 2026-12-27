@@ -217,7 +217,7 @@ describe('Pesquisa de satisfação: segurança e telas', () => {
     it('opens the public page only with the token and answers only once, before it expires', () => {
         const service = read('src/services/PatientSurveyService.ts');
         expect(service).toMatch(/if \(!SURVEY_TOKEN\.test\(token\)\) return null;/);
-        expect(service).toMatch(/\.eq\('id', row\.id\)\.in\('status', \['waiting', 'sent'\]\)/);
+        expect(service).toMatch(/\.eq\('id', row\.id\)\.eq\('organization_id', row\.organization_id\)\.in\('status', \['waiting', 'sent'\]\)/);
         expect(service).toContain("Date.parse(row.expires_at) < now");
         // The page never shows the full name.
         expect(service).toContain('patientFirstName: firstName(');
