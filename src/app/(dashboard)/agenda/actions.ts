@@ -15,7 +15,7 @@ import type { AgendaBlockView } from '../../../config/agenda-blocks';
 export interface AgendaWeek {
     weekStart: string;
     serverNow: string;
-    settings: Pick<SchedulingSettings, 'provider' | 'timeZone' | 'hours' | 'services' | 'professionals' | 'units'>;
+    settings: Pick<SchedulingSettings, 'provider' | 'timeZone' | 'hours' | 'services' | 'professionals' | 'units' | 'rooms' | 'placeHours'>;
     /** The external agenda sent more than the CRM reads at once: some times are missing. */
     truncated: boolean;
     /** Confirmed and cancelled appointments that start inside the week; null when the agenda did not answer. */
@@ -54,7 +54,7 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
     return {
         weekStart,
         serverNow: new Date(now).toISOString(),
-        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units },
+        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units, rooms: settings.rooms, placeHours: settings.placeHours },
         truncated: 'truncated' in read && read.truncated === true,
         appointments,
         waitlist,
@@ -100,7 +100,7 @@ export async function getAgendaMonth(requested?: string | null): Promise<AgendaM
     return {
         month,
         serverNow: new Date(now).toISOString(),
-        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units },
+        settings: { provider: settings.provider, timeZone: settings.timeZone, hours: settings.hours, services: settings.services, professionals: settings.professionals, units: settings.units, rooms: settings.rooms, placeHours: settings.placeHours },
         truncated: 'truncated' in read && read.truncated === true,
         days,
         entries: read.appointments ? agendaMonthEntries(settings, days, read.appointments, { now, free: read.free, series, blocks: read.blocks }) : null,

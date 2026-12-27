@@ -21,7 +21,7 @@ import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
     AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
-    isAppointmentModality, isAppointmentPlace, needsRoom, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
+    isAppointmentModality, isAppointmentPlace, needsRoom, sessionPlaceOf, type SessionPlace, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
     type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type SchedulingProfessional, type ClinicRoom, type Slot,
 } from '@/config/scheduling';
 import { LEAD_STATUS_EVALUATION_SCHEDULED, isLeadStageKey, leadStageKeyFor, leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
@@ -167,7 +167,7 @@ export class SchedulingService {
     }
 
     /** Free slots of a service; never throws. */
-    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null; includeRoomFull?: boolean }, known?: SchedulingSettings):
+    static async search(organizationId: string, query: { serviceId: string; professionalId?: string | null; limit?: number; kind?: SlotKind | null; includeRoomFull?: boolean; place?: SessionPlace }, known?: SchedulingSettings):
         Promise<{ ok: true; slots: Slot[]; settings: SchedulingSettings } | { ok: false; message: string }> {
         const settings = known ?? await SchedulingService.settings(organizationId);
         const provider = providerFor(settings);
@@ -213,13 +213,20 @@ export class SchedulingService {
             if (!conversation) return { ok: false, message: 'Conversa não encontrada.' };
             simulatedConversation = Boolean((conversation as { is_simulated: boolean }).is_simulated);
         }
-        const found = await SchedulingService.search(organizationId, { serviceId: input.serviceId, professionalId: parsed.professionalId, limit: 200, includeRoomFull: true });
+        // A moved session stays online / in the same place; a new one follows what was chosen.
+        let effective: { modality: string | null; place: string | null } = { modality: input.modality ?? null, place: input.place ?? null };
+        if (move) {
+            const { data: originalRow } = await supabase.from('appointments').select('modality,place').eq('id', move.originalId).eq('organization_id', organizationId).maybeSingle();
+            const original = originalRow as { modality: string | null; place: string | null } | null;
+            if (original) effective = { modality: original.modality, place: original.place };
+        }
+        const found = await SchedulingService.search(organizationId, { serviceId: input.serviceId, professionalId: parsed.professionalId, limit: 200, includeRoomFull: true, place: sessionPlaceOf(effective.modality, effective.place) });
         if (!found.ok) return found;
         const slot = found.slots.find((item) => item.ref === input.slotRef);
         if (!slot) return { ok: false, message: 'Este horário não está mais livre. Escolha outro.' };
         // In-person sessions at the clinic need a free room; online and the professional's office do not.
         const professional = found.settings.professionals.find((item) => item.id === slot.professionalId);
-        const chosenRoom = await SchedulingService.assignRoom(organizationId, found.settings, professional ?? null, slot, leadUnit, input);
+        const chosenRoom = await SchedulingService.assignRoom(organizationId, found.settings, professional ?? null, slot, leadUnit, { modality: effective.modality as AppointmentModality | null, place: effective.place as AppointmentPlace | null, roomId: input.roomId });
         if (!chosenRoom.ok) return chosenRoom;
         const provider = providerFor(found.settings)!;
         // A simulated booking must never reach a real contact or a real lead's journey.

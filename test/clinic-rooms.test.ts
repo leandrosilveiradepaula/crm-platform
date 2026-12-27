@@ -66,12 +66,50 @@ describe('Salas das unidades', () => {
         expect(blocked.map((slot) => slot.start)).not.toContain(at(12));
         const marked = availableSlots(settings, { serviceId: 'psi', professionalId: 'bia', now: MONDAY_6AM, roomBusy: taken, includeRoomFull: true });
         expect(marked.find((slot) => slot.start === at(12))?.roomFull).toBe(true);
-        // A professional who only attends online never needs a room.
-        expect(availableSlots(settings, { serviceId: 'psi', professionalId: 'online', now: MONDAY_6AM, roomBusy: taken }).map((slot) => slot.start)).toContain(at(12));
+        // A professional who only attends online never needs a room (and is offered only online).
+        expect(availableSlots(settings, { serviceId: 'psi', professionalId: 'online', place: 'online', now: MONDAY_6AM, roomBusy: taken }).map((slot) => slot.start)).toContain(at(12));
     });
 
     it('does not limit a unit that has no rooms', () => {
         const none = sanitizeSchedulingSettings({ ...base, rooms: [] });
         expect(availableSlots(none, { serviceId: 'psi', professionalId: 'bia', now: MONDAY_6AM, roomBusy: [{ roomId: 'r1', start: new Date(Date.UTC(2025, 11, 1, 12)).toISOString(), end: new Date(Date.UTC(2025, 11, 1, 13)).toISOString() }] })).not.toHaveLength(0);
+    });
+});
+
+describe('Horários por local', () => {
+    const week = (start: string, end: string) => [[], [{ start, end }], [], [], [], [], []];
+    const placed = sanitizeSchedulingSettings({
+        ...base, rooms: [],
+        hours: week('09:00', '10:00'),
+        placeHours: { online: week('18:00', '19:00'), office: [[]] },
+        professionals: [
+            { id: 'ana', name: 'Ana', serviceIds: ['psi'], units: ['Centro'] },
+            { id: 'bia', name: 'Bia', serviceIds: ['psi'], units: ['Centro'], placeHours: { online: week('20:00', '21:00'), office: week('14:00', '15:00') } },
+            { id: 'cid', name: 'Cid', serviceIds: ['psi'], attendsInPerson: false },
+        ],
+    });
+    const hours = (place: 'clinic' | 'online' | 'office', professional?: string) =>
+        availableSlots(placed, { serviceId: 'psi', professionalId: professional, place, now: MONDAY_6AM })
+            .filter((slot) => slot.start.startsWith('2025-12-01')).map((slot) => `${slot.professionalId}@${new Date(slot.start).getUTCHours() - 3}`);
+
+    it('keeps each grid, and a grid that is not a full week follows the clinic', () => {
+        expect(placed.placeHours.online?.[1]).toEqual([{ start: '18:00', end: '19:00' }]);
+        expect(placed.placeHours.office).toBeNull();
+        expect(placed.professionals.find((item) => item.id === 'bia')?.placeHours?.office?.[1]).toEqual([{ start: '14:00', end: '15:00' }]);
+    });
+
+    it('offers each place only at its own hours', () => {
+        expect(hours('clinic')).toEqual(['ana@9', 'bia@9']);
+        expect(hours('online', 'ana')).toEqual(['ana@18']);
+        expect(hours('online', 'bia')).toEqual(['bia@20']);
+        expect(hours('office', 'bia')).toEqual(['bia@14']);
+        // No own office grid: follows the clinic's hours.
+        expect(hours('office', 'ana')).toEqual(['ana@9']);
+    });
+
+    it('does not offer the clinic or the office to who attends only online', () => {
+        expect(hours('clinic', 'cid')).toEqual([]);
+        expect(hours('office', 'cid')).toEqual([]);
+        expect(hours('online', 'cid')).toEqual(['cid@18']);
     });
 });

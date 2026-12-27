@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { formatSlotTime, parseSlotRef, slotsForAgent, SCHEDULING_LIMITS, type SchedulingSettings } from '@/config/scheduling';
+import { formatSlotTime, parseSlotRef, sessionPlaceOf, slotsForAgent, SCHEDULING_LIMITS, type SchedulingSettings } from '@/config/scheduling';
 import { CHANGE_NOTICE_REASON_MAX, cancellationCharged, cancellationRuleText, type PaymentSettings } from '@/config/payment';
 import {
     APPOINTMENT_CHANGE_KINDS, APPOINTMENT_CHANGE_LIMITS, APPOINTMENT_CHANGE_TOOLS, appointmentChangeAgentNote, appointmentsForAgent, autoCancelTaskTitle, changeRequestLine,
@@ -12,8 +12,8 @@ import { SchedulingService } from './SchedulingService';
 import { ServiceFlowService } from './ServiceFlowService';
 import { WaitlistOfferService } from './WaitlistOfferService';
 
-type Row = { id: string; lead_id: string; service_id: string | null; service_name: string; professional_name: string; professional_id: string | null; starts_at: string };
-type Item = UpcomingAppointment & { id: string; leadId: string; serviceId: string | null; professionalId: string | null };
+type Row = { id: string; lead_id: string; service_id: string | null; service_name: string; professional_name: string; professional_id: string | null; starts_at: string; modality: string | null; place: string | null };
+type Item = UpcomingAppointment & { id: string; leadId: string; serviceId: string | null; professionalId: string | null; modality: string | null; place: string | null };
 
 /** Reasons the assistant can record: the patient's side only (the clinic's are for the team). */
 export const PATIENT_CANCEL_REASONS: readonly string[] = CANCEL_REASON_GROUPS.filter((group) => group.key !== 'clinic').flatMap((group) => group.reasons);
@@ -64,12 +64,12 @@ export class AppointmentChangeService {
         const sharing = await LeadService.findByPhone(organizationId, self.phone, self.id).catch(() => []);
         for (const match of sharing) names.set(match.id, match.contact_name?.trim() || match.company?.trim() || 'Paciente');
         const { data, error } = await supabase.from('appointments')
-            .select('id,lead_id,service_id,service_name,professional_name,professional_id,starts_at')
+            .select('id,lead_id,service_id,service_name,professional_name,professional_id,starts_at,modality,place')
             .eq('organization_id', organizationId).eq('status', 'confirmed').in('lead_id', Array.from(names.keys()))
             .gt('starts_at', new Date(now).toISOString()).order('starts_at', { ascending: true }).limit(APPOINTMENT_CHANGE_LIMITS.appointments);
         if (error) throw new Error('Não foi possível carregar os agendamentos.');
         return ((data || []) as Row[]).map((row, index) => ({
-            ref: `A${index + 1}`, id: row.id, leadId: row.lead_id, serviceId: row.service_id, professionalId: row.professional_id,
+            ref: `A${index + 1}`, id: row.id, leadId: row.lead_id, serviceId: row.service_id, professionalId: row.professional_id, modality: row.modality, place: row.place,
             patientName: names.get(row.lead_id) || 'Paciente', serviceName: row.service_name, professionalName: row.professional_name, start: row.starts_at,
         }));
     }
@@ -175,7 +175,7 @@ export class AppointmentChangeService {
                         if (name === T.slots) {
                             if (late) return await request(item, 'reschedule', '', 'notice');
                             if (!item.serviceId) return await request(item, 'reschedule', '', 'failed');
-                            const found = await SchedulingService.search(organizationId, { serviceId: item.serviceId, professionalId: item.professionalId, limit: SCHEDULING_LIMITS.agentSlots }, scheduling);
+                            const found = await SchedulingService.search(organizationId, { serviceId: item.serviceId, professionalId: item.professionalId, limit: SCHEDULING_LIMITS.agentSlots, place: sessionPlaceOf(item.modality, item.place) }, scheduling);
                             return found.ok ? { text: slotsForAgent(found.slots, scheduling.timeZone) } : { text: found.message, isError: true };
                         }
                         if (args.confirmado !== true) return { text: 'Pergunte à pessoa e espere o sim antes de mudar.', isError: true };

@@ -120,6 +120,28 @@ function WeekHours({ hours, onChange, label = '' }: { hours: Week; onChange: (ne
     );
 }
 
+/** The hours of one place (online or the professional's office): its own grid, or following the one it falls back to. */
+function PlaceWeekHours({ title, hours, followsLabel, followsHours, label, onChange }: {
+    title: string; hours: Week | null; followsLabel: string; followsHours: Week; label: string; onChange: (next: Week | null) => void;
+}) {
+    return (
+        <div className="space-y-2 rounded-[var(--radius-control)] border border-border p-3">
+            <p className="ds-type-body font-semibold text-foreground">{title}</p>
+            <p className="ds-type-body text-foreground">{hours ? `Horário próprio: ${weekSummary(hours)}.` : `Segue ${followsLabel}.`}</p>
+            {hours ? (
+                <>
+                    <WeekHours hours={hours} label={`${label} ${title}`.trim()} onChange={onChange} />
+                    <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>Voltar a seguir {followsLabel}</Button>
+                </>
+            ) : (
+                <Button type="button" variant="outline" size="sm" onClick={() => onChange(followsHours.map((day) => [...day]))}>
+                    <Clock className="h-4 w-4" /> Usar horário próprio
+                </Button>
+            )}
+        </div>
+    );
+}
+
 /** What an older assistant configuration had and the agenda did not: brought in once, saved with the agenda. */
 /** One line for the closed "Regras do plano" block. */
 function planRulesSummary(plan: HealthPlan): string {
@@ -755,7 +777,12 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
 
                 <div hidden={area !== 'hours'}>
                     <Block id="scheduling-hours" icon={Clock} title="Horários de atendimento" description="Horário da clínica. Os horários livres saem destes intervalos, pela duração do serviço. Um profissional com horário próprio segue o dele.">
-                        <WeekHours hours={settings.hours} onChange={(hours) => update({ hours })} />
+                        <p className="ds-type-body font-semibold text-foreground">Atendimento na clínica</p>
+                        <WeekHours hours={settings.hours} label="Clínica" onChange={(hours) => update({ hours })} />
+                        <PlaceWeekHours title="Atendimento online" hours={settings.placeHours.online} followsLabel="o horário da clínica" followsHours={settings.hours} label="Clínica,"
+                            onChange={(hours) => update({ placeHours: { ...settings.placeHours, online: hours } })} />
+                        <PlaceWeekHours title="Consultório do profissional" hours={settings.placeHours.office} followsLabel="o horário da clínica" followsHours={settings.hours} label="Clínica,"
+                            onChange={(hours) => update({ placeHours: { ...settings.placeHours, office: hours } })} />
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="space-y-1">
                                 <Label htmlFor="scheduling-notice" className={labelClass}>Antecedência mínima (horas)</Label>
@@ -1112,6 +1139,7 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                         </TabsContent>
 
                         <TabsContent value="hours" className="space-y-3">
+                            <p className="ds-type-body font-semibold text-foreground">Atendimento na clínica</p>
                             <p className="ds-type-body text-foreground">
                                 {professional.hours ? `Horário próprio: ${weekSummary(professional.hours)}.` : 'Segue o horário da clínica.'}
                             </p>
@@ -1125,6 +1153,13 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                                     <Clock className="h-4 w-4" /> Usar horário próprio
                                 </Button>
                             )}
+                            {(['online', 'office'] as const).map((place) => (
+                                <PlaceWeekHours key={place} title={place === 'online' ? 'Atendimento online' : 'Consultório do profissional'}
+                                    hours={professional.placeHours?.[place] ?? null}
+                                    followsLabel={settings.placeHours[place] ? `o horário ${place === 'online' ? 'online' : 'do consultório'} da clínica` : 'o horário da clínica'}
+                                    followsHours={settings.placeHours[place] ?? professional.hours ?? settings.hours} label={label}
+                                    onChange={(hours) => onChange({ placeHours: { online: professional.placeHours?.online ?? null, office: professional.placeHours?.office ?? null, [place]: hours } })} />
+                            ))}
                             {settings.provider === 'clinica_total' && professional.clinicaTotalId ? (
                                 <p className="text-metadata-ui text-muted-foreground">Enquanto o Clínica Total for a agenda oficial, este horário é copiado de lá todo dia.</p>
                             ) : null}
