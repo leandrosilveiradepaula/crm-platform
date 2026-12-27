@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { samePhone } from '@/lib/phone-match';
 import { isLeadStageKey, leadStageKeyFor, lossReasonFor, resolveLeadFunnel } from '@/config/lead-funnel';
-import { AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, attendsPlan, parseSlotRef, slotsForAgent, type SchedulingSettings, type Slot } from '@/config/scheduling';
+import { AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, attendsPlan, parseSlotRef, slotsForAgent, type SchedulingSettings, type Slot } from '@/config/scheduling';
 import type { ServiceAgentSettings } from '@/config/service-agent';
 import { serviceFlowAudienceFor, type ServiceFlowAction, type ServiceFlowRoute } from '@/config/service-flows';
 import {
@@ -171,13 +171,16 @@ export class ServiceFlowService {
                         const wanted = typeof raw.profissional_id === 'string' ? raw.profissional_id : null;
                         if (wanted && !allowed.includes(wanted)) return { text: 'Este profissional não atende o perfil registrado. Ofereça só os profissionais do fluxo.', isError: true };
                         const ids = wanted ? [wanted] : allowed;
+                        const online = agentWantsOnline(raw.modalidade);
                         const slots: Slot[] = [];
                         for (const professionalId of ids) {
-                            const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: SCHEDULING_LIMITS.agentSlots }, input.scheduling);
+                            // Online only with who sets an online minimum age (the assistant confirms the patient's age).
+                            if (online && input.scheduling.professionals.find((item) => item.id === professionalId)?.onlineMinAge == null) continue;
+                            const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: SCHEDULING_LIMITS.agentSlots, place: online ? 'online' : 'clinic' }, input.scheduling);
                             if (found.ok) slots.push(...found.slots);
                         }
                         slots.sort((a, b) => a.start.localeCompare(b.start));
-                        return { text: slotsForAgent(slots.slice(0, SCHEDULING_LIMITS.agentSlots), input.scheduling.timeZone) };
+                        return { text: slotsForAgent(slots.slice(0, SCHEDULING_LIMITS.agentSlots), input.scheduling.timeZone, online) };
                     }
                     if (name === AGENT_SCHEDULING_TOOLS.book && Array.isArray(allowed)) {
                         const raw = args && typeof args === 'object' ? args as Record<string, unknown> : {};

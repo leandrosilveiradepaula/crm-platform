@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableSlots, needsRoom, pickRoom, roomPlan, sanitizeSchedulingSettings } from '../src/config/scheduling';
+import { attendsOnline, availableSlots, needsRoom, schedulingAgentNote, pickRoom, roomPlan, sanitizeSchedulingSettings } from '../src/config/scheduling';
 
 const base = {
     provider: 'crm', timeZone: 'America/Sao_Paulo',
@@ -8,7 +8,7 @@ const base = {
     professionals: [
         { id: 'ana', name: 'Ana', serviceIds: ['psi', 'neuro'], units: ['Centro'] },
         { id: 'bia', name: 'Bia', serviceIds: ['psi'], units: ['Centro'], preferredRoomIds: ['r2', 'gone'] },
-        { id: 'online', name: 'Online', serviceIds: ['psi'], units: ['Centro'], attendsInPerson: false },
+        { id: 'online', name: 'Online', serviceIds: ['psi'], units: ['Centro'], attendsInPerson: false, placeHours: { online: [[], [{ start: '09:00', end: '10:00' }], [], [], [], [], []], office: null } },
     ],
     rooms: [
         { id: 'r1', name: 'Sala 1', unit: 'Centro' },
@@ -81,11 +81,11 @@ describe('Horários por local', () => {
     const placed = sanitizeSchedulingSettings({
         ...base, rooms: [],
         hours: week('09:00', '10:00'),
-        placeHours: { online: week('18:00', '19:00'), office: [[]] },
+        placeHours: { online: week('18:00', '19:00'), office: [[]] }, // the clinic has no online grid: only professionals do
         professionals: [
             { id: 'ana', name: 'Ana', serviceIds: ['psi'], units: ['Centro'] },
             { id: 'bia', name: 'Bia', serviceIds: ['psi'], units: ['Centro'], placeHours: { online: week('20:00', '21:00'), office: week('14:00', '15:00') } },
-            { id: 'cid', name: 'Cid', serviceIds: ['psi'], attendsInPerson: false },
+            { id: 'cid', name: 'Cid', serviceIds: ['psi'], attendsInPerson: false, onlineMinAge: 12, placeHours: { online: week('18:00', '19:00'), office: null } },
         ],
     });
     const hours = (place: 'clinic' | 'online' | 'office', professional?: string) =>
@@ -93,18 +93,28 @@ describe('Horários por local', () => {
             .filter((slot) => slot.start.startsWith('2025-12-01')).map((slot) => `${slot.professionalId}@${new Date(slot.start).getUTCHours() - 3}`);
 
     it('keeps each grid, and a grid that is not a full week follows the clinic', () => {
-        expect(placed.placeHours.online?.[1]).toEqual([{ start: '18:00', end: '19:00' }]);
-        expect(placed.placeHours.office).toBeNull();
+        expect(placed.placeHours).toEqual({ office: null });
+        expect(placed.professionals.find((item) => item.id === 'ana')?.placeHours?.online).toBeNull();
         expect(placed.professionals.find((item) => item.id === 'bia')?.placeHours?.office?.[1]).toEqual([{ start: '14:00', end: '15:00' }]);
     });
 
     it('offers each place only at its own hours', () => {
         expect(hours('clinic')).toEqual(['ana@9', 'bia@9']);
-        expect(hours('online', 'ana')).toEqual(['ana@18']);
+        // Online hours are only the professional's own: none registered means no online.
+        expect(hours('online', 'ana')).toEqual([]);
         expect(hours('online', 'bia')).toEqual(['bia@20']);
         expect(hours('office', 'bia')).toEqual(['bia@14']);
         // No own office grid: follows the clinic's hours.
         expect(hours('office', 'ana')).toEqual(['ana@9']);
+    });
+
+    it('lets the assistant offer online only to who has online hours and a minimum age', () => {
+        const [ana, bia, cid] = ['ana', 'bia', 'cid'].map((id) => placed.professionals.find((item) => item.id === id)!);
+        expect(attendsOnline(placed, ana)).toBe(false);
+        expect(attendsOnline(placed, bia)).toBe(false); // has hours but no minimum age
+        expect(attendsOnline(placed, cid)).toBe(true);
+        expect(schedulingAgentNote(placed)).toContain('online a partir de 12 anos');
+        expect(schedulingAgentNote(placed)).toContain('modalidade');
     });
 
     it('does not offer the clinic or the office to who attends only online', () => {

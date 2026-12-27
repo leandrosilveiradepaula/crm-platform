@@ -66,7 +66,7 @@ export function agendaDays(weekStart: string, settings: Pick<SchedulingSettings,
             isToday: key === todayKey,
             from: zonedTimeToUtc(year, month, day, 0, 0, settings.timeZone),
             to: zonedTimeToUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0, settings.timeZone),
-            open: [settings.hours, settings.placeHours?.online, settings.placeHours?.office].some((week) => (week?.[date.getUTCDay()] || []).length > 0)
+            open: [settings.hours, settings.placeHours?.office].some((week) => (week?.[date.getUTCDay()] || []).length > 0)
                 || (settings.professionals ?? []).some((item) => [item.hours, item.placeHours?.online, item.placeHours?.office].some((week) => (week?.[date.getUTCDay()] || []).length > 0)),
         };
     });

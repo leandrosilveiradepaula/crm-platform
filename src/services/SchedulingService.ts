@@ -20,7 +20,7 @@ import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/sessio
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import {
-    AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
+    AGENT_MODALITIES, AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
     isAppointmentModality, isAppointmentPlace, needsRoom, sessionPlaceOf, type SessionPlace, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
     type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type SchedulingProfessional, type ClinicRoom, type Slot,
 } from '@/config/scheduling';
@@ -685,6 +685,7 @@ export class SchedulingService {
                         properties: {
                             servico_id: { type: 'string', enum: serviceIds, description: 'Serviço desejado.' },
                             profissional_id: { type: 'string', enum: professionalIds, description: 'Profissional preferido, se o contato tiver um.' },
+                            modalidade: { type: 'string', enum: [...AGENT_MODALITIES], description: 'presencial (padrão) ou online, conforme o contato preferir.' },
                         },
                         required: ['servico_id'],
                     },
@@ -697,6 +698,7 @@ export class SchedulingService {
                         properties: {
                             servico_id: { type: 'string', enum: serviceIds },
                             ref: { type: 'string', description: 'A ref exata do horário escolhido.' },
+                            modalidade: { type: 'string', enum: [...AGENT_MODALITIES], description: 'A mesma modalidade usada em buscar_horarios.' },
                         },
                         required: ['servico_id', 'ref'],
                     },
@@ -707,12 +709,17 @@ export class SchedulingService {
                 const serviceId = typeof args.servico_id === 'string' ? args.servico_id : '';
                 if (name === AGENT_SCHEDULING_TOOLS.search) {
                     const professionalId = typeof args.profissional_id === 'string' && professionalIds.includes(args.profissional_id) ? args.profissional_id : null;
-                    const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: SCHEDULING_LIMITS.agentSlots }, settings);
-                    return found.ok ? { text: slotsForAgent(found.slots, settings.timeZone) } : { text: found.message, isError: true };
+                    const online = agentWantsOnline(args.modalidade);
+                    const found = await SchedulingService.search(organizationId, { serviceId, professionalId, limit: online ? 200 : SCHEDULING_LIMITS.agentSlots, place: online ? 'online' : 'clinic' }, settings);
+                    if (!found.ok) return { text: found.message, isError: true };
+                    // Online only with who sets an online minimum age (the assistant confirms the patient's age).
+                    const slots = online ? found.slots.filter((slot) => settings.professionals.find((item) => item.id === slot.professionalId)?.onlineMinAge != null).slice(0, SCHEDULING_LIMITS.agentSlots) : found.slots;
+                    return { text: slotsForAgent(slots, settings.timeZone, online) };
                 }
                 if (name === AGENT_SCHEDULING_TOOLS.book) {
                     const result = await SchedulingService.book(organizationId, {
                         serviceId, slotRef: typeof args.ref === 'string' ? args.ref : '', leadId, conversationId: conversation.id, actor: { type: 'agent' },
+                        ...(agentWantsOnline(args.modalidade) ? { modality: 'online' as const } : { modality: 'in_person' as const, place: 'clinic' as const }),
                     });
                     return result.ok
                         ? { text: `Agendado: ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.${result.paymentNote ? ` ${result.paymentNote} Envie essas instruções à pessoa.` : ''}` }
