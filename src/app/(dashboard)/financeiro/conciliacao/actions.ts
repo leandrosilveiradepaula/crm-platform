@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
-import { recordFinancialAudit } from '@/lib/financial-audit';
+import { financialAuditBlock, recordFinancialAudit } from '@/lib/financial-audit';
 import {
     PIX_OFX_MAX_FILE_BYTES, PixBankStatementService, type PixOfxConfirmFailure, type PixOfxMatchResult,
 } from '@/services/PixBankStatementService';
@@ -110,9 +110,16 @@ export async function importPixBankStatement(form: FormData): Promise<{ success:
     }
 }
 
-async function matched(result: PixOfxMatchResult, context: { organizationId: string; userId: string }, action: 'ofx.confirm' | 'ofx.link_paid' | 'ofx.partial', chargeId: unknown) {
+/** The audit row is written first: a credit is never matched to a charge without its record. */
+const OFX_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function matched(run: () => Promise<PixOfxMatchResult>, context: { organizationId: string; userId: string }, action: 'ofx.confirm' | 'ofx.link_paid' | 'ofx.partial', chargeId: unknown) {
+    // A malformed id is refused before anything is written, so the log holds real attempts only.
+    if (typeof chargeId !== 'string' || !OFX_ID.test(chargeId)) return { success: false as const, error: CONFIRM_MESSAGES.not_found };
+    const blocked = await financialAuditBlock(context, action, chargeId);
+    if (blocked) return blocked;
+    const result = await run();
     if (!result.ok) return { success: false as const, error: CONFIRM_MESSAGES[result.reason] };
-    await recordFinancialAudit(context, action, typeof chargeId === 'string' ? chargeId : null);
     revalidatePath('/financeiro/saldos');
     revalidatePath(PAGE);
     revalidatePath('/financeiro/revisao');
@@ -123,17 +130,17 @@ async function matched(result: PixOfxMatchResult, context: { organizationId: str
 export async function confirmMonthlyPixChargeFromOfx(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
     const context = await requirePermission('billing:confirm');
     const { organizationId, userId } = context;
-    return matched(await PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId, acknowledged), context, 'ofx.confirm', chargeId);
+    return matched(() => PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId, acknowledged), context, 'ofx.confirm', chargeId);
 }
 
 export async function linkPixOfxCreditToPaidCharge(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
     const context = await requirePermission('billing:confirm');
     const { organizationId, userId } = context;
-    return matched(await PixBankStatementService.linkPaidCharge(organizationId, userId, creditId, chargeId, acknowledged), context, 'ofx.link_paid', chargeId);
+    return matched(() => PixBankStatementService.linkPaidCharge(organizationId, userId, creditId, chargeId, acknowledged), context, 'ofx.link_paid', chargeId);
 }
 
 export async function recordPartialPixFromOfx(chargeId: unknown, creditId: unknown, acknowledged: unknown = []) {
     const context = await requirePermission('billing:confirm');
     const { organizationId, userId } = context;
-    return matched(await PixBankStatementService.recordPartialOrRemainder(organizationId, userId, creditId, chargeId, acknowledged), context, 'ofx.partial', chargeId);
+    return matched(() => PixBankStatementService.recordPartialOrRemainder(organizationId, userId, creditId, chargeId, acknowledged), context, 'ofx.partial', chargeId);
 }

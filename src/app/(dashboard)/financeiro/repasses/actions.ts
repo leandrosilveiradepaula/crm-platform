@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
-import { recordFinancialAudit } from '@/lib/financial-audit';
+import { recordFinancialAudit, requireFinancialAudit } from '@/lib/financial-audit';
 import { ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
 
 type Result<T = object> = ({ success: true } & T) | { success: false; error: string };
@@ -13,8 +13,8 @@ const fail = (error: unknown, fallback: string): { success: false; error: string
 export async function savePayoutSettings(input: unknown): Promise<Result> {
     try {
         const context = await requirePermission('billing:confirm');
+        await requireFinancialAudit(context, 'payout.settings_save');
         await ProfessionalPayoutService.saveSettings(context.organizationId, input);
-        await recordFinancialAudit(context, 'payout.settings_save');
         revalidatePath('/financeiro/repasses');
         return { success: true };
     } catch (error) {
@@ -37,8 +37,8 @@ export async function resendPayoutAlert(id: string): Promise<Result<{ alert: str
 export async function markPayoutPaid(id: string, note: string): Promise<Result> {
     try {
         const context = await requirePermission('billing:confirm');
+        await requireFinancialAudit(context, 'payout.mark_paid', id);
         await ProfessionalPayoutService.markPaid(context.organizationId, context.userId, id, note);
-        await recordFinancialAudit(context, 'payout.mark_paid', id);
         revalidatePath('/financeiro/repasses');
         return { success: true };
     } catch (error) {

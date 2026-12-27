@@ -26,7 +26,7 @@ vi.mock('@/services/ProfessionalPayoutService', () => ({ ProfessionalPayoutServi
 } }));
 vi.mock('@/services/PlanReceivableService', () => ({ PlanReceivableService: { settle: async () => undefined, clear: async () => undefined } }));
 
-import { recordFinancialAudit } from '../src/lib/financial-audit';
+import { FINANCIAL_AUDIT_FAILED, recordFinancialAudit, requireFinancialAudit } from '../src/lib/financial-audit';
 import { markPayoutPaid, resendPayoutAlert, savePayoutSettings } from '../src/app/(dashboard)/financeiro/repasses/actions';
 import { clearPlanSession, settlePlanSession } from '../src/app/(dashboard)/financeiro/convenios/actions';
 
@@ -40,9 +40,17 @@ describe('financial audit log', () => {
         expect(String(fixture.inserts[0].details).length).toBeLessThanOrEqual(70);
     });
 
-    it('does not turn a failed log write into a failed payment', async () => {
+    it('does not turn a failed log write into a failed message or import', async () => {
         fixture.insertError = true;
         await expect(recordFinancialAudit({ organizationId: 'org', userId: 'actor' }, 'ofx.import')).resolves.toBeUndefined();
+    });
+
+    it('stops a money action when the log cannot be written', async () => {
+        fixture.insertError = true;
+        await expect(requireFinancialAudit({ organizationId: 'org', userId: 'actor' }, 'payout.mark_paid', 'id')).rejects.toThrow(FINANCIAL_AUDIT_FAILED);
+        expect(await markPayoutPaid('id', '')).toEqual({ success: false, error: FINANCIAL_AUDIT_FAILED });
+        expect(fixture.markPaid).toBe(0);
+        expect(await settlePlanSession('id', {})).toEqual({ success: false, error: FINANCIAL_AUDIT_FAILED });
     });
 });
 
@@ -108,7 +116,7 @@ describe('financeiro server files', () => {
     it('log every money-moving action', () => {
         for (const dir of ['saldos', 'conciliacao', 'repasses', 'convenios', 'revisao', 'comprovantes']) {
             const source = readFileSync(join(root, dir, 'actions.ts'), 'utf8');
-            expect(source, dir).toContain('recordFinancialAudit(');
+            expect(source, dir).toMatch(/(recordFinancialAudit|requireFinancialAudit|financialAuditBlock)\(/);
         }
     });
 });

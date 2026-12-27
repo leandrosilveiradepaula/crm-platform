@@ -12,6 +12,8 @@ vi.mock('@/lib/server-authorization', () => ({ requirePermission: async (permiss
     return { organizationId: fixture.organizationId, userId: 'actor-a' };
 } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+// The audit log is covered in financial-hardening.test.ts; here it must not stand in the way.
+vi.mock('@/lib/financial-audit', () => ({ financialAuditBlock: async () => null, requireFinancialAudit: async () => undefined, recordFinancialAudit: async () => undefined }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
         if (name === 'review_patient_credit') { fixture.reviewed.push(args); return { data: true, error: null }; }
