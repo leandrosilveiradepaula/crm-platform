@@ -185,6 +185,15 @@ export interface ClinicUnit {
     rule: string;
 }
 export const CLINIC_UNIT_LIMITS = { units: 10, address: 200, hours: 200, rule: 300 } as const;
+
+/**
+ * A room of a unit. In-person sessions at the clinic take a room for their whole time, so the agenda
+ * only offers a time while a room is free. No `serviceIds` means any service; an inactive room (maintenance)
+ * is never used but keeps its history.
+ */
+export interface ClinicRoom { id: string; name: string; unit: string; serviceIds: string[]; active: boolean }
+export const CLINIC_ROOM_LIMITS = { rooms: 60, name: 60 } as const;
+export interface RoomBusy { roomId: string; start: string; end: string }
 /**
  * Who attends. `units` (names from Agente de IA → Unidades) and the age range
  * pick the professional of a first appointment; empty means no restriction.
@@ -221,6 +230,8 @@ export interface SchedulingProfessional {
      * including plans added later (the usual case); a list: only those.
      */
     healthPlanIds?: string[] | null;
+    /** Rooms this professional prefers (one per unit); tried first when a room is picked automatically. */
+    preferredRoomIds: string[];
 }
 export const PROFESSIONAL_NOTES_MAX = 500;
 /** A unit offered only to a specific public (e.g. children in institutional care): never to the general public. */
@@ -229,7 +240,7 @@ export const PROFESSIONAL_MAX_AGE = 120;
 /** A professional just added: takes new patients, no online, no preference. */
 export const newProfessional = (id: string, name: string, serviceIds: string[], clinicaTotalId: number | null = null): SchedulingProfessional => ({
     id, name, serviceIds, phone: '', units: [], ageMin: null, ageMax: null, clinicaTotalId,
-    profession: '', acceptsNewPatients: true, attendsInPerson: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null, healthPlanIds: null,
+    profession: '', acceptsNewPatients: true, attendsInPerson: true, onlineMinAge: null, preferredAgeMin: null, preferredAgeMax: null, notes: '', hours: null, healthPlanIds: null, preferredRoomIds: [],
 });
 /** The professional attends this plan (every plan unless a list was chosen). */
 export const attendsPlan = (professional: Pick<SchedulingProfessional, 'healthPlanIds'>, planId: string) =>
@@ -260,6 +271,8 @@ export interface SchedulingSettings {
     reminder: ReminderSettings;
     /** Where the clinic attends (address, modality, hours, restricted or not). */
     units: ClinicUnit[];
+    /** Rooms of the units; the agenda needs a free one for an in-person session at the clinic. */
+    rooms: ClinicRoom[];
     /** Units the assistant never offers to the general public: always the restricted ones of `units`. */
     restrictedUnits: RestrictedUnit[];
     /** Reasons a professional picks when closing a period of the agenda (editable in Configurações → Agenda). */
@@ -356,6 +369,7 @@ export const DEFAULT_SCHEDULING_SETTINGS: SchedulingSettings = Object.freeze({
     agentCanBook: false,
     reminder: { enabled: false, hoursBefore: 24, sendHour: REMINDER_DEFAULT_HOUR, templateName: null, templateLanguage: 'pt_BR' },
     units: [],
+    rooms: [],
     restrictedUnits: [],
     blockReasons: [...DEFAULT_BLOCK_REASONS],
     healthPlans: [],
@@ -472,12 +486,16 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
             profession, acceptsNewPatients: row.acceptsNewPatients !== false, attendsInPerson: row.attendsInPerson !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
             hours: Array.isArray(row.hours) && row.hours.length === 7 ? row.hours.map(cleanIntervals) : null,
             healthPlanIds: professionalPlans(row.healthPlanIds, healthPlans.map((plan) => plan.id)),
+            preferredRoomIds: [...new Set((Array.isArray(row.preferredRoomIds) ? row.preferredRoomIds : []).filter((value): value is string => typeof value === 'string' && ID.test(value)))].slice(0, 10),
         });
     }
     const hoursInput = Array.isArray(raw.hours) && raw.hours.length === 7 ? raw.hours : DEFAULT_SCHEDULING_SETTINGS.hours;
     const units = Array.isArray(raw.units)
         ? sanitizeClinicUnits(raw.units)
         : legacyClinicUnits(sanitizeRestrictedUnits(raw.restrictedUnits), professionals);
+    const rooms = sanitizeClinicRooms(raw.rooms, units, serviceIds);
+    const roomIds = new Set(rooms.map((room) => room.id));
+    for (const professional of professionals) professional.preferredRoomIds = professional.preferredRoomIds.filter((id) => roomIds.has(id));
     return {
         provider,
         timeZone: isValidTimeZone(raw.timeZone) ? raw.timeZone : DEFAULT_SCHEDULING_SETTINGS.timeZone,
@@ -489,6 +507,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         agentCanBook: raw.agentCanBook === true,
         reminder: sanitizeReminder(raw.reminder),
         units,
+        rooms,
         restrictedUnits: units.filter((unit) => unit.restricted).map((unit) => ({ name: unit.name, rule: unit.rule })),
         blockReasons: sanitizeBlockReasons(raw.blockReasons),
         healthPlans: healthPlans.map(withExistingWaitingServices(seen)),
@@ -579,6 +598,48 @@ function sanitizePlanPrices(value: unknown, planIds: ReadonlySet<string>): Servi
 }
 
 const oneLine = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, max) : '';
+
+/** The rooms of the clinic: each in a listed unit, unique by name within its unit, bounded. */
+export function sanitizeClinicRooms(input: unknown, units: readonly ClinicUnit[], serviceIds: ReadonlySet<string>): ClinicRoom[] {
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+    const list: ClinicRoom[] = [];
+    for (const item of Array.isArray(input) ? input : []) {
+        const row = record(item);
+        const id = typeof row.id === 'string' && ID.test(row.id) ? row.id : '';
+        const roomName = oneLine(row.name, CLINIC_ROOM_LIMITS.name);
+        const unit = units.find((candidate) => typeof row.unit === 'string' && candidate.name.toLowerCase() === row.unit.trim().toLowerCase());
+        if (!id || !roomName || !unit || seenIds.has(id) || list.length >= CLINIC_ROOM_LIMITS.rooms) continue;
+        const nameKey = `${unit.name.toLowerCase()}|${roomName.toLowerCase()}`;
+        if (seenNames.has(nameKey)) continue;
+        seenIds.add(id); seenNames.add(nameKey);
+        const offered = [...new Set((Array.isArray(row.serviceIds) ? row.serviceIds : []).filter((value): value is string => typeof value === 'string' && serviceIds.has(value)))];
+        list.push({ id, name: roomName, unit: unit.name, serviceIds: offered, active: row.active !== false });
+    }
+    return list;
+}
+
+/** Does this session take a room? Online and the professional's own office do not; everything else (including "not said") does. */
+export const needsRoom = (modality: string | null | undefined, place: string | null | undefined): boolean => modality !== 'online' && place !== 'professional_office';
+
+/**
+ * The rooms a professional's session may use. `constrained` is true when any room is registered in the
+ * units where they attend (or in the patient's unit): from then on the agenda needs a free one.
+ * Preferred rooms come first.
+ */
+export function roomPlan(settings: { rooms: readonly ClinicRoom[]; units: readonly { name: string }[] }, professional: Pick<SchedulingProfessional, 'units' | 'preferredRoomIds'>, serviceId: string, unitHint: string | null = null): { constrained: boolean; rooms: ClinicRoom[] } {
+    const attends = professional.units.length ? professional.units : settings.units.map((unit) => unit.name);
+    const names = (unitHint && attends.some((unit) => unit.toLowerCase() === unitHint.toLowerCase()) ? [unitHint] : attends).map((unit) => unit.toLowerCase());
+    const inUnits = settings.rooms.filter((room) => names.includes(room.unit.toLowerCase()));
+    const rooms = inUnits.filter((room) => room.active && (!room.serviceIds.length || room.serviceIds.includes(serviceId)))
+        .sort((a, b) => Number(professional.preferredRoomIds.includes(b.id)) - Number(professional.preferredRoomIds.includes(a.id)));
+    return { constrained: inUnits.length > 0, rooms };
+}
+
+/** The first room free for the whole time, or null. */
+export function pickRoom(rooms: readonly ClinicRoom[], busy: readonly RoomBusy[], start: number, end: number): ClinicRoom | null {
+    return rooms.find((room) => !busy.some((item) => item.roomId === room.id && Date.parse(item.start) < end && Date.parse(item.end) > start)) ?? null;
+}
 
 /** The clinic's units, unique by name (case ignored), bounded. */
 export function sanitizeClinicUnits(input: unknown): ClinicUnit[] {
@@ -707,6 +768,8 @@ export interface Slot {
      * become a new fixed weekly time.
      */
     kind: SlotKind;
+    /** The professional is free but every room of their units is taken: only online or the professional's own office. */
+    roomFull?: boolean;
 }
 
 export type SlotKind = 'single_date' | 'every_week';
@@ -824,6 +887,9 @@ export function availableSlots(settings: SchedulingSettings, query: {
     series?: WeeklySeries[];
     /** Only slots of this kind. */
     kind?: SlotKind | null;
+    /** Rooms taken by confirmed sessions; a slot where every room is taken is dropped, or marked `roomFull` with `includeRoomFull`. */
+    roomBusy?: RoomBusy[];
+    includeRoomFull?: boolean;
 }): Slot[] {
     const service = settings.services.find((item) => item.id === query.serviceId);
     // A group (one session, many patients and professionals) is arranged by the team, not offered as a free slot.
@@ -852,10 +918,13 @@ export function availableSlots(settings: SchedulingSettings, query: {
                     if (busy.some((item) => item.professionalId === professional.id && item.start < end && item.end > start)) continue;
                     const kind: SlotKind = seriesCovers(query.series || [], { professionalId: professional.id, start, end }, settings.timeZone) ? 'single_date' : 'every_week';
                     if (query.kind && query.kind !== kind) continue;
+                    const plan = roomPlan(settings, professional, service.id);
+                    const roomFull = professional.attendsInPerson !== false && plan.constrained && !pickRoom(plan.rooms, query.roomBusy || [], start, end);
+                    if (roomFull && !query.includeRoomFull) continue;
                     const startIso = new Date(start).toISOString();
                     daySlots.push({
                         ref: slotRef(professional.id, startIso), start: startIso, end: new Date(end).toISOString(),
-                        serviceId: service.id, serviceName: service.name, professionalId: professional.id, professionalName: professional.name, kind,
+                        serviceId: service.id, serviceName: service.name, professionalId: professional.id, professionalName: professional.name, kind, ...(roomFull ? { roomFull: true } : {}),
                     });
                 }
             }
@@ -955,6 +1024,8 @@ export interface AppointmentView {
     modality?: AppointmentModality | null;
     /** Unit where it happens (names from Agente de IA → Unidades); null when not informed. */
     unit?: string | null;
+    /** Room used (id in `rooms` of the settings); null when none was needed or none registered. */
+    roomId?: string | null;
     /** In person: the clinic or the professional's own office; null counts as the clinic. */
     place?: AppointmentPlace | null;
     /** The fixed weekly time this date belongs to, if any. */

@@ -23,7 +23,7 @@ import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField
 import { parseAmountCents } from '@/config/payment';
 import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
-import { APPOINTMENT_MODALITY_LABELS, APPOINTMENT_PLACES, APPOINTMENT_PLACE_LABELS, type AppointmentPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
+import { needsRoom, roomPlan, APPOINTMENT_MODALITY_LABELS, APPOINTMENT_PLACES, APPOINTMENT_PLACE_LABELS, type AppointmentPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentModality, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -76,6 +76,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
     const [weekly, setWeekly] = useState(false);
     const [modality, setModality] = useState<AppointmentModality | ''>('');
     const [place, setPlace] = useState<AppointmentPlace | ''>('');
+    const [roomId, setRoomId] = useState('');
     const [busy, setBusy] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState<string | null>(cancelId);
     const [cancelForm, setCancelForm] = useState(emptyChange);
@@ -184,7 +185,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         const weeklyChosen = weekly && !movingItem && Boolean(data?.weeklyAllowed);
         const result = movingItem
             ? await rescheduleSlot(target, movingItem.id, { confirmation: movePreview?.confirmation, reason: movePreview?.moveReason, serviceId, slotRef: selected.ref, notifyContact })
-            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null, place: modality === 'online' ? null : place || null });
+            : await bookSlot(target, { serviceId, slotRef: selected.ref, notifyContact, weekly: weeklyChosen, modality: modality || null, place: modality === 'online' ? null : place || null, roomId: needsRoom(modality || null, place || null) ? roomId || null : null });
         setBusy(false);
         if (!result.success) {
             toast.error(result.error);
@@ -440,7 +441,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                                             type="button"
                                                             role="radio"
                                                             aria-checked={active}
-                                                            onClick={() => setSelected(slot)}
+                                                            onClick={() => { setSelected(slot); setRoomId(''); }}
                                                             className={`focus-ring min-h-12 rounded-[var(--radius-control)] border px-3 py-2 text-left ds-type-body transition-colors ${active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-muted'}`}
                                                         >
                                                             <span className="font-semibold">{formatSlotHour(slot.start, data.timeZone)}</span>
@@ -449,6 +450,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                                                 <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${slot.kind === 'single_date' ? 'bg-warning' : 'bg-success'}`} />
                                                                 {SLOT_KIND_LABELS[slot.kind]}
                                                             </span>
+                                                            {slot.roomFull && <span className={`block text-metadata-ui ${active ? '' : 'text-warning-readable'}`}>Sem sala: só online ou no consultório</span>}
                                                         </button>
                                                     );
                                                 })}
@@ -507,6 +509,20 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                 ))}
                             </div>
                         )}
+                        {selected && !movingItem && needsRoom(modality || null, place || null) && (() => {
+                            const professional = data.professionals.find((item) => item.id === selected.professionalId);
+                            const options = professional ? roomPlan({ rooms: data.rooms, units: [...new Set(data.rooms.map((room) => room.unit))].map((name) => ({ name })) }, professional, selected.serviceId).rooms : [];
+                            return options.length > 0 ? (
+                                <div className="space-y-1">
+                                    <label htmlFor="booking-room" className="ds-type-label">Sala</label>
+                                    <ThemeSelect id="booking-room" value={roomId} onChange={(event) => setRoomId(event.target.value)}>
+                                        <option value="">Automática (primeira livre)</option>
+                                        {options.map((room) => <option key={room.id} value={room.id}>{room.unit} · {room.name}</option>)}
+                                    </ThemeSelect>
+                                </div>
+                            ) : null;
+                        })()}
+                        {selected?.roomFull && needsRoom(modality || null, place || null) && <p role="note" className="text-metadata-ui text-warning-readable">Sem sala livre neste horário. Escolha online ou consultório do profissional, ou outro horário.</p>}
                         <label className={`flex items-start gap-2 ds-type-label ${canNotify ? 'text-foreground' : 'text-muted-foreground'}`}>
                             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]" checked={notify && canNotify} disabled={!canNotify} onChange={(event) => setNotify(event.target.checked)} />
                             <span>
