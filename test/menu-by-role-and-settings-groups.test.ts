@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CARE_SEARCH_EXTRAS, WORKSPACE_NAVIGATION, careNavigationFor, roleSeesNavItem } from '../src/config/workspace';
+import { CARE_SEARCH_EXTRAS, CARE_TURNED_AWAY_PATHS, WORKSPACE_NAVIGATION, careNavigationFor, isTurnedAwayInCare, roleSeesNavItem } from '../src/config/workspace';
 import {
     CARE_SETTINGS_ENTRIES, CARE_SETTINGS_GROUPS, careSettingsEntryFor, careSettingsHref, visibleCareSettingsEntries,
 } from '../src/config/settings-sections';
@@ -115,5 +115,29 @@ describe('Configurações of the service layout', () => {
         for (const link of ['/assistente', '/fluxos', '/financeiro/repasses']) {
             expect(CARE_SETTINGS_ENTRIES.some((entry) => entry.href === link)).toBe(true);
         }
+    });
+});
+
+describe('commercial screens in the clinic layout', () => {
+    it('turns away the commercial-only addresses and their sub-routes', () => {
+        for (const path of ['/pipeline', '/pipeline/proposals/editor/abc', '/products', '/price-lists', '/proposals', '/contracts', '/sales', '/sales-orders', '/goals', '/goals-commissions', '/customers', '/contacts', '/automations', '/reports', '/integrations', '/service-desk', '/service-desk/knowledge', '/inbox']) {
+            expect(isTurnedAwayInCare(path), path).toBe(true);
+        }
+    });
+
+    it('keeps every screen the clinic menu, the search or a clinic link uses', () => {
+        const kept = [...WORKSPACE_NAVIGATION.care.sections.flatMap((section) => section.items), ...CARE_SEARCH_EXTRAS].flatMap((item) => [item.href, ...(item.also ?? [])]);
+        for (const path of [...kept, '/activities', '/atendimento', '/leads', '/minha-agenda', '/dashboard', '/design-preview', '/painel']) {
+            expect(isTurnedAwayInCare(path), path).toBe(false);
+        }
+        // /sales must not catch /sales-orders by prefix and the list holds no entry the care menu offers.
+        expect(CARE_TURNED_AWAY_PATHS.filter((prefix) => kept.includes(prefix))).toEqual([]);
+    });
+
+    it('is applied by the dashboard layout in the care layout only, after the role redirects', () => {
+        const layout = source('src/app/(dashboard)/layout.tsx');
+        expect(layout).toContain("shell.workspace.layout === 'care'");
+        expect(layout).toContain('isTurnedAwayInCare(pathname)');
+        expect(layout.indexOf('shell.billingOnly')).toBeLessThan(layout.indexOf('isTurnedAwayInCare(pathname)'));
     });
 });
