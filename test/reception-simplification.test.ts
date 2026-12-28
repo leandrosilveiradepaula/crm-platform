@@ -22,8 +22,13 @@ describe('Reception menu (T1)', () => {
         expect(careNavigationFor('vendedor', true)).toBe(RECEPTION_NAVIGATION);
         expect(careNavigationFor('support', true)).toBe(RECEPTION_NAVIGATION);
         expect(careNavigationFor('admin', true)).toBe(WORKSPACE_NAVIGATION.care);
-        expect(careNavigationFor('manager', true)).toBe(WORKSPACE_NAVIGATION.care);
-        expect(careNavigationFor('vendedor', false)).toBe(WORKSPACE_NAVIGATION.care);
+        // Same menu, shorter: the manager does not get what only an administrator can open.
+        const manager = hrefs(careNavigationFor('manager', true));
+        expect(manager).toContain('/financeiro');
+        expect(manager).not.toContain('/financeiro/comprovantes');
+        expect(manager).not.toContain('/assistente');
+        expect(careNavigationFor('vendedor', false)).not.toBe(RECEPTION_NAVIGATION);
+        expect(hrefs(careNavigationFor('vendedor', false))).not.toContain('/financeiro');
         expect(careNavigationFor(null, true)).toBe(WORKSPACE_NAVIGATION.care);
         expect(isReceptionRole('admin')).toBe(false);
         expect(usesReceptionMenu('vendedor', true)).toBe(true);
