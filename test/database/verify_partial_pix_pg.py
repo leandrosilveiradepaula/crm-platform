@@ -309,4 +309,35 @@ assert as_service(lambda: scalar(admin, "SELECT public.apply_payout_deductions(%
 assert admin.execute("SELECT amount_cents, deduction_cents FROM public.professional_payouts WHERE professional_id=%s AND period_start='2027-02-01'", (g_prof,)).fetchone() == (0, 3000)
 assert scalar(admin, "SELECT applied_cents FROM public.payout_glosa_decisions WHERE appointment_id=%s", g2) == 3000
 assert as_service(lambda: scalar(admin, "SELECT public.clear_payout_glosa(%s,%s,%s)", org, g2, user)) is False
+# Alert center: one open alert per (kind, ref), a "handled" shared by the target profile, auto resolution, escalation.
+def raise_alert(kind, ref, audience, users=(), escalate=None):
+    return as_service(lambda: scalar(admin, "SELECT public.raise_alert(%s,%s,%s,%s,%s,'warning','Titulo','Corpo',NULL,NULL,'/atendimento',%s)",
+                                     org, kind, ref, list(audience), list(users), escalate))
+a1 = raise_alert("conversation_waiting", "conv-1", ["vendedor"])
+assert raise_alert("conversation_waiting", "conv-1", ["vendedor"]) == a1  # the same event does not pile up
+a_other = raise_alert("conversation_waiting", "conv-2", ["vendedor"])
+assert a_other != a1
+assert as_service(lambda: scalar(admin, "SELECT public.see_alerts(%s,%s,%s)", org, [a1], user)) == 1
+assert as_service(lambda: scalar(admin, "SELECT public.see_alerts(%s,%s,%s)", org, [a1], user)) == 0  # the first look is kept
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'finance')", org, a1, user)) is False  # not the target profile
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'manager')", org, a1, user)) is False  # not escalated yet
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'vendedor')", org, a1, user)) is True
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'vendedor')", org, a1, user)) is False  # already handled
+assert raise_alert("conversation_waiting", "conv-1", ["vendedor"]) != a1  # a new occurrence opens a new alert
+assert as_service(lambda: scalar(admin, "SELECT public.resolve_alerts(%s,'conversation_waiting',%s)", org, ["conv-2", "conv-1"])) == 2
+assert admin.execute("SELECT handled_reason FROM public.alerts WHERE id=%s", (a_other,)).fetchone()[0] == "auto"
+late = raise_alert("conversation_waiting", "conv-3", ["vendedor"], escalate=datetime.now(timezone.utc) - timedelta(minutes=1))
+assert as_service(lambda: scalar(admin, "SELECT public.escalate_due_alerts(%s)", org)) == 1
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'manager')", org, late, user)) is True  # escalated: the manager may handle
+mine = raise_alert("risk", "lead-1", [], [user])
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'therapist')", org, mine, uuid.uuid4())) is False
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'therapist')", org, mine, user)) is True  # a single user target
+raises("violates check constraint", lambda: raise_alert("Bad Kind", "x", ["vendedor"]))
+admin.execute("SET ROLE authenticated")
+try:
+    raises("permission denied", lambda: scalar(admin, "SELECT public.raise_alert(%s,'risk','z',%s,%s,'info','T','B',NULL,NULL,'/x',NULL)", org, ["vendedor"], []))
+    raises("permission denied", lambda: admin.execute("SELECT * FROM public.alerts"))
+finally:
+    admin.execute("RESET ROLE")
+print("ALERT_CENTER_DB_OK")
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

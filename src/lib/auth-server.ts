@@ -6,6 +6,8 @@ import { isBillingOnlyRole, isOwnAgendaOnlyRole } from './permission-matrix';
 export interface AuthorizedSessionContext {
     userId: string;
     organizationId: string;
+    /** Stored role of the active profile (Recepção is "vendedor"). */
+    role?: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,6 +62,7 @@ export async function requireSessionContext(options: SessionContextOptions = {})
     return {
         userId: session.userId,
         organizationId: profile.organization_id,
+        role: (profile as { role?: string | null }).role ?? null,
     };
 }
 
