@@ -17,7 +17,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
     'src/services/PatientSurveyService.ts|patient_surveys': { count: 1, why: 'public page reached by the secret survey token' },
     'src/services/SchedulingService.ts|appointment_series': { count: 1, why: 'daily job that extends every organization; each row is handled with its own organization_id' },
     'src/services/TeamService.ts|profiles': { count: 1, why: 'an e-mail has one access in the whole system, so it is checked everywhere' },
-    'src/services/UserService.ts|invitations': { count: 2, why: 'the invitation id is the secret of the invitation link' },
+    'src/services/UserService.ts|invitations': { count: 3, why: 'the invitation id is the secret of the invitation link (check, use up, give back)' },
 };
 
 function files(dir: string): string[] {

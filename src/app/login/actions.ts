@@ -108,6 +108,10 @@ export async function signup(formData: FormData) {
     // on the server-owned profile, derived from a verified invitation.
     const userMetadata = { full_name: name };
 
+    // Use the invitation up before creating anything: a second sign-up with the same link stops here.
+    const claimed = await UserService.acceptInvitation(invite_token);
+    if (!claimed.success) return { error: claimed.error || 'Convite inválido ou já utilizado.' };
+
     // 2. Create user in Supabase Auth
     const { data, error } = await supabase.auth.signUp({
         email,
@@ -118,6 +122,7 @@ export async function signup(formData: FormData) {
     });
 
     if (error) {
+        await UserService.releaseInvitation(invite_token);
         return { error: 'Não foi possível concluir a autenticação.' };
     }
 
@@ -141,9 +146,8 @@ export async function signup(formData: FormData) {
 
         if (profileError) {
             console.error('[LoginActions] profile creation during signup failed');
+            await UserService.releaseInvitation(invite_token);
         } else {
-            // 4. Mark invite as accepted only if profile is created successfully
-            await UserService.acceptInvitation(invite_token);
             // The invitation may say which professional of the Agenda this person is.
             if (typeof professional_id === 'string' && professional_id) {
                 await TeamService.linkProfessional(organization_id, data.user.id, professional_id).catch(() => null);

@@ -61,15 +61,35 @@ export class UserService {
         return { success: true, data };
     }
 
+    /**
+     * Uses the invitation up in one statement: only a pending, unexpired
+     * invitation changes, so two sign-ups with the same link cannot both win.
+     */
     static async acceptInvitation(inviteId: string) {
         const supabase = createAdminClient();
-        
-        const { error } = await supabase
+        const now = new Date().toISOString();
+
+        const { data, error } = await supabase
             .from('invitations')
-            .update({ status: 'accepted', updated_at: new Date().toISOString() })
-            .eq('id', inviteId);
+            .update({ status: 'accepted', updated_at: now })
+            .eq('id', inviteId)
+            .eq('status', 'pending')
+            .gt('expires_at', now)
+            .select('id');
 
         if (error) return { success: false, error: 'Não foi possível aceitar o convite.' };
+        if (!data || data.length !== 1) return { success: false, error: 'Convite inválido ou já utilizado.' };
         return { success: true };
+    }
+
+    /** Gives back an invitation this same request used up, when the account could not be created. */
+    static async releaseInvitation(inviteId: string) {
+        const supabase = createAdminClient();
+        const { error } = await supabase
+            .from('invitations')
+            .update({ status: 'pending', updated_at: new Date().toISOString() })
+            .eq('id', inviteId)
+            .eq('status', 'accepted');
+        return { success: !error };
     }
 }
