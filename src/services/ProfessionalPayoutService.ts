@@ -10,6 +10,7 @@ import { zonedParts, zonedTimeToUtc, type SchedulingProfessional } from '@/confi
 import { EvolutionService } from './EvolutionService';
 import { sniffMime } from './PixReceiptService';
 import { SchedulingService } from './SchedulingService';
+import { AlertService } from './AlertService';
 import { WhatsAppService } from './WhatsAppService';
 
 const BUCKET = 'professional-invoices';
@@ -329,6 +330,7 @@ export class ProfessionalPayoutService {
                 coverage: row.coverage, dueOn: row.invoiceDueOn, reminder,
             }));
             status = result.ok ? 'sent' : 'failed';
+            if (!result.ok) await AlertService.tryRaise(organizationId, 'payout_send_failed', { ref: row.id });
         }
         const now = new Date().toISOString();
         const change = reminder

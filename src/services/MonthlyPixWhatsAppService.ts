@@ -1,6 +1,7 @@
 import { isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type PaymentSettings } from '@/config/payment';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings, zonedTimeToUtc } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { AlertService } from './AlertService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
 const PAGE_LIMIT = 5000;
@@ -172,7 +173,10 @@ export class MonthlyPixWhatsAppService {
                         whatsapp_notification_detail: sent.code.slice(0, 80),
                     }).eq('id', row.id).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
                     if (suppressed) count.suppressed++;
-                    else count.needsReview++;
+                    else {
+                        count.needsReview++;
+                        await AlertService.tryRaise(organizationId, 'charge_send_failed', { ref: row.id, leadId: row.patient_id });
+                    }
                     continue;
                 }
                 const { error: sentStateError } = await db.from('monthly_billing_charges').update({

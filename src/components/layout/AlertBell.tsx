@@ -100,6 +100,7 @@ export function AlertBell({ variant }: { variant: 'bar' | 'rail' }) {
                                     <h3 className="ds-type-body font-semibold text-foreground">{alert.title}</h3>
                                     <span className="shrink-0 text-metadata-ui text-muted-foreground">{alertAge(alert.createdAt)}</span>
                                 </div>
+                                {alert.patient && <p className="ds-type-body text-foreground">{alert.patient}</p>}
                                 {alert.body && <p className="text-metadata-ui text-muted-foreground">{alert.body}</p>}
                                 {alert.escalated && <p className="text-metadata-ui font-medium text-warning-readable">Passou do prazo: a gerência também foi avisada.</p>}
                                 <div className="flex flex-wrap gap-2">

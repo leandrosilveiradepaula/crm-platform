@@ -7,8 +7,62 @@
  */
 export type AlertSeverity = 'info' | 'warning' | 'urgent';
 
-export const ALERT_KINDS = ['conversation_waiting'] as const;
-export type AlertKind = (typeof ALERT_KINDS)[number];
+/**
+ * Every alert kind: who receives it, how serious it is, its generic text, where "Abrir" goes and how many
+ * minutes it may wait before the manager and the administrator also get it. The minutes are defaults, not
+ * choices of the clinic yet. No text carries a value, a message or a diagnosis.
+ */
+export interface AlertKindConfig {
+    audience: string[];
+    severity: AlertSeverity;
+    title: string;
+    body: string;
+    escalateMinutes: number;
+    /** Fixed path of "Abrir"; null when it depends on the alert (the conversation). */
+    href: string | null;
+    /** The panel adds the patient's name, as the clinic's agenda-alert setting allows. */
+    showsPatient: boolean;
+}
+
+export const ALERT_KIND_CONFIG = {
+    conversation_waiting: {
+        audience: ['vendedor'], severity: 'warning', title: 'Conversa esperando resposta',
+        body: 'Um paciente escreveu e ainda não foi respondido.', escalateMinutes: 15, href: null, showsPatient: true,
+    },
+    pix_receipt: {
+        audience: ['finance', 'admin'], severity: 'warning', title: 'Comprovante Pix para conferir',
+        body: 'Um paciente enviou um comprovante. Confira no extrato e confirme o pagamento.', escalateMinutes: 240, href: '/financeiro/comprovantes', showsPatient: true,
+    },
+    appointment_missed: {
+        audience: ['vendedor'], severity: 'warning', title: 'Paciente faltou',
+        body: 'Veja se é preciso falar com o paciente e remarcar.', escalateMinutes: 120, href: '/agenda', showsPatient: true,
+    },
+    appointment_cancelled: {
+        audience: ['vendedor'], severity: 'warning', title: 'Paciente cancelou uma consulta',
+        body: 'O horário ficou livre. Veja se há quem encaixar ou remarcar.', escalateMinutes: 120, href: '/agenda', showsPatient: true,
+    },
+    reminder_failed: {
+        audience: ['vendedor'], severity: 'warning', title: 'Lembrete de consulta não enviado',
+        body: 'Avise o paciente por outro meio.', escalateMinutes: 60, href: '/agenda', showsPatient: true,
+    },
+    survey_failed: {
+        audience: ['vendedor'], severity: 'info', title: 'Pesquisa de satisfação não enviada',
+        body: 'O envio será tentado de novo; confira se o paciente tem WhatsApp.', escalateMinutes: 60, href: '/hoje', showsPatient: true,
+    },
+    charge_send_failed: {
+        audience: ['finance'], severity: 'warning', title: 'Cobrança Pix não enviada',
+        body: 'A mensagem da cobrança não saiu. Envie pela tela de cobranças.', escalateMinutes: 60, href: '/financeiro/saldos', showsPatient: true,
+    },
+    payout_send_failed: {
+        audience: ['finance', 'admin'], severity: 'warning', title: 'Aviso de repasse não enviado',
+        body: 'O profissional não recebeu o aviso. Envie de novo na tela de repasses.', escalateMinutes: 60, href: '/financeiro/repasses', showsPatient: false,
+    },
+    patient_risk: {
+        audience: ['vendedor', 'admin'], severity: 'urgent', title: 'Paciente pode estar em risco',
+        body: 'Abra a conversa e siga o protocolo da clínica agora.', escalateMinutes: 15, href: null, showsPatient: true,
+    },
+} as const satisfies Record<string, AlertKindConfig>;
+export type AlertKind = keyof typeof ALERT_KIND_CONFIG;
 
 export interface AlertRow {
     id: string;
@@ -20,6 +74,7 @@ export interface AlertRow {
     body: string | null;
     href: string | null;
     ref: string;
+    lead_id: string | null;
     seen_at: string | null;
     escalated_at: string | null;
     created_at: string;
@@ -32,6 +87,8 @@ export interface AlertView {
     severity: AlertSeverity;
     title: string;
     body: string | null;
+    /** Patient label by the clinic's privacy setting; null when the alert is not about a patient. */
+    patient: string | null;
     href: string | null;
     seen: boolean;
     escalated: boolean;
@@ -43,17 +100,6 @@ export const ESCALATION_ROLES = ['admin', 'manager'] as const;
 
 /** Most alerts a person sees at once in the panel. */
 export const ALERT_PANEL_LIMIT = 50;
-
-/** Minutes without an answer before a waiting conversation also reaches the manager and the administrator. */
-export const CONVERSATION_ESCALATION_MINUTES = 15;
-
-export const CONVERSATION_WAITING_ALERT = {
-    kind: 'conversation_waiting' as const,
-    audience: ['vendedor'] as string[],
-    severity: 'warning' as AlertSeverity,
-    title: 'Conversa esperando resposta',
-    body: 'Um paciente escreveu e ainda não foi respondido.',
-};
 
 export function alertVisibleTo(alert: Pick<AlertRow, 'audience' | 'audience_user_ids' | 'escalated_at'>, role: string | null | undefined, userId: string): boolean {
     if (role && alert.audience.includes(role)) return true;
@@ -69,11 +115,21 @@ export function sortAlerts<T extends Pick<AlertRow, 'severity' | 'created_at'>>(
         (SEVERITY_ORDER[a.severity] ?? 1) - (SEVERITY_ORDER[b.severity] ?? 1) || a.created_at.localeCompare(b.created_at));
 }
 
-export function alertView(alert: AlertRow): AlertView {
+/**
+ * "Abrir" only where the person's profile can open it: the therapist reaches their own agenda only and the
+ * financial profile only the financial pages. Only an in-app path is ever offered as a link.
+ */
+export function alertHrefFor(role: string | null | undefined, href: string | null): string | null {
+    if (!href || !href.startsWith('/') || href.startsWith('//')) return null;
+    if (role === 'therapist') return href.startsWith('/minha-agenda') ? href : null;
+    if (role === 'finance') return href.startsWith('/financeiro') ? href : null;
+    return href;
+}
+
+export function alertView(alert: AlertRow, role: string | null | undefined = null, patient: string | null = null): AlertView {
     return {
-        id: alert.id, kind: alert.kind, severity: alert.severity, title: alert.title, body: alert.body,
-        // Only an in-app path is ever offered as a link.
-        href: alert.href && alert.href.startsWith('/') && !alert.href.startsWith('//') ? alert.href : null,
+        id: alert.id, kind: alert.kind, severity: alert.severity, title: alert.title, body: alert.body, patient,
+        href: alertHrefFor(role, alert.href),
         seen: Boolean(alert.seen_at), escalated: Boolean(alert.escalated_at), createdAt: alert.created_at,
     };
 }

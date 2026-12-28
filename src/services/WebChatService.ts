@@ -163,6 +163,7 @@ export class WebChatService {
         } else {
             await AlertService.syncConversation(organizationId, conversation.id).catch(() => undefined);
         }
+        await AlertService.checkRisk(organizationId, { id: conversation.id, leadId: conversation.lead_id }, input.text).catch(() => undefined);
         return { conversationId: conversation.id };
     }
 }

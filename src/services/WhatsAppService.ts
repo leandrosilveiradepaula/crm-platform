@@ -363,6 +363,9 @@ export class WhatsAppService {
         }
         // A conversation held by the team that nobody answered shows in the alert center until someone does.
         await AlertService.syncConversation(organizationId, conversation.id).catch(() => undefined);
+        // A receipt waits for the Financeiro; a message with signs of crisis alerts the people who must act now.
+        if (pixReceiptId) await AlertService.tryRaise(organizationId, 'pix_receipt', { ref: pixReceiptId, leadId: conversation.lead_id, conversationId: conversation.id });
+        await AlertService.checkRisk(organizationId, { id: conversation.id, leadId: conversation.lead_id }, inbound.text).catch(() => undefined);
         return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy: pixReceiptId ? 'human' : handledBy, ...(pixReceiptId ? { pixReceiptId } : {}) };
     }
 
