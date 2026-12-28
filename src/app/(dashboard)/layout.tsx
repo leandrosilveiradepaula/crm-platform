@@ -2,6 +2,7 @@ import DashboardShell from '@/components/layout/DashboardShell';
 import { VocabularyProvider } from '@/components/providers/VocabularyProvider';
 import { DEFAULT_VOCABULARY } from '@/config/vocabulary';
 import { loadWorkspaceShell } from '@/lib/workspace-shell';
+import { WORKSPACE_NAVIGATION, isTurnedAwayInCare } from '@/config/workspace';
 import { getOrganizationVocabulary } from './settings/actions';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -29,6 +30,11 @@ export default async function DashboardLayout({
     if (shell.billingOnly) {
         const pathname = (await headers()).get('X-Crm-Pathname') || '';
         if (!BILLING_PATHS.includes(pathname)) redirect(BILLING_PATHS[0]);
+    }
+    // The clinic layout has no commercial screens: a bookmarked address goes home instead of opening an empty module.
+    if (shell.workspace.layout === 'care') {
+        const pathname = (await headers()).get('X-Crm-Pathname') || '';
+        if (isTurnedAwayInCare(pathname)) redirect(WORKSPACE_NAVIGATION.care.home);
     }
 
     return (

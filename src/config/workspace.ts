@@ -4,9 +4,10 @@
  *
  * Two layouts exist. `sales` is the commercial CRM (pipeline, proposals,
  * revenue). `care` puts service first: the day's overview, conversations,
- * the lead journey and the agenda. A layout only changes navigation and the
- * home screen; every route keeps its own permission checks and stays
- * reachable by address. No client name appears here: an organization picks a
+ * the lead journey and the agenda. A layout changes navigation and the home
+ * screen, and the care layout turns the commercial-only screens away (they
+ * send the person home); every route that remains keeps its own permission
+ * checks. No client name appears here: an organization picks a
  * layout in Settings, and organizations that never chose one get `care` when
  * their lead funnel is a health-care preset.
  */
@@ -345,6 +346,22 @@ export function careNavigationFor(role: string | null | undefined, receptionMenu
 }
 
 const belongs = (prefix: string, pathname: string) => pathname === prefix || pathname.startsWith(prefix + '/');
+
+/**
+ * Screens of the commercial CRM that a clinic does not use. In the care layout
+ * they are not offered anywhere and an address typed or bookmarked sends the
+ * person home. /activities (Tarefas), /atendimento and /leads are shared with
+ * the clinic and stay out of this list.
+ */
+export const CARE_TURNED_AWAY_PATHS: readonly string[] = Object.freeze([
+    '/pipeline', '/products', '/price-lists', '/proposals', '/contracts', '/sales', '/sales-orders',
+    '/goals', '/goals-commissions', '/customers', '/contacts', '/automations', '/reports',
+    '/integrations', '/service-desk', '/inbox',
+]);
+
+export function isTurnedAwayInCare(pathname: string): boolean {
+    return CARE_TURNED_AWAY_PATHS.some((prefix) => belongs(prefix, pathname));
+}
 
 /**
  * The item that owns `pathname`: the longest matching prefix wins, so
