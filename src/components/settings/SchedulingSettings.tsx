@@ -1175,7 +1175,7 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                             <PlaceWeekHours title="Atendimento online" hours={professional.placeHours?.online ?? null} followsLabel={null} followsHours={professional.hours ?? settings.hours} label={label}
                                 onChange={(hours) => onChange({ placeHours: { online: hours, office: professional.placeHours?.office ?? null } })} />
                             {professional.onlineMinAge === null && (professional.placeHours?.online ?? null) !== null && (
-                                <p role="note" className="text-metadata-ui text-warning-readable">Falta a idade mínima online (aba Presencial e online): sem ela o assistente não oferece online.</p>
+                                <p role="note" className="text-metadata-ui text-warning-readable">Falta a idade mínima online (aba O que atende, bloco Presencial e online): sem ela o assistente não oferece online.</p>
                             )}
                             <PlaceWeekHours title="Consultório do profissional" hours={professional.placeHours?.office ?? null}
                                 followsLabel={settings.placeHours.office ? 'o horário do consultório da clínica' : 'o horário da clínica'}
