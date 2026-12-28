@@ -193,17 +193,26 @@ function PlanPriceRow({ id, label, entry, coveragePending = false, onChange }: {
     );
 }
 
-export function SchedulingSettings({ initial, canManage, legacy = null, initialArea = null }: {
+export function SchedulingSettings({ initial, canManage, legacy = null, initialArea = null, area: controlledArea = null, onAreaChange }: {
     initial: Settings | null; canManage: boolean;
     /** Services and units still saved only in the assistant (before they moved here). */
     legacy?: Legacy | null;
     initialArea?: string | null;
+    /**
+     * The service layout lists the areas in its own settings menu: it passes
+     * the open area here and this component drops its inner menu. The state
+     * of every area stays in this component, so one "Salvar agenda" still saves them all.
+     */
+    area?: string | null;
+    onAreaChange?: (area: SchedulingArea) => void;
 }) {
     const start = initial ?? DEFAULT_SCHEDULING_SETTINGS;
     const [saved, setSaved] = useState<Settings>(start);
     const [settings, setSettings] = useState<Settings>(() => withLegacy(start, legacy));
     const broughtIn = (legacy?.services.length ?? 0) + (legacy?.units.length ?? 0) + (legacy?.insurance?.length ?? 0);
-    const [area, setAreaState] = useState<SchedulingArea>(isSchedulingArea(initialArea) ? initialArea : 'official');
+    const [ownArea, setAreaState] = useState<SchedulingArea>(isSchedulingArea(initialArea) ? initialArea : 'official');
+    const controlled = isSchedulingArea(controlledArea);
+    const area: SchedulingArea = isSchedulingArea(controlledArea) ? controlledArea : ownArea;
     const [saving, setSaving] = useState(false);
     const [running, setRunning] = useState(false);
     const [query, setQuery] = useState('');
@@ -230,6 +239,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     }
 
     const setArea = (next: SchedulingArea) => {
+        if (controlled) { onAreaChange?.(next); return; }
         setAreaState(next);
         const url = new URL(window.location.href);
         url.searchParams.set('tab', 'scheduling');
@@ -333,8 +343,8 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
     const gaps = clinicKnowledgeGaps(settings);
 
     return (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]" data-qa-region="scheduling-settings">
-            <nav aria-label="Partes da agenda" className="min-w-0 lg:sticky lg:top-2 lg:self-start">
+        <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-4', !controlled && 'lg:grid-cols-[13rem_minmax(0,1fr)]')} data-qa-region="scheduling-settings">
+            {!controlled && <nav aria-label="Partes da agenda" className="min-w-0 lg:sticky lg:top-2 lg:self-start">
                 <ul className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
                     {SCHEDULING_AREAS.map((item) => {
                         const Icon = AREA_ICONS[item];
@@ -349,7 +359,7 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                         );
                     })}
                 </ul>
-            </nav>
+            </nav>}
 
             <div className="min-w-0 space-y-6">
                 {broughtIn > 0 && dirty && (

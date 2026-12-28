@@ -12,6 +12,8 @@
  */
 
 import type { LeadFunnelPresetId } from './lead-funnel';
+import { roleAllowsPermission } from '@/lib/permission-matrix';
+import type { Permission } from '@/types/auth';
 
 export const WORKSPACE_SETTINGS_KEY = 'workspace';
 
@@ -104,6 +106,12 @@ export interface NavItem {
     icon: NavIcon;
     /** Extra path prefixes that belong to this item (e.g. a detail route). */
     also?: readonly string[];
+    /**
+     * Permission the screen asks for. A menu hides the item from roles without
+     * it, so nobody is sent to a page that only says "no access". The page and
+     * its server actions still check on their own.
+     */
+    requires?: Permission;
 }
 
 export interface NavSection {
@@ -156,20 +164,31 @@ const SALES_SECTIONS: readonly NavSection[] = [
 
 const CARE_SECTIONS: readonly NavSection[] = [
     { items: [
-        { href: '/hoje', label: 'Hoje', icon: 'today' },
-        { href: '/atendimento', label: 'Conversas', icon: 'conversations' },
+        { href: '/hoje', label: 'Hoje', icon: 'today', requires: 'leads:edit' },
+        { href: '/atendimento', label: 'Conversas', icon: 'conversations', requires: 'leads:edit' },
         { href: '/leads', label: 'Jornada', icon: 'journey' },
-        { href: '/agenda', label: 'Agenda', icon: 'agenda' },
+        { href: '/agenda', label: 'Agenda', icon: 'agenda', requires: 'leads:edit' },
         { href: '/activities', label: 'Tarefas', icon: 'tasks' },
-        { href: '/atendimento/equipe', label: 'Chat da equipe', icon: 'team-chat' },
+        { href: '/atendimento/equipe', label: 'Chat da equipe', icon: 'team-chat', requires: 'leads:edit' },
         // Back in the full menu at Leandro's request (10/12): administrators show it to the owner.
         { href: '/minha-agenda', label: 'Minha agenda', icon: 'agenda' },
+    ] },
+    // Administrators and managers reach the money screens from here; the financial profile has its own menu.
+    { label: 'Financeiro', items: [
+        { href: '/financeiro', label: 'Painel financeiro', icon: 'indicators', requires: 'billing:view' },
+        { href: '/financeiro/revisao', label: 'Revisão financeira', icon: 'wallet', requires: 'billing:view' },
+        { href: '/financeiro/saldos', label: 'Cobranças', icon: 'receipt', requires: 'billing:view' },
+        { href: '/financeiro/recebimentos', label: 'Recebimentos', icon: 'reports', requires: 'billing:view' },
+        { href: '/financeiro/conciliacao', label: 'Conciliação Pix', icon: 'reports', requires: 'billing:view' },
+        { href: '/financeiro/comprovantes', label: 'Comprovantes Pix', icon: 'receipt', requires: 'billing:confirm' },
+        { href: '/financeiro/convenios', label: 'Convênios', icon: 'wallet', requires: 'billing:view' },
+        { href: '/financeiro/repasses', label: 'Repasses', icon: 'wallet', requires: 'billing:view' },
     ] },
     { label: 'Gestão', items: [
         // One place for the numbers: patients, conversations, cancellations, satisfaction and the TV.
         { href: '/leads/indicadores', label: 'Relatórios', icon: 'indicators', also: ['/atendimento/estatisticas'] },
         // Fluxos is part of the assistant: it opens from Agente IA.
-        { href: '/assistente', label: 'Agente IA', icon: 'assistant', also: ['/fluxos'] },
+        { href: '/assistente', label: 'Agente IA', icon: 'assistant', also: ['/fluxos'], requires: 'settings:manage_organization' },
         { href: '/settings', label: 'Configurações', icon: 'settings' },
     ] },
 ];
@@ -213,9 +232,9 @@ const MY_AGENDA_ITEM: NavItem = { href: '/minha-agenda', label: 'Minha agenda', 
  */
 export const CARE_SEARCH_EXTRAS: readonly NavItem[] = [
     { href: '/atendimento/estatisticas', label: 'Relatórios de conversas', icon: 'statistics' },
-    { href: '/leads/indicadores/cancelamentos', label: 'Cancelamentos e faltas', icon: 'indicators' },
+    { href: '/leads/indicadores/cancelamentos', label: 'Cancelamentos e faltas', icon: 'indicators', requires: 'settings:manage_organization' },
     { href: '/leads/indicadores/satisfacao', label: 'Satisfação', icon: 'indicators' },
-    { href: '/fluxos', label: 'Fluxos', icon: 'flows' },
+    { href: '/fluxos', label: 'Fluxos', icon: 'flows', requires: 'settings:manage_organization' },
 ];
 
 export const WORKSPACE_NAVIGATION: Readonly<Record<WorkspaceLayout, WorkspaceNavigation>> = Object.freeze({
@@ -281,11 +300,48 @@ export function usesReceptionMenu(role: string | null | undefined, receptionMenu
     return !professionalOnly && receptionMenu && isReceptionRole(role);
 }
 
+/**
+ * Whether this role may open the screen behind a menu item; an unknown role
+ * (profile still loading) sees everything. "Consulta" (support) keeps the
+ * conversations, agenda and today screens in its menu: the role is described
+ * as read-only access to them, but the matrix gives it no `leads:edit`, so
+ * those pages still answer "no access". Hiding them would hide the gap, not
+ * close it; the owner decides which of the two to change.
+ */
+export function roleSeesNavItem(role: string | null | undefined, item: Pick<NavItem, 'requires'>): boolean {
+    if (!role || !item.requires) return true;
+    if (role === 'support' && item.requires === 'leads:edit') return true;
+    return roleAllowsPermission(role, item.requires);
+}
+
+const navigationByRole = new Map<string, WorkspaceNavigation>();
+
+/**
+ * The menu without the items this role cannot open. Nothing else changes: the
+ * same object comes back when nothing was removed, so a menu is only ever a
+ * shorter list, never a different one.
+ */
+function navigationForRole(key: string, navigation: WorkspaceNavigation, role: string | null | undefined): WorkspaceNavigation {
+    if (!role) return navigation;
+    const cacheKey = `${key}:${role}`;
+    const cached = navigationByRole.get(cacheKey);
+    if (cached) return cached;
+    const keep = (item: NavItem) => roleSeesNavItem(role, item);
+    const sections = navigation.sections.map((section) => ({ ...section, items: section.items.filter(keep) })).filter((section) => section.items.length > 0);
+    const tabs = navigation.tabs.filter(keep);
+    const removed = sections.reduce((total, section) => total + section.items.length, 0) < navigation.sections.reduce((total, section) => total + section.items.length, 0) || tabs.length < navigation.tabs.length;
+    const result = removed ? { home: navigation.home, sections, tabs } : navigation;
+    navigationByRole.set(cacheKey, result);
+    return result;
+}
+
 /** Navigation of the service layout for one person. */
 export function careNavigationFor(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): WorkspaceNavigation {
     if (professionalOnly) return PROFESSIONAL_NAVIGATION;
     if (role === 'finance') return BILLING_NAVIGATION;
-    return usesReceptionMenu(role, receptionMenu) ? RECEPTION_NAVIGATION : WORKSPACE_NAVIGATION.care;
+    return usesReceptionMenu(role, receptionMenu)
+        ? navigationForRole('reception', RECEPTION_NAVIGATION, role)
+        : navigationForRole('full', WORKSPACE_NAVIGATION.care, role);
 }
 
 const belongs = (prefix: string, pathname: string) => pathname === prefix || pathname.startsWith(prefix + '/');

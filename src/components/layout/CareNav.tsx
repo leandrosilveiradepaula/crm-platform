@@ -22,10 +22,11 @@ export const openShellSearch = () => window.dispatchEvent(new Event(OPEN_SEARCH_
 
 const ROLE_LABELS: Record<string, string> = {
     admin: 'Administrador',
-    manager: 'Gestor',
+    manager: 'Gerente',
     finance: 'Financeiro',
     vendedor: 'Recepção',
-    support: 'Suporte',
+    support: 'Consulta',
+    therapist: 'Terapeuta',
 };
 
 function BrandMark({ brand, size }: { brand: ShellBrand; size: 'rail' | 'drawer' }) {

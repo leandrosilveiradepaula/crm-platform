@@ -3,6 +3,8 @@
 
 import { organizationBrandDefaults } from '@/design-system/domain-visual-defaults';
 import { useState, useEffect, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 const noSubscribe = () => () => undefined;
 import { PipelineSettings } from '@/components/settings/PipelineSettings';
@@ -23,6 +25,7 @@ import { AgendaAlertSettings } from '@/components/settings/AgendaAlertSettings';
 import { InboxSlaSettings } from '@/components/settings/InboxSlaSettings';
 import { WorkspaceAppearanceSettings } from '@/components/settings/WorkspaceAppearanceSettings';
 import { DEFAULT_WORKSPACE, type Workspace } from '@/config/workspace';
+import { CARE_SETTINGS_GROUPS, careSettingsEntryFor, careSettingsHref, visibleCareSettingsEntries, type CareSettingsEntry } from '@/config/settings-sections';
 import type { InboxSlaSettings as InboxSlaValue } from '@/config/service-inbox';
 import type { SchedulingSettings as SchedulingSettingsValue } from '@/config/scheduling';
 import type { ChannelView } from '@/config/channels';
@@ -34,7 +37,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { UserRound, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle, CalendarClock, Smile, BellRing } from 'lucide-react';
+import { UserRound, Shield, Users, Kanban, Save, Loader2, Building2, Mail, Palette, Database, BookText, MessageCircle, CalendarClock, Smile, BellRing, ArrowUpRight } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useTheme } from 'next-themes';
 import { saveOrgSettings } from '@/app/(dashboard)/settings/actions';
@@ -381,7 +385,7 @@ function GeneralSettings({ initial, care = false }: { initial: OrgSettings; care
 /** "profile" (your own data) is opened from the account menu, not from this list. */
 const SETTINGS_TABS = ['general', 'branding', 'vocabulary', 'profile', 'pipeline', 'channels', 'scheduling', 'alerts', 'survey', 'users', 'security', 'audit'];
 
-export function SettingsClientPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialArea = null, initialWorkspace = DEFAULT_WORKSPACE, legacyKnowledge = null }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null; initialArea?: string | null; initialWorkspace?: Workspace; legacyKnowledge?: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null }) {
+function CommercialSettingsPage({ initialOrgSettings, initialStages, initialVocabulary, initialLeadFunnel, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialArea = null, initialWorkspace = DEFAULT_WORKSPACE, legacyKnowledge = null }: { initialOrgSettings: OrgSettings; initialStages: PipelineStage[]; initialVocabulary: ReturnType<typeof sanitizeVocabularySettings>; initialLeadFunnel: StoredLeadFunnelSettings; initialWhatsApp?: ChannelView | null; initialScheduling?: SchedulingSettingsValue | null; initialSla?: InboxSlaValue | null; initialTab?: string | null; initialArea?: string | null; initialWorkspace?: Workspace; legacyKnowledge?: { services: ServiceAgentService[]; units: ServiceAgentUnit[] } | null }) {
     const { can } = usePermissions();
     const care = initialWorkspace.layout === 'care';
 
@@ -460,3 +464,112 @@ export function SettingsClientPage({ initialOrgSettings, initialStages, initialV
     );
 }
 
+type SettingsPageProps = Parameters<typeof CommercialSettingsPage>[0];
+
+const selectClass = 'focus-ring h-10 w-full rounded-[var(--radius-control)] border border-border bg-background px-3 ds-type-body text-foreground';
+
+/**
+ * Settings of the service layout: one list grouped by subject (Clínica, Equipe,
+ * Atendimento, Financeiro, Assistente e canais, Prontuário e segurança). The
+ * content of each entry is the same component the old tabs held; the agenda
+ * stays mounted once opened so unsaved edits survive moving between entries.
+ */
+function CareSettingsPage(props: SettingsPageProps) {
+    const { initialOrgSettings, initialLeadFunnel, initialWhatsApp = null, initialScheduling = null, initialSla = null, initialTab = null, initialArea = null, initialWorkspace = DEFAULT_WORKSPACE, legacyKnowledge = null } = props;
+    const { can } = usePermissions();
+    const { profile } = useAuth();
+    const router = useRouter();
+    const entries = visibleCareSettingsEntries(profile?.role);
+    const fromAddress = careSettingsEntryFor(initialTab, initialArea) ?? careSettingsEntryFor('general', null)!;
+    const [activeId, setActiveId] = useState(fromAddress.id);
+    const [schedulingArea, setSchedulingArea] = useState(fromAddress.area ?? 'official');
+    const [schedulingOpened, setSchedulingOpened] = useState(fromAddress.tab === 'scheduling');
+
+    const choose = (entry: CareSettingsEntry) => {
+        if (entry.href) { router.push(entry.href); return; }
+        setActiveId(entry.id);
+        if (entry.tab === 'scheduling') { setSchedulingArea(entry.area ?? 'official'); setSchedulingOpened(true); }
+        window.history.replaceState(null, '', careSettingsHref(entry));
+    };
+
+    // An address opened from elsewhere in the app (a "Configurar" link) moves the list to its entry.
+    useEffect(() => {
+        const entry = careSettingsEntryFor(initialTab, initialArea);
+        if (!entry) return;
+        setActiveId(entry.id);
+        if (entry.tab === 'scheduling') { setSchedulingArea(entry.area ?? 'official'); setSchedulingOpened(true); }
+    }, [initialTab, initialArea]);
+
+    const known = entries.find((entry) => entry.id === activeId) ?? (fromAddress.unlisted && fromAddress.id === activeId ? fromAddress : null);
+    const active = known ?? entries.find((entry) => !entry.href) ?? fromAddress;
+    const tab = active.tab;
+
+    return (
+        <div className="space-y-6 pb-10 animate-in fade-in duration-500">
+            <PageHeader title="Configurações" description="Gestão da clínica, da equipe, do atendimento e da segurança." />
+
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+                <div className="min-w-0 lg:sticky lg:top-2 lg:self-start">
+                    <select aria-label="Seção de configurações" className={cn(selectClass, 'lg:hidden')} value={active.id}
+                        onChange={(event) => { const entry = entries.find((item) => item.id === event.target.value); if (entry) choose(entry); }}>
+                        {CARE_SETTINGS_GROUPS.map((group) => (
+                            <optgroup key={group.id} label={group.label}>
+                                {entries.filter((entry) => entry.group === group.id).map((entry) => <option key={entry.id} value={entry.id}>{entry.label}{entry.href ? ' (abre outra tela)' : ''}</option>)}
+                            </optgroup>
+                        ))}
+                    </select>
+                    <nav aria-label="Seções de configurações" className="hidden space-y-4 lg:block">
+                        {CARE_SETTINGS_GROUPS.map((group) => {
+                            const items = entries.filter((entry) => entry.group === group.id);
+                            if (!items.length) return null;
+                            return (
+                                <div key={group.id}>
+                                    <p className="px-3 pb-1 ds-type-label font-semibold uppercase text-muted-foreground">{group.label}</p>
+                                    <ul className="space-y-0.5">
+                                        {items.map((entry) => {
+                                            const current = entry.id === active.id;
+                                            const classes = cn('focus-ring flex w-full items-center justify-between gap-2 rounded-[var(--radius-control)] px-3 py-2 text-left ds-type-body transition-colors',
+                                                current ? 'bg-primary/10 font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground');
+                                            return (
+                                                <li key={entry.id}>
+                                                    {entry.href ? (
+                                                        <Link href={entry.href} className={classes}>{entry.label}<ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" /><span className="sr-only"> (abre outra tela)</span></Link>
+                                                    ) : (
+                                                        <button type="button" aria-current={current ? 'page' : undefined} onClick={() => choose(entry)} className={classes}>{entry.label}</button>
+                                                    )}
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                </div>
+                            );
+                        })}
+                    </nav>
+                </div>
+
+                <div className="min-h-[600px] min-w-0 rounded-[var(--radius-panel)] border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+                    {tab === 'general' && <GeneralSettings initial={initialOrgSettings} care />}
+                    {tab === 'branding' && <div className="space-y-8"><WorkspaceAppearanceSettings initial={initialWorkspace} canManage={can('settings:manage_organization')} /><BrandingSettings initial={initialOrgSettings} care /></div>}
+                    {tab === 'profile' && <ProfileSettings />}
+                    {tab === 'pipeline' && <LeadFunnelSettings initial={initialLeadFunnel} />}
+                    {tab === 'channels' && <ChannelSettings initialWhatsApp={initialWhatsApp} canManage={can('integrations:manage')}><InboxSlaSettings initial={initialSla} canManage={can('settings:manage_organization')} /></ChannelSettings>}
+                    {schedulingOpened && (
+                        <div hidden={tab !== 'scheduling'}>
+                            <SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} legacy={legacyKnowledge} area={schedulingArea}
+                                onAreaChange={(next) => { const entry = careSettingsEntryFor('scheduling', next); if (entry) choose(entry); }} />
+                        </div>
+                    )}
+                    {tab === 'alerts' && <AgendaAlertSettings canManage={can('settings:manage_organization')} />}
+                    {tab === 'survey' && <PatientSurveySettings canManage={can('settings:manage_organization')} />}
+                    {tab === 'users' && <UsersSettings />}
+                    {tab === 'security' && <SecurityTab />}
+                    {tab === 'audit' && <AuditLogTab />}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export function SettingsClientPage(props: SettingsPageProps) {
+    return props.initialWorkspace?.layout === 'care' ? <CareSettingsPage {...props} /> : <CommercialSettingsPage {...props} />;
+}
