@@ -36,7 +36,10 @@ describe('what each role sees in the clinic menu', () => {
         expect(hrefs(careNavigationFor('admin', true))).toEqual(hrefs(WORKSPACE_NAVIGATION.care));
         expect(hrefs(careNavigationFor('manager', true)).filter((href) => !FINANCE.includes(href))).toEqual(FULL_WITHOUT_MONEY_AND_AGENT);
         expect(hrefs(careNavigationFor('manager', true)).filter((href) => FINANCE.includes(href))).toEqual(FINANCE.filter((href) => href !== '/financeiro/comprovantes'));
-        for (const role of ['vendedor', 'support']) expect(hrefs(careNavigationFor(role, true))).toEqual(DESK);
+        expect(hrefs(careNavigationFor('vendedor', true))).toEqual(DESK);
+        // Consulta only reads: the screens that need leads:edit are not in its menu.
+        expect(hrefs(careNavigationFor('support', true))).toEqual(['/leads', '/activities', '/leads/indicadores']);
+        expect(hrefs(careNavigationFor('support', false))).toEqual(['/leads', '/activities', '/leads/indicadores']);
         expect(hrefs(careNavigationFor('finance', true))).toEqual(FINANCE);
         expect(hrefs(careNavigationFor('therapist', true, true))).toEqual(['/minha-agenda']);
     });

@@ -296,23 +296,33 @@ export const PROFESSIONAL_NAVIGATION: WorkspaceNavigation = Object.freeze({
     tabs: [PROFESSIONAL_SECTIONS[0].items[0]],
 });
 
+/**
+ * "Consulta" (support) only reads: it opens the patient list and record, the
+ * tasks and the reports. Today, Conversas, Agenda and the team chat need
+ * `leads:edit`, so they are not in its menu. It lands on Jornada.
+ */
+const CONSULTA_SECTIONS: readonly NavSection[] = [
+    { items: [
+        CARE_SECTIONS[0].items[2], // Jornada
+        CARE_SECTIONS[0].items[4], // Tarefas
+        CARE_SECTIONS[2].items[0], // Relatórios
+    ] },
+];
+
+export const CONSULTA_NAVIGATION: WorkspaceNavigation = Object.freeze({
+    home: '/leads',
+    sections: CONSULTA_SECTIONS,
+    tabs: [CONSULTA_SECTIONS[0].items[0], CONSULTA_SECTIONS[0].items[1], CONSULTA_SECTIONS[0].items[2]],
+});
+
 /** Whether this person gets the short reception menu in the service layout. A professional-only user never does. */
 export function usesReceptionMenu(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): boolean {
     return !professionalOnly && receptionMenu && isReceptionRole(role);
 }
 
-/**
- * Whether this role may open the screen behind a menu item; an unknown role
- * (profile still loading) sees everything. "Consulta" (support) keeps the
- * conversations, agenda and today screens in its menu: the role is described
- * as read-only access to them, but the matrix gives it no `leads:edit`, so
- * those pages still answer "no access". Hiding them would hide the gap, not
- * close it; the owner decides which of the two to change.
- */
+/** Whether this role may open the screen behind a menu item; an unknown role (profile still loading) sees everything. */
 export function roleSeesNavItem(role: string | null | undefined, item: Pick<NavItem, 'requires'>): boolean {
-    if (!role || !item.requires) return true;
-    if (role === 'support' && item.requires === 'leads:edit') return true;
-    return roleAllowsPermission(role, item.requires);
+    return !role || !item.requires || roleAllowsPermission(role, item.requires);
 }
 
 const navigationByRole = new Map<string, WorkspaceNavigation>();
@@ -340,6 +350,7 @@ function navigationForRole(key: string, navigation: WorkspaceNavigation, role: s
 export function careNavigationFor(role: string | null | undefined, receptionMenu: boolean, professionalOnly = false): WorkspaceNavigation {
     if (professionalOnly) return PROFESSIONAL_NAVIGATION;
     if (role === 'finance') return BILLING_NAVIGATION;
+    if (role === 'support') return CONSULTA_NAVIGATION;
     return usesReceptionMenu(role, receptionMenu)
         ? navigationForRole('reception', RECEPTION_NAVIGATION, role)
         : navigationForRole('full', WORKSPACE_NAVIGATION.care, role);

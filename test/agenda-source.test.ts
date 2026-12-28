@@ -152,12 +152,12 @@ describe('Minha agenda', () => {
 
 describe('Psychologist menu', () => {
     it('a professional-only user sees just Minha agenda and never the reception mode', async () => {
-        const { careNavigationFor, usesReceptionMenu, PROFESSIONAL_NAVIGATION, RECEPTION_NAVIGATION } = await import('../src/config/workspace');
+        const { careNavigationFor, usesReceptionMenu, PROFESSIONAL_NAVIGATION, CONSULTA_NAVIGATION } = await import('../src/config/workspace');
         const hrefs = (nav: typeof PROFESSIONAL_NAVIGATION) => nav.sections.flatMap((section) => section.items.map((item) => item.href));
         expect(hrefs(careNavigationFor('support', true, true))).toEqual(['/minha-agenda']);
         expect(PROFESSIONAL_NAVIGATION.home).toBe('/minha-agenda');
         expect(usesReceptionMenu('support', true, true)).toBe(false);
-        expect(careNavigationFor('support', true, false)).toBe(RECEPTION_NAVIGATION);
+        expect(careNavigationFor('support', true, false)).toBe(CONSULTA_NAVIGATION);
         const shell = read('src/lib/workspace-shell.ts');
         expect(shell).toContain("roleAllowsPermission(role, 'leads:edit')");
         expect(shell).toContain('if (isOwnAgendaOnlyRole(role)) return { professionalOnly: true, ownAgendaOnly: true, billingOnly: false };');

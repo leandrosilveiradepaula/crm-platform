@@ -19,12 +19,12 @@ export default async function TodayPage() {
         getClosedAgendaWarnings().catch(() => null),
     ]);
 
+    // "Consulta" has no `leads:edit`: it starts on Jornada instead of a page that only says "no access".
+    if (overview === 'forbidden') redirect('/leads');
     if (typeof overview === 'string') {
         return (
             <p role="status" className="mt-6 rounded-[var(--radius-panel)] border border-border bg-card p-6 ds-type-body text-muted-foreground">
-                {overview === 'forbidden'
-                    ? 'Seu perfil não tem acesso ao resumo do dia. Fale com um administrador da organização.'
-                    : 'Não foi possível carregar o resumo do dia agora. Tente de novo em instantes.'}
+                Não foi possível carregar o resumo do dia agora. Tente de novo em instantes.
             </p>
         );
     }
