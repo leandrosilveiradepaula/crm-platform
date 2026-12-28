@@ -30,7 +30,7 @@ const CARE_ROLES: readonly TeamRole[] = [
     { id: 'therapist', label: 'Terapeuta', icon: 'stethoscope', tone: 'accent',
         description: 'Vê só a própria agenda: pacientes do dia, presença e online ou presencial. Não vê conversas nem outros pacientes.' },
     { id: 'support', label: 'Consulta', icon: 'eye', tone: 'warning',
-        description: 'Só consulta conversas, agenda e pacientes, sem alterar. Vê o menu simples da recepção.' },
+        description: 'Só consulta: vê a lista e a ficha dos pacientes, as tarefas e os relatórios, sem alterar nada. Não abre conversas nem a agenda da recepção.' },
 ];
 
 const SALES_ROLES: readonly TeamRole[] = [

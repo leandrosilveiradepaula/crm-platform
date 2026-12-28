@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-    BILLING_NAVIGATION, CARE_SEARCH_EXTRAS, RECEPTION_NAVIGATION, WORKSPACE_NAVIGATION, careNavigationFor, isReceptionRole, resolveWorkspace, sanitizeWorkspaceSettings, usesReceptionMenu,
+    BILLING_NAVIGATION, CARE_SEARCH_EXTRAS, CONSULTA_NAVIGATION, RECEPTION_NAVIGATION, WORKSPACE_NAVIGATION, careNavigationFor, isReceptionRole, resolveWorkspace, sanitizeWorkspaceSettings, usesReceptionMenu,
 } from '../src/config/workspace';
 import { RECEPTION_INBOX_TABS, matchesReceptionTab, type InboxConversation } from '../src/config/service-inbox';
 import {
@@ -20,7 +20,7 @@ describe('Reception menu (T1)', () => {
 
     it('keeps the full menu for administrators and managers, and when the organization turns it off', () => {
         expect(careNavigationFor('vendedor', true)).toBe(RECEPTION_NAVIGATION);
-        expect(careNavigationFor('support', true)).toBe(RECEPTION_NAVIGATION);
+        expect(careNavigationFor('support', true)).toBe(CONSULTA_NAVIGATION);
         expect(careNavigationFor('admin', true)).toBe(WORKSPACE_NAVIGATION.care);
         // Same menu, shorter: the manager does not get what only an administrator can open.
         const manager = hrefs(careNavigationFor('manager', true));

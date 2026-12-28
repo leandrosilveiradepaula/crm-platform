@@ -25,17 +25,18 @@ describe('menu by role', () => {
         expect(manager).not.toContain('/financeiro/comprovantes');
     });
 
-    it('lists no screen the role would be refused (support keeps the reception items its description promises)', () => {
+    it('lists no screen the role would be refused', () => {
         for (const role of CARE_ROLES.filter((item) => item !== 'finance' && item !== 'therapist')) {
-            for (const section of careNavigationFor(role, false).sections) {
-                for (const item of section.items) {
-                    if (!item.requires) continue;
-                    const allowed = roleAllowsPermission(role, item.requires) || (role === 'support' && item.requires === 'leads:edit');
-                    expect(allowed, `${role} sees ${item.label}`).toBe(true);
+            for (const receptionMenu of [true, false]) {
+                for (const section of careNavigationFor(role, receptionMenu).sections) {
+                    for (const item of section.items) {
+                        if (!item.requires) continue;
+                        expect(roleAllowsPermission(role, item.requires), `${role} sees ${item.label}`).toBe(true);
+                    }
                 }
             }
         }
-        expect(roleSeesNavItem('support', { requires: 'leads:edit' })).toBe(true);
+        expect(roleSeesNavItem('support', { requires: 'leads:edit' })).toBe(false);
         expect(roleSeesNavItem('support', { requires: 'settings:manage_organization' })).toBe(false);
         expect(roleSeesNavItem(null, { requires: 'settings:manage_organization' })).toBe(true);
     });
