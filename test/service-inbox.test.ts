@@ -83,7 +83,7 @@ describe('service inbox server boundaries', () => {
 
     it('is reachable from both navigation layouts and audited in the authenticated matrix', () => {
         expect(read('src/config/workspace.ts')).toContain("{ href: '/atendimento', label: 'Atendimento', icon: 'conversations' }");
-        expect(read('src/config/workspace.ts')).toContain("{ href: '/atendimento', label: 'Conversas', icon: 'conversations' }");
+        expect(read('src/config/workspace.ts')).toContain("{ href: '/atendimento', label: 'Conversas', icon: 'conversations', requires: 'leads:edit' }");
         expect(read('test/e2e/run-authenticated-smoke.mjs')).toContain("LOCAL_QA_TENANT_LEAK: atendimento");
     });
 });
