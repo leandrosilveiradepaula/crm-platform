@@ -19,6 +19,7 @@ import { ONLINE_SWITCH_RULES, currentOnlineStreak, type ModalityRow } from '@/co
 import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/session-notes';
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
+import { AlertService } from './AlertService';
 import {
     AGENT_MODALITIES, AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, rotationOffer, rotationOrder, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
     isAppointmentModality, isAppointmentPlace, needsRoom, sessionPlaceOf, type SessionPlace, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
@@ -456,6 +457,8 @@ export class SchedulingService {
             cleanCancelReason(reason), options.decision, note);
         if (!result.ok) return result;
         const { charged } = result;
+        // The patient cancelled by themselves (through the assistant): the Recepção hears about it. The team's own cancellations do not alert the team.
+        if (options.by.type === 'agent' && row.lead_id) await AlertService.tryRaise(organizationId, 'appointment_cancelled', { ref: appointmentId, leadId: row.lead_id });
         if (row.conversation_id) {
             const settings = await SchedulingService.settings(organizationId).catch(() => null);
             if (!settings) return { ok: true, charged, charges: result.charges };
@@ -509,6 +512,11 @@ export class SchedulingService {
         // Undoing "Veio" puts the person back in the evaluation step, only when that marking was the last move of the journey.
         if (row.attendance === 'attended' && attendance !== 'attended' && row.lead_id) {
             leadMoved = await SchedulingService.undoAttendedMove(organizationId, row.lead_id, userId).catch(() => false);
+        }
+        // The Recepção hears about a miss; undoing the mark closes that alert.
+        if (row.lead_id && attendance !== row.attendance) {
+            if (attendance === 'no_show') await AlertService.tryRaise(organizationId, 'appointment_missed', { ref: appointmentId, leadId: row.lead_id });
+            else if (row.attendance === 'no_show') await AlertService.tryResolve(organizationId, 'appointment_missed', [appointmentId]);
         }
         // A miss leaves a call task for the person's owner (or whoever marked it); undoing the miss removes it while still open.
         if (row.lead_id && attendance !== row.attendance && (attendance === 'no_show' || row.attendance === 'no_show')) {
@@ -1140,6 +1148,7 @@ export class SchedulingService {
             if (outcome.ok) counts.sent++;
             else {
                 counts.failed++;
+                await AlertService.tryRaise(organizationId, 'reminder_failed', { ref: row.id, leadId: row.lead_id });
                 if (row.conversation_id) {
                     await supabase.from('omnichannel_messages').insert([{
                         organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',

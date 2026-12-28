@@ -1,17 +1,44 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    ALERT_PANEL_LIMIT, CONVERSATION_ESCALATION_MINUTES, CONVERSATION_WAITING_ALERT, alertVisibleTo, alertView, sortAlerts,
-    type AlertRow, type AlertView,
+    ALERT_KIND_CONFIG, ALERT_PANEL_LIMIT, alertVisibleTo, alertView, sortAlerts,
+    type AlertKind, type AlertRow, type AlertView,
 } from '@/config/alerts';
+import { AGENDA_ALERT_SETTINGS_KEY, patientLabel, sanitizeAgendaAlertSettings } from '@/config/agenda-alerts';
+import { hasCrisisSigns } from '@/config/reception-ai';
 import { INBOX_TEAM_QUEUE, normalizeInboxStatus, waitingSinceFrom } from '@/config/service-inbox';
 
-const ALERT_COLUMNS = 'id,kind,audience,audience_user_ids,severity,title,body,href,ref,seen_at,escalated_at,created_at';
+const ALERT_COLUMNS = 'id,kind,audience,audience_user_ids,severity,title,body,href,ref,lead_id,seen_at,escalated_at,created_at';
 const MESSAGES_PER_CONVERSATION = 20;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface MyAlerts {
     alerts: AlertView[];
-    /** Alerts nobody of this person's view has looked at yet. */
+    /** Alerts nobody has looked at yet. */
     unseen: number;
+}
+
+interface RaiseInput {
+    ref: string;
+    leadId?: string | null;
+    conversationId?: string | null;
+    /** Overrides the kind's fixed link (the conversation alerts open their own conversation). */
+    href?: string | null;
+    /** Single users who also receive it (the professional of a patient). */
+    userIds?: string[];
+}
+
+/** Which alerts of one kind are still true: refs that came back are kept, the others are closed. */
+type StillOpen = (organizationId: string, refs: string[]) => Promise<Set<string>>;
+
+async function stillOpenWhere<T extends { id: string }>(
+    organizationId: string, table: string, columns: string, refs: string[], keep: (row: T) => boolean,
+): Promise<Set<string>> {
+    const ids = refs.filter((ref) => UUID.test(ref));
+    if (ids.length === 0) return new Set();
+    const { data, error } = await createAdminClient().from(table).select(columns).eq('organization_id', organizationId).in('id', ids);
+    // A read that failed must not close alerts: keep them all until the next look.
+    if (error) return new Set(refs);
+    return new Set(((data || []) as unknown as T[]).filter(keep).map((row) => row.id));
 }
 
 /**
@@ -19,18 +46,36 @@ export interface MyAlerts {
  * service role); every call is scoped by the organization of the session.
  */
 export class AlertService {
-    /** Opens (or refreshes) the alert of a conversation that waits for an answer from the team. */
-    static async raiseConversationWaiting(organizationId: string, conversationId: string, leadId: string | null): Promise<void> {
-        const supabase = createAdminClient();
-        const escalateAt = new Date(Date.now() + CONVERSATION_ESCALATION_MINUTES * 60_000).toISOString();
-        const { error } = await supabase.rpc('raise_alert', {
-            p_org: organizationId, p_kind: CONVERSATION_WAITING_ALERT.kind, p_ref: conversationId,
-            p_audience: CONVERSATION_WAITING_ALERT.audience, p_audience_user_ids: [], p_severity: CONVERSATION_WAITING_ALERT.severity,
-            p_title: CONVERSATION_WAITING_ALERT.title, p_body: CONVERSATION_WAITING_ALERT.body,
-            p_lead: leadId, p_conversation: conversationId, p_href: `/atendimento?conversa=${conversationId}`, p_escalate_at: escalateAt,
+    /** Opens (or refreshes) the open alert of this kind and ref. Never throws to the caller of a business action. */
+    static async raise(organizationId: string, kind: AlertKind, input: RaiseInput): Promise<void> {
+        const config = ALERT_KIND_CONFIG[kind];
+        const escalateAt = new Date(Date.now() + config.escalateMinutes * 60_000).toISOString();
+        const { error } = await createAdminClient().rpc('raise_alert', {
+            p_org: organizationId, p_kind: kind, p_ref: input.ref.slice(0, 120),
+            p_audience: config.audience, p_audience_user_ids: (input.userIds || []).filter((id) => UUID.test(id)), p_severity: config.severity,
+            p_title: config.title, p_body: config.body,
+            p_lead: input.leadId ?? null, p_conversation: input.conversationId ?? null,
+            p_href: input.href ?? config.href, p_escalate_at: escalateAt,
         });
         if (error) throw new Error('Não foi possível registrar o alerta.');
     }
+
+    /** Same as `raise`, for the places where an alert must never break the real work. */
+    static async tryRaise(organizationId: string, kind: AlertKind, input: RaiseInput): Promise<void> {
+        await AlertService.raise(organizationId, kind, input).catch(() => undefined);
+    }
+
+    /** The cause is gone: the alerts of these refs close without a person. */
+    static async resolve(organizationId: string, kind: AlertKind, refs: string[]): Promise<void> {
+        if (refs.length === 0) return;
+        await createAdminClient().rpc('resolve_alerts', { p_org: organizationId, p_kind: kind, p_refs: refs });
+    }
+
+    static async tryResolve(organizationId: string, kind: AlertKind, refs: string[]): Promise<void> {
+        await AlertService.resolve(organizationId, kind, refs).catch(() => undefined);
+    }
+
+    // ── Conversations ───────────────────────────────────────────────────
 
     /**
      * Brings the alert of one conversation in line with the conversation: opens it when the team has
@@ -45,8 +90,11 @@ export class AlertService {
         const row = conversation as { id: string; lead_id: string | null; handled_by: string | null; status: string | null; queue: string | null } | null;
         if (!row || row.queue === INBOX_TEAM_QUEUE) return;
         const waiting = await AlertService.waitingConversations(organizationId, [row]);
-        if (waiting.has(row.id)) await AlertService.raiseConversationWaiting(organizationId, row.id, row.lead_id);
-        else await AlertService.resolve(organizationId, CONVERSATION_WAITING_ALERT.kind, [row.id]);
+        if (waiting.has(row.id)) {
+            await AlertService.raise(organizationId, 'conversation_waiting', {
+                ref: row.id, leadId: row.lead_id, conversationId: row.id, href: `/atendimento?conversa=${row.id}`,
+            });
+        } else await AlertService.resolve(organizationId, 'conversation_waiting', [row.id]);
     }
 
     /** Conversations among `rows` that still wait for the team (same rule as the inbox). */
@@ -72,27 +120,97 @@ export class AlertService {
         return waiting;
     }
 
-    /** The cause is gone: the alerts of these refs close without a person. */
-    static async resolve(organizationId: string, kind: string, refs: string[]): Promise<void> {
-        if (refs.length === 0) return;
-        const supabase = createAdminClient();
-        await supabase.rpc('resolve_alerts', { p_org: organizationId, p_kind: kind, p_refs: refs });
+    // ── Risk ────────────────────────────────────────────────────────────
+
+    /**
+     * A message of the patient shows signs of crisis: urgent alert to the Recepção, the Administrador and the
+     * professional who attends the patient. Nothing of the message goes into the alert.
+     */
+    static async checkRisk(organizationId: string, conversation: { id: string; leadId: string | null }, text: string): Promise<void> {
+        if (!hasCrisisSigns([{ senderType: 'contact', content: text }])) return;
+        const userIds = conversation.leadId ? await AlertService.professionalUsersOf(organizationId, conversation.leadId).catch(() => []) : [];
+        await AlertService.raise(organizationId, 'patient_risk', {
+            ref: conversation.id, leadId: conversation.leadId, conversationId: conversation.id, href: `/atendimento?conversa=${conversation.id}`, userIds,
+        });
     }
 
-    /** Open waiting-conversation alerts whose conversation was answered or closed since: close them. */
-    private static async reconcileConversations(organizationId: string, open: AlertRow[]): Promise<Set<string>> {
-        const closed = new Set<string>();
-        const refs = open.filter((alert) => alert.kind === CONVERSATION_WAITING_ALERT.kind).map((alert) => alert.ref);
-        if (refs.length === 0) return closed;
+    /** Users linked to the professional of the patient's latest appointment (Configurações → Agenda → Anotações por áudio). */
+    private static async professionalUsersOf(organizationId: string, leadId: string): Promise<string[]> {
+        const { data } = await createAdminClient().from('appointments').select('professional_id')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).eq('status', 'confirmed').not('professional_id', 'is', null)
+            .order('starts_at', { ascending: false }).limit(1).maybeSingle();
+        const professional = (data as { professional_id: string | null } | null)?.professional_id;
+        if (!professional) return [];
+        // Loaded on demand: the note service reaches the scheduling service, which raises alerts too.
+        const { SessionNoteService } = await import('./SessionNoteService');
+        const links = (await SessionNoteService.settings(organizationId)).professionalUsers;
+        const user = links[professional];
+        return typeof user === 'string' && UUID.test(user) ? [user] : [];
+    }
+
+    // ── Reading ─────────────────────────────────────────────────────────
+
+    /** What of each kind is still true, so a handled cause closes its alert without a person. */
+    private static readonly STILL_OPEN: Partial<Record<AlertKind, StillOpen>> = {
+        conversation_waiting: async (organizationId, refs) => {
+            const { data, error } = await createAdminClient().from('omnichannel_conversations').select('id,handled_by,status')
+                .eq('organization_id', organizationId).in('id', refs.filter((ref) => UUID.test(ref)));
+            if (error) return new Set(refs);
+            return AlertService.waitingConversations(organizationId, (data || []) as { id: string; handled_by: string | null; status: string | null }[]);
+        },
+        pix_receipt: async (organizationId, refs) => {
+            const receipts = await createAdminClient().from('monthly_pix_receipts').select('id,charge_id')
+                .eq('organization_id', organizationId).in('id', refs.filter((ref) => UUID.test(ref)));
+            if (receipts.error) return new Set(refs);
+            const rows = (receipts.data || []) as { id: string; charge_id: string }[];
+            const open = await stillOpenWhere<{ id: string; status: string }>(organizationId, 'monthly_billing_charges', 'id,status',
+                rows.map((row) => row.charge_id), (charge) => charge.status === 'open');
+            return new Set(rows.filter((row) => open.has(row.charge_id)).map((row) => row.id));
+        },
+        appointment_missed: (organizationId, refs) => stillOpenWhere<{ id: string; attendance: string | null }>(
+            organizationId, 'appointments', 'id,attendance', refs, (row) => row.attendance === 'no_show'),
+        reminder_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; reminder_status: string | null; starts_at: string }>(
+            organizationId, 'appointments', 'id,status,reminder_status,starts_at', refs,
+            (row) => row.status === 'confirmed' && row.reminder_status === 'failed' && Date.parse(row.starts_at) > Date.now()),
+        survey_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string }>(
+            organizationId, 'patient_surveys', 'id,status', refs, (row) => row.status === 'waiting'),
+        charge_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; whatsapp_notification_status: string | null }>(
+            organizationId, 'monthly_billing_charges', 'id,status,whatsapp_notification_status', refs,
+            (row) => row.status === 'open' && row.whatsapp_notification_status === 'needs_review'),
+        payout_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; alert_status: string | null }>(
+            organizationId, 'professional_payouts', 'id,status,alert_status', refs,
+            (row) => row.status === 'waiting_invoice' && row.alert_status === 'failed'),
+    };
+
+    /** Closes the open alerts whose cause is gone and returns the ones that are still true. */
+    private static async reconcile(organizationId: string, open: AlertRow[]): Promise<AlertRow[]> {
+        const gone = new Set<string>();
+        for (const kind of Object.keys(AlertService.STILL_OPEN) as AlertKind[]) {
+            const refs = open.filter((alert) => alert.kind === kind).map((alert) => alert.ref);
+            if (refs.length === 0) continue;
+            const alive = await AlertService.STILL_OPEN[kind]!(organizationId, refs);
+            const closed = refs.filter((ref) => !alive.has(ref));
+            if (closed.length === 0) continue;
+            await AlertService.tryResolve(organizationId, kind, closed);
+            for (const ref of closed) gone.add(`${kind}:${ref}`);
+        }
+        return open.filter((alert) => !gone.has(`${alert.kind}:${alert.ref}`));
+    }
+
+    /** Names by the clinic's agenda-alert privacy setting ("Paciente" when hidden). */
+    private static async patientLabels(organizationId: string, alerts: AlertRow[]): Promise<Map<string, string>> {
+        const labels = new Map<string, string>();
+        const leadIds = [...new Set(alerts.filter((alert) => alert.lead_id
+            && ALERT_KIND_CONFIG[alert.kind as AlertKind]?.showsPatient).map((alert) => alert.lead_id as string))];
+        if (leadIds.length === 0) return labels;
         const supabase = createAdminClient();
-        const { data } = await supabase.from('omnichannel_conversations').select('id,handled_by,status')
-            .eq('organization_id', organizationId).in('id', refs);
-        const rows = (data || []) as { id: string; handled_by: string | null; status: string | null }[];
-        const waiting = await AlertService.waitingConversations(organizationId, rows);
-        const gone = refs.filter((ref) => !waiting.has(ref));
-        await AlertService.resolve(organizationId, CONVERSATION_WAITING_ALERT.kind, gone);
-        for (const ref of gone) closed.add(ref);
-        return closed;
+        const [settings, leads] = await Promise.all([
+            supabase.from('app_settings').select('value').eq('key', AGENDA_ALERT_SETTINGS_KEY).eq('organization_id', organizationId).maybeSingle(),
+            supabase.from('leads').select('id,contact_name').eq('organization_id', organizationId).in('id', leadIds),
+        ]);
+        const mode = sanitizeAgendaAlertSettings(settings.error || !settings.data ? null : (settings.data as { value: unknown }).value).patientName;
+        for (const lead of (leads.data || []) as { id: string; contact_name: string | null }[]) labels.set(lead.id, patientLabel(lead.contact_name, mode));
+        return labels;
     }
 
     /** What the person sees in the bell: their alerts, urgent and oldest first, and how many are new. */
@@ -103,23 +221,23 @@ export class AlertService {
             .eq('organization_id', organizationId).is('handled_at', null)
             .order('created_at', { ascending: false }).limit(200);
         if (error) throw new Error('Não foi possível carregar os alertas.');
-        const open = ((data || []) as AlertRow[]).filter((alert) => alertVisibleTo(alert, role, userId));
-        const closed = await AlertService.reconcileConversations(organizationId, open);
-        const alive = sortAlerts(open.filter((alert) => !(alert.kind === CONVERSATION_WAITING_ALERT.kind && closed.has(alert.ref))))
-            .slice(0, ALERT_PANEL_LIMIT);
-        return { alerts: alive.map(alertView), unseen: alive.filter((alert) => !alert.seen_at).length };
+        const visible = ((data || []) as AlertRow[]).filter((alert) => alertVisibleTo(alert, role, userId));
+        const alive = sortAlerts(await AlertService.reconcile(organizationId, visible)).slice(0, ALERT_PANEL_LIMIT);
+        const labels = await AlertService.patientLabels(organizationId, alive);
+        return {
+            alerts: alive.map((alert) => alertView(alert, role, alert.lead_id ? labels.get(alert.lead_id) ?? null : null)),
+            unseen: alive.filter((alert) => !alert.seen_at).length,
+        };
     }
 
     static async markSeen(organizationId: string, userId: string, ids: string[]): Promise<void> {
         if (ids.length === 0) return;
-        const supabase = createAdminClient();
-        await supabase.rpc('see_alerts', { p_org: organizationId, p_ids: ids, p_user: userId });
+        await createAdminClient().rpc('see_alerts', { p_org: organizationId, p_ids: ids, p_user: userId });
     }
 
     /** One person of the target profile handles it; false when it is not theirs or was already handled. */
     static async handle(organizationId: string, userId: string, role: string | null, alertId: string): Promise<boolean> {
-        const supabase = createAdminClient();
-        const { data, error } = await supabase.rpc('handle_alert', { p_org: organizationId, p_id: alertId, p_user: userId, p_role: role || '' });
+        const { data, error } = await createAdminClient().rpc('handle_alert', { p_org: organizationId, p_id: alertId, p_user: userId, p_role: role || '' });
         if (error) throw new Error('Não foi possível dar baixa no alerta.');
         return data === true;
     }

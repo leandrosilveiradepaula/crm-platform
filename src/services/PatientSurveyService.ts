@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { AlertService } from './AlertService';
 import { WhatsAppService } from './WhatsAppService';
 import { LeadService } from './LeadService';
 import { SchedulingService } from './SchedulingService';
@@ -158,6 +159,7 @@ export class PatientSurveyService {
         const at = new Date(now).toISOString();
         const status: SurveyStatus = outcome.ok ? 'sent' : 'waiting';
         const note = outcome.ok ? null : outcome.message.slice(0, 300);
+        if (!outcome.ok && row.lead_id) await AlertService.tryRaise(organizationId, 'survey_failed', { ref: row.id, leadId: row.lead_id });
         await supabase.from('patient_surveys').update({
             status, send_note: note, sent_at: outcome.ok ? at : null, conversation_id: conversationId, updated_at: at,
         }).eq('id', row.id).eq('organization_id', organizationId).eq('status', 'waiting');
