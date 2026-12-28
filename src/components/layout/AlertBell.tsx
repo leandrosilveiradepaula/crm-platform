@@ -78,7 +78,7 @@ export function AlertBell({ variant }: { variant: 'bar' | 'rail' }) {
                 className={cn('relative', variant === 'rail' && 'size-9')}>
                 <Bell className="size-5" aria-hidden="true" />
                 {count > 0 && (
-                    <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full px-1 text-[0.65rem] font-semibold leading-4 text-white',
+                    <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full px-1 text-metadata-ui font-semibold leading-4 text-white',
                         urgent ? 'bg-destructive' : 'bg-primary')}>{count > 9 ? '9+' : count}</span>
                 )}
             </Button>
