@@ -9,6 +9,7 @@ import { AiAssistant } from '@/components/ai/AiAssistant';
 import { CommandBar } from './CommandBar';
 import { CareCommandBar } from './CareCommandBar';
 import { brandInitials, type WorkspaceLayout } from '@/config/workspace';
+import { AlertBell } from './AlertBell';
 import { OPEN_SEARCH_EVENT } from './CareNav';
 import type { ShellBrand } from './Sidebar';
 import { cn } from '@/lib/utils';
@@ -68,6 +69,7 @@ export function Header({ layout = 'sales', brand, isMobileMenuOpen = false, isSi
                     <span className={cn('truncate ds-type-body font-semibold text-foreground', brand?.logoUrl && 'sr-only')}>{brand?.name}</span>
                 </span>
                 <span className="flex items-center gap-1">
+                    <AlertBell variant="bar" />
                     {!professionalOnly && !billingOnly && (
                         <Button variant="ghost" size="icon" aria-label="Buscar pessoa" onClick={() => setIsCommandOpen(true)}>
                             <Search className="h-5 w-5" />

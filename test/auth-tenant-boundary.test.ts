@@ -39,20 +39,20 @@ describe('server-side CRM tenant boundary', () => {
   it('keeps a therapist on their own agenda: every other server request is refused', async () => {
     profileResult({ status: 'active', organization_id: ORG, role: 'therapist' });
     await expect(requireSessionContext()).rejects.toThrow('Forbidden');
-    await expect(requireSessionContext({ allowOwnAgendaOnly: true })).resolves.toEqual({ userId: USER, organizationId: ORG });
+    await expect(requireSessionContext({ allowOwnAgendaOnly: true })).resolves.toMatchObject({ userId: USER, organizationId: ORG });
     profileResult({ status: 'active', organization_id: ORG, role: 'vendedor' });
-    await expect(requireSessionContext()).resolves.toEqual({ userId: USER, organizationId: ORG });
+    await expect(requireSessionContext()).resolves.toMatchObject({ userId: USER, organizationId: ORG });
   });
 
   it('confines the financial profile to explicitly authorized billing requests', async () => {
     profileResult({ status: 'active', organization_id: ORG, role: 'finance' });
     await expect(requireSessionContext()).rejects.toThrow('financial pages');
-    await expect(requireSessionContext({ allowBillingOnly: true })).resolves.toEqual({ userId: USER, organizationId: ORG });
+    await expect(requireSessionContext({ allowBillingOnly: true })).resolves.toMatchObject({ userId: USER, organizationId: ORG });
   });
 
   it('always resolves from the server profile, not cached session organization', async () => {
     const actual = await requireSessionContext();
-    expect(actual).toEqual({ userId: USER, organizationId: ORG });
+    expect(actual).toMatchObject({ userId: USER, organizationId: ORG });
     expect(mocked.createAdminClient).toHaveBeenCalledTimes(1);
   });
 

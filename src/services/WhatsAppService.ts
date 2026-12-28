@@ -16,6 +16,7 @@ import { schedulingAgentNote, type SchedulingProfessional } from '@/config/sched
 import { ServiceAgentDocumentService } from './ServiceAgentDocumentService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { SettingsService } from './SettingsService';
+import { AlertService } from './AlertService';
 import { ServiceFlowService, TEAM_QUEUE } from './ServiceFlowService';
 import { AppointmentChangeService, mergeAgentTools } from './AppointmentChangeService';
 import { startServiceFlowState } from '@/config/service-flow-runtime';
@@ -360,6 +361,8 @@ export class WhatsAppService {
             await WhatsAppService.systemLine(organizationId, conversation.id,
                 'Possível comprovante Pix recebido e encaminhado para conferência financeira. O pagamento continua pendente no CRM.');
         }
+        // A conversation held by the team that nobody answered shows in the alert center until someone does.
+        await AlertService.syncConversation(organizationId, conversation.id).catch(() => undefined);
         return { conversationId: conversation.id, leadCreated, duplicate: false, handledBy: pixReceiptId ? 'human' : handledBy, ...(pixReceiptId ? { pixReceiptId } : {}) };
     }
 
@@ -1040,6 +1043,7 @@ export class WhatsAppService {
         await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'pending' })
             .eq('id', conversationId).eq('organization_id', organizationId);
         await WhatsAppService.systemLine(organizationId, conversationId, reason);
+        await AlertService.syncConversation(organizationId, conversationId).catch(() => undefined);
     }
 
     /**

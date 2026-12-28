@@ -5,6 +5,7 @@ import {
     DEFAULT_WEBCHAT_SETTINGS, WEBCHAT_KEY, WEBCHAT_LIMITS, WEBCHAT_SETTINGS_KEY, sanitizeWebChatSettings, webChatMessageFrom,
     type WebChatMessage, type WebChatSettings,
 } from '@/config/webchat';
+import { AlertService } from './AlertService';
 import { LeadService } from './LeadService';
 import { SettingsService } from './SettingsService';
 import { WhatsAppService } from './WhatsAppService';
@@ -159,6 +160,8 @@ export class WebChatService {
                 await WhatsAppService.handToTeam(organizationId, conversation.id,
                     'Muitas mensagens do site em pouco tempo: o assistente parou de responder e a conversa passou para a equipe.').catch(() => undefined);
             }
+        } else {
+            await AlertService.syncConversation(organizationId, conversation.id).catch(() => undefined);
         }
         return { conversationId: conversation.id };
     }

@@ -13,6 +13,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { activeNavHref, BILLING_NAVIGATION, brandInitials, careNavigationFor, usesReceptionMenu } from '@/config/workspace';
 import { useBillingOnly, useProfessionalOnly } from '@/components/providers/WorkspaceLayoutProvider';
+import { AlertBell } from './AlertBell';
 import { NAV_ICONS } from './nav-icons';
 import type { ShellBrand } from './Sidebar';
 
@@ -211,6 +212,7 @@ export function CareNav({ brand, receptionMenu = true, isMobileMenuOpen, setIsMo
 
             {/* Fixed footer: on a computer, search and theme share one row above the account, separated from the list by a line. */}
             <div data-slot="crm-care-nav-footer" className="shrink-0 space-y-1 border-t border-border p-3 lg:mx-2 lg:flex lg:flex-col lg:items-center lg:gap-1 lg:space-y-0 lg:px-0 lg:pb-3 lg:pt-2">
+                <span className="hidden lg:block"><AlertBell variant="rail" /></span>
                 <div className="space-y-1 lg:flex lg:items-center lg:justify-center lg:gap-1 lg:space-y-0">
                     {/* Someone who only sees their own agenda does not search the clinic's patients. */}
                     {!professionalOnly && !billingOnly && (
