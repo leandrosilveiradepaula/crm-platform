@@ -57,12 +57,23 @@ export const ALERT_KIND_CONFIG = {
         audience: ['finance', 'admin'], severity: 'warning', title: 'Aviso de repasse não enviado',
         body: 'O profissional não recebeu o aviso. Envie de novo na tela de repasses.', escalateMinutes: 60, href: '/financeiro/repasses', showsPatient: false,
     },
+    survey_low_score: {
+        audience: ['admin'], severity: 'warning', title: 'Paciente deu nota baixa na pesquisa',
+        body: 'Veja a resposta e fale com o paciente. Ao tratar, o aviso some de Hoje também.', escalateMinutes: 480, href: '/hoje', showsPatient: true,
+    },
+    agenda_closed: {
+        audience: ['vendedor'], severity: 'warning', title: 'Horário fechado com pacientes marcados',
+        body: 'Um profissional fechou a agenda. Avise os pacientes e remarque.', escalateMinutes: 240, href: '/hoje', showsPatient: false,
+    },
     patient_risk: {
         audience: ['vendedor', 'admin'], severity: 'urgent', title: 'Paciente pode estar em risco',
         body: 'Abra a conversa e siga o protocolo da clínica agora.', escalateMinutes: 15, href: null, showsPatient: true,
     },
 } as const satisfies Record<string, AlertKindConfig>;
 export type AlertKind = keyof typeof ALERT_KIND_CONFIG;
+
+/** Kinds that Hoje already lists in its own blocks (conversations to answer, misses, closed agenda, surveys). */
+export const ALERT_KINDS_LISTED_ON_TODAY: readonly string[] = ['conversation_waiting', 'appointment_missed', 'agenda_closed', 'survey_low_score', 'survey_failed'];
 
 export interface AlertRow {
     id: string;

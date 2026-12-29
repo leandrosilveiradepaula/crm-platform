@@ -4,6 +4,7 @@ import { loadWorkspaceShell } from '@/lib/workspace-shell';
 import { getTodayOverview } from './actions';
 import { getClosedAgendaWarnings } from './closed-agenda-actions';
 import { ClosedAgendaWarnings } from '@/components/today/ClosedAgendaWarnings';
+import { TodayAlerts } from '@/components/today/TodayAlerts';
 
 export const metadata = {
     title: 'Hoje',
@@ -30,6 +31,7 @@ export default async function TodayPage() {
     }
     return (
         <>
+            <TodayAlerts />
             {closed && <ClosedAgendaWarnings warnings={closed} />}
             <TodayView overview={overview} />
         </>
