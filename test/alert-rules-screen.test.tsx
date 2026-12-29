@@ -15,7 +15,7 @@ import {
 } from '../src/config/alert-rules';
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
-const RULE: AlertRule = { id: '22222222-2222-4222-8222-222222222222', kind: 'missed_streak', threshold: 2, audience: ['vendedor', 'manager'], severity: 'urgent', escalateMinutes: 240, enabled: true };
+const RULE: AlertRule = { id: '22222222-2222-4222-8222-222222222222', kind: 'missed_streak', threshold: 2, windowDays: null, audience: ['vendedor', 'manager'], severity: 'urgent', escalateMinutes: 240, enabled: true };
 
 describe('rule wording', () => {
     it('says each rule in the clinic words', () => {
@@ -37,6 +37,8 @@ describe('rule wording', () => {
     it('starts a new rule with safe defaults and round-trips an existing one', () => {
         expect(emptyAlertRuleInput()).toMatchObject({ id: null, kind: 'missed_streak', threshold: 2, audience: ['vendedor'], severity: 'warning', escalateMinutes: 240, enabled: true });
         expect(alertRuleToInput(RULE)).toEqual({ ...RULE, id: RULE.id, escalateMinutes: 240 });
+        expect(emptyAlertRuleInput('cancellations')).toMatchObject({ threshold: 2, windowDays: 30 });
+        expect(emptyAlertRuleInput('absent_days').windowDays).toBeNull();
     });
 });
 
@@ -78,7 +80,19 @@ describe('rule form', () => {
         expect(html).toContain('Quando um comprovante Pix esperar 24 horas sem conferência.');
         expect(html).toContain('de 1 a 168');
     });
+    it('offers the period only for the trigger that has one, and the new triggers by name', () => {
+        const plain = render();
+        expect(plain).not.toContain('rule-window');
+        for (const label of ['Conversa sem resposta da equipe', 'Paciente desmarcou várias vezes']) expect(plain).toContain(label);
+        const html = render({ ...emptyAlertRuleInput('cancellations'), threshold: 3, windowDays: 45 });
+        expect(html).toContain('for="rule-window"');
+        expect(html).toContain('Em quantos dias, de 7 a 90');
+        expect(html).toContain('Quando o paciente desmarcar 3 vezes em 45 dias.');
+        expect(render(emptyAlertRuleInput('conversation_unanswered'))).toContain('Quando uma conversa ficar 30 minutos sem resposta da equipe.');
+    });
     it('shows the preview as a number only', () => {
+        expect(previewText('conversation_unanswered', { state: 'done', count: 0 })).toBe('Hoje nenhuma conversa seria avisada.');
+        expect(previewText('conversation_unanswered', { state: 'done', count: 2 })).toBe('2 conversas seriam avisadas hoje.');
         expect(previewText('missed_streak', { state: 'idle' })).toBe('');
         expect(previewText('missed_streak', { state: 'done', count: 0 })).toBe('Hoje ninguém seria avisado.');
         expect(previewText('missed_streak', { state: 'done', count: 1 })).toBe('1 paciente seria avisado hoje.');

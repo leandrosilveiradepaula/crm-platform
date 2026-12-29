@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
+import { queueAlertRuleCheck } from '@/lib/alert-rule-trigger';
 import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -459,6 +460,8 @@ export class SchedulingService {
         const { charged } = result;
         // The patient cancelled by themselves (through the assistant): the Recepção hears about it. The team's own cancellations do not alert the team.
         if (options.by.type === 'agent' && row.lead_id) await AlertService.tryRaise(organizationId, 'appointment_cancelled', { ref: appointmentId, leadId: row.lead_id });
+        // The clinic's own rules about cancellations look at this patient now.
+        queueAlertRuleCheck(organizationId, row.lead_id);
         if (row.conversation_id) {
             const settings = await SchedulingService.settings(organizationId).catch(() => null);
             if (!settings) return { ok: true, charged, charges: result.charges };
@@ -518,6 +521,8 @@ export class SchedulingService {
             if (attendance === 'no_show') await AlertService.tryRaise(organizationId, 'appointment_missed', { ref: appointmentId, leadId: row.lead_id });
             else if (row.attendance === 'no_show') await AlertService.tryResolve(organizationId, 'appointment_missed', [appointmentId]);
         }
+        // ...and the clinic's own rules about missed sessions look at this patient now.
+        if (row.lead_id && attendance !== row.attendance) queueAlertRuleCheck(organizationId, row.lead_id);
         // A miss leaves a call task for the person's owner (or whoever marked it); undoing the miss removes it while still open.
         if (row.lead_id && attendance !== row.attendance && (attendance === 'no_show' || row.attendance === 'no_show')) {
             await SchedulingService.syncNoShowTask(organizationId, row, attendance === 'no_show', userId, now).catch(() => undefined);
