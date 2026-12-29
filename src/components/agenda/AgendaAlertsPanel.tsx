@@ -38,7 +38,8 @@ const BOOL_KINDS = ['newBooking', 'cancellation', 'moved', 'dailySummary'] as co
  * "Alertas no celular" on Minha agenda: install the CRM on the phone's home
  * screen, turn the alerts on for this phone and choose which ones come.
  */
-export function AgendaAlertsPanel() {
+export function AgendaAlertsPanel({ scope = 'agenda' }: { scope?: 'agenda' | 'center' }) {
+    const center = scope === 'center';
     const [open, setOpen] = useState(false);
     const [view, setView] = useState<MyAlertsView | null>(null);
     const [platform, setPlatform] = useState<Platform | null>(null);
@@ -140,7 +141,7 @@ export function AgendaAlertsPanel() {
 
     return (
         <>
-            <Button type="button" variant={thisDeviceOn ? 'outline' : 'default'} size="sm" className="h-11" onClick={() => setOpen(true)} data-qa="agenda-alerts-open">
+            <Button type="button" variant={thisDeviceOn ? 'outline' : 'default'} size="sm" className="h-11" onClick={() => setOpen(true)} data-qa={center ? 'center-alerts-open' : 'agenda-alerts-open'}>
                 {thisDeviceOn ? <BellRing aria-hidden="true" className="h-4 w-4" /> : <Bell aria-hidden="true" className="h-4 w-4" />}
                 {thisDeviceOn ? 'Alertas ligados' : 'Alertas no celular'}
             </Button>
@@ -148,14 +149,16 @@ export function AgendaAlertsPanel() {
                 <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-md" data-qa-region="agenda-alerts">
                     <SheetHeader className="border-b border-border p-4">
                         <SheetTitle>Alertas no celular</SheetTitle>
-                        <SheetDescription>Receba no celular quando a sua agenda muda e antes de cada sessão.</SheetDescription>
+                        <SheetDescription>{center
+                            ? 'Receba no celular os alertas que são do seu perfil: conversas esperando, pagamentos, faltas, envios que falharam e risco.'
+                            : 'Receba no celular quando a sua agenda muda e antes de cada sessão.'}</SheetDescription>
                     </SheetHeader>
                     <div className="space-y-6 p-4">
                         {!view ? (
                             <p role="status" className="flex items-center gap-2 text-metadata-ui text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Carregando...</p>
                         ) : (
                             <>
-                                {!view.linked && (
+                                {!center && !view.linked && (
                                     <p className="rounded-[var(--radius-control)] border border-warning/40 bg-warning-subtle p-3 text-metadata-ui text-warning-readable">
                                         Sua conta ainda não está ligada a um profissional da agenda. Peça a um administrador (Configurações, Equipe, Editar). Sem isso não chegam alertas.
                                     </p>
@@ -163,7 +166,7 @@ export function AgendaAlertsPanel() {
 
                                 <section aria-labelledby="alerts-step-install" className="space-y-2">
                                     <h3 id="alerts-step-install" className="flex items-center gap-2 ds-type-body font-semibold text-foreground">
-                                        <Smartphone aria-hidden="true" className="h-4 w-4 text-primary" /> 1. Coloque a agenda na tela do celular
+                                        <Smartphone aria-hidden="true" className="h-4 w-4 text-primary" /> 1. Coloque o sistema na tela do celular
                                     </h3>
                                     {platform?.installed ? (
                                         <p className="text-metadata-ui text-muted-foreground">Pronto: você está usando o aplicativo instalado.</p>
@@ -213,7 +216,7 @@ export function AgendaAlertsPanel() {
                                     )}
                                 </section>
 
-                                <fieldset className="space-y-3 border-t border-border pt-4">
+                                {!center && <fieldset className="space-y-3 border-t border-border pt-4">
                                     <legend className="ds-type-body font-semibold text-foreground">O que avisar</legend>
                                     {BOOL_KINDS.filter((kind) => view.offered[kind]).map((kind) => (
                                         <div key={kind} className="flex items-start justify-between gap-4">
@@ -234,7 +237,7 @@ export function AgendaAlertsPanel() {
                                             </ThemeSelect>
                                         </div>
                                     )}
-                                </fieldset>
+                                </fieldset>}
 
                                 {view.devices.length > 0 && (
                                     <section aria-labelledby="alerts-devices" className="space-y-2 border-t border-border pt-4">

@@ -3,6 +3,10 @@ import {
     ALERT_KIND_CONFIG, ALERT_PANEL_LIMIT, alertVisibleTo, alertView, sortAlerts,
     type AlertKind, type AlertRow, type AlertView,
 } from '@/config/alerts';
+import {
+    ALERT_CENTER_SETTINGS_KEY, escalationMinutesFor, sanitizeAlertCenterSettings, type AlertCenterSettings,
+} from '@/config/alert-center';
+import { queueAlertDispatch } from '@/lib/alert-dispatch-trigger';
 import { AGENDA_ALERT_SETTINGS_KEY, patientLabel, sanitizeAgendaAlertSettings } from '@/config/agenda-alerts';
 import { hasCrisisSigns } from '@/config/reception-ai';
 import { INBOX_TEAM_QUEUE, normalizeInboxStatus, waitingSinceFrom } from '@/config/service-inbox';
@@ -46,10 +50,26 @@ async function stillOpenWhere<T extends { id: string }>(
  * service role); every call is scoped by the organization of the session.
  */
 export class AlertService {
+    static async settings(organizationId: string): Promise<AlertCenterSettings> {
+        const { data, error } = await createAdminClient().from('app_settings').select('value')
+            .eq('key', ALERT_CENTER_SETTINGS_KEY).eq('organization_id', organizationId).maybeSingle();
+        return sanitizeAlertCenterSettings(error || !data ? null : (data as { value: unknown }).value);
+    }
+
+    static async saveSettings(organizationId: string, input: unknown): Promise<{ success: true; value: AlertCenterSettings } | { success: false; error: string }> {
+        const value = sanitizeAlertCenterSettings(input);
+        const { error } = await createAdminClient().from('app_settings').upsert({
+            key: ALERT_CENTER_SETTINGS_KEY, value, organization_id: organizationId, updated_at: new Date().toISOString(),
+        }, { onConflict: 'organization_id,key' });
+        if (error) return { success: false, error: 'Não foi possível salvar os alertas.' };
+        return { success: true, value };
+    }
+
     /** Opens (or refreshes) the open alert of this kind and ref. Never throws to the caller of a business action. */
     static async raise(organizationId: string, kind: AlertKind, input: RaiseInput): Promise<void> {
         const config = ALERT_KIND_CONFIG[kind];
-        const escalateAt = new Date(Date.now() + config.escalateMinutes * 60_000).toISOString();
+        const settings = await AlertService.settings(organizationId);
+        const escalateAt = new Date(Date.now() + escalationMinutesFor(kind, settings) * 60_000).toISOString();
         const { error } = await createAdminClient().rpc('raise_alert', {
             p_org: organizationId, p_kind: kind, p_ref: input.ref.slice(0, 120),
             p_audience: config.audience, p_audience_user_ids: (input.userIds || []).filter((id) => UUID.test(id)), p_severity: config.severity,
@@ -58,6 +78,8 @@ export class AlertService {
             p_href: input.href ?? config.href, p_escalate_at: escalateAt,
         });
         if (error) throw new Error('Não foi possível registrar o alerta.');
+        // The phones hear about it once the answer of the real action went out.
+        queueAlertDispatch(organizationId, { urgent: config.severity === 'urgent' });
     }
 
     /** Same as `raise`, for the places where an alert must never break the real work. */
@@ -183,7 +205,7 @@ export class AlertService {
     };
 
     /** Closes the open alerts whose cause is gone and returns the ones that are still true. */
-    private static async reconcile(organizationId: string, open: AlertRow[]): Promise<AlertRow[]> {
+    static async reconcile(organizationId: string, open: AlertRow[]): Promise<AlertRow[]> {
         const gone = new Set<string>();
         for (const kind of Object.keys(AlertService.STILL_OPEN) as AlertKind[]) {
             const refs = open.filter((alert) => alert.kind === kind).map((alert) => alert.ref);
@@ -198,7 +220,7 @@ export class AlertService {
     }
 
     /** Names by the clinic's agenda-alert privacy setting ("Paciente" when hidden). */
-    private static async patientLabels(organizationId: string, alerts: AlertRow[]): Promise<Map<string, string>> {
+    static async patientLabels(organizationId: string, alerts: AlertRow[]): Promise<Map<string, string>> {
         const labels = new Map<string, string>();
         const leadIds = [...new Set(alerts.filter((alert) => alert.lead_id
             && ALERT_KIND_CONFIG[alert.kind as AlertKind]?.showsPatient).map((alert) => alert.lead_id as string))];
@@ -217,6 +239,8 @@ export class AlertService {
     static async mine(organizationId: string, userId: string, role: string | null): Promise<MyAlerts> {
         const supabase = createAdminClient();
         await supabase.rpc('escalate_due_alerts', { p_org: organizationId });
+        // Someone opening the system also moves the alerts that escalated since the last check to the phones.
+        queueAlertDispatch(organizationId);
         const { data, error } = await supabase.from('alerts').select(ALERT_COLUMNS)
             .eq('organization_id', organizationId).is('handled_at', null)
             .order('created_at', { ascending: false }).limit(200);

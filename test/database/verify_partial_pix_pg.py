@@ -339,5 +339,22 @@ try:
     raises("permission denied", lambda: admin.execute("SELECT * FROM public.alerts"))
 finally:
     admin.execute("RESET ROLE")
+# Alert center phase 3: a phone alert is claimed once, the escalation once more, and old handled alerts are purged.
+push_a = raise_alert("appointment_cancelled", "push-1", ["vendedor"], escalate=datetime.now(timezone.utc) - timedelta(minutes=1))
+push_b = raise_alert("appointment_cancelled", "push-2", ["vendedor"])
+assert as_service(lambda: scalar(admin, "SELECT public.claim_alert_push(%s,%s,false)", org, [push_a, push_b])) == [push_a, push_b]
+assert as_service(lambda: scalar(admin, "SELECT public.claim_alert_push(%s,%s,false)", org, [push_a, push_b])) == []  # never twice
+assert as_service(lambda: scalar(admin, "SELECT public.claim_alert_push(%s,%s,true)", org, [push_a, push_b])) == []  # not escalated yet
+assert as_service(lambda: scalar(admin, "SELECT public.escalate_due_alerts(%s)", org)) == 1
+assert as_service(lambda: scalar(admin, "SELECT public.claim_alert_push(%s,%s,true)", org, [push_a, push_b])) == [push_a]
+assert as_service(lambda: scalar(admin, "SELECT public.claim_alert_push(%s,%s,true)", org, [push_a, push_b])) == []
+old = raise_alert("appointment_cancelled", "old-1", ["vendedor"])
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'vendedor')", org, old, user)) is True
+admin.execute("UPDATE public.alerts SET handled_at = now() - interval '100 days' WHERE id=%s", (old,))
+raises("INVALID_ALERT_RETENTION", lambda: as_service(lambda: scalar(admin, "SELECT public.purge_handled_alerts(%s,%s)", org, 10)))
+assert as_service(lambda: scalar(admin, "SELECT public.purge_handled_alerts(%s,%s)", org, 90)) >= 1
+assert admin.execute("SELECT count(*) FROM public.alerts WHERE id=%s", (old,)).fetchone()[0] == 0
+assert admin.execute("SELECT count(*) FROM public.alerts WHERE id=%s", (push_b,)).fetchone()[0] == 1  # open alerts stay
+print("ALERT_PUSH_DB_OK")
 print("ALERT_CENTER_DB_OK")
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

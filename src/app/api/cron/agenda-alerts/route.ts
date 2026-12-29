@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { AgendaAlertService } from '@/services/AgendaAlertService';
+import { AlertCenterService } from '@/services/AlertCenterService';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -19,13 +20,16 @@ export async function GET(request: Request) {
     const secret = process.env.CRON_SECRET || '';
     try {
         if (secret.length >= 16 && timingSafeEqual(digest(header), digest(`Bearer ${secret}`))) {
-            return NextResponse.json(await AgendaAlertService.runAll());
+            const alertCenter = await AlertCenterService.runAll().catch(() => null);
+            return NextResponse.json({ ...(await AgendaAlertService.runAll()), alertCenter: alertCenter?.sent ?? null });
         }
         const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
         const organizationId = token ? await AgendaAlertService.organizationOfToken(token) : null;
         if (!organizationId) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
         const result = await AgendaAlertService.check(organizationId);
-        return NextResponse.json({ checked: result.checked, sent: result.sent + result.reminders + result.summaries });
+        // The alert center rides on the same frequent check: escalations and what waited through the quiet hours.
+        const alertCenter = await AlertCenterService.run(organizationId).catch(() => null);
+        return NextResponse.json({ checked: result.checked, sent: result.sent + result.reminders + result.summaries, alertCenter: alertCenter?.sent ?? null });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

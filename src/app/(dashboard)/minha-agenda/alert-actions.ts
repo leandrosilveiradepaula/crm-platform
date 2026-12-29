@@ -21,8 +21,8 @@ export interface MyAlertsView {
 type Result<T = undefined> = { success: true; value?: T } | { success: false; error: string };
 
 async function context() {
-    // Every active member, the therapist included: each person handles only their own phones and choices.
-    return requireSessionContext({ allowOwnAgendaOnly: true });
+    // Every active member, the therapist and the financial profile included: each person handles only their own phones and choices.
+    return requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true });
 }
 
 export async function getMyAlerts(): Promise<MyAlertsView> {
