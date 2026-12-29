@@ -34,6 +34,8 @@ const ADMIN_EVENT_PERMISSIONS = {
   'agenda_alerts.save': 'settings:manage_organization',
   'agenda_alerts.trigger': 'settings:manage_organization',
   'alert_center.save': 'settings:manage_organization',
+  'alert_rules.save': 'settings:manage_organization',
+  'alert_rules.delete': 'settings:manage_organization',
   'patient_survey.summary': 'settings:manage_organization',
   'service_inbox.save': 'settings:manage_organization',
   'scheduling.reminders.run': 'settings:manage_organization',

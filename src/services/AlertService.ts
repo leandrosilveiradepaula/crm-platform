@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
-    ALERT_KIND_CONFIG, ALERT_PANEL_LIMIT, alertVisibleTo, alertView, sortAlerts,
+    ALERT_KIND_CONFIG, ALERT_PANEL_LIMIT, RULE_ALERT_KIND, alertShowsPatient, alertVisibleTo, alertView, sortAlerts,
     type AlertKind, type AlertRow, type AlertView,
 } from '@/config/alerts';
 import {
@@ -221,14 +221,24 @@ export class AlertService {
             await AlertService.tryResolve(organizationId, kind, closed);
             for (const ref of closed) gone.add(`${kind}:${ref}`);
         }
+        // Alerts raised by a rule of the clinic: true while the rule is on and its situation still holds.
+        const ruleRefs = open.filter((alert) => alert.kind === RULE_ALERT_KIND).map((alert) => alert.ref);
+        if (ruleRefs.length > 0) {
+            const { AlertRuleService } = await import('./AlertRuleService');
+            const alive = await AlertRuleService.stillOpen(organizationId, ruleRefs).catch(() => new Set(ruleRefs));
+            const closed = ruleRefs.filter((ref) => !alive.has(ref));
+            if (closed.length > 0) {
+                await createAdminClient().rpc('resolve_alerts', { p_org: organizationId, p_kind: RULE_ALERT_KIND, p_refs: closed });
+                for (const ref of closed) gone.add(`${RULE_ALERT_KIND}:${ref}`);
+            }
+        }
         return open.filter((alert) => !gone.has(`${alert.kind}:${alert.ref}`));
     }
 
     /** Names by the clinic's agenda-alert privacy setting ("Paciente" when hidden). */
     static async patientLabels(organizationId: string, alerts: AlertRow[]): Promise<Map<string, string>> {
         const labels = new Map<string, string>();
-        const leadIds = [...new Set(alerts.filter((alert) => alert.lead_id
-            && ALERT_KIND_CONFIG[alert.kind as AlertKind]?.showsPatient).map((alert) => alert.lead_id as string))];
+        const leadIds = [...new Set(alerts.filter((alert) => alert.lead_id && alertShowsPatient(alert.kind)).map((alert) => alert.lead_id as string))];
         if (leadIds.length === 0) return labels;
         const supabase = createAdminClient();
         const [settings, leads] = await Promise.all([

@@ -79,6 +79,8 @@ export class AlertCenterService {
     /** One organization's check: escalate what is late, send what is due, forget handled alerts past the retention. */
     static async run(organizationId: string, options: { purge?: boolean; now?: number } = {}): Promise<{ sent: number; purged: number }> {
         const supabase = createAdminClient();
+        // The clinic's own rules look at the agenda and the receipts first, so what they open goes out in the same check.
+        await AlertCenterService.evaluateRules(organizationId, options.now);
         await supabase.rpc('escalate_due_alerts', { p_org: organizationId });
         const sent = await AlertCenterService.dispatch(organizationId, options.now).catch(() => 0);
         let purged = 0;
@@ -90,10 +92,19 @@ export class AlertCenterService {
         return { sent, purged };
     }
 
-    /** Every organization that has alerts (scheduled run). */
+    private static async evaluateRules(organizationId: string, now?: number): Promise<void> {
+        try {
+            // Loaded on demand: the rule service reaches the scheduling service, which raises alerts too.
+            const { AlertRuleService } = await import('./AlertRuleService');
+            await AlertRuleService.evaluate(organizationId, { now });
+        } catch { /* the bell and the phone keep working without the rules */ }
+    }
+
+    /** Every organization that has alerts or rules (scheduled run). */
     static async runAll(options: { purge?: boolean; now?: number } = {}): Promise<{ organizations: number; sent: number; purged: number }> {
         const { data } = await createAdminClient().from('alerts').select('organization_id').order('created_at', { ascending: false }).limit(5000);
-        const organizations = Array.from(new Set(((data || []) as Array<{ organization_id: string }>).map((row) => row.organization_id)));
+        const withRules = await import('./AlertRuleService').then(({ AlertRuleService }) => AlertRuleService.organizationsWithRules()).catch(() => [] as string[]);
+        const organizations = Array.from(new Set([...((data || []) as Array<{ organization_id: string }>).map((row) => row.organization_id), ...withRules]));
         const total = { organizations: organizations.length, sent: 0, purged: 0 };
         for (const organizationId of organizations) {
             const result = await AlertCenterService.run(organizationId, options).catch(() => null);
