@@ -23,6 +23,7 @@ import { SchedulingSettings } from '@/components/settings/SchedulingSettings';
 import { PatientSurveySettings } from '@/components/settings/PatientSurveySettings';
 import { AgendaAlertSettings } from '@/components/settings/AgendaAlertSettings';
 import { AlertCenterSettings } from '@/components/settings/AlertCenterSettings';
+import { AlertRulesSettings } from '@/components/settings/AlertRulesSettings';
 import { InboxSlaSettings } from '@/components/settings/InboxSlaSettings';
 import { WorkspaceAppearanceSettings } from '@/components/settings/WorkspaceAppearanceSettings';
 import { DEFAULT_WORKSPACE, type Workspace } from '@/config/workspace';
@@ -454,7 +455,7 @@ function CommercialSettingsPage({ initialOrgSettings, initialStages, initialVoca
                     <TabsContent value="scheduling" className="mt-0 space-y-6 outline-none">
                         <SchedulingSettings initial={initialScheduling} canManage={can('settings:manage_organization')} legacy={legacyKnowledge} initialArea={initialArea} />
                     </TabsContent>
-                    <TabsContent value="alerts" className="mt-0 outline-none"><div className="space-y-5"><AlertCenterSettings canManage={can('settings:manage_organization')} /><AgendaAlertSettings canManage={can('settings:manage_organization')} /></div></TabsContent>
+                    <TabsContent value="alerts" className="mt-0 outline-none"><div className="space-y-5"><AlertCenterSettings canManage={can('settings:manage_organization')} /><AlertRulesSettings canManage={can('settings:manage_organization')} /><AgendaAlertSettings canManage={can('settings:manage_organization')} /></div></TabsContent>
                     {initialWorkspace.layout === 'care' && <TabsContent value="survey" className="mt-0 outline-none"><PatientSurveySettings canManage={can('settings:manage_organization')} /></TabsContent>}
                     <TabsContent value="users" className="mt-0 outline-none"><UsersSettings /></TabsContent>
                     <TabsContent value="security" className="mt-0 outline-none"><SecurityTab /></TabsContent>
@@ -560,7 +561,7 @@ function CareSettingsPage(props: SettingsPageProps) {
                                 onAreaChange={(next) => { const entry = careSettingsEntryFor('scheduling', next); if (entry) choose(entry); }} />
                         </div>
                     )}
-                    {tab === 'alerts' && <div className="space-y-5"><AlertCenterSettings canManage={can('settings:manage_organization')} /><AgendaAlertSettings canManage={can('settings:manage_organization')} /></div>}
+                    {tab === 'alerts' && <div className="space-y-5"><AlertCenterSettings canManage={can('settings:manage_organization')} /><AlertRulesSettings canManage={can('settings:manage_organization')} /><AgendaAlertSettings canManage={can('settings:manage_organization')} /></div>}
                     {tab === 'survey' && <PatientSurveySettings canManage={can('settings:manage_organization')} />}
                     {tab === 'users' && <UsersSettings />}
                     {tab === 'security' && <SecurityTab />}

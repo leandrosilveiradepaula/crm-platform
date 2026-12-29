@@ -16,6 +16,7 @@ const HOUR = 3_600_000;
 /** A frequent trigger must not read the agenda of every clinic every few minutes: a rule is looked at most this often per server. */
 const EVALUATE_SPACING_MS = 10 * 60_000;
 const CHUNK = 100;
+const PREVIEW_RULE_ID = '00000000-0000-4000-8000-000000000000';
 
 interface Finding { ref: string; leadId: string | null }
 interface Scope { leadIds?: string[]; receiptIds?: string[] }
@@ -201,6 +202,22 @@ export class AlertRuleService {
             for (const entry of entries) if (current.has(entry.ref)) alive.add(entry.ref);
         }
         return alive;
+    }
+
+    /**
+     * How many patients (or receipts) the rule would warn about today, before it is turned on. Only a number: no name
+     * leaves the server. Reads, never writes.
+     */
+    static async preview(organizationId: string, raw: unknown, now = Date.now()): Promise<{ success: true; count: number } | { success: false; error: string }> {
+        const checked = sanitizeAlertRuleInput(raw);
+        if (!checked.success) return checked;
+        const { value } = checked;
+        const rule: AlertRule = { id: value.id ?? PREVIEW_RULE_ID, kind: value.kind, threshold: value.threshold, audience: value.audience, severity: value.severity, escalateMinutes: value.escalateMinutes, enabled: true };
+        try {
+            return { success: true, count: (await AlertRuleService.findings(organizationId, rule, now)).length };
+        } catch {
+            return { success: false, error: 'Não foi possível calcular agora. Tente de novo.' };
+        }
     }
 
     /** Organizations that have a rule on (the scheduled run also looks at clinics that have no alert yet). */
