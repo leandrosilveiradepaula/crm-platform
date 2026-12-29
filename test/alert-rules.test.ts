@@ -511,8 +511,18 @@ describe('the event hooks', () => {
         const scheduling = source('src/services/SchedulingService.ts');
         expect(scheduling).toContain("import { queueAlertRuleCheck } from '@/lib/alert-rule-trigger'");
         expect(scheduling.match(/queueAlertRuleCheck\(organizationId, row\.lead_id\)/g)).toHaveLength(2);
-        const { queueAlertRuleCheck } = await import('../src/lib/alert-rule-trigger');
+        const { queueAlertRuleCheck, queueAlertRuleSweep } = await import('../src/lib/alert-rule-trigger');
         expect(() => queueAlertRuleCheck(ORG, LEAD)).not.toThrow(); // outside a request it does nothing
         expect(() => queueAlertRuleCheck(ORG, null)).not.toThrow();
+        expect(() => queueAlertRuleSweep(ORG)).not.toThrow();
+    });
+    it('check the time-based rules whenever somebody has the bell open, without an external scheduler', () => {
+        const service = source('src/services/AlertService.ts');
+        expect(service).toContain("import { queueAlertRuleSweep } from '@/lib/alert-rule-trigger'");
+        expect(service.match(/queueAlertRuleSweep\(organizationId\)/g)).toHaveLength(1);
+        // the sweep is the full check, so it keeps the service's own spacing and is never forced
+        const trigger = source('src/lib/alert-rule-trigger.ts');
+        expect(trigger).toContain('AlertRuleService.evaluate(organizationId)');
+        expect(trigger).not.toMatch(/evaluate\(organizationId, \{[^}]*force/);
     });
 });

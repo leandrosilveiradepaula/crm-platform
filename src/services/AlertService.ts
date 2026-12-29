@@ -7,6 +7,7 @@ import {
     ALERT_CENTER_SETTINGS_KEY, escalationMinutesFor, sanitizeAlertCenterSettings, type AlertCenterSettings,
 } from '@/config/alert-center';
 import { queueAlertDispatch } from '@/lib/alert-dispatch-trigger';
+import { queueAlertRuleSweep } from '@/lib/alert-rule-trigger';
 import { AGENDA_ALERT_SETTINGS_KEY, patientLabel, sanitizeAgendaAlertSettings } from '@/config/agenda-alerts';
 import { hasCrisisSigns } from '@/config/reception-ai';
 import { INBOX_TEAM_QUEUE, normalizeInboxStatus, waitingSinceFrom } from '@/config/service-inbox';
@@ -256,6 +257,8 @@ export class AlertService {
         await supabase.rpc('escalate_due_alerts', { p_org: organizationId });
         // Someone opening the system also moves the alerts that escalated since the last check to the phones.
         queueAlertDispatch(organizationId);
+        // ...and looks at the clinic's own rules, so what depends on time passing does not wait for the daily check.
+        queueAlertRuleSweep(organizationId);
         const { data, error } = await supabase.from('alerts').select(ALERT_COLUMNS)
             .eq('organization_id', organizationId).is('handled_at', null)
             .order('created_at', { ascending: false }).limit(200);
