@@ -72,6 +72,14 @@ export const ALERT_KIND_CONFIG = {
 } as const satisfies Record<string, AlertKindConfig>;
 export type AlertKind = keyof typeof ALERT_KIND_CONFIG;
 
+/** The kind of every alert raised by a rule of the clinic (Configurações → Regras de alerta). Its text comes from the rule's trigger. */
+export const RULE_ALERT_KIND = 'rule_alert';
+
+/** Whether the panel adds the patient's name (by the clinic's privacy setting) to alerts of this kind. */
+export function alertShowsPatient(kind: string): boolean {
+    return kind === RULE_ALERT_KIND || Boolean((ALERT_KIND_CONFIG as Record<string, AlertKindConfig | undefined>)[kind]?.showsPatient);
+}
+
 /** Kinds that Hoje already lists in its own blocks (conversations to answer, misses, closed agenda, surveys). */
 export const ALERT_KINDS_LISTED_ON_TODAY: readonly string[] = ['conversation_waiting', 'appointment_missed', 'agenda_closed', 'survey_low_score', 'survey_failed'];
 

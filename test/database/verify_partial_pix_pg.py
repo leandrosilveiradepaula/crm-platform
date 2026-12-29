@@ -355,6 +355,60 @@ raises("INVALID_ALERT_RETENTION", lambda: as_service(lambda: scalar(admin, "SELE
 assert as_service(lambda: scalar(admin, "SELECT public.purge_handled_alerts(%s,%s)", org, 90)) >= 1
 assert admin.execute("SELECT count(*) FROM public.alerts WHERE id=%s", (old,)).fetchone()[0] == 0
 assert admin.execute("SELECT count(*) FROM public.alerts WHERE id=%s", (push_b,)).fetchone()[0] == 1  # open alerts stay
+# Alert rules: a closed list of triggers, one alert per situation, never again once handled, scoped to the organization.
+other_org = uuid.uuid4()
+def save_rule(org_id, rule_id, kind, threshold, audience, severity="warning", minutes=240, enabled=True):
+    return as_service(lambda: scalar(admin, "SELECT public.save_alert_rule(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                                     org_id, rule_id, kind, threshold, list(audience), severity, minutes, enabled, user))
+rule = save_rule(org, None, "missed_streak", 2, ["vendedor"], "urgent", 30)
+raises("alert_rules_unique", lambda: save_rule(org, None, "missed_streak", 2, ["admin"]))
+raises("violates check constraint", lambda: save_rule(org, None, "drop_table", 2, ["vendedor"]))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "missed_streak", 1, ["vendedor"]))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "absent_days", 6, ["vendedor"]))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "receipt_waiting", 169, ["vendedor"]))
+raises("alert_rules_audience_check", lambda: save_rule(org, None, "absent_days", 30, ["therapist"]))
+raises("alert_rules_audience_check", lambda: save_rule(org, None, "absent_days", 30, []))
+raises("violates check constraint", lambda: save_rule(org, None, "absent_days", 30, ["vendedor"], "catastrophic"))
+raises("violates check constraint", lambda: save_rule(org, None, "absent_days", 30, ["vendedor"], "warning", 4))
+raises("ALERT_RULE_NOT_FOUND", lambda: save_rule(other_org, rule, "missed_streak", 3, ["vendedor"]))  # another clinic cannot touch it
+lead_x, anchor = uuid.uuid4(), uuid.uuid4()
+def raise_rule(org_id, rule_id, ref):
+    return as_service(lambda: scalar(admin, "SELECT public.raise_rule_alert(%s,%s,%s,%s,'Titulo','Corpo','/leads')", org_id, rule_id, ref, lead_x))
+ref = f"{rule}:{lead_x}:{anchor}"
+first_alert = raise_rule(org, rule, ref)
+assert first_alert is not None
+assert admin.execute("SELECT kind, audience, severity, lead_id IS NOT NULL, escalate_at > now() + interval '25 minutes' AND escalate_at < now() + interval '35 minutes' FROM public.alerts WHERE id=%s", (first_alert,)).fetchone() == ("rule_alert", ["vendedor"], "urgent", True, True)
+assert raise_rule(org, rule, ref) is None  # the situation already has its alert
+assert as_service(lambda: scalar(admin, "SELECT public.handle_alert(%s,%s,%s,'vendedor')", org, first_alert, user)) is True
+assert raise_rule(org, rule, ref) is None  # handled: it never comes back for the same situation
+assert raise_rule(org, rule, f"{rule}:{lead_x}:{uuid.uuid4()}") is not None  # a new situation (another streak) does
+assert raise_rule(other_org, rule, ref) is None  # a rule of another clinic raises nothing
+raises("INVALID_ALERT_RULE_REF", lambda: raise_rule(org, rule, f"{uuid.uuid4()}:{lead_x}"))
+# Changing a rule moves what is open to the new audience; turning it off closes it; deleting closes it too.
+assert save_rule(org, rule, "missed_streak", 2, ["finance"], "info", 30) == rule
+assert admin.execute("SELECT audience, severity FROM public.alerts WHERE kind='rule_alert' AND handled_at IS NULL AND ref LIKE %s", (f"{rule}:%",)).fetchall() == [(["finance"], "info")]
+assert save_rule(org, rule, "missed_streak", 2, ["finance"], "info", 30, False) == rule
+assert admin.execute("SELECT count(*) FROM public.alerts WHERE kind='rule_alert' AND handled_at IS NULL AND ref LIKE %s", (f"{rule}:%",)).fetchone()[0] == 0
+assert raise_rule(org, rule, f"{rule}:{lead_x}:{uuid.uuid4()}") is None  # a rule that is off raises nothing
+rule_b = save_rule(org, None, "receipt_waiting", 24, ["finance", "admin"])
+assert raise_rule(org, rule_b, f"{rule_b}:{uuid.uuid4()}") is not None
+assert as_service(lambda: scalar(admin, "SELECT public.delete_alert_rule(%s,%s)", other_org, rule_b)) is False
+assert as_service(lambda: scalar(admin, "SELECT public.delete_alert_rule(%s,%s)", org, rule_b)) is True
+assert admin.execute("SELECT count(*) FROM public.alerts WHERE kind='rule_alert' AND handled_at IS NULL AND ref LIKE %s", (f"{rule_b}:%",)).fetchone()[0] == 0
+assert as_service(lambda: scalar(admin, "SELECT public.delete_alert_rule(%s,%s)", org, rule_b)) is False
+# At most 20 rules per organization.
+limit_org = uuid.uuid4()
+for days in range(7, 27):
+    save_rule(limit_org, None, "absent_days", days, ["vendedor"])
+raises("ALERT_RULE_LIMIT", lambda: save_rule(limit_org, None, "absent_days", 40, ["vendedor"]))
+admin.execute("SET ROLE authenticated")
+try:
+    raises("permission denied", lambda: scalar(admin, "SELECT public.save_alert_rule(%s,NULL,'absent_days',30,%s,'info',60,true,%s)", org, ["vendedor"], user))
+    raises("permission denied", lambda: scalar(admin, "SELECT public.raise_rule_alert(%s,%s,%s,NULL,'T','B','/x')", org, rule, ref))
+    raises("permission denied", lambda: admin.execute("SELECT * FROM public.alert_rules"))
+finally:
+    admin.execute("RESET ROLE")
+print("ALERT_RULES_DB_OK")
 print("ALERT_PUSH_DB_OK")
 print("ALERT_CENTER_DB_OK")
 print("PARTIAL_PIX_AND_REFUND_DB_OK")

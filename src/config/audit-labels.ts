@@ -36,6 +36,8 @@ const ADMIN_EVENT_LABELS: Record<string, string> = {
     'agenda_alerts.save': 'Salvou os alertas da agenda no celular',
     'agenda_alerts.trigger': 'Criou o código do disparo frequente dos alertas',
     'alert_center.save': 'Salvou as regras da central de alertas',
+    'alert_rules.save': 'Criou ou mudou uma regra de alerta',
+    'alert_rules.delete': 'Excluiu uma regra de alerta',
     'patient_survey.summary': 'Pediu o resumo da pesquisa de satisfação',
     'service_inbox.save': 'Salvou o prazo de resposta das conversas',
     'scheduling.reminders.run': 'Enviou os lembretes de amanhã',
