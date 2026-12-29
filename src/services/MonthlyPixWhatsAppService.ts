@@ -64,8 +64,10 @@ export class MonthlyPixWhatsAppService {
                 total.suppressed += result.suppressed;
                 total.needsReview += result.needsReview;
                 total.skipped += result.skipped;
+                await AlertService.reportBillingJob(row.organization_id, 'pix_delivery', false);
             } catch {
                 total.failed++;
+                await AlertService.reportBillingJob(row.organization_id, 'pix_delivery', true);
                 console.error('[MonthlyPixWhatsAppService] automatic delivery failed for one organization');
             }
         }
@@ -86,14 +88,17 @@ export class MonthlyPixWhatsAppService {
         // A process interrupted after claiming must never be retried blindly; the provider may have accepted it.
         const staleBefore = new Date(now - 10 * 60_000).toISOString();
         const { data: staleRows, error: staleError } = await db.from('monthly_billing_charges')
-            .select('id').eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending')
+            .select('id,patient_id').eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending')
             .lte('whatsapp_notification_attempted_at', staleBefore).limit(DELIVERY_BATCH);
         if (staleError || !Array.isArray(staleRows)) throw new Error('PIX_WHATSAPP_STALE_QUEUE_UNAVAILABLE');
-        for (const value of staleRows as Array<{ id: string }>) {
-            await db.from('monthly_billing_charges').update({
+        for (const value of staleRows as Array<{ id: string; patient_id: string }>) {
+            const { data: moved } = await db.from('monthly_billing_charges').update({
                 whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'stale_attempt_check_conversation',
-            }).eq('id', value.id).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
+            }).eq('id', value.id).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending')
+                .select('id').maybeSingle();
+            if (!moved) continue;
             count.needsReview++;
+            await AlertService.tryRaise(organizationId, 'charge_send_failed', { ref: value.id, leadId: value.patient_id });
         }
 
         const { data: candidates, error: candidatesError } = await db.from('monthly_billing_charges')
@@ -103,7 +108,6 @@ export class MonthlyPixWhatsAppService {
             .in('whatsapp_notification_status', ['not_queued', 'pending']).limit(PAGE_LIMIT + 1);
         if (candidatesError || !Array.isArray(candidates) || candidates.length > PAGE_LIMIT) throw new Error('PIX_WHATSAPP_QUEUE_UNAVAILABLE');
         const rows = candidates as ChargeRow[];
-        if (!rows.length) return count;
         if (rows.some((row) => typeof row.id !== 'string' || !UUID.test(row.id)
             || typeof row.patient_id !== 'string' || !UUID.test(row.patient_id)
             || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at)))) {
@@ -191,6 +195,7 @@ export class MonthlyPixWhatsAppService {
                         whatsapp_notification_status: 'needs_review', whatsapp_notification_detail: 'provider_sent_state_save_failed',
                     }).eq('id', row.id).eq('organization_id', organizationId).eq('whatsapp_notification_status', 'sending');
                     count.needsReview++;
+                    await AlertService.tryRaise(organizationId, 'charge_send_failed', { ref: row.id, leadId: row.patient_id });
                 } else count.sent++;
             }
         };

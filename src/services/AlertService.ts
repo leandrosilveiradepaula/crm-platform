@@ -32,6 +32,9 @@ interface RaiseInput {
     userIds?: string[];
 }
 
+/** Scheduled money jobs and the screen where each one is checked. */
+const BILLING_JOBS = { pix_issuance: '/financeiro/saldos', pix_delivery: '/financeiro/saldos', payout_closing: '/financeiro/repasses' } as const;
+
 /** Which alerts of one kind are still true: refs that came back are kept, the others are closed. */
 type StillOpen = (organizationId: string, refs: string[]) => Promise<Set<string>>;
 
@@ -96,6 +99,12 @@ export class AlertService {
 
     static async tryResolve(organizationId: string, kind: AlertKind, refs: string[]): Promise<void> {
         await AlertService.resolve(organizationId, kind, refs).catch(() => undefined);
+    }
+
+    /** A scheduled money job that failed for the organization opens an alert; its next good run closes it. */
+    static async reportBillingJob(organizationId: string, job: keyof typeof BILLING_JOBS, failed: boolean): Promise<void> {
+        if (failed) await AlertService.tryRaise(organizationId, 'billing_job_failed', { ref: job, href: BILLING_JOBS[job] });
+        else await AlertService.tryResolve(organizationId, 'billing_job_failed', [job]);
     }
 
     // ── Conversations ───────────────────────────────────────────────────
@@ -207,7 +216,7 @@ export class AlertService {
             (row) => !row.conflicts_resolved_at && Array.isArray(row.conflicts) && row.conflicts.length > 0),
         payout_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; alert_status: string | null }>(
             organizationId, 'professional_payouts', 'id,status,alert_status', refs,
-            (row) => row.status === 'waiting_invoice' && row.alert_status === 'failed'),
+            (row) => row.status === 'waiting_invoice' && (row.alert_status === 'failed' || row.alert_status === 'no_phone')),
     };
 
     /** Closes the open alerts whose cause is gone and returns the ones that are still true. */

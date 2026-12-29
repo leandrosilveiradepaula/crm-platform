@@ -5,6 +5,7 @@ import { buildPixPayload } from '@/config/pix';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
 import QRCode from 'qrcode';
+import { AlertService } from './AlertService';
 import { randomUUID } from 'node:crypto';
 
 /*
@@ -506,8 +507,10 @@ export class MonthlyBillingPreviewService {
                 total.chargesCreated += result.chargesCreated;
                 total.skipped += result.skipped;
                 total.failed += result.failed;
+                await AlertService.reportBillingJob(row.organization_id, 'pix_issuance', result.failed > 0);
             } catch {
                 total.failed++;
+                await AlertService.reportBillingJob(row.organization_id, 'pix_issuance', true);
                 console.error('[MonthlyBillingPreviewService] automatic Pix issuance failed for one organization');
             }
         }
@@ -521,7 +524,8 @@ export class MonthlyBillingPreviewService {
         }
         const preview = await MonthlyBillingPreviewService.preview(organizationId, now);
         // One unknown appointment or truncated source makes the organization's totals unsafe to issue.
-        if (!preview.complete || !preview.startsOn || !preview.pixRecipientReady) {
+        if (!preview.complete) return { chargesCreated: 0, skipped: 1, failed: 1 };
+        if (!preview.startsOn || !preview.pixRecipientReady) {
             return { chargesCreated: 0, skipped: 1, failed: 0 };
         }
         // One group per cycle of each patient, the same way for every plan. It never replaces an open charge.
