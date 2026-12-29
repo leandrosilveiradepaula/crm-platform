@@ -11,6 +11,12 @@ export async function listAlertRules(): Promise<AlertRule[]> {
     return AlertRuleService.list(organizationId);
 }
 
+/** "Quantos pacientes seriam avisados hoje": only a number, nothing is created. */
+export async function previewAlertRule(input: unknown): Promise<{ success: true; count: number } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('settings:manage_organization');
+    return AlertRuleService.preview(organizationId, input);
+}
+
 /** Creates (no id) or changes a rule. The organization and the author come from the session, never from the browser. */
 export async function saveAlertRule(input: unknown): Promise<{ success: true; id: string } | { success: false; error: string }> {
     const { organizationId, userId } = await requireAuditedAdminAction('alert_rules.save');

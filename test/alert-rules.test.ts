@@ -334,7 +334,8 @@ describe('wiring', () => {
         expect(actions).toContain("requirePermission('settings:manage_organization')");
         expect(actions).toContain("requireAuditedAdminAction('alert_rules.save')");
         expect(actions).toContain("requireAuditedAdminAction('alert_rules.delete')");
-        expect(actions).not.toMatch(/organizationId\s*[:,]\s*(input|raw)/);
+        // the organization and the author come from the session: no action takes them as a parameter
+        expect(actions).not.toMatch(/export async function \w+\([^)]*(organization|userId)/i);
         for (const event of ['alert_rules.save', 'alert_rules.delete']) {
             expect(source('src/lib/admin-audit.ts')).toContain(`'${event}'`);
             expect(source('src/config/audit-labels.ts')).toContain(`'${event}'`);
@@ -353,5 +354,26 @@ describe('wiring', () => {
         expect(sql.match(/TO service_role;/g)).toHaveLength(4);
         expect(sql).toContain("ALERT_RULE_LIMIT");
         expect(source('src/services/AlertRuleService.ts')).not.toMatch(/\.from\('alert_rules'\)\s*\.(insert|update|delete|upsert)/);
+    });
+});
+
+describe('rule preview', () => {
+    const input = { kind: 'missed_streak', threshold: 2, audience: ['vendedor'], severity: 'warning', escalateMinutes: 240 };
+    it('counts the patients without creating anything or returning a name', async () => {
+        tables.leads = [{ id: LEAD, status: 'novo', erased_at: null }];
+        appointmentRows = [appointment(20, 'no_show'), appointment(10, 'no_show')];
+        const result = await AlertRuleService.preview(ORG, input, NOW);
+        expect(result).toEqual({ success: true, count: 1 });
+        expect(rpcCalls).toHaveLength(0);
+        expect(JSON.stringify(result)).not.toContain(LEAD);
+        for (const query of queries) expect(query.eq.organization_id).toBe(ORG);
+    });
+    it('refuses a value outside the closed lists and survives a failed read', async () => {
+        expect(await AlertRuleService.preview(ORG, { ...input, threshold: 99 }, NOW)).toMatchObject({ success: false });
+        tables.leads = [{ id: LEAD, status: 'novo', erased_at: null }];
+        appointmentRows = [appointment(20, 'no_show'), appointment(10, 'no_show')];
+        const failing = vi.spyOn(AlertRuleService as unknown as { findings: () => Promise<unknown> }, 'findings').mockRejectedValue(new Error('x'));
+        expect(await AlertRuleService.preview(ORG, input, NOW)).toMatchObject({ success: false, error: expect.stringContaining('Tente de novo') });
+        failing.mockRestore();
     });
 });

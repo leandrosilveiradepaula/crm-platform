@@ -194,3 +194,42 @@ export interface ReceiptRow { id: string; received_at: string; charge_status: st
 export function receiptsWaiting(rows: readonly ReceiptRow[], hours: number, now: number): ReceiptRow[] {
     return rows.filter((row) => row.charge_status === 'open' && now - Date.parse(row.received_at) >= hours * HOUR);
 }
+
+// ── What the settings screen shows ─────────────────────────────────────────────────────────────
+
+export const ALERT_RULE_AUDIENCE_LABELS: Record<(typeof ALERT_RULE_AUDIENCE)[number], string> = {
+    vendedor: 'Recepção', manager: 'Gerente', finance: 'Financeiro', admin: 'Administrador',
+};
+
+export const ALERT_RULE_SEVERITY_LABELS: Record<AlertSeverity, string> = {
+    info: 'Informativo', warning: 'Importante', urgent: 'Urgente (avisa mesmo no horário de silêncio)',
+};
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** "Quando o paciente faltar 2 vezes seguidas": the rule in the clinic's own words. */
+export function alertRuleSentence(kind: AlertRuleTrigger, threshold: number): string {
+    if (kind === 'missed_streak') return `Quando o paciente faltar ${plural(threshold, 'vez', 'vezes')} seguidas`;
+    if (kind === 'absent_days') return `Quando o paciente ficar ${plural(threshold, 'dia', 'dias')} sem vir e sem consulta marcada`;
+    return `Quando um comprovante Pix esperar ${plural(threshold, 'hora', 'horas')} sem conferência`;
+}
+
+/** "Recepção e Gerente": who is told. */
+export function alertRuleAudienceText(audience: readonly string[]): string {
+    const names = ALERT_RULE_AUDIENCE.filter((role) => audience.includes(role)).map((role) => ALERT_RULE_AUDIENCE_LABELS[role]);
+    return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+export function emptyAlertRuleInput(kind: AlertRuleTrigger = 'missed_streak'): AlertRuleInput {
+    return { id: null, kind, threshold: ALERT_RULE_TRIGGERS[kind].default, audience: ['vendedor'], severity: 'warning', escalateMinutes: ALERT_RULE_ESCALATION.default, enabled: true };
+}
+
+export function alertRuleToInput(rule: AlertRule): AlertRuleInput {
+    return { id: rule.id, kind: rule.kind, threshold: rule.threshold, audience: [...rule.audience], severity: rule.severity, escalateMinutes: rule.escalateMinutes, enabled: rule.enabled };
+}
+
+/** Minutes as the person reads them: "4 horas", "30 minutos". */
+export function minutesText(minutes: number): string {
+    if (minutes % 60 === 0) return plural(minutes / 60, 'hora', 'horas');
+    return plural(minutes, 'minuto', 'minutos');
+}
