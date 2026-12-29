@@ -13,8 +13,8 @@ import { deleteAlertRule, listAlertRules, previewAlertRule, saveAlertRule } from
 import type { AlertSeverity } from '@/config/alerts';
 import {
     ALERT_RULE_AUDIENCE, ALERT_RULE_AUDIENCE_LABELS, ALERT_RULE_ESCALATION, ALERT_RULE_LIMIT, ALERT_RULE_RAISE_CAP, ALERT_RULE_SEVERITY_LABELS,
-    ALERT_RULE_TRIGGERS, ALERT_RULE_TRIGGER_KEYS, alertRuleAudienceText, alertRuleSentence, alertRuleToInput, emptyAlertRuleInput, minutesText,
-    type AlertRule, type AlertRuleInput, type AlertRuleTrigger,
+    ALERT_RULE_TRIGGERS, ALERT_RULE_TRIGGER_KEYS, alertRuleAudienceText, alertRuleSentence, alertRuleToInput, emptyAlertRuleInput, minutesText, windowDefault,
+    type AlertRule, type AlertRuleInput, type AlertRuleTrigger, type AlertRuleTriggerConfig,
 } from '@/config/alert-rules';
 
 export type RulePreview = { state: 'idle' } | { state: 'loading' } | { state: 'done'; count: number } | { state: 'error'; message: string };
@@ -41,19 +41,19 @@ export function AlertRuleList({ rules, busyId, onEdit, onToggle, onDelete }: {
             {rules.map((rule) => (
                 <li key={rule.id} className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-border bg-surface-subtle p-3">
                     <div className="min-w-0 flex-1">
-                        <p className="ds-type-body font-medium text-foreground">{alertRuleSentence(rule.kind, rule.threshold)}</p>
+                        <p className="ds-type-body font-medium text-foreground">{alertRuleSentence(rule.kind, rule.threshold, rule.windowDays)}</p>
                         <p className="text-metadata-ui text-muted-foreground">
                             Avisa {alertRuleAudienceText(rule.audience)} · {ALERT_RULE_SEVERITY_LABELS[rule.severity].split(' (')[0]} · gerência em {minutesText(rule.escalateMinutes)}
                             {rule.enabled ? '' : ' · desligada'}
                         </p>
                     </div>
-                    <Switch aria-label={`${rule.enabled ? 'Desligar' : 'Ligar'}: ${alertRuleSentence(rule.kind, rule.threshold)}`} checked={rule.enabled}
+                    <Switch aria-label={`${rule.enabled ? 'Desligar' : 'Ligar'}: ${alertRuleSentence(rule.kind, rule.threshold, rule.windowDays)}`} checked={rule.enabled}
                         disabled={busyId === rule.id} onCheckedChange={(value) => onToggle(rule, value)} />
                     <Button type="button" variant="outline" className="h-11" onClick={() => onEdit(rule)} disabled={busyId === rule.id}>
                         <Pencil aria-hidden="true" className="h-4 w-4" /> Editar
                     </Button>
                     <Button type="button" variant="ghost" className="h-11 text-destructive" onClick={() => onDelete(rule)} disabled={busyId === rule.id}
-                        aria-label={`Excluir: ${alertRuleSentence(rule.kind, rule.threshold)}`}>
+                        aria-label={`Excluir: ${alertRuleSentence(rule.kind, rule.threshold, rule.windowDays)}`}>
                         <Trash2 aria-hidden="true" className="h-4 w-4" /> Excluir
                     </Button>
                 </li>
@@ -66,12 +66,12 @@ export function previewText(kind: AlertRuleTrigger, preview: RulePreview): strin
     if (preview.state === 'loading') return 'Calculando...';
     if (preview.state === 'error') return preview.message;
     if (preview.state !== 'done') return '';
-    const receipts = kind === 'receipt_waiting';
     const count = preview.count;
-    if (count === 0) return receipts ? 'Hoje nenhum comprovante seria avisado.' : 'Hoje ninguém seria avisado.';
-    const base = receipts
-        ? `${count} ${count === 1 ? 'comprovante seria avisado' : 'comprovantes seriam avisados'} hoje.`
-        : `${count} ${count === 1 ? 'paciente seria avisado' : 'pacientes seriam avisados'} hoje.`;
+    const nouns = kind === 'receipt_waiting' ? { none: 'Hoje nenhum comprovante seria avisado.', one: 'comprovante seria avisado', many: 'comprovantes seriam avisados' }
+        : kind === 'conversation_unanswered' ? { none: 'Hoje nenhuma conversa seria avisada.', one: 'conversa seria avisada', many: 'conversas seriam avisadas' }
+        : { none: 'Hoje ninguém seria avisado.', one: 'paciente seria avisado', many: 'pacientes seriam avisados' };
+    if (count === 0) return nouns.none;
+    const base = `${count} ${count === 1 ? nouns.one : nouns.many} hoje.`;
     return count > ALERT_RULE_RAISE_CAP ? `${base} O sistema abre até ${ALERT_RULE_RAISE_CAP} alertas por vez; o restante entra nas próximas verificações.` : base;
 }
 
@@ -85,7 +85,8 @@ export function AlertRuleForm({ value, preview, saving, onChange, onPreview, onS
     onSave: () => void;
     onCancel: () => void;
 }) {
-    const trigger = ALERT_RULE_TRIGGERS[value.kind];
+    const trigger = ALERT_RULE_TRIGGERS[value.kind] as AlertRuleTriggerConfig;
+    const period = trigger.window;
     const toggleRole = (role: string, checked: boolean) => onChange({
         ...value, audience: checked ? [...new Set([...value.audience, role])] : value.audience.filter((item) => item !== role),
     });
@@ -96,7 +97,7 @@ export function AlertRuleForm({ value, preview, saving, onChange, onPreview, onS
                 <div className="space-y-1">
                     <Label htmlFor="rule-kind" className={fieldLabel}>O que observar</Label>
                     <ThemeSelect id="rule-kind" value={value.kind} className="h-11 w-full"
-                        onChange={(event) => { const kind = event.target.value as AlertRuleTrigger; onChange({ ...value, kind, threshold: ALERT_RULE_TRIGGERS[kind].default }); }}>
+                        onChange={(event) => { const kind = event.target.value as AlertRuleTrigger; onChange({ ...value, kind, threshold: ALERT_RULE_TRIGGERS[kind].default, windowDays: windowDefault(kind) }); }}>
                         {ALERT_RULE_TRIGGER_KEYS.map((key) => <option key={key} value={key}>{ALERT_RULE_TRIGGERS[key].label}</option>)}
                     </ThemeSelect>
                 </div>
@@ -107,7 +108,17 @@ export function AlertRuleForm({ value, preview, saving, onChange, onPreview, onS
                 </div>
             </div>
 
-            <p className="ds-type-body text-foreground" aria-live="polite">{alertRuleSentence(value.kind, Number.isFinite(value.threshold) ? value.threshold : trigger.default)}.</p>
+            {period && (
+                <div className="space-y-1 sm:max-w-xs">
+                    <Label htmlFor="rule-window" className={fieldLabel}>Em quantos dias, de {period.min} a {period.max}</Label>
+                    <Input id="rule-window" type="number" inputMode="numeric" min={period.min} max={period.max} className="h-11" value={value.windowDays !== null && Number.isFinite(value.windowDays) ? value.windowDays : ''}
+                        onChange={(event) => onChange({ ...value, windowDays: event.target.value === '' ? NaN : Number(event.target.value) })} />
+                </div>
+            )}
+
+            <p className="ds-type-body text-foreground" aria-live="polite">
+                {alertRuleSentence(value.kind, Number.isFinite(value.threshold) ? value.threshold : trigger.default, period ? (Number.isFinite(value.windowDays) ? value.windowDays : period.default) : null)}.
+            </p>
 
             <fieldset className="space-y-2">
                 <legend className={fieldLabel}>Quem recebe o alerta</legend>
@@ -222,7 +233,7 @@ export function AlertRulesSettings({ canManage }: { canManage: boolean }) {
     };
 
     const remove = async (rule: AlertRule) => {
-        if (!window.confirm(`Excluir a regra "${alertRuleSentence(rule.kind, rule.threshold)}"? Os alertas abertos dela somem.`)) return;
+        if (!window.confirm(`Excluir a regra "${alertRuleSentence(rule.kind, rule.threshold, rule.windowDays)}"? Os alertas abertos dela somem.`)) return;
         setBusyId(rule.id);
         const result = await deleteAlertRule(rule.id).catch(() => ({ success: false as const, error: 'Não foi possível excluir a regra.' }));
         setBusyId(null);

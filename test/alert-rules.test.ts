@@ -35,9 +35,10 @@ vi.mock('../src/services/SettingsService', () => ({ SettingsService: { getLeadFu
 import { queueAlertDispatch } from '@/lib/alert-dispatch-trigger';
 import { AlertRuleService } from '../src/services/AlertRuleService';
 import {
-    ALERT_RULE_TRIGGERS, ALERT_RULE_TRIGGER_KEYS, absentPatients, missedStreaks, parseRuleRef, receiptsWaiting, ruleFromRow, ruleHref, ruleRef,
-    sanitizeAlertRuleInput,
+    ALERT_RULE_TRIGGERS, ALERT_RULE_TRIGGER_KEYS, absentPatients, alertRuleSentence, missedStreaks, parseRuleRef, patientCancellations, receiptsWaiting, ruleFromRow,
+    ruleHref, ruleRef, sanitizeAlertRuleInput, unansweredConversations,
 } from '../src/config/alert-rules';
+import { INBOX_TEAM_QUEUE } from '../src/config/service-inbox';
 import type { AttendanceRow } from '../src/config/attendance-insights';
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -70,7 +71,7 @@ describe('rule input', () => {
     const valid = { kind: 'missed_streak', threshold: 2, audience: ['vendedor'], severity: 'warning', escalateMinutes: 240 };
     it('accepts a rule from the closed lists and normalises it', () => {
         const result = sanitizeAlertRuleInput({ ...valid, audience: ['vendedor', 'vendedor', 'admin'], enabled: false, id: RULE });
-        expect(result).toEqual({ success: true, value: { id: RULE, kind: 'missed_streak', threshold: 2, audience: ['vendedor', 'admin'], severity: 'warning', escalateMinutes: 240, enabled: false } });
+        expect(result).toEqual({ success: true, value: { id: RULE, kind: 'missed_streak', threshold: 2, windowDays: null, audience: ['vendedor', 'admin'], severity: 'warning', escalateMinutes: 240, enabled: false } });
     });
     it('rejects what the closed lists do not hold', () => {
         expect(sanitizeAlertRuleInput({ ...valid, kind: 'drop_table' }).success).toBe(false);
@@ -93,7 +94,7 @@ describe('rule input', () => {
     });
     it('ignores stored rows outside the closed lists', () => {
         const row = { id: RULE, kind: 'missed_streak', threshold: 3, audience: ['vendedor', 'therapist'], severity: 'urgent', escalate_minutes: 60, enabled: true };
-        expect(ruleFromRow(row)).toEqual({ id: RULE, kind: 'missed_streak', threshold: 3, audience: ['vendedor'], severity: 'urgent', escalateMinutes: 60, enabled: true });
+        expect(ruleFromRow(row)).toEqual({ id: RULE, kind: 'missed_streak', threshold: 3, windowDays: null, audience: ['vendedor'], severity: 'urgent', escalateMinutes: 60, enabled: true });
         expect(ruleFromRow({ ...row, kind: 'other' })).toBeNull();
         expect(ruleFromRow({ ...row, threshold: 99 })).toBeNull();
         expect(ruleFromRow({ ...row, audience: ['therapist'] })).toBeNull();
@@ -309,7 +310,7 @@ describe('AlertRuleService', () => {
         const input = { kind: 'missed_streak', threshold: 2, audience: ['vendedor'], severity: 'warning', escalateMinutes: 240 };
         rpcResult = () => ({ data: RULE, error: null });
         expect(await AlertRuleService.save(ORG, USER, input)).toEqual({ success: true, id: RULE });
-        expect(rpcCalls[0]).toMatchObject({ name: 'save_alert_rule', args: { p_org: ORG, p_user: USER, p_id: null, p_kind: 'missed_streak', p_threshold: 2 } });
+        expect(rpcCalls[0]).toMatchObject({ name: 'save_alert_rule', args: { p_org: ORG, p_user: USER, p_id: null, p_kind: 'missed_streak', p_threshold: 2, p_window: null } });
         rpcResult = () => ({ data: null, error: { message: 'ALERT_RULE_LIMIT' } });
         expect(await AlertRuleService.save(ORG, USER, input)).toMatchObject({ success: false, error: expect.stringContaining('20') });
         rpcResult = () => ({ data: null, error: { code: '23505', message: 'dup' } });
@@ -375,5 +376,143 @@ describe('rule preview', () => {
         const failing = vi.spyOn(AlertRuleService as unknown as { findings: () => Promise<unknown> }, 'findings').mockRejectedValue(new Error('x'));
         expect(await AlertRuleService.preview(ORG, input, NOW)).toMatchObject({ success: false, error: expect.stringContaining('Tente de novo') });
         failing.mockRestore();
+    });
+});
+
+describe('cancelled several times', () => {
+    const cancel = (daysAgo: number, extra: Partial<AttendanceRow> = {}) => appointment(daysAgo - 5, null, {
+        status: 'cancelled', cancel_reason: 'Trabalho ou horário', cancelled_by_type: 'agent', cancelled_at: new Date(NOW - daysAgo * DAY).toISOString(), ...extra,
+    });
+    it('finds a patient who cancelled the number of times inside the period, anchored at the cancellation that reached it', () => {
+        const first = cancel(12); const second = cancel(5);
+        expect(patientCancellations([first, second], 2, 30, NOW)).toEqual([{ leadId: LEAD, anchorId: second.id }]);
+        expect(patientCancellations([first, second], 3, 30, NOW)).toEqual([]);
+        // outside the period they do not add up
+        expect(patientCancellations([cancel(40), cancel(5)], 2, 30, NOW)).toEqual([]);
+    });
+    it('counts by the day the patient cancelled, and ignores what is not theirs', () => {
+        const rows = [
+            cancel(12), cancel(8, { cancel_reason: 'Pagamento não confirmado' }), // the clinic called it off
+            cancel(7, { cancelled_by_type: 'system' }), // end of a fixed weekly time
+            cancel(6, { cancel_reason: 'Horário fixo encerrado' }),
+        ];
+        expect(patientCancellations(rows, 2, 30, NOW)).toEqual([]);
+        const moved = cancel(10);
+        expect(patientCancellations([moved, cancel(5), appointment(3, null, { rescheduled_from: moved.id })], 2, 30, NOW)).toEqual([]);
+    });
+    it('is one situation per burst and closes by itself one period later', () => {
+        const rows = [cancel(20), cancel(15), cancel(10), cancel(5)];
+        const found = patientCancellations(rows, 2, 30, NOW);
+        expect(found).toHaveLength(1);
+        expect(found[0].anchorId).toBe(rows[1].id); // the burst is anchored where it started, the next ones belong to it
+        expect(patientCancellations(rows, 2, 30, NOW + 60 * DAY)).toEqual([]);
+    });
+});
+
+describe('conversation without an answer', () => {
+    const conversation = { id: id(700), lead_id: LEAD, handled_by: 'human', status: 'open', queue: null };
+    const at = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
+    const messages = (list: Array<{ id: string; sender_type: string; created_at: string }>) => new Map([[conversation.id, list]]);
+    it('finds a conversation the team left for the minutes asked and anchors it at the first message waiting', () => {
+        const list = [{ id: id(703), sender_type: 'contact', created_at: at(20) }, { id: id(702), sender_type: 'contact', created_at: at(45) }, { id: id(701), sender_type: 'human', created_at: at(90) }];
+        expect(unansweredConversations([conversation], messages(list), 30, NOW, INBOX_TEAM_QUEUE)).toEqual([{ conversationId: conversation.id, leadId: LEAD, anchorId: id(702) }]);
+        expect(unansweredConversations([conversation], messages(list), 60, NOW, INBOX_TEAM_QUEUE)).toEqual([]);
+    });
+    it('is silent once the team answered, with the assistant, closed, or in the team chat', () => {
+        const waiting = [{ id: id(702), sender_type: 'contact', created_at: at(45) }];
+        const answered = [{ id: id(703), sender_type: 'human', created_at: at(10) }, ...waiting];
+        expect(unansweredConversations([conversation], messages(answered), 30, NOW, INBOX_TEAM_QUEUE)).toEqual([]);
+        expect(unansweredConversations([{ ...conversation, handled_by: 'agent' }], messages(waiting), 30, NOW, INBOX_TEAM_QUEUE)).toEqual([]);
+        expect(unansweredConversations([{ ...conversation, status: 'closed' }], messages(waiting), 30, NOW, INBOX_TEAM_QUEUE)).toEqual([]);
+        expect(unansweredConversations([{ ...conversation, queue: INBOX_TEAM_QUEUE }], messages(waiting), 30, NOW, INBOX_TEAM_QUEUE)).toEqual([]);
+    });
+    it('opens a new situation when the patient writes again after an answer', () => {
+        const again = [{ id: id(705), sender_type: 'contact', created_at: at(40) }, { id: id(704), sender_type: 'human', created_at: at(50) }, { id: id(702), sender_type: 'contact', created_at: at(80) }];
+        expect(unansweredConversations([conversation], messages(again), 30, NOW, INBOX_TEAM_QUEUE)[0].anchorId).toBe(id(705));
+    });
+});
+
+describe('the two new triggers in the rule', () => {
+    it('asks for the period only where the trigger has one', () => {
+        const base = { kind: 'cancellations', threshold: 2, audience: ['vendedor'], severity: 'warning', escalateMinutes: 240 };
+        expect(sanitizeAlertRuleInput({ ...base, windowDays: 30 })).toMatchObject({ success: true, value: { windowDays: 30 } });
+        expect(sanitizeAlertRuleInput(base).success).toBe(false);
+        expect(sanitizeAlertRuleInput({ ...base, windowDays: 6 }).success).toBe(false);
+        expect(sanitizeAlertRuleInput({ ...base, windowDays: 91 }).success).toBe(false);
+        expect(sanitizeAlertRuleInput({ ...base, kind: 'missed_streak', windowDays: 30 })).toMatchObject({ success: true, value: { windowDays: null } });
+        expect(sanitizeAlertRuleInput({ ...base, kind: 'conversation_unanswered', threshold: 4 }).success).toBe(false);
+        expect(sanitizeAlertRuleInput({ ...base, kind: 'conversation_unanswered', threshold: 1441 }).success).toBe(false);
+        expect(sanitizeAlertRuleInput({ ...base, kind: 'conversation_unanswered', threshold: 30 }).success).toBe(true);
+    });
+    it('drops stored rows whose period is missing or out of range', () => {
+        const row = { id: RULE, kind: 'cancellations', threshold: 2, window_days: 30, audience: ['vendedor'], severity: 'warning', escalate_minutes: 240, enabled: true };
+        expect(ruleFromRow(row)).toMatchObject({ kind: 'cancellations', windowDays: 30 });
+        expect(ruleFromRow({ ...row, window_days: null })).toBeNull();
+        expect(ruleFromRow({ ...row, window_days: 500 })).toBeNull();
+    });
+    it('says them in the clinic words and links to the conversation', () => {
+        expect(alertRuleSentence('cancellations', 3, 30)).toBe('Quando o paciente desmarcar 3 vezes em 30 dias');
+        expect(alertRuleSentence('conversation_unanswered', 30)).toBe('Quando uma conversa ficar 30 minutos sem resposta da equipe');
+        expect(alertRuleSentence('conversation_unanswered', 120)).toContain('2 horas');
+        expect(ruleHref('conversation_unanswered', LEAD, id(700))).toBe(`/atendimento?conversa=${id(700)}`);
+        expect(ruleHref('cancellations', LEAD)).toBe(`/leads?lead=${LEAD}`);
+    });
+});
+
+describe('the new triggers in the service', () => {
+    const rule = (extra: Row = {}) => ({ id: RULE, kind: 'cancellations', threshold: 2, window_days: 30, audience: ['vendedor'], severity: 'warning', escalate_minutes: 240, enabled: true, ...extra });
+    it('opens the cancellation alert with a link to the patient', async () => {
+        tables.alert_rules = [rule()];
+        tables.leads = [{ id: LEAD, status: 'novo', erased_at: null }];
+        const cancel = (daysAgo: number) => appointment(daysAgo - 5, null, { status: 'cancelled', cancel_reason: 'Trabalho ou horário', cancelled_by_type: 'agent', cancelled_at: new Date(NOW - daysAgo * DAY).toISOString() });
+        appointmentRows = [cancel(12), cancel(5)];
+        rpcResult = (name) => ({ data: name === 'raise_rule_alert' ? id(950) : null, error: null });
+        expect(await AlertRuleService.evaluate(ORG, { now: NOW, force: true })).toBe(1);
+        expect(rpcCalls.find((call) => call.name === 'raise_rule_alert')!.args).toMatchObject({ p_title: ALERT_RULE_TRIGGERS.cancellations.title, p_href: `/leads?lead=${LEAD}`, p_lead: LEAD });
+        // read the period twice back so the burst is anchored the same way each time
+        expect(attendanceCalls[0].from).toBe(new Date(NOW - 60 * DAY).toISOString());
+    });
+    it('opens the conversation alert with a link to that conversation', async () => {
+        tables.alert_rules = [rule({ kind: 'conversation_unanswered', threshold: 30, window_days: null })];
+        tables.omnichannel_conversations = [{ id: id(700), lead_id: LEAD, handled_by: 'human', status: 'open', queue: null }];
+        tables.omnichannel_messages = [{ id: id(702), conversation_id: id(700), sender_type: 'contact', created_at: new Date(NOW - 45 * 60_000).toISOString() }];
+        rpcResult = (name) => ({ data: name === 'raise_rule_alert' ? id(951) : null, error: null });
+        expect(await AlertRuleService.evaluate(ORG, { now: NOW, force: true })).toBe(1);
+        const raise = rpcCalls.find((call) => call.name === 'raise_rule_alert')!;
+        expect(raise.args).toMatchObject({ p_href: `/atendimento?conversa=${id(700)}`, p_lead: LEAD });
+        expect(String(raise.args.p_ref)).toBe(ruleRef(RULE, id(700), id(702)));
+        for (const query of queries) expect(query.eq.organization_id, `table ${query.table}`).toBe(ORG);
+    });
+    it('closes the conversation alert when the team answers and keeps it while it waits', async () => {
+        tables.alert_rules = [rule({ kind: 'conversation_unanswered', threshold: 30, window_days: null })];
+        tables.omnichannel_conversations = [{ id: id(700), lead_id: LEAD, handled_by: 'human', status: 'open', queue: null }];
+        const ref = ruleRef(RULE, id(700), id(702));
+        tables.omnichannel_messages = [{ id: id(702), conversation_id: id(700), sender_type: 'contact', created_at: new Date(NOW - 45 * 60_000).toISOString() }];
+        expect((await AlertRuleService.stillOpen(ORG, [ref], NOW)).has(ref)).toBe(true);
+        tables.omnichannel_messages = [{ id: id(703), conversation_id: id(700), sender_type: 'human', created_at: new Date(NOW - 5 * 60_000).toISOString() }, ...tables.omnichannel_messages];
+        expect((await AlertRuleService.stillOpen(ORG, [ref], NOW)).has(ref)).toBe(false);
+    });
+    it('looks at one patient right after an event, and only at the rules the event decides', async () => {
+        tables.alert_rules = [rule(), rule({ id: '77777777-7777-4777-8777-777777777777', kind: 'absent_days', threshold: 30, window_days: null })];
+        tables.leads = [{ id: LEAD, status: 'novo', erased_at: null }];
+        appointmentRows = [appointment(90, 'attended')];
+        const org = '66666666-6666-4666-8666-666666666666';
+        await AlertRuleService.evaluate(org, { now: NOW, kinds: ['missed_streak', 'cancellations'], leadIds: [LEAD] });
+        expect(attendanceCalls).toHaveLength(1); // the absent-days rule belongs to the scheduled check
+        expect(attendanceCalls[0].options).toEqual({ leadIds: [LEAD] });
+        // an event never waits for the spacing of the full check
+        await AlertRuleService.evaluate(org, { now: NOW + 1000, kinds: ['cancellations'], leadIds: [LEAD] });
+        expect(attendanceCalls).toHaveLength(2);
+    });
+});
+
+describe('the event hooks', () => {
+    it('look at the patient after a miss and after a cancellation, and never fail the action', async () => {
+        const scheduling = source('src/services/SchedulingService.ts');
+        expect(scheduling).toContain("import { queueAlertRuleCheck } from '@/lib/alert-rule-trigger'");
+        expect(scheduling.match(/queueAlertRuleCheck\(organizationId, row\.lead_id\)/g)).toHaveLength(2);
+        const { queueAlertRuleCheck } = await import('../src/lib/alert-rule-trigger');
+        expect(() => queueAlertRuleCheck(ORG, LEAD)).not.toThrow(); // outside a request it does nothing
+        expect(() => queueAlertRuleCheck(ORG, null)).not.toThrow();
     });
 });

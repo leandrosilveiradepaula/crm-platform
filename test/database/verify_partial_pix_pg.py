@@ -357,15 +357,21 @@ assert admin.execute("SELECT count(*) FROM public.alerts WHERE id=%s", (old,)).f
 assert admin.execute("SELECT count(*) FROM public.alerts WHERE id=%s", (push_b,)).fetchone()[0] == 1  # open alerts stay
 # Alert rules: a closed list of triggers, one alert per situation, never again once handled, scoped to the organization.
 other_org = uuid.uuid4()
-def save_rule(org_id, rule_id, kind, threshold, audience, severity="warning", minutes=240, enabled=True):
-    return as_service(lambda: scalar(admin, "SELECT public.save_alert_rule(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                                     org_id, rule_id, kind, threshold, list(audience), severity, minutes, enabled, user))
+def save_rule(org_id, rule_id, kind, threshold, audience, severity="warning", minutes=240, enabled=True, window=None):
+    return as_service(lambda: scalar(admin, "SELECT public.save_alert_rule(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                                     org_id, rule_id, kind, threshold, window, list(audience), severity, minutes, enabled, user))
 rule = save_rule(org, None, "missed_streak", 2, ["vendedor"], "urgent", 30)
 raises("alert_rules_unique", lambda: save_rule(org, None, "missed_streak", 2, ["admin"]))
 raises("violates check constraint", lambda: save_rule(org, None, "drop_table", 2, ["vendedor"]))
 raises("alert_rules_threshold_check", lambda: save_rule(org, None, "missed_streak", 1, ["vendedor"]))
 raises("alert_rules_threshold_check", lambda: save_rule(org, None, "absent_days", 6, ["vendedor"]))
 raises("alert_rules_threshold_check", lambda: save_rule(org, None, "receipt_waiting", 169, ["vendedor"]))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "missed_streak", 2, ["vendedor"], window=30))  # only cancellations has a period
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "cancellations", 2, ["vendedor"]))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "cancellations", 2, ["vendedor"], window=6))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "cancellations", 1, ["vendedor"], window=30))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "conversation_unanswered", 4, ["vendedor"]))
+raises("alert_rules_threshold_check", lambda: save_rule(org, None, "conversation_unanswered", 1441, ["vendedor"]))
 raises("alert_rules_audience_check", lambda: save_rule(org, None, "absent_days", 30, ["therapist"]))
 raises("alert_rules_audience_check", lambda: save_rule(org, None, "absent_days", 30, []))
 raises("violates check constraint", lambda: save_rule(org, None, "absent_days", 30, ["vendedor"], "catastrophic"))
@@ -396,6 +402,17 @@ assert as_service(lambda: scalar(admin, "SELECT public.delete_alert_rule(%s,%s)"
 assert as_service(lambda: scalar(admin, "SELECT public.delete_alert_rule(%s,%s)", org, rule_b)) is True
 assert admin.execute("SELECT count(*) FROM public.alerts WHERE kind='rule_alert' AND handled_at IS NULL AND ref LIKE %s", (f"{rule_b}:%",)).fetchone()[0] == 0
 assert as_service(lambda: scalar(admin, "SELECT public.delete_alert_rule(%s,%s)", org, rule_b)) is False
+# The new triggers: a conversation left unanswered, and cancellations inside a period (the period is part of the identity).
+conv_rule = save_rule(org, None, "conversation_unanswered", 30, ["vendedor"])
+cancel_30 = save_rule(org, None, "cancellations", 2, ["vendedor"], window=30)
+cancel_60 = save_rule(org, None, "cancellations", 2, ["vendedor"], window=60)  # same number, another period: another rule
+raises("alert_rules_unique", lambda: save_rule(org, None, "cancellations", 2, ["admin"], window=30))
+assert admin.execute("SELECT window_days FROM public.alert_rules WHERE id=%s", (cancel_60,)).fetchone()[0] == 60
+conv_ref = f"{conv_rule}:{uuid.uuid4()}:{uuid.uuid4()}"
+assert raise_rule(org, conv_rule, conv_ref) is not None
+assert raise_rule(org, conv_rule, conv_ref) is None
+# The old signature is gone: only the version with the period can be called.
+raises("function public.save_alert_rule", lambda: as_service(lambda: scalar(admin, "SELECT public.save_alert_rule(%s,NULL,'absent_days',30,%s,'info',60,true,%s)", org, ["vendedor"], user)))
 # At most 20 rules per organization.
 limit_org = uuid.uuid4()
 for days in range(7, 27):
@@ -403,7 +420,7 @@ for days in range(7, 27):
 raises("ALERT_RULE_LIMIT", lambda: save_rule(limit_org, None, "absent_days", 40, ["vendedor"]))
 admin.execute("SET ROLE authenticated")
 try:
-    raises("permission denied", lambda: scalar(admin, "SELECT public.save_alert_rule(%s,NULL,'absent_days',30,%s,'info',60,true,%s)", org, ["vendedor"], user))
+    raises("permission denied", lambda: scalar(admin, "SELECT public.save_alert_rule(%s,NULL,'absent_days',30,NULL,%s,'info',60,true,%s)", org, ["vendedor"], user))
     raises("permission denied", lambda: scalar(admin, "SELECT public.raise_rule_alert(%s,%s,%s,NULL,'T','B','/x')", org, rule, ref))
     raises("permission denied", lambda: admin.execute("SELECT * FROM public.alert_rules"))
 finally:
