@@ -77,6 +77,18 @@ describe('who sees an alert', () => {
     });
 });
 
+describe('the money job alert', () => {
+    it('opens for a failed job with its screen and closes on the next good run', async () => {
+        await AlertService.reportBillingJob(ORG, 'payout_closing', true);
+        expect(rpcCalls.find((call) => call.name === 'raise_alert')?.args).toMatchObject({
+            p_kind: 'billing_job_failed', p_ref: 'payout_closing', p_audience: ['finance', 'admin'], p_href: '/financeiro/repasses',
+        });
+        rpcCalls.length = 0;
+        await AlertService.reportBillingJob(ORG, 'payout_closing', false);
+        expect(rpcCalls.map((call) => call.name)).toEqual(['resolve_alerts']);
+    });
+});
+
 describe('the waiting-conversation alert', () => {
     it('opens for a conversation the team holds and nobody answered', async () => {
         tables.omnichannel_conversations = [{ id: 'c1', lead_id: 'l1', handled_by: 'human', status: 'pending', queue: null }];

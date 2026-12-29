@@ -96,6 +96,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     },
 }) }));
 
+import { AlertService } from '../src/services/AlertService';
 import { MonthlyPixWhatsAppService } from '../src/services/MonthlyPixWhatsAppService';
 import { cloudApiProvider, WhatsAppService } from '../src/services/WhatsAppService';
 import { cancelMonthlyPixManualDelivery, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '../src/app/(dashboard)/financeiro/saldos/actions';
@@ -191,6 +192,20 @@ describe('automatic billing notice of any plan', () => {
     it('sends once when two runs overlap', async () => {
         await Promise.all([run(), run()]);
         expect(fixture.sent).toHaveLength(1);
+    });
+
+    it('delivers what waited from an earlier day even when nothing new was charged today', async () => {
+        seed([charge(0, { created_at: '2027-01-04T12:00:00.000Z', whatsapp_notification_status: 'pending' })]);
+        expect(await run()).toMatchObject({ queued: 0, sent: 1 });
+        expect(stored(0).whatsapp_notification_status).toBe('sent_automatic');
+    });
+
+    it('sends an interrupted attempt to review and warns the Financeiro, without trying again', async () => {
+        seed([charge(0, { whatsapp_notification_status: 'sending', whatsapp_notification_attempted_at: '2027-01-05T12:00:00.000Z' })]);
+        const alert = vi.spyOn(AlertService, 'tryRaise').mockResolvedValue();
+        expect(await run()).toMatchObject({ sent: 0, needsReview: 1 });
+        expect(fixture.sent).toHaveLength(0);
+        expect(alert).toHaveBeenCalledWith('org', 'charge_send_failed', { ref: chargeId(0), leadId: patientId(0) });
     });
 
     it('is off by default and suppresses what was waiting when turned off', async () => {

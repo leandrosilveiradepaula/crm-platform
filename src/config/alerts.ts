@@ -50,12 +50,16 @@ export const ALERT_KIND_CONFIG = {
         body: 'O envio será tentado de novo; confira se o paciente tem WhatsApp.', escalateMinutes: 60, href: '/hoje', showsPatient: true,
     },
     charge_send_failed: {
-        audience: ['finance'], severity: 'warning', title: 'Cobrança Pix não enviada',
-        body: 'A mensagem da cobrança não saiu. Envie pela tela de cobranças.', escalateMinutes: 60, href: '/financeiro/saldos', showsPatient: true,
+        audience: ['finance'], severity: 'warning', title: 'Cobrança Pix sem envio confirmado',
+        body: 'A mensagem pode não ter saído. Confira a conversa antes de enviar de novo pela tela de cobranças.', escalateMinutes: 60, href: '/financeiro/saldos', showsPatient: true,
     },
     payout_send_failed: {
         audience: ['finance', 'admin'], severity: 'warning', title: 'Aviso de repasse não enviado',
         body: 'O profissional não recebeu o aviso. Envie de novo na tela de repasses.', escalateMinutes: 60, href: '/financeiro/repasses', showsPatient: false,
+    },
+    billing_job_failed: {
+        audience: ['finance', 'admin'], severity: 'warning', title: 'Rotina financeira não concluiu',
+        body: 'A rotina automática de cobrança ou de repasse falhou. Confira a tela antes de seguir.', escalateMinutes: 240, href: '/financeiro/saldos', showsPatient: false,
     },
     survey_low_score: {
         audience: ['admin'], severity: 'warning', title: 'Paciente deu nota baixa na pesquisa',

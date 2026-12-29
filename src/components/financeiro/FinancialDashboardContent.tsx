@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
-import { monthLabel, shiftMonth } from '@/config/finance-dashboard';
+import { monthBounds, monthLabel, shiftMonth } from '@/config/finance-dashboard';
 import { formatPrice } from '@/config/scheduling';
 import type { DashboardBlock, FinancialDashboard } from '@/services/FinancialDashboardService';
 
@@ -38,7 +38,7 @@ export function FinancialDashboardContent({ dashboard }: { dashboard: FinancialD
             “Recebido” e “Convênios” seguem o mês escolhido. “A receber dos pacientes” e “Repasses” mostram a situação de hoje. Isto não é extrato bancário: confira o banco antes de fechar a contabilidade.
         </p>
         <div className="grid gap-4 lg:grid-cols-2">
-            <Panel id="dash-received" title="Recebido no mês" href={`/financeiro/recebimentos?${new URLSearchParams({ inicio: `${month}-01`, fim: `${month}-31` })}`} link="Ver recebimentos" block={dashboard.received}>
+            <Panel id="dash-received" title="Recebido no mês" href={`/financeiro/recebimentos?${new URLSearchParams({ inicio: `${month}-01`, fim: monthBounds(month).to })}`} link="Ver recebimentos" block={dashboard.received}>
                 {(value) => <>
                     <dl className="grid gap-2 sm:grid-cols-2">
                         <Figure label="Recebido" value={money(value.receivedCents)} />
@@ -67,7 +67,7 @@ export function FinancialDashboardContent({ dashboard }: { dashboard: FinancialD
                     {!value.complete && <p className="ds-type-label text-warning-readable">A lista de cobranças está incompleta; abra Cobranças para ver o motivo.</p>}
                 </>}
             </Panel>
-            <Panel id="dash-plans" title="Convênios no mês" href={`/financeiro/convenios?${new URLSearchParams({ inicio: `${month}-01`, fim: `${month}-31` })}`} link="Ver convênios" block={dashboard.plans}>
+            <Panel id="dash-plans" title="Convênios no mês" href={`/financeiro/convenios?${new URLSearchParams({ inicio: `${month}-01`, fim: monthBounds(month).to })}`} link="Ver convênios" block={dashboard.plans}>
                 {(value) => <>
                     <dl className="grid gap-2 sm:grid-cols-2">
                         <Figure label="Previsto dos planos" value={money(value.expectedCents)} />

@@ -204,8 +204,10 @@ export class ProfessionalPayoutService {
                 const result = await ProfessionalPayoutService.closeOrganization(row.organization_id, settings, now);
                 total.created += result.created;
                 total.alerted += result.alerted;
+                await AlertService.reportBillingJob(row.organization_id, 'payout_closing', false);
             } catch {
                 total.failed++;
+                await AlertService.reportBillingJob(row.organization_id, 'payout_closing', true);
                 console.error('[ProfessionalPayoutService] closing failed for one organization');
             }
         }
@@ -330,8 +332,8 @@ export class ProfessionalPayoutService {
                 coverage: row.coverage, dueOn: row.invoiceDueOn, reminder,
             }));
             status = result.ok ? 'sent' : 'failed';
-            if (!result.ok) await AlertService.tryRaise(organizationId, 'payout_send_failed', { ref: row.id });
         }
+        if (status !== 'sent') await AlertService.tryRaise(organizationId, 'payout_send_failed', { ref: row.id });
         const now = new Date().toISOString();
         const change = reminder
             // A reminder never changes how the first alert went; a failed one is tried again after the same interval.
@@ -355,14 +357,15 @@ export class ProfessionalPayoutService {
     }
 
     /**
-     * A file the professional sent on WhatsApp becomes the invoice of the oldest payout awaiting one.
+     * A file the professional sent on WhatsApp becomes the invoice of the oldest payout with a value awaiting one.
      * Returns the period, or null when nothing is waiting (the message then follows the normal path).
      */
     static async receiveInvoice(organizationId: string, professionalId: string, attachment: { id: string; mimeType: string; channel: 'whatsapp' | 'whatsapp_evolution' }, messageId: string): Promise<{ periodStart: string; expectedPayOn: string } | null> {
         const db = createAdminClient();
         const source = messageId.slice(0, 200);
         const { data: waiting } = await db.from('professional_payouts').select('id,period_start').eq('organization_id', organizationId)
-            .eq('professional_id', professionalId).eq('status', 'waiting_invoice').order('period_start', { ascending: true }).limit(1).maybeSingle();
+            .eq('professional_id', professionalId).eq('status', 'waiting_invoice').gt('amount_cents', 0)
+            .order('period_start', { ascending: true }).limit(1).maybeSingle();
         const target = waiting as { id: string; period_start: string } | null;
         if (!target || !MIMES.includes(attachment.mimeType)) return null;
         const file = attachment.channel === 'whatsapp_evolution'

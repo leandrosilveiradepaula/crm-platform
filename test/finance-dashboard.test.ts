@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({ ledgerFails: false, calls: [] as unknown[] }));
@@ -32,6 +34,7 @@ vi.mock('@/services/ProfessionalPayoutService', () => ({ ProfessionalPayoutServi
 
 import { monthBounds, monthLabel, parseMonth, shiftMonth } from '../src/config/finance-dashboard';
 import { FinancialDashboardService } from '../src/services/FinancialDashboardService';
+import { FinancialDashboardContent } from '../src/components/financeiro/FinancialDashboardContent';
 
 describe('month helpers', () => {
     it('accepts only a real YYYY-MM', () => {
@@ -71,5 +74,14 @@ describe('financial dashboard', () => {
         const dashboard = await FinancialDashboardService.report('org', '2026-12', now);
         expect(dashboard.received).toEqual({ ok: false });
         expect(dashboard.owed.ok && dashboard.plans.ok && dashboard.payouts.ok).toBe(true);
+    });
+});
+
+describe('financial dashboard links', () => {
+    it('end on the last day of the month, which the reports accept', async () => {
+        fixture.ledgerFails = false;
+        const dashboard = await FinancialDashboardService.report('org', '2027-02', Date.parse('2027-02-10T15:00:00.000Z'));
+        const html = renderToStaticMarkup(createElement(FinancialDashboardContent, { dashboard }));
+        expect(html.match(/inicio=2027-02-01&amp;fim=2027-02-28/g)).toHaveLength(2);
     });
 });
