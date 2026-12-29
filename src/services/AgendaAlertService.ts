@@ -186,7 +186,7 @@ export class AgendaAlertService {
 
     static async sendTest(organizationId: string, userId: string): Promise<number> {
         return AgendaAlertService.sendToUser(organizationId, userId, {
-            title: 'Alertas ligados', body: 'Este celular vai receber os avisos da sua agenda.', url: '/minha-agenda', tag: 'agenda-test',
+            title: 'Alertas ligados', body: 'Este celular vai receber os seus alertas.', url: '/', tag: 'agenda-test',
         });
     }
 

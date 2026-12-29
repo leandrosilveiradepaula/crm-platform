@@ -5,6 +5,7 @@ import { SessionNoteService } from '@/services/SessionNoteService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { ProfessionalProfileService } from '@/services/ProfessionalProfileService';
 import { AgendaAlertService } from '@/services/AgendaAlertService';
+import { AlertCenterService } from '@/services/AlertCenterService';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,9 @@ export async function GET(request: Request) {
         const professionals = await ProfessionalProfileService.syncAll().catch(() => 0);
         // Phone alerts of the professionals: changes in the agenda and the summary of the day (at the latest on this run).
         const agendaAlerts = await AgendaAlertService.runAll({ force: true }).catch(() => null);
-        return NextResponse.json({ ...reminders, released, staleNotes, weekly, professionals, agendaAlerts: agendaAlerts?.sent ?? null, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
+        // The alert center: escalations, the alerts that waited through the quiet hours and the handled ones past their retention.
+        const alertCenter = await AlertCenterService.runAll({ purge: true }).catch(() => null);
+        return NextResponse.json({ ...reminders, released, staleNotes, weekly, professionals, agendaAlerts: agendaAlerts?.sent ?? null, alertCenter: alertCenter?.sent ?? null, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

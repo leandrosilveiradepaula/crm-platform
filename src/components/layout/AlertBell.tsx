@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { handleAlert, loadAlertCenter, markAlertsSeen } from '@/app/(dashboard)/alert-actions';
 import { alertAge, type AlertView } from '@/config/alerts';
+import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 
 /** How often the bell asks the server while the page is open and visible. */
 const ALERT_POLL_MS = 60_000;
@@ -89,6 +90,8 @@ export function AlertBell({ variant }: { variant: 'bar' | 'rail' }) {
                         <SheetDescription>O que está esperando por você. Quando alguém trata, some para todos.</SheetDescription>
                     </SheetHeader>
                     <div className="space-y-2 p-4">
+                        {/* Hidden by the panel itself when the clinic turned the phone alerts off. */}
+                        <div className="pb-2"><AgendaAlertsPanel scope="center" /></div>
                         {!alerts ? (
                             <p role="status" className="flex items-center gap-2 text-metadata-ui text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Carregando...</p>
                         ) : alerts.length === 0 ? (
