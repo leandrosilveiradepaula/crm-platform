@@ -399,6 +399,8 @@ export class PatientSurveyService {
         }).eq('id', row.id).eq('organization_id', row.organization_id).in('status', ['waiting', 'sent']).select('id');
         if (error) return { ok: false, message: 'Não foi possível registrar sua resposta. Tente de novo.' };
         if (!data?.length) return { ok: false, message: 'Esta pesquisa já foi respondida. Obrigado!' };
+        // A low rating reaches the administrators in the alert center and on Hoje.
+        if (low) await AlertService.tryRaise(row.organization_id, 'survey_low_score', { ref: row.id, leadId: row.lead_id });
         return { ok: true, thanks: settings.thanks };
     }
 
@@ -480,7 +482,9 @@ export class PatientSurveyService {
         const { data, error } = await supabase.from('patient_surveys').update({
             alert_status: 'handled', alert_handled_by: userId, alert_handled_at: at, alert_note: note ? note.trim().slice(0, 500) || null : null, updated_at: at,
         }).eq('id', surveyId).eq('organization_id', organizationId).eq('alert_status', 'open').select('id');
-        return !error && Boolean(data?.length);
+        const handled = !error && Boolean(data?.length);
+        if (handled) await AlertService.tryResolve(organizationId, 'survey_low_score', [surveyId]);
+        return handled;
     }
 
     /**

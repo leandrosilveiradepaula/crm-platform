@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { AlertService } from './AlertService';
 import { AGENDA_BLOCK_LIMITS, cleanConflicts, type AgendaBlockConflict, type AgendaBlockView } from '@/config/agenda-blocks';
 
 type Row = {
@@ -97,6 +98,8 @@ export class AgendaBlockService {
                 .update({ conflicts: merged, conflicts_resolved_at: null, conflicts_resolved_by: null })
                 .eq('id', existing.id).eq('organization_id', organizationId).select(COLUMNS).single();
             if (updateError || !updated) throw new Error('Não foi possível fechar o horário.');
+            // New patients joined a period whose warning had been sorted out: the reception is told again.
+            await AlertService.tryRaise(organizationId, 'agenda_closed', { ref: existing.id });
             return view(updated as Row, () => true);
         }
         const { count } = await supabase.from('agenda_blocks').select('id', { count: 'exact', head: true })
@@ -108,6 +111,8 @@ export class AgendaBlockService {
             conflicts: input.conflicts, created_by: input.userId,
         }]).select(COLUMNS).single();
         if (error || !data) throw new Error('Não foi possível fechar o horário.');
+        // Patients were already booked in the closed period: the reception sorts them out (alert center and Hoje).
+        if (input.conflicts.length > 0) await AlertService.tryRaise(organizationId, 'agenda_closed', { ref: (data as Row).id });
         return view(data as Row, () => true);
     }
 
@@ -123,7 +128,9 @@ export class AgendaBlockService {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('agenda_blocks').delete()
             .eq('id', blockId).eq('organization_id', organizationId).select('id');
-        return !error && Boolean(data?.length);
+        const removed = !error && Boolean(data?.length);
+        if (removed) await AlertService.tryResolve(organizationId, 'agenda_closed', [blockId]);
+        return removed;
     }
 
     /** Closed periods with patients still to sort out, for the reception's "Hoje". */
@@ -145,7 +152,9 @@ export class AgendaBlockService {
         const { data, error } = await supabase.from('agenda_blocks')
             .update({ conflicts_resolved_at: new Date().toISOString(), conflicts_resolved_by: userId })
             .eq('id', blockId).eq('organization_id', organizationId).select('id');
-        return !error && Boolean(data?.length);
+        const resolved = !error && Boolean(data?.length);
+        if (resolved) await AlertService.tryResolve(organizationId, 'agenda_closed', [blockId]);
+        return resolved;
     }
 
     /**
@@ -160,5 +169,6 @@ export class AgendaBlockService {
         if (current.some((item) => item.start === conflict.start && item.leadId === conflict.leadId)) return;
         await supabase.from('agenda_blocks').update({ conflicts: [...current, conflict].sort((a, b) => a.start.localeCompare(b.start)), conflicts_resolved_at: null, conflicts_resolved_by: null })
             .eq('id', blockId).eq('organization_id', organizationId);
+        await AlertService.tryRaise(organizationId, 'agenda_closed', { ref: blockId });
     }
 }

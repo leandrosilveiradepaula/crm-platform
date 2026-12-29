@@ -1,14 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { toast } from 'sonner';
-import { Bell, Check, Loader2 } from 'lucide-react';
+import { Bell, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { handleAlert, loadAlertCenter, markAlertsSeen } from '@/app/(dashboard)/alert-actions';
-import { alertAge, type AlertView } from '@/config/alerts';
+import { type AlertView } from '@/config/alerts';
+import { AlertCards } from './AlertCards';
 import { AgendaAlertsPanel } from '@/components/agenda/AgendaAlertsPanel';
 
 /** How often the bell asks the server while the page is open and visible. */
@@ -96,26 +96,9 @@ export function AlertBell({ variant }: { variant: 'bar' | 'rail' }) {
                             <p role="status" className="flex items-center gap-2 text-metadata-ui text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Carregando...</p>
                         ) : alerts.length === 0 ? (
                             <p className="rounded-[var(--radius-control)] border border-dashed border-border p-4 text-center text-metadata-ui text-muted-foreground">Nada esperando por você agora.</p>
-                        ) : alerts.map((alert) => (
-                            <article key={alert.id} className={cn('space-y-2 rounded-[var(--radius-control)] border p-3',
-                                alert.severity === 'urgent' ? 'border-destructive/50 bg-destructive/5' : 'border-border bg-card')}>
-                                <div className="flex items-start justify-between gap-2">
-                                    <h3 className="ds-type-body font-semibold text-foreground">{alert.title}</h3>
-                                    <span className="shrink-0 text-metadata-ui text-muted-foreground">{alertAge(alert.createdAt)}</span>
-                                </div>
-                                {alert.patient && <p className="ds-type-body text-foreground">{alert.patient}</p>}
-                                {alert.body && <p className="text-metadata-ui text-muted-foreground">{alert.body}</p>}
-                                {alert.escalated && <p className="text-metadata-ui font-medium text-warning-readable">Passou do prazo: a gerência também foi avisada.</p>}
-                                <div className="flex flex-wrap gap-2">
-                                    {alert.href && (
-                                        <Button asChild size="sm" variant="outline"><Link href={alert.href} onClick={() => setOpen(false)}>Abrir</Link></Button>
-                                    )}
-                                    <Button type="button" size="sm" variant="ghost" disabled={busy === alert.id} onClick={() => done(alert.id)}>
-                                        {busy === alert.id ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Check aria-hidden="true" className="size-4" />} Tratado
-                                    </Button>
-                                </div>
-                            </article>
-                        ))}
+                        ) : (
+                            <AlertCards alerts={alerts} busy={busy} onHandle={done} onOpen={() => setOpen(false)} />
+                        )}
                     </div>
                 </SheetContent>
             </Sheet>

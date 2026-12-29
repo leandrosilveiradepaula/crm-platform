@@ -199,6 +199,11 @@ export class AlertService {
         charge_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; whatsapp_notification_status: string | null }>(
             organizationId, 'monthly_billing_charges', 'id,status,whatsapp_notification_status', refs,
             (row) => row.status === 'open' && row.whatsapp_notification_status === 'needs_review'),
+        survey_low_score: (organizationId, refs) => stillOpenWhere<{ id: string; alert_status: string | null }>(
+            organizationId, 'patient_surveys', 'id,alert_status', refs, (row) => row.alert_status === 'open'),
+        agenda_closed: (organizationId, refs) => stillOpenWhere<{ id: string; conflicts: unknown; conflicts_resolved_at: string | null }>(
+            organizationId, 'agenda_blocks', 'id,conflicts,conflicts_resolved_at', refs,
+            (row) => !row.conflicts_resolved_at && Array.isArray(row.conflicts) && row.conflicts.length > 0),
         payout_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; alert_status: string | null }>(
             organizationId, 'professional_payouts', 'id,status,alert_status', refs,
             (row) => row.status === 'waiting_invoice' && row.alert_status === 'failed'),
@@ -261,8 +266,28 @@ export class AlertService {
 
     /** One person of the target profile handles it; false when it is not theirs or was already handled. */
     static async handle(organizationId: string, userId: string, role: string | null, alertId: string): Promise<boolean> {
-        const { data, error } = await createAdminClient().rpc('handle_alert', { p_org: organizationId, p_id: alertId, p_user: userId, p_role: role || '' });
+        const supabase = createAdminClient();
+        const { data: found } = await supabase.from('alerts').select('kind,ref').eq('organization_id', organizationId).eq('id', alertId).maybeSingle();
+        const { data, error } = await supabase.rpc('handle_alert', { p_org: organizationId, p_id: alertId, p_user: userId, p_role: role || '' });
         if (error) throw new Error('Não foi possível dar baixa no alerta.');
-        return data === true;
+        if (data !== true) return false;
+        const alert = found as { kind: string; ref: string } | null;
+        if (alert) await AlertService.settleSource(organizationId, userId, alert.kind, alert.ref).catch(() => undefined);
+        return true;
+    }
+
+    /**
+     * Some alerts mirror a pending item of another screen (a low survey rating, a closed agenda period). When a person
+     * handles the alert, that item is settled too, so Hoje and the bell never disagree.
+     */
+    private static async settleSource(organizationId: string, userId: string, kind: string, ref: string): Promise<void> {
+        if (!UUID.test(ref)) return;
+        if (kind === 'survey_low_score') {
+            const { PatientSurveyService } = await import('./PatientSurveyService');
+            await PatientSurveyService.handleAlert(organizationId, ref, userId, null);
+        } else if (kind === 'agenda_closed') {
+            const { AgendaBlockService } = await import('./AgendaBlockService');
+            await AgendaBlockService.resolveConflicts(organizationId, ref, userId);
+        }
     }
 }

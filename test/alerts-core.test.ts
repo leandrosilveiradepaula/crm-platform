@@ -19,6 +19,10 @@ vi.mock('@/lib/supabase/admin', () => ({
     }),
 }));
 
+const settled: Array<[string, unknown[]]> = [];
+vi.mock('../src/services/PatientSurveyService', () => ({ PatientSurveyService: { handleAlert: async (...args: unknown[]) => { settled.push(['survey', args]); return true; } } }));
+vi.mock('../src/services/AgendaBlockService', () => ({ AgendaBlockService: { resolveConflicts: async (...args: unknown[]) => { settled.push(['block', args]); return true; } } }));
+
 import { AlertService } from '../src/services/AlertService';
 import { ALERT_KIND_CONFIG, alertAge, alertHrefFor, alertVisibleTo, alertView, sortAlerts, type AlertRow } from '../src/config/alerts';
 
@@ -35,6 +39,7 @@ const alert = (patch: Partial<AlertRow> = {}): AlertRow => ({
 beforeEach(() => {
     for (const key of Object.keys(tables)) delete tables[key];
     rpcCalls.length = 0;
+    settled.length = 0;
 });
 
 describe('who sees an alert', () => {
@@ -138,6 +143,8 @@ describe('every alert kind', () => {
         expect(ALERT_KIND_CONFIG.payout_send_failed.audience).toEqual(['finance', 'admin']);
         expect(ALERT_KIND_CONFIG.reminder_failed.audience).toEqual(['vendedor']);
         expect(ALERT_KIND_CONFIG.survey_failed.audience).toEqual(['vendedor']);
+        expect(ALERT_KIND_CONFIG.survey_low_score.audience).toEqual(['admin']);
+        expect(ALERT_KIND_CONFIG.agenda_closed.audience).toEqual(['vendedor']);
         expect(ALERT_KIND_CONFIG.patient_risk.audience).toEqual(['vendedor', 'admin']);
         expect(ALERT_KIND_CONFIG.patient_risk.severity).toBe('urgent');
     });
@@ -213,6 +220,52 @@ describe('alerts close when their cause is gone', () => {
         expect((await AlertService.mine(ORG, USER, 'vendedor')).alerts[0].patient).toBe('Maria');
         tables.app_settings = [{ value: { patientName: 'hidden' } }];
         expect((await AlertService.mine(ORG, USER, 'vendedor')).alerts[0].patient).toBe('Paciente');
+    });
+});
+
+describe('alerts that mirror another screen', () => {
+    const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const open = (kind: string, ref: string, audience: string[]) => alert({ id: `${kind}-${ref}`, kind, ref, audience });
+
+    it('keeps a low survey rating until it is handled and closes it afterwards', async () => {
+        tables.alerts = [open('survey_low_score', ID(1), ['admin']), open('survey_low_score', ID(2), ['admin'])];
+        tables.patient_surveys = [{ id: ID(1), alert_status: 'open' }, { id: ID(2), alert_status: 'handled' }];
+        const mine = await AlertService.mine(ORG, USER, 'admin');
+        expect(mine.alerts.map((item) => item.id)).toEqual([`survey_low_score-${ID(1)}`]);
+        expect(rpcCalls.find((call) => call.name === 'resolve_alerts')?.args).toMatchObject({ p_kind: 'survey_low_score', p_refs: [ID(2)] });
+    });
+
+    it('keeps a closed period while patients are still to be sorted out', async () => {
+        tables.alerts = [open('agenda_closed', ID(3), ['vendedor']), open('agenda_closed', ID(4), ['vendedor'])];
+        tables.agenda_blocks = [
+            { id: ID(3), conflicts: [{ name: 'x' }], conflicts_resolved_at: null },
+            { id: ID(4), conflicts: [{ name: 'x' }], conflicts_resolved_at: new Date().toISOString() },
+        ];
+        const mine = await AlertService.mine(ORG, USER, 'vendedor');
+        expect(mine.alerts.map((item) => item.id)).toEqual([`agenda_closed-${ID(3)}`]);
+    });
+
+    it('settles the survey rating or the closed period when a person handles the alert', async () => {
+        tables.alerts = [{ kind: 'survey_low_score', ref: ID(1) }];
+        expect(await AlertService.handle(ORG, USER, 'admin', ID(9))).toBe(true);
+        tables.alerts = [{ kind: 'agenda_closed', ref: ID(2) }];
+        expect(await AlertService.handle(ORG, USER, 'vendedor', ID(9))).toBe(true);
+        expect(settled.map(([name, args]) => [name, args[0], args[1], args[2]])).toEqual([['survey', ORG, ID(1), USER], ['block', ORG, ID(2), USER]]);
+    });
+
+    it('does not settle anything for a kind that mirrors nothing', async () => {
+        tables.alerts = [{ kind: 'pix_receipt', ref: ID(5) }];
+        await AlertService.handle(ORG, USER, 'finance', ID(9));
+        expect(settled).toEqual([]);
+    });
+
+    it('is wired at the places where the items are created and settled', () => {
+        expect(source('src/services/PatientSurveyService.ts')).toContain("'survey_low_score'");
+        const blocks = source('src/services/AgendaBlockService.ts');
+        expect(blocks).toContain("tryRaise(organizationId, 'agenda_closed'");
+        expect(blocks).toContain("tryResolve(organizationId, 'agenda_closed'");
+        expect(source('src/app/(dashboard)/hoje/page.tsx')).toContain('<TodayAlerts />');
+        expect(source('src/components/today/TodayAlerts.tsx')).toContain('ALERT_KINDS_LISTED_ON_TODAY');
     });
 });
 
