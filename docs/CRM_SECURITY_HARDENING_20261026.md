@@ -122,3 +122,18 @@ Origem: passo 4 da [ordem sugerida](../_bmad-output/research-saas-readiness/rese
 - **Dependabot:** a PR #151 (ações do GitHub, todas fixadas por hash) foi mesclada depois de passar todos os checks.
 
 **Sources:** evidências somente leitura de Supabase/pg_catalog e GitHub em 26/10/2026; [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [Supabase Securing Data API](https://supabase.com/docs/guides/api/securing-your-api), [CRM #21](https://github.com/leandrosilveiradepaula/crm-infodive/issues/21).
+
+## 11. Isolamento provado com duas empresas (30/12/2026)
+
+Lacuna B4 da pesquisa de prontidão para SaaS: o servidor usa a chave `service_role`, que ignora o RLS; uma única consulta sem filtro de organização vazaria dados entre clientes e nada no banco pegaria. A varredura por texto (`test/tenant-query-scan.test.ts`) e a revisão manual de 56 consultas não achavam vazamento, mas nunca houve ensaio com duas empresas.
+
+**O que foi construído** (somente local e CI, banco descartável; nada no banco hospedado):
+- `test/database/two_company_seed.py`: semeador genérico que lê o catálogo do banco migrado e cria dados sintéticos das empresas A e B em todas as tabelas com `organization_id` (texto com marcador `ZA7xxxxx` / `ZB7xxxxx`, chaves estrangeiras da mesma empresa, regras `CHECK`). Cobre 86 das 98 tabelas que o papel do servidor consegue escrever; as outras 20 só são escritas por funções do banco e 12 (cadeia de cobrança mensal, extrato bancário e assinatura) não são semeadas e aparecem na saída do script.
+- `test/two-company-isolation.sweep.test.ts` (só roda quando o orquestrador o dispara): chama os 597 métodos estáticos de serviço que recebem `organizationId`, **como empresa A, com os ids da empresa B** e com o id de B dentro dos objetos de entrada, contra o PostgREST real, com a mesma chave de servidor do aplicativo. Falha se (1) qualquer retorno trouxer marcador da empresa B, (2) algum dado da empresa B mudar (resumo por tabela antes e depois, no orquestrador) ou (3) alguma requisição em tabela de empresa não levar o filtro da empresa A (ou o id do usuário logado). Uma segunda passada com ids da empresa A mostra que a varredura chega aos dados (69 métodos devolveram dado da própria empresa em banco novo). Um teste "canário" executa de propósito uma consulta sem filtro e exige que os mesmos detectores a apontem.
+- `test/database/verify_two_company_isolation_pg.py`: orquestrador (recusa banco que não seja o local descartável), roda no job `crm-pix-ofx-postgres.yml` com PostgREST `v12.2.3` na frente do banco; o job agora também dispara em mudanças de `src/services/**` e `src/lib/supabase/**`.
+
+**Resultado:** 597 métodos, 490 chegaram ao banco, 1359 requisições; nenhum vazamento, nenhuma alteração nos dados da empresa B, nenhuma consulta sem filtro além das pesquisas pelo id do próprio usuário (`profiles`, `user_mfa`, `mfa_recovery_codes`, ator interno `system`).
+
+**Poder de detecção (mutação):** removi o filtro de organização de `WaitlistService.forLead` (leitura) e de `WaitlistService.remove` (escrita). A varredura apontou os dois: marcador da empresa B devolvido, dado da empresa B alterado e consultas sem filtro. Mutações revertidas.
+
+**Limites (o que a prova não cobre):** a varredura é heurística, monta argumentos pelo nome do parâmetro e métodos que exigem formatos específicos podem só devolver erro; rotas públicas por token, webhooks, rotas de API, ações de servidor fora de `src/services`, armazenamento (arquivos) e chamadas do Supabase Auth não são exercitados; chamadas externas (WhatsApp, IA, e-mail) são bloqueadas. Tabelas sem semente (lista na saída) ficam sem prova de dados. Não substitui a revisão de código nem um teste de invasão.
