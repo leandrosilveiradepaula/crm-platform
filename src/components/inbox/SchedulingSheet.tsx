@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ThemeSelect } from '@/components/ui/theme/ThemeComponents';
+import { MINOR_PENDING_LABEL } from '@/config/patient-minor';
 import {
     bookSlot, cancelAppointment, getScheduling, joinWaitlist, leaveWaitlist, registerChangeNotice, rescheduleSlot, searchSlots,
     type ConversationScheduling, type SchedulingTarget,
@@ -347,6 +348,10 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                             </Link>
                         </div>
                     )}
+
+                    {data?.minorPending && <p role="status" className="rounded-[var(--radius-control)] border border-warning bg-warning-subtle px-3 py-2 ds-type-label text-foreground">
+                        {MINOR_PENDING_LABEL}. Registre a autorização na ficha antes do início do atendimento.
+                    </p>}
 
                     {data && !data.blocked && (
                         <section aria-labelledby="scheduling-new" className="space-y-3">

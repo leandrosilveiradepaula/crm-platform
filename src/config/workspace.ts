@@ -185,6 +185,9 @@ const CARE_SECTIONS: readonly NavSection[] = [
         { href: '/financeiro/comprovantes', label: 'Comprovantes Pix', icon: 'receipt', requires: 'billing:confirm' },
         { href: '/financeiro/convenios', label: 'Convênios', icon: 'wallet', requires: 'billing:view' },
         { href: '/financeiro/repasses', label: 'Repasses', icon: 'wallet', requires: 'billing:view' },
+        { href: '/financeiro/despesas', label: 'Despesas', icon: 'receipt', requires: 'billing:view' },
+        { href: '/financeiro/resultado', label: 'Resultado', icon: 'indicators', requires: 'billing:view' },
+        { href: '/financeiro/dmed', label: 'DMED', icon: 'reports', requires: 'billing:confirm' },
     ] },
     { label: 'Gestão', items: [
         // One place for the numbers: patients, conversations, cancellations, satisfaction and the TV.
@@ -208,6 +211,9 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
         { href: '/financeiro/comprovantes', label: 'Comprovantes Pix', icon: 'receipt' as const },
         { href: '/financeiro/convenios', label: 'Convênios', icon: 'wallet' as const },
         { href: '/financeiro/repasses', label: 'Repasses', icon: 'wallet' as const },
+        { href: '/financeiro/despesas', label: 'Despesas', icon: 'receipt' as const },
+        { href: '/financeiro/resultado', label: 'Resultado', icon: 'indicators' as const },
+        { href: '/financeiro/dmed', label: 'DMED', icon: 'reports' as const },
     ] }],
     tabs: [
         { href: '/financeiro', label: 'Painel', icon: 'indicators' as const },
@@ -219,8 +225,17 @@ export const BILLING_NAVIGATION: WorkspaceNavigation = Object.freeze({
         { href: '/financeiro/comprovantes', label: 'Comprovantes', icon: 'receipt' as const },
         { href: '/financeiro/convenios', label: 'Convênios', icon: 'wallet' as const },
         { href: '/financeiro/repasses', label: 'Repasses', icon: 'wallet' as const },
+        { href: '/financeiro/despesas', label: 'Despesas', icon: 'receipt' as const },
+        { href: '/financeiro/resultado', label: 'Resultado', icon: 'indicators' as const },
+        { href: '/financeiro/dmed', label: 'DMED', icon: 'reports' as const },
     ],
 });
+
+/** Every screen the financial profile may open: its menu plus the screens reached from inside another one. */
+export const BILLING_PATHS: readonly string[] = [
+    ...BILLING_NAVIGATION.sections.flatMap((section) => section.items.map((item) => item.href)),
+    '/financeiro/extrato',
+];
 
 /**
  * A professional's own day. In the full menu (administrators, managers) and

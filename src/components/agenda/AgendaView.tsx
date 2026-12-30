@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { changeAppointmentRoom, endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { changeAppointmentRoom, endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, previewEndWeeklySeries, removeWaitlistEntry, sendAppointmentVideoLink, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaBooking } from '@/components/agenda/AgendaBooking';
@@ -27,10 +27,11 @@ import {
     type AgendaDay, type AgendaItem, type FreeWindow,
 } from '@/config/agenda';
 import {
-    APPOINTMENT_ATTENDANCE_LABELS, type ClinicRoom, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn,
+    APPOINTMENT_ATTENDANCE_LABELS, type ClinicRoom, APPOINTMENT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, SLOT_KIND_HELP, SLOT_KIND_LABELS, canMarkAttendance, formatSlotHour, formatSlotTime, seriesHolesIn, videoLinkFor,
     type AppointmentAttendance, type SchedulingSettings, type SlotKind, type WeeklySeries,
 } from '@/config/scheduling';
 import type { AgendaAppointment } from '@/config/agenda';
+import { MINOR_PENDING_LABEL } from '@/config/patient-minor';
 
 const agendaHref = (weekStart: string) => `/agenda?semana=${weekStart}`;
 
@@ -114,7 +115,8 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
     const itemsOf = (day: AgendaDay) => (byDay.get(day.date) ?? []).filter((item) => matchesAgendaShow(item, show, kindOf));
     const entry = (item: AgendaItem, hideProfessional = false, compact = false) => (
         <AgendaEntry item={item} timeZone={settings.timeZone} tone={toneOf(item.professionalKey).border} now={now} series={series} fromClinicaTotal={external}
-            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} rooms={settings.rooms} onChanged={() => router.refresh()} onReschedule={setMoving} onCancel={setCancelling} onManage={setManaging} onBook={setBookingSlot} />
+            freeKind={item.kind === 'free' ? kindOf(item) : undefined} hideProfessional={hideProfessional} compact={compact} rooms={settings.rooms}
+            videoUrl={item.kind === 'appointment' ? videoLinkFor(settings.professionals, item.appointment) : null} onChanged={() => router.refresh()} onReschedule={setMoving} onCancel={setCancelling} onManage={setManaging} onBook={setBookingSlot} />
     );
     const itemKey = (item: AgendaItem) => item.kind === 'appointment' ? item.appointment.id : `${item.window.professionalId}-${item.start}`;
 
@@ -167,6 +169,9 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
                 </div>
             </PageHeader>
 
+            {week.minorCheckFailed && <p role="status" className="rounded-[var(--radius-control)] border border-warning bg-warning-subtle px-3 py-2 ds-type-label text-foreground">
+                Não foi possível conferir as autorizações de menores: a falta de aviso não significa que estão em dia.
+            </p>}
             {settings.provider === 'clinica_total' && (
                 <p role="note" className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 ds-type-label text-muted-foreground">
                     <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
@@ -394,8 +399,8 @@ const FREE_TONE: Readonly<Record<SlotKind, string>> = Object.freeze({
     every_week: 'border-success border-l-success bg-success-subtle',
 });
 
-function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onCancel, onManage, onBook }: {
-    item: AgendaItem; timeZone: string; rooms: ClinicRoom[]; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
+function AgendaEntry({ item, timeZone, rooms, videoUrl, tone, now, series, fromClinicaTotal, freeKind, hideProfessional = false, compact = false, onChanged, onReschedule, onCancel, onManage, onBook }: {
+    item: AgendaItem; timeZone: string; rooms: ClinicRoom[]; videoUrl: string | null; tone: string; now: number; series: WeeklySeries[]; fromClinicaTotal: boolean; freeKind?: SlotKind;
     hideProfessional?: boolean; compact?: boolean; onChanged: () => void; onReschedule: (appointment: AgendaAppointment) => void; onCancel: (appointment: AgendaAppointment) => void; onManage: (appointment: AgendaAppointment) => void; onBook: (slot: FreeWindow) => void;
 }) {
     const [saving, setSaving] = useState(false);
@@ -403,6 +408,7 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
     // What ending the fixed time would do, read from the database; sent back unchanged so any difference aborts.
     const [endPlan, setEndPlan] = useState<{ decisions: Record<string, boolean>; free: number; charged: number } | null>(null);
     const [undoCharge, setUndoCharge] = useState<'open' | 'paid' | null>(null);
+    const [manualLink, setManualLink] = useState<{ url: string; notice: string } | null>(null);
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
         // A free slot of the Clínica Total, classified by the weeks around it (see clinicaTotalSlotKinds).
@@ -442,6 +448,17 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
     // Read from the Clínica Total: presence, changes and payment are handled there.
     const external = appointment.source === 'clinica_total';
     const markable = !external && canMarkAttendance(appointment, now);
+    const sendLink = async () => {
+        setSaving(true); setManualLink(null);
+        try {
+            const result = await sendAppointmentVideoLink(appointment.id);
+            if (!result.ok) toast.error(result.message);
+            else if (result.mode === 'crm') toast.success('Link enviado ao paciente.');
+            else setManualLink({ url: result.url, notice: result.notice });
+        } catch {
+            toast.error('Não foi possível enviar o link.');
+        } finally { setSaving(false); }
+    };
     const mark = async (attendance: AppointmentAttendance | null) => {
         setSaving(true);
         try {
@@ -507,6 +524,7 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
                 <span className="block ds-type-label text-muted-foreground">{appointment.attendance ? APPOINTMENT_ATTENDANCE_LABELS[appointment.attendance] : appointment.status === 'cancelled' ? 'Cancelado' : 'Marcado'}</span>
                 {appointment.status === 'confirmed' && appointment.payment === 'pending' && <span className="block ds-type-label text-warning-readable">Aguardando pagamento</span>}
                 {appointment.status === 'confirmed' && appointment.payment === 'paid' && <span className="block ds-type-label text-success-readable">Pago</span>}
+                {appointment.minorPending && <span className="block ds-type-label font-medium text-warning-readable">{MINOR_PENDING_LABEL}</span>}
                 {appointment.status === 'cancelled' && appointment.cancelCharged && <span className="block ds-type-label text-destructive">Cancelado com cobrança</span>}
                 {past && !appointment.attendance && <span className="block ds-type-label text-muted-foreground">passou</span>}
             {(appointment.modality || appointment.seriesId || appointment.unit || appointment.roomId) && (
@@ -533,6 +551,19 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
             {appointment.leadId && <Button asChild size="sm" variant="outline" className="h-7 px-2"><Link href={`/leads?lead=${appointment.leadId}`}>Abrir ficha</Link></Button>}
             {appointment.leadId && !external && <Button type="button" size="sm" variant="outline" className="ml-1 h-7 px-2" onClick={() => onManage(appointment)}>Gerenciar agendamento</Button>}
             {external && <ExternalAgendaActions canManage />}
+            {appointment.status === 'confirmed' && appointment.modality === 'online' && !external && !appointment.isSimulated && !past && (videoUrl ? (
+                <div className="mt-1 space-y-1">
+                    <div className="flex flex-wrap gap-1">
+                        <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void sendLink()}>
+                            <Video className="h-3.5 w-3.5" /> Enviar link da consulta
+                        </Button>
+                        <Button asChild size="sm" variant="outline" className="h-7 px-2"><a href={videoUrl} target="_blank" rel="noopener noreferrer">Abrir sala</a></Button>
+                    </div>
+                    {manualLink && <p role="status" className="ds-type-label text-warning-readable">
+                        {manualLink.notice} <a className="focus-ring rounded-[var(--radius-control)] font-medium text-primary underline underline-offset-4" href={manualLink.url} target="_blank" rel="noopener noreferrer">Abrir no WhatsApp com a mensagem pronta</a>
+                    </p>}
+                </div>
+            ) : <p className="mt-1 ds-type-label text-muted-foreground">Sem link de teleconsulta: cadastre no profissional, em Configurações.</p>)}
             {appointment.status === 'confirmed' && appointment.payment === 'pending' && (
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 ds-type-label">
                     <span className="font-medium text-warning-readable">

@@ -8,7 +8,7 @@ const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf
 const D = 'src/app/(dashboard)/';
 const hrefs = (navigation: { sections: readonly { items: readonly { href: string }[] }[] }) => navigation.sections.flatMap((section) => section.items.map((item) => item.href));
 
-const FINANCE = ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses'];
+const FINANCE = ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses', '/financeiro/despesas', '/financeiro/resultado', '/financeiro/dmed'];
 const DESK = ['/hoje', '/atendimento', '/agenda', '/activities', '/atendimento/equipe'];
 const FULL_WITHOUT_MONEY_AND_AGENT = ['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/atendimento/equipe', '/minha-agenda', '/leads/indicadores', '/settings'];
 
@@ -27,6 +27,9 @@ const SCREEN_GUARD: Record<string, string> = {
     '/financeiro/comprovantes': D + 'financeiro/comprovantes/page.tsx',
     '/financeiro/convenios': D + 'financeiro/convenios/page.tsx',
     '/financeiro/repasses': D + 'financeiro/repasses/page.tsx',
+    '/financeiro/despesas': D + 'financeiro/despesas/page.tsx',
+    '/financeiro/resultado': D + 'financeiro/resultado/page.tsx',
+    '/financeiro/dmed': D + 'financeiro/dmed/page.tsx',
     '/assistente': D + 'settings/actions.ts',
     '/leads/indicadores/cancelamentos': D + 'leads/actions.ts',
     '/fluxos': D + 'settings/actions.ts',
@@ -36,7 +39,7 @@ describe('what each role sees in the clinic menu', () => {
     it('pins the full table', () => {
         expect(hrefs(careNavigationFor('admin', true))).toEqual(hrefs(WORKSPACE_NAVIGATION.care));
         expect(hrefs(careNavigationFor('manager', true)).filter((href) => !FINANCE.includes(href))).toEqual(FULL_WITHOUT_MONEY_AND_AGENT);
-        expect(hrefs(careNavigationFor('manager', true)).filter((href) => FINANCE.includes(href))).toEqual(FINANCE.filter((href) => href !== '/financeiro/comprovantes'));
+        expect(hrefs(careNavigationFor('manager', true)).filter((href) => FINANCE.includes(href))).toEqual(FINANCE.filter((href) => href !== '/financeiro/comprovantes' && href !== '/financeiro/dmed'));
         expect(hrefs(careNavigationFor('vendedor', true))).toEqual(DESK);
         // Consulta only reads: the screens that need leads:edit are not in its menu.
         expect(hrefs(careNavigationFor('support', true))).toEqual(['/leads', '/activities', '/leads/indicadores']);

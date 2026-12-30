@@ -7,6 +7,7 @@ import { User, Mail, Phone, Building, Loader2, AlertTriangle } from 'lucide-reac
 import { Lead } from '@/types/lead';
 import { ThemeInput, ThemeLabel, ThemeSelect } from '@/components/ui/theme/ThemeComponents';
 import { useDialogBackgroundInert } from '@/components/ui/useDialogBackgroundInert';
+import { isValidCpf } from '@/lib/cpf';
 import { createLead, findLeadsWithPhone, updateLead } from '@/app/(dashboard)/leads/actions';
 import { useVocabulary } from '@/components/providers/VocabularyProvider';
 import type { LeadContactModel } from '@/config/lead-funnel';
@@ -33,6 +34,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
     // Leads that already use the typed phone; the second submit saves anyway.
     const [phoneMatches, setPhoneMatches] = useState<Array<{ id: string; name: string }>>([]);
     const [confirmedPhone, setConfirmedPhone] = useState<string | null>(null);
+    const [cpfInvalid, setCpfInvalid] = useState(false);
     const formId = useId();
     useDialogBackgroundInert(isOpen);
 
@@ -90,6 +92,7 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
         }
         setPhoneMatches([]);
         setConfirmedPhone(null);
+        setCpfInvalid(false);
     }, [lead, isOpen, isPerson, defaultStatus]);
 
     /** True when the phone is new here and another lead already has it. */
@@ -110,6 +113,8 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        // Checked here because a server error message does not reach the browser in production.
+        if (isPerson && formData.cnpj?.trim() && !isValidCpf(formData.cnpj)) { setCpfInvalid(true); return; }
         setLoading(true);
 
         try {
@@ -207,7 +212,9 @@ export function LeadFormModal({ isOpen, onClose, lead, contactModel = 'company',
                         <div className="col-span-2 md:col-span-1 space-y-1">
                             <ThemeLabel htmlFor={`${formId}-cpf`}>CPF (opcional)</ThemeLabel>
                             <ThemeInput id={`${formId}-cpf`} inputMode="numeric" maxLength={14} value={formData.cnpj || ''}
-                                onChange={e => setFormData({ ...formData, cnpj: e.target.value })} placeholder="000.000.000-00" />
+                                onChange={e => { setFormData({ ...formData, cnpj: e.target.value }); setCpfInvalid(false); }} placeholder="000.000.000-00"
+                                aria-invalid={cpfInvalid} aria-describedby={cpfInvalid ? `${formId}-cpf-error` : undefined} />
+                            {cpfInvalid && <p id={`${formId}-cpf-error`} role="alert" className="ds-type-label text-destructive-readable">CPF inválido: confira os números ou deixe em branco.</p>}
                         </div>
                     )}
 

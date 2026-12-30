@@ -40,6 +40,7 @@ export async function POST(request: Request) {
     let accepted = 0;
     let failed = 0;
     const replies: Array<{ organizationId: string; conversationId: string }> = [];
+    const phoneRequests: Array<{ organizationId: string; conversationId: string }> = [];
     const notes: Array<{ organizationId: string; noteId: string; mediaId: string }> = [];
     const receipts: Array<{ organizationId: string; proofId: string; mediaId: string }> = [];
     for (const delivery of deliveries) {
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
         for (const inbound of delivery.inbound) {
             try {
                 const result = await WhatsAppService.receive(connection.organization_id, inbound);
+                if (result.askPhone) phoneRequests.push({ organizationId: connection.organization_id, conversationId: result.conversationId });
                 if (result.sessionNoteId && inbound.media) notes.push({ organizationId: connection.organization_id, noteId: result.sessionNoteId, mediaId: inbound.media.id });
                 else if (result.pixReceiptId && inbound.receiptAttachment) receipts.push({ organizationId: connection.organization_id, proofId: result.pixReceiptId, mediaId: inbound.receiptAttachment.id });
                 else if (!result.duplicate && result.handledBy === 'agent') replies.push({ organizationId: connection.organization_id, conversationId: result.conversationId });
@@ -98,6 +100,14 @@ export async function POST(request: Request) {
                     await PixReceiptService.storeIncoming(receipt.organizationId, receipt.proofId,
                         () => WhatsAppService.downloadMedia(receipt.organizationId, receipt.mediaId, 8 * 1024 * 1024));
                 } catch { console.error('[whatsapp] Pix receipt attachment not stored'); }
+            }
+        });
+    }
+    if (phoneRequests.length) {
+        after(async () => {
+            for (const item of phoneRequests) {
+                try { await WhatsAppService.requestPhone(item.organizationId, item.conversationId); }
+                catch { console.error('[whatsapp] phone request failed'); }
             }
         });
     }

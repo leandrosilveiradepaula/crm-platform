@@ -15,15 +15,14 @@ type Fetcher = typeof fetch;
 
 /**
  * Speech to text with the organization's own OpenAI key (Agente IA →
- * Conexão). The audio and the key go only to OpenAI; nothing is logged.
- * Patient names help the model spell them.
+ * Conexão). The audio and the key go only to OpenAI; nothing is logged. The
+ * request carries no patient or contact name (CFP guidance on AI).
  */
 export class TranscriptionService {
-    static async transcribe(organizationId: string, audio: Uint8Array, mimeType: string | null, hints: string[] = [], fetcher: Fetcher = fetch, purpose: 'note' | 'message' = 'note'): Promise<TranscriptionResult> {
+    static async transcribe(organizationId: string, audio: Uint8Array, mimeType: string | null, fetcher: Fetcher = fetch, purpose: 'note' | 'message' = 'note'): Promise<TranscriptionResult> {
         const key = await ServiceAgentLlmService.openAiKey(organizationId);
         if ('error' in key) return { ok: false, reason: key.error === 'not_openai' ? 'not_openai' : 'no_key' };
-        const prompt = [purpose === 'message' ? 'Mensagem de WhatsApp da recepção de uma clínica para uma pessoa, em português do Brasil.' : 'Anotação de um atendimento de psicologia, em português do Brasil.',
-            hints.length ? `Nomes que podem aparecer: ${hints.slice(0, 30).join(', ')}.` : ''].filter(Boolean).join(' ');
+        const prompt = purpose === 'message' ? 'Mensagem de WhatsApp da recepção de uma clínica para uma pessoa, em português do Brasil.' : 'Anotação de um atendimento de psicologia, em português do Brasil.';
         for (const model of TRANSCRIPTION_MODELS) {
             const form = new FormData();
             const type = (mimeType || 'audio/ogg').split(';')[0];

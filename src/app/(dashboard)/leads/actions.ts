@@ -8,6 +8,7 @@ import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
+import { isValidCpf } from '@/lib/cpf';
 import { SettingsService } from '@/services/SettingsService';
 import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
@@ -16,6 +17,7 @@ import { PaymentService } from '@/services/PaymentService';
 import { AppointmentPriceService } from '@/services/AppointmentPriceService';
 import { PatientHealthPlanService } from '@/services/PatientHealthPlanService';
 import { PatientReferralService } from '@/services/PatientReferralService';
+import { PatientMinorService } from '@/services/PatientMinorService';
 import { PixReceiptService } from '@/services/PixReceiptService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { PatientRecordService } from '@/services/PatientRecordService';
@@ -104,6 +106,7 @@ async function applyContactModel(organizationId: string, lead: Partial<Lead>, pa
     const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
     const missing = missingLeadFields(funnel.contactModel, lead, partial);
     if (missing.length > 0) throw new Error('Preencha: ' + missing.join(', ') + '.');
+    if (funnel.contactModel === 'person' && lead.cnpj && !isValidCpf(lead.cnpj)) throw new Error('Preencha um CPF válido ou deixe o campo em branco.');
     if (partial && !Object.prototype.hasOwnProperty.call(lead, 'company')) return lead;
     return { ...lead, company: leadCompanyFor(funnel.contactModel, lead) ?? lead.company };
 }
@@ -161,7 +164,7 @@ export async function deleteLead(id: string) {
 export async function exportLeadData(id: string): Promise<LeadDataExportWithPaymentPreference> {
     if (!isId(id)) throw new Error('Lead inválido.');
     const { organizationId } = await requireAuditedAdminAction('leads.data_export');
-    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory, financial, financialGuardian, healthPlan, referrals] = await Promise.all([
+    const [data, sessionNotes, surveys, monthlyDueDayPreference, appointmentPriceHistory, financial, financialGuardian, healthPlan, referrals, minorRecord] = await Promise.all([
         LeadService.exportLeadData(organizationId, id),
         SessionNoteService.exportForLead(organizationId, id),
         PatientSurveyService.forLead(organizationId, id).catch(() => null),
@@ -171,6 +174,7 @@ export async function exportLeadData(id: string): Promise<LeadDataExportWithPaym
         FinancialGuardianService.get(organizationId, id),
         PatientHealthPlanService.exportForLead(organizationId, id),
         PatientReferralService.exportForLead(organizationId, id),
+        PatientMinorService.exportForLead(organizationId, id),
     ]);
     return {
         ...data,
@@ -180,6 +184,7 @@ export async function exportLeadData(id: string): Promise<LeadDataExportWithPaym
         financialGuardian,
         healthPlan,
         referrals,
+        minorRecord,
         ...(sessionNotes ? { sessionNotes } : {}),
         ...(surveys && (surveys.surveys.length || surveys.optedOut) ? { satisfactionSurveys: surveys } : {}),
     };
@@ -192,7 +197,9 @@ export async function eraseLeadData(id: string) {
     // One transaction that can be repeated. The anotações de atendimento (and their audio) are kept on
     // purpose: they are the professional's clinical record, tied to the anonymized patient row.
     // The referral files (CID, medical data) are erased with the patient; the rows go with the patient row.
+    // A minor's authorization stays only when the patient was attended: it belongs to that clinical record.
     await PixReceiptService.removeUnchargedForLead(organizationId, id);
+    await PatientMinorService.eraseForLead(organizationId, id);
     await PatientReferralService.removeFilesForLead(organizationId, id);
     await LeadService.eraseLeadData(organizationId, id, userId);
     revalidatePath('/leads');

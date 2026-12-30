@@ -274,4 +274,102 @@ for function in ("public.unlink_pix_ofx_credit(uuid,uuid,uuid,text)",
     for role in ("anon", "authenticated"):
         assert scalar(admin, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", role, function) is False, (function, role)
 
+# 9. Finance management, in a clinic of its own so the totals are exact.
+org, finance = uuid.uuid4(), uuid.uuid4()
+admin.execute("INSERT INTO auth.users (id, email) VALUES (%s, %s)", (finance, f"{finance}@example.test"))
+admin.execute("""INSERT INTO public.profiles (id, organization_id, role, status, full_name) VALUES (%s, %s, 'finance', 'active', 'QA')
+    ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, role = excluded.role, status = 'active'""", (finance, org))
+service.execute("""INSERT INTO public.app_settings (organization_id, key, value) VALUES (%s, 'payment_policy', %s::jsonb)""",
+                (org, json.dumps({"monthlyBilling": {"startsOn": "2026-01-01"}})))
+account = scalar(service, """INSERT INTO public.pix_bank_accounts (organization_id, institution, account_label, created_by, updated_by)
+    VALUES (%s, 'Banco QA', 'Conta', %s, %s) RETURNING id""", org, finance, finance)
+last_year = TODAY.year - 1
+new_years_eve = date(last_year, 12, 31)
+
+
+def rpc(name, *args):
+    return scalar(service, f"SELECT public.{name}({','.join(['%s'] * len(args))})", *args)
+
+
+# A credit posted on the last day of the year counts there, although it is confirmed today.
+payer = patient()
+turn, _ = charge(10000, datetime(last_year, 12, 20, 15, tzinfo=timezone.utc), payer)
+assert confirm(turn, credit(10000, new_years_eve)) is True
+assert rpc("finance_dmed_totals", org, last_year) == [{"patientId": str(payer), "receivedCents": 10000, "refundedCents": 0}]
+assert rpc("finance_cash_year", org, last_year)[11]["privateCents"] == 10000
+# A charge settled in two parts counts each credit once; one settled with no credit brings no money.
+parts = patient()
+halves, _ = charge(30000, datetime(last_year, 11, 1, 15, tzinfo=timezone.utc), parts)
+assert scalar(service, "SELECT public.record_partial_pix_from_ofx(%s,%s,%s,%s)", org, halves, credit(10000, date(last_year, 11, 5)), finance) is True
+assert confirm(halves, credit(20000, date(last_year, 11, 9))) is True
+by_credit, _ = charge(40000, datetime(last_year, 11, 1, 15, tzinfo=timezone.utc))
+service.execute("SELECT public.confirm_monthly_billing_pix_charge(%s,%s,%s)", (org, by_credit, finance))
+year = rpc("finance_cash_year", org, last_year)
+assert [month["month"] for month in year] == [f"{last_year}-{number:02d}" for number in range(1, 13)]
+assert (year[10]["privateCents"], year[10]["unmatchedCount"]) == (30000, 0), year[10]
+assert sum(month["privateCents"] for month in year) == 40000
+assert {row["patientId"]: row["receivedCents"] for row in rpc("finance_dmed_totals", org, last_year)} == {str(payer): 10000, str(parts): 30000}
+loose = credit(700, date(last_year, 10, 2))
+assert (rpc("finance_cash_year", org, last_year)[9]["unmatchedCents"], rpc("finance_cash_year", org, last_year)[9]["unmatchedCount"]) == (700, 1)
+
+# One past month: a private session, a refused plan session, an unpriced one, a payout, expenses and a refund.
+month_start = (TODAY.replace(day=1) - timedelta(days=1)).replace(day=1)
+when = datetime(month_start.year, month_start.month, 10, 15, tzinfo=timezone.utc)
+client = patient()
+private_turn, _ = appointment(client, starts=when, cents=15000)
+plan_turn, _ = appointment(client, starts=when + timedelta(hours=2), coverage="plan", plan_cents=9000)
+unpriced, _ = appointment(client, starts=when + timedelta(hours=4))
+admin.execute("DELETE FROM public.appointment_price_snapshots WHERE appointment_id=%s", (unpriced,))
+rpc("create_health_plan_batch", org, finance, "pl1", "Plano A", month_start + timedelta(days=12), None, [plan_turn])
+service.execute("SELECT public.record_plan_settlement(%s,%s,%s,'denied',NULL,'Guia vencida',%s)", (org, plan_turn, finance, TODAY))
+service.execute("""INSERT INTO public.professional_payouts (organization_id, professional_id, professional_name, period_start, coverage,
+    sessions_count, base_cents, percent, amount_cents) VALUES (%s, 'p', 'Prof', %s, 'particular', 1, 15000, 40, 6000)""", (org, month_start))
+
+
+def expense(cents=5000, category="rent"):
+    return scalar(service, """INSERT INTO public.clinic_expenses (organization_id, category, description, amount_cents, due_on, competence_month, created_by)
+        VALUES (%s, %s, 'Aluguel QA', %s, %s, %s, %s) RETURNING id""", org, category, cents, month_start, month_start, finance)
+
+
+paid_expense = expense()
+expense(2000, "taxes")
+service.execute("UPDATE public.clinic_expenses SET paid_on=%s, paid_by=%s WHERE id=%s", (new_years_eve, finance, paid_expense))
+raises("clinic_expenses_paid_check", lambda: service.execute("UPDATE public.clinic_expenses SET paid_on=%s WHERE paid_on IS NULL", (TODAY,)))
+raises("permission denied", lambda: service.execute("UPDATE public.clinic_expenses SET amount_cents=1"))
+assert rpc("finance_cash_year", org, last_year)[11]["expenseCents"] == 5000
+result = rpc("finance_month_result", org, month_start)
+assert {key: result[key] for key in ("sessions", "unpricedSessions", "privateCents", "planCents", "planLossCents", "payoutCents", "payoutCoverages")} == {
+    "sessions": 3, "unpricedSessions": 1, "privateCents": 15000, "planCents": 9000, "planLossCents": 9000, "payoutCents": 6000,
+    "payoutCoverages": ["particular"]}, result
+assert sorted((item["category"], item["cents"]) for item in result["expenses"]) == [("rent", 5000), ("taxes", 2000)]
+admin.execute("""INSERT INTO public.appointment_refund_installments (organization_id, appointment_id, amount_cents, refunded_by, refunded_at)
+    VALUES (%s, %s, 1500, %s, %s)""", (org, private_turn, finance, datetime(last_year, 6, 15, 15, tzinfo=timezone.utc)))
+assert rpc("finance_cash_year", org, last_year)[5]["refundCents"] == 1500
+assert {"patientId": str(client), "receivedCents": 0, "refundedCents": 1500} in rpc("finance_dmed_totals", org, last_year)
+assert rpc("finance_month_result", org, month_start)["privateCents"] == 15000
+raises("INVALID_FINANCE_PERIOD", lambda: rpc("finance_month_result", org, month_start + timedelta(days=1)))
+# A charged late cancellation of a plan session: the patient's part counts, the plan is not billed for it.
+late, _ = appointment(client, starts=when + timedelta(hours=6), coverage="plan", plan_cents=9000)
+admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id, appointment_id, lead_id, service_id, service_name,
+    coverage_kind, plan_id, plan_name, amount_cents, clinic_session_price_cents, recorded_by)
+    VALUES (%s, %s, %s, 'svc', 'Consulta', 'plan', 'pl1', 'Plano A', 9000, 9000, %s)""", (org, late, client, finance))
+admin.execute("""UPDATE public.appointments SET status='cancelled', attendance=NULL, cancel_charged=true, change_kind='cancel',
+    cancelled_at=starts_at WHERE id=%s""", (late,))
+result = rpc("finance_month_result", org, month_start)
+assert (result["sessions"], result["privateCents"], result["planCents"], result["unpricedSessions"]) == (4, 24000, 9000, 1), result
+# A refund on a consultation with no patient record left is still money out, but has nobody to declare it under.
+admin.execute("UPDATE public.appointments SET lead_id=NULL WHERE id=%s", (private_turn,))
+assert all(row["patientId"] for row in rpc("finance_dmed_totals", org, last_year))
+assert rpc("finance_cash_year", org, last_year)[5]["refundCents"] == 1500
+# Another clinic sees none of it.
+assert rpc("finance_dmed_totals", uuid.uuid4(), last_year) == []
+assert sum(month["privateCents"] + month["expenseCents"] + month["refundCents"] for month in rpc("finance_cash_year", uuid.uuid4(), last_year)) == 0
+
+assert scalar(admin, "SELECT relrowsecurity FROM pg_class WHERE oid='public.clinic_expenses'::regclass") is True
+for role in ("anon", "authenticated"):
+    assert scalar(admin, "SELECT has_table_privilege(%s, 'public.clinic_expenses', 'SELECT')", role) is False, role
+    for function in ("public.finance_private_receipts(uuid,date,date)", "public.finance_cash_year(uuid,integer)",
+                     "public.finance_month_result(uuid,date)", "public.finance_dmed_totals(uuid,integer)"):
+        assert scalar(admin, "SELECT has_function_privilege(%s, %s, 'EXECUTE')", role, function) is False, (function, role)
+
 print("RECEIPT_CONFERENCE_DB_OK")

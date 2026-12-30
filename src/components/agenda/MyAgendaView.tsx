@@ -14,6 +14,7 @@ import { MyAgendaClosedTimes } from '@/components/agenda/MyAgendaClosedTimes';
 import { MyPatientHistory } from '@/components/agenda/MyPatientHistory';
 import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
 import { announceRebuild } from '@/components/financeiro/announce-rebuild';
+import { MINOR_PENDING_LABEL } from '@/config/patient-minor';
 import { getMyAttendanceCharge, markMyAttendance, setMyAppointmentModality, setMyAppointmentPlace, type MyAgendaAppointment, type MyAgendaDay } from '@/app/(dashboard)/minha-agenda/actions';
 import {
     MY_AGENDA_SITUATION_HELP, MY_AGENDA_SITUATION_LABELS, daySummary, longDayLabel, shiftDay, shortDayLabel, situationOf,
@@ -191,6 +192,7 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                         {counts.attended ? `, ${counts.attended} ${counts.attended === 1 ? 'veio' : 'vieram'}` : ''}
                         {counts.no_show ? `, ${counts.no_show} ${counts.no_show === 1 ? 'faltou' : 'faltaram'}` : ''}
                     </p>
+                    {day.minorCheckFailed && <p role="status" className="ds-type-label text-warning-readable">Não foi possível conferir as autorizações de menores.</p>}
                     <ul className="space-y-3">
                         {appointments.map((item) => {
                             const situation = situationOf(item);
@@ -204,8 +206,14 @@ export function MyAgendaView({ day }: { day: MyAgendaDay }) {
                                       <span className="ml-2 text-metadata-ui">{MY_AGENDA_SITUATION_LABELS[situation]}</span>
                                       <span className="mt-1 block text-metadata-ui">{[item.serviceName, item.modality ? APPOINTMENT_MODALITY_LABELS[item.modality] : null, item.unit].filter(Boolean).join(' · ')}</span>
                                       {(item.seriesId || item.isSimulated) && <span className="mt-1 block text-metadata-ui">{[item.seriesId ? 'Toda semana' : null, item.isSimulated ? 'Simulado' : null].filter(Boolean).join(' · ')}</span>}
+                                      {item.minorPending && <span className="mt-1 block text-metadata-ui font-bold">{MINOR_PENDING_LABEL}</span>}
                                     </summary>
                                     <div className="border-t border-current/20 p-4">
+                                    {item.status === 'confirmed' && item.videoUrl && (
+                                        <Button asChild type="button" variant="outline" className="mb-2 min-h-11 w-full border-current bg-transparent">
+                                            <a href={item.videoUrl} target="_blank" rel="noopener noreferrer"><Video aria-hidden="true" className="h-4 w-4" /> Abrir sala da teleconsulta</a>
+                                        </Button>
+                                    )}
                                     {item.status === 'confirmed' && item.source !== 'clinica_total' && (
                                         <div className="flex flex-wrap gap-2">
                                             {item.attendance ? (

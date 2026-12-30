@@ -29,7 +29,7 @@ import { clinicKnowledgeGaps } from '@/config/clinic-knowledge';
 import {
     CLINIC_ROOM_LIMITS, CLINIC_UNIT_LIMITS, CLINIC_UNIT_MODALITIES, HEALTH_PLAN_LIMITS, CLINIC_UNIT_MODALITY_LABELS, DEFAULT_SCHEDULING_SETTINGS, PROFESSIONAL_MAX_AGE, PROFESSIONAL_NOTES_MAX,
     ONLINE_SWITCH_LIMITS, REMINDER_SEND_HOURS, SCHEDULING_DURATIONS, SCHEDULING_LIMITS, SCHEDULING_PROVIDERS, SCHEDULING_PROVIDER_LABELS, SERVICE_DETAILS_MAX, SERVICE_FORMAT_LABELS, SERVICE_LIMITS, SERVICE_PRICE_PERIOD_LABELS, WEEKDAY_LABELS,
-    newProfessional, reminderTimingLabel, schedulingIssues, type ClinicRoom, type ClinicUnit, type ClinicUnitModality, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type SchedulingSettings as Settings,
+    VIDEO_URL_MAX, cleanVideoUrl, newProfessional, reminderTimingLabel, schedulingIssues, type ClinicRoom, type ClinicUnit, type ClinicUnitModality, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type SchedulingSettings as Settings,
 } from '@/config/scheduling';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -869,6 +869,14 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                         <p id="scheduling-reminder-template-help" className="text-metadata-ui text-muted-foreground sm:col-span-2">
                                             Nome do modelo criado no WhatsApp Manager, com três valores no corpo: serviço, profissional, data e hora. Sem modelo, o lembrete só sai para quem escreveu nas últimas 24 horas.
                                         </p>
+                                        <div className="space-y-1 sm:col-span-2">
+                                            <Label htmlFor="scheduling-reminder-online-template" className={labelClass}>Modelo para consulta online</Label>
+                                            <Input id="scheduling-reminder-online-template" value={settings.reminder.onlineTemplateName || ''} placeholder="lembrete_consulta_online" aria-describedby="scheduling-reminder-online-help"
+                                                onChange={(event) => setReminder({ onlineTemplateName: event.target.value.trim().toLowerCase() || null })} />
+                                            <p id="scheduling-reminder-online-help" className="text-metadata-ui text-muted-foreground">
+                                                Quatro valores: serviço, profissional, data e hora, link. Sem ele, fora das 24 horas o lembrete sai sem o link.
+                                            </p>
+                                        </div>
                                     </div>
                                 </details>
                             </div>
@@ -1153,6 +1161,15 @@ function ProfessionalPanel({ professional, savedProfessional, settings, unitName
                                         <span>anos</span>
                                     </div>
                                     <p id={`professional-${id}-online-help`} className="mt-1 text-metadata-ui text-muted-foreground">Em branco: não atende online.</p>
+                                </div>
+                                <div className="space-y-1 rounded-[var(--radius-control)] border border-border p-3">
+                                    <Label htmlFor={`professional-${id}-video`} className="ds-type-body text-foreground">Link da sala de teleconsulta</Label>
+                                    <Input id={`professional-${id}-video`} type="url" inputMode="url" maxLength={VIDEO_URL_MAX} placeholder="https://meet.google.com/..."
+                                        value={professional.videoUrl ?? ''} onChange={(event) => onChange({ videoUrl: event.target.value || null })} aria-describedby={`professional-${id}-video-help`} />
+                                    <p id={`professional-${id}-video-help`} className="text-metadata-ui text-muted-foreground">
+                                        Vai no lembrete das consultas online. A sala é sempre a mesma: ligue a sala de espera do serviço de vídeo.
+                                    </p>
+                                    {professional.videoUrl && !cleanVideoUrl(professional.videoUrl) && <p role="alert" className="text-metadata-ui text-destructive-readable">Use um endereço que comece com https://, sem espaços. Do contrário o link não é salvo.</p>}
                                 </div>
                             </fieldset>
 

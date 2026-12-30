@@ -81,6 +81,20 @@ Jornada administrativa do paciente (como na proposta): Novo contato → Em atend
 
 Pendências conhecidas deste bloco: movimentação automática por eventos (agendamento confirmado, falta, comparecimento) depende do Clínica Total e do agente.
 
+## Nome de usuário do WhatsApp, menores, teleconsulta e contagem (30/12/2026)
+
+Migration `20270209000000_platform_whatsapp_identity_consent`.
+
+**Contato que esconde o número.** A Cloud API manda só um identificador da pessoa naquela empresa (`from_user_id`). A conversa é criada por ele, a resposta sai por ele e o CRM pede o telefone uma vez, com o botão de compartilhar contato. Quando o telefone chega, a conversa e a ficha passam a tê-lo; se já existe paciente com o número, a conversa passa para a ficha dele com uma linha explicando. Nenhuma ficha é apagada ou unida. Pelo canal não oficial não dá para responder a quem não tem telefone, e a tela avisa. Cobrança Pix continua exigindo telefone.
+
+**Menor de 18 anos.** A ficha guarda a data de nascimento e a autorização escrita de um responsável (nome, parentesco, data da assinatura e, se quiser, foto ou PDF de até 4 MB em pasta privada, aberto por link de 90 segundos com registro de quem abriu). Sem autorização, a Agenda, a Minha agenda e o agendamento **avisam**, sem bloquear. O aviso só funciona se a data de nascimento estiver preenchida. Na exclusão LGPD, o registro é apagado se o paciente nunca foi atendido; se foi, fica com o prontuário.
+
+**Teleconsulta.** Cada profissional pode ter o link fixo da sua sala (`https`), em Configurações → Agenda. Convém ligar a sala de espera: o mesmo link serve a todos. O lembrete de consulta online leva o link; fora da janela de 24 h precisa de um modelo próprio aprovado com quatro valores (serviço, profissional, data e hora, link). Sem esse modelo, vai o lembrete comum e a conversa registra que o link não foi. A Agenda tem "Enviar link da consulta" e o profissional tem "Abrir sala". O CRM não cria salas.
+
+**Contagem de mensagens.** Relatórios → Conversas mostra, no mês atual e no anterior, mensagens recebidas e enviadas pelo WhatsApp (sem simulador nem notas internas) e as cobradas pela Meta por categoria, conforme o aviso de entrega que ela manda. A cobrança só aparece para o canal oficial, a partir da aplicação da migration.
+
+Nada disto foi testado com um número real da Meta.
+
 ## Bloco 2 — origem e campanha dos contatos (precisa de contas)
 
 A proposta pede registrar origem, campanha, unidade, interesse e responsável. O Instagram entra como uma das origens:
