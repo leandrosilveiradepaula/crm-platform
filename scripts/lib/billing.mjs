@@ -2,6 +2,7 @@
 // company. Pure functions over a Supabase service-role client (and an injected
 // file writer for the export), so they can be tested with fakes. No payment
 // gateway and no price here: billing is recorded by the operator.
+import { createHash } from 'node:crypto';
 
 export const TRIAL_DAYS = { min: 1, max: 90 };
 const PLAN_CODE = /^[a-z0-9][a-z0-9_-]{1,39}$/;
@@ -134,12 +135,82 @@ export async function usageReport(db, { organizationId, now = Date.now() }) {
 }
 
 /**
+ * Private buckets that hold a company's files, and where its objects live in each.
+ * Every path starts with the company id (the refund proofs sit one folder deeper). A test
+ * compares this list with the buckets the application uses, so a new bucket cannot be forgotten.
+ */
+export const EXPORT_BUCKETS = [
+    { bucket: 'documents', prefixes: (id) => [id] },
+    { bucket: 'session-audio', prefixes: (id) => [id] },
+    { bucket: 'patient-consents', prefixes: (id) => [id] },
+    { bucket: 'patient-referrals', prefixes: (id) => [id] },
+    { bucket: 'professional-invoices', prefixes: (id) => [id] },
+    { bucket: 'monthly-pix-receipts', prefixes: (id) => [id, `refunds/${id}`] },
+];
+const LIST_PAGE = 1000;
+const PATH_COLUMN = /(^|_)(storage|invoice|receipt|audio)_path$/;
+
+/** An object name is data: it must not climb out of the destination folder. */
+export function safeObjectPath(path) {
+    if (typeof path !== 'string' || !path || path.length > 600) return false;
+    return path.split('/').every((part) => part && part !== '.' && part !== '..' && !/[\\:\0]/.test(part));
+}
+
+async function listObjects(db, bucket, prefix) {
+    const found = [];
+    const folders = [prefix];
+    while (folders.length) {
+        const folder = folders.pop();
+        for (let offset = 0; ; offset += LIST_PAGE) {
+            const { data, error } = await db.storage.from(bucket).list(folder, { limit: LIST_PAGE, offset });
+            if (error) {
+                if (String(error.statusCode ?? error.status ?? '') === '404' || /not found/i.test(error.message ?? '')) return { found, unavailable: true };
+                fail(`Falha ao listar os arquivos de ${bucket}.`);
+            }
+            // A folder has no id; an object has one.
+            for (const entry of data ?? []) (entry.id ? found : folders).push(`${folder}/${entry.name}`);
+            if ((data ?? []).length < LIST_PAGE) break;
+        }
+    }
+    return { found, unavailable: false };
+}
+
+/** Copies the company's stored files next to the table files, with size and SHA-256 of each in `files.json`. */
+async function exportFiles(db, { organizationId, directory, files, manifest, referenced }) {
+    const items = [];
+    const skipped = [];
+    const unavailable = [];
+    for (const { bucket, prefixes } of EXPORT_BUCKETS) {
+        for (const prefix of prefixes(organizationId)) {
+            const { found, unavailable: missing } = await listObjects(db, bucket, prefix);
+            if (missing) { if (!unavailable.includes(bucket)) unavailable.push(bucket); continue; }
+            for (const path of found) {
+                if (!safeObjectPath(path) || !path.startsWith(`${prefix}/`)) { skipped.push({ bucket, reason: 'unsafe name' }); continue; }
+                const { data, error } = await db.storage.from(bucket).download(path);
+                if (error || !data) fail(`Falha ao baixar um arquivo de ${bucket}.`);
+                const bytes = new Uint8Array(await data.arrayBuffer());
+                const target = `${directory}/files/${bucket}/${path}`;
+                await files.writeBytes(target, bytes);
+                items.push({ bucket, path, bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') });
+            }
+        }
+    }
+    const stored = new Set(items.map((item) => item.path));
+    const referencedMissing = [...referenced].filter((path) => !stored.has(path));
+    manifest.files = {
+        count: items.length, totalBytes: items.reduce((sum, item) => sum + item.bytes, 0),
+        skipped: skipped.length, unavailableBuckets: unavailable, referencedMissing,
+    };
+    await files.writeText(`${directory}/files.json`, JSON.stringify(items, null, 2));
+}
+
+/**
  * Writes one JSON file per table with the rows of one company, plus
  * organization.json and manifest.json. The database decides which tables and
  * columns are exportable (export_catalog leaves out secrets and platform
  * tables). `files` is `{ ensureDir(path), writeText(path, text) }`.
  */
-export async function exportOrganization(db, { organizationId, directory, files, now = Date.now() }) {
+export async function exportOrganization(db, { organizationId, directory, files, includeFiles = false, now = Date.now() }) {
     const id = requireOrganization(organizationId);
     const { data: org } = await db.from('organizations').select('id,name,status,created_at').eq('id', id).maybeSingle();
     if (!org) fail('Organização não encontrada.');
@@ -147,6 +218,7 @@ export async function exportOrganization(db, { organizationId, directory, files,
     if (error || !Array.isArray(catalog)) fail('Não foi possível ler o catálogo de exportação.');
     await files.ensureDir(directory);
     const manifest = { exportedAt: new Date(now).toISOString(), organizationId: id, organizationName: org.name, tables: {}, omittedColumns: {} };
+    const referenced = new Set();
     for (const entry of catalog) {
         const rows = [];
         for (let offset = 0; ; offset += PAGE) {
@@ -156,12 +228,17 @@ export async function exportOrganization(db, { organizationId, directory, files,
             if (data.length < PAGE) break;
         }
         if (rows.length === 0) continue;
+        for (const row of rows) for (const [column, value] of Object.entries(row)) if (PATH_COLUMN.test(column) && typeof value === 'string' && value) referenced.add(value);
         await files.writeText(`${directory}/${entry.table_name}.json`, JSON.stringify(rows, null, 2));
         manifest.tables[entry.table_name] = rows.length;
         if (entry.omitted?.length) manifest.omittedColumns[entry.table_name] = entry.omitted;
     }
+    if (includeFiles) await exportFiles(db, { organizationId: id, directory, files, manifest, referenced });
     await files.writeText(`${directory}/organization.json`, JSON.stringify(org, null, 2));
     await files.writeText(`${directory}/manifest.json`, JSON.stringify(manifest, null, 2));
-    await logEvent(db, id, 'exported', { tables: Object.keys(manifest.tables).length, rows: Object.values(manifest.tables).reduce((sum, count) => sum + count, 0) });
+    await logEvent(db, id, 'exported', {
+        tables: Object.keys(manifest.tables).length, rows: Object.values(manifest.tables).reduce((sum, count) => sum + count, 0),
+        ...(manifest.files ? { files: manifest.files.count, referencedMissing: manifest.files.referencedMissing.length } : {}),
+    });
     return manifest;
 }

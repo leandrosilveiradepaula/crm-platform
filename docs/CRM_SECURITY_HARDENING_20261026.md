@@ -146,3 +146,7 @@ Três itens que a pesquisa deixou em aberto, sem migration:
 - **Trocar a própria senha tem limite de tentativas:** 5 senhas atuais erradas em 15 minutos bloqueiam a pessoa por 15 minutos (20 por endereço), mesma mensagem do login; acerto zera o contador. Novos baldes `password:user` e `password:ip` em `auth_attempts` (a tabela já aceita o formato).
 
 Testes: `test/blocked-organization-jobs.test.ts`, `test/password-actions.test.ts`. Seguem em aberto: exportação sem os arquivos do armazenamento, fim do período não bloqueia sozinho (decisão de produto), códigos de recuperação invalidam se `SESSION_SECRET` mudar, `web_push_keys` sem troca pela tela, `agenda-alerts` mais frequente (depende de agendador), CSP completa com nonce e vitest 3→5.
+
+## 13. Exportação com os arquivos do armazenamento (30/12/2026)
+
+O comando `export` do operador passa a copiar também os arquivos da clínica dos 6 buckets privados (pasta `files/`), com `files.json` (tamanho e SHA-256 de cada) e aviso dos arquivos citados nas tabelas que não existem no armazenamento. Só lê; sem migration e sem tocar o banco hospedado nos testes. A lista de buckets é conferida por teste contra o código do aplicativo. Não testado com o armazenamento real do Supabase (apenas dublê); a primeira exportação real deve conferir `files.json` contra o painel. Fora da exportação: usuários do Supabase Auth.

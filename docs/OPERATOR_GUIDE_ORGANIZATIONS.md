@@ -48,7 +48,7 @@ node scripts/provision-organization.mjs export --org <id> --out .\exportacao-cli
 - **start-trial:** teste de 1 a 90 dias. Terminado o teste, a clínica deixa de entrar com a mensagem de teste encerrado.
 - **cancel:** encerra a assinatura sem apagar nada. A clínica deixa de entrar.
 - **usage:** plano, pessoas, convites pendentes e uso do mês (mês de São Paulo).
-- **export:** os dados da clínica em arquivos JSON; ver [ORGANIZATION_DATA_EXPORT_AND_ERASURE.md](ORGANIZATION_DATA_EXPORT_AND_ERASURE.md). A exclusão é só procedimento, sem comando.
+- **export:** os dados da clínica em arquivos JSON e os arquivos dos buckets (`--no-files` os deixa de fora); ver [ORGANIZATION_DATA_EXPORT_AND_ERASURE.md](ORGANIZATION_DATA_EXPORT_AND_ERASURE.md). A exclusão é só procedimento, sem comando.
 - Clínica sem assinatura registrada não tem limites e continua entrando (as que existiam antes desta tabela).
 - Todo comando que escreve grava uma linha em `organization_events` (o que foi feito e quando).
 

@@ -13,7 +13,7 @@
 //   node scripts/provision-organization.mjs start-trial --org <id> --plan basico --days 14 --yes
 //   node scripts/provision-organization.mjs cancel --org <id> [--reason "texto"] --yes
 //   node scripts/provision-organization.mjs usage --org <id>
-//   node scripts/provision-organization.mjs export --org <id> --out ./exportacao-clinica --yes
+//   node scripts/provision-organization.mjs export --org <id> --out ./exportacao-clinica [--no-files] --yes
 //   node scripts/provision-organization.mjs ops-status
 //   node scripts/provision-organization.mjs mfa-reset --email pessoa@exemplo.com.br --yes
 //   node scripts/provision-organization.mjs mfa-optional --org <id> --yes
@@ -25,7 +25,7 @@
 // project first. Keys are never printed.
 import { createClient } from '@supabase/supabase-js';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import {
     cancelSubscription, exportOrganization, listPlans, savePlan, setPlan, startTrial, usageReport,
 } from './lib/billing.mjs';
@@ -126,10 +126,19 @@ try {
         if (typeof flags.out !== 'string') throw new Error('Informe a pasta de destino com --out <pasta>.');
         const directory = resolve(flags.out);
         const manifest = await exportOrganization(db, {
-            organizationId: flags.org, directory,
-            files: { ensureDir: (path) => mkdir(path, { recursive: true }), writeText: (path, text) => writeFile(path, text, 'utf8') },
+            organizationId: flags.org, directory, includeFiles: flags['no-files'] !== true,
+            files: {
+                ensureDir: (path) => mkdir(path, { recursive: true }),
+                writeText: (path, text) => writeFile(path, text, 'utf8'),
+                writeBytes: async (path, bytes) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); },
+            },
         });
         console.log(`Exportado em ${directory}: ${Object.keys(manifest.tables).length} tabelas, ${Object.values(manifest.tables).reduce((sum, count) => sum + count, 0)} linhas. Os arquivos têm dados de pacientes: guarde e entregue por canal seguro.`);
+        if (manifest.files) {
+            console.log(`Arquivos: ${manifest.files.count} (${manifest.files.totalBytes} bytes) em ${directory}/files, lista com tamanho e SHA-256 em files.json.`);
+            if (manifest.files.referencedMissing.length) console.log(`ATENÇÃO: ${manifest.files.referencedMissing.length} arquivo(s) citado(s) nas tabelas não foram achados no armazenamento (veja manifest.json).`);
+            if (manifest.files.unavailableBuckets.length) console.log(`Buckets inexistentes neste projeto: ${manifest.files.unavailableBuckets.join(', ')}.`);
+        } else console.log('Arquivos do armazenamento NÃO incluídos (--no-files): copie-os à parte.');
     }
 } catch (error) {
     console.error(error instanceof Error ? error.message : 'Falha inesperada.');
