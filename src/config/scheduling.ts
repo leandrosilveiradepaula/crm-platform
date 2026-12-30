@@ -371,6 +371,8 @@ export interface ReminderSettings {
     templateLanguage: string;
     /** Template for online appointments, with the video link as a fourth value. */
     onlineTemplateName?: string | null;
+    /** Approved template that offers a freed time: two values (day, time) and one quick-reply button. */
+    offerTemplateName?: string | null;
 }
 
 /** Reasons offered for closing a period of the agenda when nothing was saved. */
@@ -461,6 +463,7 @@ function sanitizeReminder(input: unknown): ReminderSettings {
     const raw = record(input);
     const template = typeof raw.templateName === 'string' ? raw.templateName.trim().toLowerCase() : '';
     const online = typeof raw.onlineTemplateName === 'string' ? raw.onlineTemplateName.trim().toLowerCase() : '';
+    const offer = typeof raw.offerTemplateName === 'string' ? raw.offerTemplateName.trim().toLowerCase() : '';
     const language = typeof raw.templateLanguage === 'string' ? raw.templateLanguage.trim() : '';
     return {
         enabled: raw.enabled === true,
@@ -468,6 +471,7 @@ function sanitizeReminder(input: unknown): ReminderSettings {
         sendHour: REMINDER_SEND_HOURS.includes(raw.sendHour as typeof REMINDER_SEND_HOURS[number]) ? raw.sendHour as number : REMINDER_DEFAULT_HOUR,
         templateName: /^[a-z0-9_]{1,512}$/.test(template) ? template : null,
         ...(/^[a-z0-9_]{1,512}$/.test(online) ? { onlineTemplateName: online } : {}),
+        ...(/^[a-z0-9_]{1,512}$/.test(offer) ? { offerTemplateName: offer } : {}),
         templateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : 'pt_BR',
     };
 }

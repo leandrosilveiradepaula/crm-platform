@@ -881,6 +881,14 @@ export function SchedulingSettings({ initial, canManage, legacy = null, initialA
                                 </details>
                             </div>
                         )}
+                        <div className="space-y-1">
+                            <Label htmlFor="scheduling-offer-template" className={labelClass}>Modelo para oferta de vaga</Label>
+                            <Input id="scheduling-offer-template" value={settings.reminder.offerTemplateName || ''} placeholder="vaga_aberta" aria-describedby="scheduling-offer-help"
+                                onChange={(event) => setReminder({ offerTemplateName: event.target.value.trim().toLowerCase() || null })} />
+                            <p id="scheduling-offer-help" className="text-metadata-ui text-muted-foreground">
+                                Usado ao oferecer um horário que abriu (Agenda → Vagas abertas). Dois valores no corpo, dia e hora, e um botão de resposta rápida &quot;Quero este horário&quot;. Mesmo idioma do modelo de lembrete. Sem modelo, a oferta só sai para quem escreveu nas últimas 24 horas.
+                            </p>
+                        </div>
                         <div className="flex flex-wrap items-center gap-3">
                             <Button type="button" variant="outline" size="sm" onClick={runReminders} disabled={running || !saved.reminder.enabled}>
                                 {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar lembretes pendentes agora

@@ -7,7 +7,7 @@ import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEdit
 import { AppointmentPlanPanel } from '@/components/agenda/AppointmentPlanPanel';
 import { preferredAgendaSlot } from '@/config/agenda-booking';
 import { Input } from '@/components/ui/input';
-import type { WaitlistEntry } from '@/config/waitlist';
+import { WAITLIST_PERIODS, WAITLIST_PERIOD_LABELS, waitlistPreferenceLabel, type WaitlistEntry, type WaitlistPeriod } from '@/config/waitlist';
 import { CANCEL_REASON_GROUPS } from '@/config/agenda-insights';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,7 @@ import { announceRebuild } from '@/components/financeiro/announce-rebuild';
 import { StatementSettlementLink } from '@/components/financeiro/StatementSettlementLink';
 import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
-import { needsRoom, roomPlan, sessionPlaceFields, sessionPlaceOf, SESSION_PLACES, SESSION_PLACE_LABELS, type SessionPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
+import { WEEKDAY_LABELS, needsRoom, roomPlan, sessionPlaceFields, sessionPlaceOf, SESSION_PLACES, SESSION_PLACE_LABELS, type SessionPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
 
 interface SchedulingSheetProps {
     open: boolean;
@@ -544,17 +544,21 @@ function WaitlistBlock({ target, entry, serviceId, professionalId, services, pro
 }) {
     const [open, setOpen] = useState(false);
     const [preference, setPreference] = useState('');
+    const [weekdays, setWeekdays] = useState<number[]>([]);
+    const [periods, setPeriods] = useState<WaitlistPeriod[]>([]);
+    const [notifyWhatsapp, setNotifyWhatsapp] = useState(false);
     const [busy, setBusy] = useState(false);
+    const toggle = <T,>(list: T[], value: T): T[] => list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
     const serviceName = services.find((item) => item.id === serviceId)?.name ?? null;
     const professionalName = professionals.find((item) => item.id === professionalId)?.name ?? null;
 
     const join = async () => {
         setBusy(true);
-        const result = await joinWaitlist(target, { serviceId: serviceId || null, professionalId: professionalId || null, preference });
+        const result = await joinWaitlist(target, { serviceId: serviceId || null, professionalId: professionalId || null, preference, weekdays, periods, notifyWhatsapp });
         setBusy(false);
         if (!result.success) { toast.error(result.error); return; }
         toast.success('Na lista de espera. Quando abrir um horário que sirva, a Agenda mostra.');
-        setOpen(false); setPreference('');
+        setOpen(false); setPreference(''); setWeekdays([]); setPeriods([]); setNotifyWhatsapp(false);
         onChanged();
     };
     const leave = async () => {
@@ -573,8 +577,9 @@ function WaitlistBlock({ target, entry, serviceId, professionalId, services, pro
                 <>
                     <p className="ds-type-label text-foreground">
                         Na lista desde {new Date(entry.createdAt).toLocaleDateString('pt-BR')}: {entry.serviceName || 'qualquer serviço'}, {entry.professionalName || 'qualquer profissional'}
-                        {entry.preference ? ` · ${entry.preference}` : ''}.
+                        {waitlistPreferenceLabel(entry) ? ` · ${waitlistPreferenceLabel(entry)}` : ''}.
                     </p>
+                    <p className="ds-type-label text-muted-foreground">{entry.notifyConsent ? 'Aceitou receber aviso de vaga pelo WhatsApp.' : 'Sem autorização para avisar por WhatsApp: não recebe oferta de vaga.'}</p>
                     <p className="ds-type-label text-muted-foreground">Sai da lista sozinha quando agendar.</p>
                     <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void leave()}>Tirar da lista</Button>
                 </>
@@ -582,7 +587,30 @@ function WaitlistBlock({ target, entry, serviceId, professionalId, services, pro
                 <>
                     <p className="ds-type-label text-muted-foreground">Para {serviceName || 'qualquer serviço'}, com {professionalName || 'qualquer profissional'} (escolhidos acima).</p>
                     <label htmlFor="waitlist-preference" className="sr-only">Preferência de horário</label>
-                    <Input id="waitlist-preference" value={preference} maxLength={300} placeholder="Preferência, ex.: manhãs, só sexta" onChange={(event) => setPreference(event.target.value)} />
+                    <Input id="waitlist-preference" value={preference} maxLength={300} placeholder="Observação, ex.: só depois das 17h" onChange={(event) => setPreference(event.target.value)} />
+                    <fieldset className="space-y-1.5">
+                        <legend className="ds-type-label font-medium text-foreground">Dias que servem (nenhum marcado: qualquer dia)</legend>
+                        <div className="flex flex-wrap gap-1.5">
+                            {WEEKDAY_LABELS.map((label, day) => (
+                                <Button key={label} type="button" size="sm" variant={weekdays.includes(day) ? 'default' : 'outline'} aria-pressed={weekdays.includes(day)}
+                                    onClick={() => setWeekdays((current) => toggle(current, day))}>{label.slice(0, 3)}</Button>
+                            ))}
+                        </div>
+                    </fieldset>
+                    <fieldset className="space-y-1.5">
+                        <legend className="ds-type-label font-medium text-foreground">Períodos que servem (nenhum marcado: qualquer um)</legend>
+                        <div className="flex flex-wrap gap-1.5">
+                            {WAITLIST_PERIODS.map((period) => (
+                                <Button key={period} type="button" size="sm" variant={periods.includes(period) ? 'default' : 'outline'} aria-pressed={periods.includes(period)}
+                                    onClick={() => setPeriods((current) => toggle(current, period))}>{WAITLIST_PERIOD_LABELS[period]}</Button>
+                            ))}
+                        </div>
+                    </fieldset>
+                    <label className="flex items-start gap-2 ds-type-label text-foreground">
+                        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" checked={notifyWhatsapp}
+                            onChange={(event) => setNotifyWhatsapp(event.target.checked)} />
+                        <span>O paciente autorizou receber aviso de vaga pelo WhatsApp</span>
+                    </label>
                     <div className="flex gap-2">
                         <Button type="button" size="sm" disabled={busy} onClick={() => void join()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListPlus className="h-4 w-4" />} Colocar na lista</Button>
                         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setOpen(false)}>Cancelar</Button>

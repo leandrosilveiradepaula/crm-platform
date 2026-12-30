@@ -13,7 +13,7 @@ const settings = {
 };
 const entry = (id: string, createdAt: string, extra: Partial<WaitlistEntry> = {}): WaitlistEntry => ({
     id, leadId: `lead-${id}`, leadName: `Pessoa ${id}`, serviceId: null, serviceName: null, professionalId: null, professionalName: null,
-    preference: null, createdAt, ...extra,
+    preference: null, weekdays: [], periods: [], notifyConsent: true, createdAt, ...extra,
 });
 
 describe('Waiting list', () => {

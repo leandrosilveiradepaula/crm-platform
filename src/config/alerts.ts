@@ -74,6 +74,15 @@ export const ALERT_KIND_CONFIG = {
         audience: ['vendedor'], severity: 'warning', title: 'Horário fechado com pacientes marcados',
         body: 'Um profissional fechou a agenda. Avise os pacientes e remarque.', escalateMinutes: 240, href: '/hoje', showsPatient: false,
     },
+    waitlist_slot_open: {
+        audience: ['vendedor'], severity: 'info', title: 'Vaga aberta para a lista de espera',
+        body: 'Um horário ficou livre e há pacientes na lista de espera que cabem nele. Abra a Agenda e escolha quem recebe a oferta.',
+        escalateMinutes: 240, href: '/agenda', showsPatient: false,
+    },
+    waitlist_offer_accepted: {
+        audience: ['vendedor'], severity: 'info', title: 'Paciente aceitou a vaga oferecida',
+        body: 'O horário já foi marcado. Confira na Agenda.', escalateMinutes: 480, href: '/agenda', showsPatient: true,
+    },
     patient_risk: {
         audience: ['vendedor', 'admin'], severity: 'urgent', title: 'Paciente pode estar em risco',
         body: 'Abra a conversa e siga o protocolo da clínica agora.', escalateMinutes: 15, href: null, showsPatient: true,
