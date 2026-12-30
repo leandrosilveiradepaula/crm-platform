@@ -8,6 +8,7 @@ import { revalidatePath } from 'next/cache';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
+import { isValidCpf } from '@/lib/cpf';
 import { SettingsService } from '@/services/SettingsService';
 import { isLeadStageKey, leadStageLabel, leadCompanyFor, lossReasonFor, missingLeadFields, resolveLeadFunnel, type LeadFunnel } from '../../../config/lead-funnel';
 
@@ -104,6 +105,7 @@ async function applyContactModel(organizationId: string, lead: Partial<Lead>, pa
     const funnel = resolveLeadFunnel(await SettingsService.getLeadFunnelSettings(organizationId));
     const missing = missingLeadFields(funnel.contactModel, lead, partial);
     if (missing.length > 0) throw new Error('Preencha: ' + missing.join(', ') + '.');
+    if (funnel.contactModel === 'person' && lead.cnpj && !isValidCpf(lead.cnpj)) throw new Error('Preencha um CPF válido ou deixe o campo em branco.');
     if (partial && !Object.prototype.hasOwnProperty.call(lead, 'company')) return lead;
     return { ...lead, company: leadCompanyFor(funnel.contactModel, lead) ?? lead.company };
 }

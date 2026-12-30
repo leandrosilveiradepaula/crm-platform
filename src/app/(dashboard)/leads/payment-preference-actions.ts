@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { isMonthlyDueDay } from '@/config/payment';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
+import { isValidCpf } from '@/lib/cpf';
 import { PaymentService } from '@/services/PaymentService';
 import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 import { GUARDIAN_RELATIONSHIPS, type FinancialGuardian, type GuardianRelationship } from '@/config/financial-guardian';
@@ -102,8 +103,11 @@ export async function saveFinancialGuardian(leadId: string, input: unknown): Pro
         const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
         if (typeof raw.enabled !== 'boolean') return { success: false, error: 'Dados inválidos.' };
         const relationship = (GUARDIAN_RELATIONSHIPS as readonly string[]).includes(raw.relationship as string) ? raw.relationship as GuardianRelationship : null;
+        const cpf = clean(raw.cpf, 20);
+        // A company guardian informs a CNPJ, which the DMED does not take.
+        if (cpf && relationship !== 'company' && !isValidCpf(cpf)) return { success: false, error: 'CPF do responsável inválido: confira os números.' };
         await FinancialGuardianService.save(organizationId, userId, leadId, {
-            enabled: raw.enabled, name: clean(raw.name, 200), relationship, cpf: clean(raw.cpf, 20), phone: clean(raw.phone, 30), email: clean(raw.email, 200),
+            enabled: raw.enabled, name: clean(raw.name, 200), relationship, cpf, phone: clean(raw.phone, 30), email: clean(raw.email, 200),
         });
         revalidatePath('/leads');
         revalidatePath('/financeiro/saldos');

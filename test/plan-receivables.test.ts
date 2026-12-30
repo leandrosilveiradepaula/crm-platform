@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sessionNumbers } from '@/config/health-plan-rules';
 import { receivableStatus, totalsByPlan, type PlanReceivableRow } from '@/config/plan-receivables';
 import { sanitizeHealthPlans } from '@/config/scheduling';
+import { BILLING_PATHS } from '@/config/workspace';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const row = (patch: Partial<PlanReceivableRow>): PlanReceivableRow => ({
@@ -67,7 +68,7 @@ describe('plan receivables safeguards', () => {
 
     it('lists the pendencies for those who edit patients and is reachable in the finance navigation', () => {
         expect(read('src/app/(dashboard)/agenda/appointment-plan-actions.ts')).toMatch(/getPlanPendencies[\s\S]*?requirePermission\('leads:edit'\)/);
-        expect(read('src/app/(dashboard)/layout.tsx')).toContain("'/financeiro/convenios'");
+        expect(BILLING_PATHS).toContain('/financeiro/convenios');
         expect(read('src/config/workspace.ts')).toContain("href: '/financeiro/convenios'");
     });
 });

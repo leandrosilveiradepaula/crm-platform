@@ -2,14 +2,13 @@ import DashboardShell from '@/components/layout/DashboardShell';
 import { VocabularyProvider } from '@/components/providers/VocabularyProvider';
 import { DEFAULT_VOCABULARY } from '@/config/vocabulary';
 import { loadWorkspaceShell } from '@/lib/workspace-shell';
-import { WORKSPACE_NAVIGATION, isTurnedAwayInCare } from '@/config/workspace';
+import { BILLING_PATHS, WORKSPACE_NAVIGATION, isTurnedAwayInCare } from '@/config/workspace';
 import { getOrganizationVocabulary } from './settings/actions';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 /** The only screen of a role confined to its own agenda (Terapeuta). */
 const OWN_AGENDA_PATH = '/minha-agenda';
-const BILLING_PATHS = ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses'];
 
 export default async function DashboardLayout({
     children,
