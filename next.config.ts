@@ -20,6 +20,9 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // unzipper (used by exceljs to read spreadsheets) loads the AWS SDK only for S3 sources, which the app never uses.
+  // Left out of the bundle, it is read from node_modules at run time and that optional require is never reached.
+  serverExternalPackages: ['unzipper'],
   experimental: {
     // Simulator audio notes (Configurações → Canais) go through a server action, up to 4 MB.
     serverActions: { bodySizeLimit: '5mb' },
