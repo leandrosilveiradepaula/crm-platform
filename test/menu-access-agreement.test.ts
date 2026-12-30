@@ -8,7 +8,7 @@ const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf
 const D = 'src/app/(dashboard)/';
 const hrefs = (navigation: { sections: readonly { items: readonly { href: string }[] }[] }) => navigation.sections.flatMap((section) => section.items.map((item) => item.href));
 
-const FINANCE = ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses'];
+const FINANCE = ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses'];
 const DESK = ['/hoje', '/atendimento', '/agenda', '/activities', '/atendimento/equipe'];
 const FULL_WITHOUT_MONEY_AND_AGENT = ['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/atendimento/equipe', '/minha-agenda', '/leads/indicadores', '/settings'];
 
@@ -21,6 +21,7 @@ const SCREEN_GUARD: Record<string, string> = {
     '/financeiro': D + 'financeiro/page.tsx',
     '/financeiro/revisao': D + 'financeiro/revisao/page.tsx',
     '/financeiro/saldos': D + 'financeiro/saldos/page.tsx',
+    '/financeiro/inadimplencia': D + 'financeiro/inadimplencia/page.tsx',
     '/financeiro/recebimentos': D + 'financeiro/recebimentos/page.tsx',
     '/financeiro/conciliacao': D + 'financeiro/conciliacao/page.tsx',
     '/financeiro/comprovantes': D + 'financeiro/comprovantes/page.tsx',

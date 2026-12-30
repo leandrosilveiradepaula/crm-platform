@@ -13,7 +13,7 @@ import { PaymentPolicies } from './PaymentPolicies';
 import { getPaymentSettings, savePaymentSettings } from '@/app/(dashboard)/settings/scheduling-actions';
 import {
     CANCELLATION_FREE_HOURS, FIRST_VISIT_PAYMENT_LABELS, FIRST_VISIT_PAYMENT_MODES, PAYMENT_HOLD_HOURS, PAYMENT_LIMITS,
-    cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings,
+    REMINDER_LIMITS, cancellationRuleText, isPixRecipientReady, type PaymentSettings as Settings, type ReminderSettings,
 } from '@/config/payment';
 
 const labelClass = 'text-muted-foreground text-metadata-ui font-semibold tracking-normal';
@@ -52,6 +52,9 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
     const setFirst = (patch: Partial<Settings['firstVisit']>) => setSettings({ ...settings, firstVisit: { ...settings.firstVisit, ...patch } });
     const setCancellation = (patch: Partial<Settings['cancellation']>) => setSettings({ ...settings, cancellation: { ...settings.cancellation, ...patch } });
     const setMonthlyBilling = (patch: Partial<Settings['monthlyBilling']>) => setSettings({ ...settings, monthlyBilling: { ...settings.monthlyBilling, ...patch } });
+    const reminders = settings.monthlyBilling.reminders;
+    const setReminders = (patch: Partial<ReminderSettings>) => setMonthlyBilling({ reminders: { ...reminders, ...patch } });
+    const counts = (max: number, min = 0) => Array.from({ length: max - min + 1 }, (_, index) => index + min);
     const addMethod = () => {
         const value = newMethod.replace(/\s+/g, ' ').trim();
         if (!value) return;
@@ -220,6 +223,56 @@ export function PaymentSettings({ canManage, initial = null }: { canManage: bool
                 <p className="text-metadata-ui text-muted-foreground">
                     O modelo deve ter cinco campos no corpo, nesta ordem: nome do paciente, quantidade de consultas, valor, vencimento e código Pix copia e cola.
                 </p>
+            </fieldset>
+
+            <fieldset className="space-y-3 border-t border-border pt-4">
+                <legend className="sr-only">Lembretes de vencimento</legend>
+                <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                        <Label htmlFor="billing-reminders" className="ds-type-body font-medium text-foreground">Lembrar o vencimento pelo WhatsApp</Label>
+                        <p id="billing-reminders-help" className="text-metadata-ui text-muted-foreground">
+                            Vale para cobranças Pix já enviadas, de qualquer plano, a quem autorizou cobranças no número atual. Depois do vencimento o lembrete só sai quando o extrato importado cobre até a data de vencimento. Não sai se houver comprovante aguardando o extrato.
+                        </p>
+                    </div>
+                    <Switch id="billing-reminders" aria-describedby="billing-reminders-help" checked={reminders.enabled} onCheckedChange={(checked) => setReminders({ enabled: checked })} />
+                </div>
+                {reminders.enabled && <>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="space-y-1">
+                            <Label htmlFor="reminder-before" className={labelClass}>Antes do vencimento</Label>
+                            <ThemeSelect id="reminder-before" value={String(reminders.daysBefore)} onChange={(event) => setReminders({ daysBefore: Number(event.target.value) })} className="h-10 w-full">
+                                {counts(REMINDER_LIMITS.daysBefore).map((days) => <option key={days} value={days}>{days === 0 ? 'Não lembrar' : days === 1 ? '1 dia antes' : `${days} dias antes`}</option>)}
+                            </ThemeSelect>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="reminder-after-times" className={labelClass}>Depois do vencimento</Label>
+                            <ThemeSelect id="reminder-after-times" value={String(reminders.afterTimes)} onChange={(event) => setReminders({ afterTimes: Number(event.target.value) })} className="h-10 w-full">
+                                {counts(REMINDER_LIMITS.afterTimes).map((times) => <option key={times} value={times}>{times === 0 ? 'Não lembrar' : times === 1 ? '1 lembrete' : `${times} lembretes`}</option>)}
+                            </ThemeSelect>
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="reminder-after-every" className={labelClass}>Intervalo entre eles</Label>
+                            <ThemeSelect id="reminder-after-every" value={String(reminders.afterEveryDays)} disabled={!reminders.afterTimes} onChange={(event) => setReminders({ afterEveryDays: Number(event.target.value) })} className="h-10 w-full">
+                                {counts(REMINDER_LIMITS.afterEveryDays, 1).map((days) => <option key={days} value={days}>{days === 1 ? '1 dia' : `${days} dias`}</option>)}
+                            </ThemeSelect>
+                        </div>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <Label htmlFor="reminder-template" className={labelClass}>Modelo aprovado pela Meta (opcional)</Label>
+                            <Input id="reminder-template" autoComplete="off" maxLength={512} value={reminders.templateName ?? ''}
+                                onChange={(event) => setReminders({ templateName: event.target.value || null })} placeholder="Ex.: lembrete_pix" />
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="reminder-template-language" className={labelClass}>Idioma do modelo</Label>
+                            <Input id="reminder-template-language" autoComplete="off" maxLength={10} value={reminders.templateLanguage}
+                                onChange={(event) => setReminders({ templateLanguage: event.target.value })} placeholder="pt_BR" />
+                        </div>
+                    </div>
+                    <p className="text-metadata-ui text-muted-foreground">
+                        O mesmo modelo serve antes e depois; quatro campos no corpo, nesta ordem: nome, valor, data de vencimento e código Pix copia e cola.
+                    </p>
+                </>}
             </fieldset>
 
             <fieldset className="space-y-2 border-t border-border pt-4">

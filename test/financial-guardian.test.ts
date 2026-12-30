@@ -6,7 +6,8 @@ const read = (path: string) => readFileSync(path, 'utf8');
 describe('financial guardian', () => {
     it('bills the guardian with their own number and consent, never falling back to the patient', () => {
         const whatsapp = read('src/services/WhatsAppService.ts');
-        expect(whatsapp.match(/FinancialGuardianService\.activeFor\(/g)?.length).toBe(2);
+        // The manual Pix, the automatic Pix and the other billing messages (reminder, statement).
+        expect(whatsapp.match(/FinancialGuardianService\.activeFor\(/g)?.length).toBe(3);
         expect(whatsapp).toContain('guardian.optInPhone');
         expect(whatsapp).toContain("code: 'guardian_unavailable'");
         const queue = read('src/services/MonthlyPixWhatsAppService.ts');

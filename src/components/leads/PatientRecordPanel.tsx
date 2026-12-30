@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getPatientRecord, type PatientRecord } from '@/app/(dashboard)/leads/patient-record-actions';
 import { formatPrice } from '@/config/scheduling';
@@ -34,6 +35,7 @@ export function PatientRecordPanel({ leadId, part }: { leadId: string; part: 'ag
     }
     if (!finance) return <p className="ds-type-label text-muted-foreground">Seu perfil não vê os dados financeiros.</p>;
     return <div className="space-y-3">
+        <p className="ds-type-label"><Link className="text-primary underline-offset-2 hover:underline" href={`/financeiro/extrato?paciente=${leadId}`}>Abrir extrato do paciente</Link></p>
         <dl className="grid grid-cols-2 gap-2 ds-type-label">
             <div className="rounded-[var(--radius-control)] border border-border bg-card p-3"><dt className="text-muted-foreground">Crédito disponível</dt><dd className="font-semibold text-foreground">{formatPrice(finance.credit.availableCents / 100)}</dd></div>
             <div className="rounded-[var(--radius-control)] border border-border bg-card p-3"><dt className="text-muted-foreground">Cobranças em aberto</dt><dd className="font-semibold text-foreground">{finance.openCharges.length ? finance.openCharges.map((charge) => formatPrice(charge.amountCents / 100)).join(' + ') : 'Nenhuma'}</dd></div>

@@ -170,6 +170,16 @@ export type InboundResult = {
  * through the simulator for conversations it created. Every statement is
  * keyed by organization: the admin client bypasses RLS.
  */
+export type BillingContact = { name: string; patientName: string; forGuardian: boolean };
+export type BillingMessage = { text: string; template: { name: string; language: string; values: string[] } | null };
+export type BillingSendCode = 'patient_unavailable' | 'phone_missing' | 'consent_missing_or_revoked' | 'phone_changed_since_consent'
+    | 'whatsapp_unavailable' | 'whatsapp_not_connected' | 'number_not_allowed_by_test_mode' | 'conversation_unavailable'
+    | 'approved_template_required_outside_24h' | 'message_too_long' | 'provider_send_failed';
+export type BillingSendResult =
+    | { ok: true; mode: 'text' | 'template' }
+    /** `attempted`: the provider may have the message. `manual`: allowed to be sent, just not by the CRM. */
+    | { ok: false; code: BillingSendCode; attempted: boolean; manual?: { phone: string; text: string } };
+
 export class WhatsAppService {
     private static async conversationFor(organizationId: string, externalId: string): Promise<ConversationRow | null> {
         const supabase = createAdminClient();
@@ -1039,6 +1049,89 @@ export class WhatsAppService {
             });
         } catch { return { ok: false, code: 'provider_may_have_sent_check_conversation' }; }
         return { ok: true, externalId: sent.id, mode };
+    }
+
+    /**
+     * A billing message other than the Pix charge itself (due-date reminder, statement). It goes only to
+     * who is billed, with their recorded authorization for the current number. Outside the 24-hour window
+     * of the official API it needs an approved template.
+     */
+    static async sendBillingMessage(organizationId: string, patientId: string, compose: (contact: BillingContact) => BillingMessage,
+        sender: { userId: string | null; metadata: Record<string, unknown> }): Promise<BillingSendResult> {
+        const refused = (code: BillingSendCode, manual?: { phone: string; text: string }): BillingSendResult =>
+            ({ ok: false, code, attempted: false, ...(manual ? { manual } : {}) });
+        const db = createAdminClient();
+        const { data: leadData, error: leadError } = await db.from('leads').select('id,contact_name,company,phone,mobile_phone')
+            .eq('organization_id', organizationId).eq('id', patientId).maybeSingle();
+        if (leadError || !leadData) return refused('patient_unavailable');
+        const lead = leadData as { id: string; contact_name: string | null; company: string | null; phone: string | null; mobile_phone: string | null };
+        let guardian: Awaited<ReturnType<typeof FinancialGuardianService.activeFor>>;
+        try { guardian = await FinancialGuardianService.activeFor(organizationId, patientId); } catch { return refused('patient_unavailable'); }
+        const recipient = guardian ? guardian.phone : [lead.mobile_phone, lead.phone].map(whatsappDigits)
+            .find((value): value is string => Boolean(value && /^\d{10,20}$/.test(value))) ?? null;
+        if (!recipient) return refused('phone_missing');
+        const { data: consent, error: consentError } = guardian
+            ? { data: { whatsapp_billing_opt_in: guardian.optedIn, whatsapp_billing_opt_in_phone: guardian.optInPhone }, error: null }
+            : await db.from('patient_monthly_due_preferences').select('whatsapp_billing_opt_in,whatsapp_billing_opt_in_phone')
+                .eq('organization_id', organizationId).eq('lead_id', patientId).maybeSingle();
+        if (consentError) return refused('patient_unavailable');
+        const given = consent as { whatsapp_billing_opt_in: boolean; whatsapp_billing_opt_in_phone: string | null } | null;
+        if (given?.whatsapp_billing_opt_in !== true) return refused('consent_missing_or_revoked');
+        if (given.whatsapp_billing_opt_in_phone !== recipient) return refused('phone_changed_since_consent');
+
+        const patientName = lead.contact_name?.trim() || lead.company?.trim() || '';
+        const name = guardian ? guardian.name : patientName;
+        const message = compose({ name, patientName, forGuardian: Boolean(guardian) });
+        const text = cleanOutgoingText(message.text);
+        if (!text || text.length > WHATSAPP_LIMITS.text) return refused('message_too_long');
+        const manual = { phone: recipient, text };
+
+        let line: WhatsAppLine | null;
+        try { line = await WhatsAppService.line(organizationId); } catch { return refused('whatsapp_unavailable', manual); }
+        if (!line) return refused('whatsapp_not_connected', manual);
+        if (line.kind === 'evolution' && !isTestNumberAllowed(recipient, line.evolution.allowed ?? [])) return refused('number_not_allowed_by_test_mode');
+
+        const channel = line.kind === 'evolution' ? EVOLUTION_CHANNEL : 'whatsapp';
+        const { data: conversationRows, error: conversationError } = await db.from('omnichannel_conversations')
+            .select(CONVERSATION).eq('organization_id', organizationId).eq('lead_id', lead.id).eq('channel', channel)
+            .order('last_inbound_at', { ascending: false, nullsFirst: false }).limit(20);
+        if (conversationError || !Array.isArray(conversationRows)) return refused('conversation_unavailable', manual);
+        const matching = (conversationRows as ConversationRow[]).filter((row) => !row.is_simulated && typeof row.external_id === 'string'
+            && /^\d{6,20}$/.test(row.external_id) && whatsappNumbersMatch(row.external_id, recipient));
+        const inside = line.kind === 'cloud' ? matching.find((row) => isInsideCustomerWindow(row.last_inbound_at)) ?? null : null;
+        const useTemplate = line.kind === 'cloud' && !inside;
+        if (useTemplate && !message.template) return refused('approved_template_required_outside_24h', manual);
+
+        let conversation = inside ?? matching[0] ?? null;
+        if (!conversation) {
+            const created = await db.from('omnichannel_conversations').insert([{
+                organization_id: organizationId, channel, external_id: recipient, lead_id: lead.id,
+                contact_name: name, contact_phone: (guardian ? null : normalizePhone(lead.mobile_phone || lead.phone)) || recipient,
+                handled_by: sender.userId ? 'human' : 'agent', assigned_to: sender.userId, status: 'active', unread_count: 0, is_simulated: false,
+                last_message_at: new Date().toISOString(), last_inbound_at: null,
+            }]).select(CONVERSATION).single();
+            // The number may already belong to another patient's conversation (siblings of one guardian).
+            if (created.error || !created.data) return refused('conversation_unavailable', manual);
+            conversation = created.data as ConversationRow;
+        }
+        if (!conversation.external_id) return refused('conversation_unavailable');
+
+        let sent: { id: string };
+        try {
+            sent = useTemplate
+                ? await WhatsAppService.sendTemplateOn(line, conversation.external_id, message.template!, text)
+                : await WhatsAppService.sendTextOn(line, conversation.external_id, text);
+        } catch {
+            return { ok: false, code: 'provider_send_failed', attempted: true };
+        }
+        try {
+            await WhatsAppService.storeOutbound(organizationId, conversation.id, sender.userId ? 'human' : 'agent', sender.userId, text, sent.id, {
+                ...sender.metadata, ...(useTemplate ? { template: message.template!.name } : {}),
+            });
+        } catch {
+            return { ok: false, code: 'provider_send_failed', attempted: true };
+        }
+        return { ok: true, mode: useTemplate ? 'template' : 'text' };
     }
 
     static async handToTeam(organizationId: string, conversationId: string, reason: string) {

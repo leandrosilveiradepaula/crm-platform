@@ -32,6 +32,7 @@ function PatientHeader({ patient, dueOn, canManageWhatsApp }: {
                 {patient.planName ?? 'Plano não identificado'}{dueOn && ` · vence em ${formatPlanDate(dueOn)}`}
             </span>
         </div>
+        <p className="mt-1 ds-type-label"><Link className="text-primary underline-offset-2 hover:underline" href={`/financeiro/extrato?paciente=${patient.patientId}`}>Ver extrato</Link></p>
         {canManageWhatsApp && <MonthlyWhatsAppConsent key={`billing-whatsapp-${patient.patientId}`} leadId={patient.patientId} />}
         {canManageWhatsApp && patient.dayKind === 'month' && <MonthlyDueDay key={`billing-due-${patient.patientId}`} leadId={patient.patientId} />}
     </>;

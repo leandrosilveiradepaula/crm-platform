@@ -27,7 +27,7 @@ describe('dashboard navigation information architecture', () => {
         // Relatórios groups Indicadores and Estatísticas; Fluxos opens from Agente IA; Minha agenda is back in the full menu (10/12);
         // the Financeiro group is the money screens for administrators and managers (a role only sees the items it can open).
         expect(hrefs('care')).toEqual(['/hoje', '/atendimento', '/leads', '/agenda', '/activities', '/atendimento/equipe', '/minha-agenda',
-            '/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses',
+            '/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses',
             '/leads/indicadores', '/assistente', '/settings']);
         for (const route of ['/pipeline', '/proposals', '/sales', '/goals', '/goals-commissions']) expect(hrefs('care')).not.toContain(route);
         expect(WORKSPACE_NAVIGATION.care.tabs.map((item) => item.href)).toEqual(['/hoje', '/atendimento', '/leads', '/agenda']);

@@ -100,7 +100,8 @@ export class PaymentLedgerService {
     }
 }
 
-function csvCell(value: string): string {
+/** A quoted CSV cell that a spreadsheet will not run as a formula. */
+export function csvCell(value: string): string {
     const safe = /^[\u0000-\u0020]*[=+\-@]/.test(value) ? `'${value}` : value;
     return `"${safe.replaceAll('"', '""')}"`;
 }

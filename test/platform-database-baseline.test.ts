@@ -68,7 +68,7 @@ const platformProduct = [...initialProductMigrations, '20270108000000_platform_c
     '20270202000000_platform_alert_push.sql',
     '20270203000000_platform_alert_rules.sql',
     '20270204000000_platform_alert_rule_triggers.sql',
-    '20270205000000_platform_receipt_conference.sql', '20270206000000_platform_health_plan_batches.sql'];
+    '20270205000000_platform_receipt_conference.sql', '20270206000000_platform_health_plan_batches.sql', '20270207000000_platform_payment_reminders.sql'];
 const reconstruction = [
     '20260303235900_platform_untracked_baseline_tables.sql',
     '20261026204000_platform_untracked_email_templates.sql',

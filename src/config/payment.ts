@@ -27,6 +27,26 @@ export const PAYMENT_HOLD_HOURS = [2, 6, 12, 24, 48] as const;
 /** Notice that makes a cancellation free of charge. */
 export const CANCELLATION_FREE_HOURS = [12, 24, 48, 72] as const;
 
+/** WhatsApp reminders of Pix charges already sent to the patient. Off until turned on. */
+export interface ReminderSettings {
+    enabled: boolean;
+    /** Days before the due date; 0 sends nothing before it. */
+    daysBefore: number;
+    /** Days between reminders after the due date. */
+    afterEveryDays: number;
+    /** How many reminders after the due date, up to 3; 0 sends none. */
+    afterTimes: number;
+    /** Approved Meta template for reminders sent after the 24-hour window. */
+    templateName: string | null;
+    templateLanguage: string;
+}
+
+export const REMINDER_LIMITS = { daysBefore: 10, afterEveryDays: 15, afterTimes: 3 } as const;
+
+export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = Object.freeze({
+    enabled: false, daysBefore: 2, afterEveryDays: 3, afterTimes: 2, templateName: null, templateLanguage: 'pt_BR',
+}) as ReminderSettings;
+
 export interface PaymentSettings {
     /** Options of the "Forma de pagamento" field on the record. */
     methods: string[];
@@ -54,6 +74,7 @@ export interface PaymentSettings {
         pixWhatsAppTemplateLanguage: string;
         /** Public Pix details used to prepare a manual, patient-paid Pix request. */
         pixRecipient: { key: string; name: string; city: string };
+        reminders: ReminderSettings;
     };
 }
 
@@ -69,6 +90,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = Object.freeze({
         startsOn: null, automaticPixIssuanceEnabled: false, automaticPixWhatsAppEnabled: false,
         pixWhatsAppTemplateName: null, pixWhatsAppTemplateLanguage: 'pt_BR',
         pixRecipient: { key: '', name: '', city: '' },
+        reminders: DEFAULT_REMINDER_SETTINGS,
     },
 }) as PaymentSettings;
 
@@ -86,16 +108,35 @@ export function isMonthlyBillingStartDate(value: unknown): value is string | nul
 const oneOf = <T extends number | string>(value: unknown, options: readonly T[], fallback: T): T =>
     (options as readonly unknown[]).includes(value) ? value as T : fallback;
 
+const templateNameOf = (value: unknown): string | null => {
+    const name = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return /^[a-z0-9_]{1,512}$/.test(name) ? name : null;
+};
+const templateLanguageOf = (value: unknown): string => {
+    const language = typeof value === 'string' ? value.trim() : '';
+    return /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : DEFAULT_REMINDER_SETTINGS.templateLanguage;
+};
+const wholeNumber = (value: unknown, min: number, max: number, fallback: number) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+
+function sanitizeReminders(value: unknown): ReminderSettings {
+    const raw = record(value);
+    return {
+        enabled: raw.enabled === true,
+        daysBefore: wholeNumber(raw.daysBefore, 0, REMINDER_LIMITS.daysBefore, DEFAULT_REMINDER_SETTINGS.daysBefore),
+        afterEveryDays: wholeNumber(raw.afterEveryDays, 1, REMINDER_LIMITS.afterEveryDays, DEFAULT_REMINDER_SETTINGS.afterEveryDays),
+        afterTimes: wholeNumber(raw.afterTimes, 0, REMINDER_LIMITS.afterTimes, DEFAULT_REMINDER_SETTINGS.afterTimes),
+        templateName: templateNameOf(raw.templateName),
+        templateLanguage: templateLanguageOf(raw.templateLanguage),
+    };
+}
+
 export function sanitizePaymentSettings(value: unknown): PaymentSettings {
     const raw = record(value);
     const first = record(raw.firstVisit);
     const cancellation = record(raw.cancellation);
     const monthlyBilling = record(raw.monthlyBilling);
     const pixRecipient = record(monthlyBilling.pixRecipient);
-    const templateName = typeof monthlyBilling.pixWhatsAppTemplateName === 'string'
-        ? monthlyBilling.pixWhatsAppTemplateName.trim().toLowerCase() : '';
-    const templateLanguage = typeof monthlyBilling.pixWhatsAppTemplateLanguage === 'string'
-        ? monthlyBilling.pixWhatsAppTemplateLanguage.trim() : '';
     const seen = new Set<string>();
     const methods = Array.isArray(raw.methods)
         ? raw.methods.map((item) => text(item, PAYMENT_LIMITS.method)).filter((item) => {
@@ -120,14 +161,14 @@ export function sanitizePaymentSettings(value: unknown): PaymentSettings {
             startsOn: isMonthlyBillingStartDate(monthlyBilling.startsOn) ? monthlyBilling.startsOn : null,
             automaticPixIssuanceEnabled: monthlyBilling.automaticPixIssuanceEnabled === true,
             automaticPixWhatsAppEnabled: monthlyBilling.automaticPixWhatsAppEnabled === true,
-            pixWhatsAppTemplateName: /^[a-z0-9_]{1,512}$/.test(templateName) ? templateName : null,
-            pixWhatsAppTemplateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(templateLanguage)
-                ? templateLanguage : DEFAULT_PAYMENT_SETTINGS.monthlyBilling.pixWhatsAppTemplateLanguage,
+            pixWhatsAppTemplateName: templateNameOf(monthlyBilling.pixWhatsAppTemplateName),
+            pixWhatsAppTemplateLanguage: templateLanguageOf(monthlyBilling.pixWhatsAppTemplateLanguage),
             pixRecipient: {
                 key: pixText(pixRecipient.key, PAYMENT_LIMITS.pixKey),
                 name: pixText(pixRecipient.name, PAYMENT_LIMITS.pixName),
                 city: pixText(pixRecipient.city, PAYMENT_LIMITS.pixCity),
             },
+            reminders: sanitizeReminders(monthlyBilling.reminders),
         },
     };
 }

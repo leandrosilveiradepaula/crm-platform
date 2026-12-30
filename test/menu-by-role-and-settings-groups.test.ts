@@ -17,7 +17,7 @@ describe('menu by role', () => {
     it('shows the money screens to administrators and managers, with Comprovantes only for who can confirm', () => {
         const admin = hrefs(careNavigationFor('admin', true));
         const manager = hrefs(careNavigationFor('manager', true));
-        for (const href of ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/convenios', '/financeiro/repasses']) {
+        for (const href of ['/financeiro', '/financeiro/revisao', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/convenios', '/financeiro/repasses']) {
             expect(admin).toContain(href);
             expect(manager).toContain(href);
         }
@@ -51,7 +51,7 @@ describe('menu by role', () => {
 
     it('pins the visible labels of the full care menu and the role names', () => {
         expect(labels(WORKSPACE_NAVIGATION.care)).toEqual(['Hoje', 'Conversas', 'Jornada', 'Agenda', 'Tarefas', 'Chat da equipe', 'Minha agenda',
-            'Painel financeiro', 'Revisão financeira', 'Cobranças', 'Recebimentos', 'Conciliação Pix', 'Comprovantes Pix', 'Convênios', 'Repasses',
+            'Painel financeiro', 'Revisão financeira', 'Cobranças', 'Inadimplência', 'Recebimentos', 'Conciliação Pix', 'Comprovantes Pix', 'Convênios', 'Repasses',
             'Relatórios', 'Agente IA', 'Configurações']);
         expect(WORKSPACE_NAVIGATION.care.sections.map((section) => section.label)).toEqual([undefined, 'Financeiro', 'Gestão']);
         const nav = source('src/components/layout/CareNav.tsx');
