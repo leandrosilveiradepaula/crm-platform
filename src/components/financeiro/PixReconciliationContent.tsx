@@ -10,7 +10,6 @@ import { formatPrice } from '@/config/scheduling';
 import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
 import type { PixOfxSnapshot } from '@/services/PixBankStatementService';
 import { usePermissions } from '@/hooks/usePermissions';
-import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
 import { PixOfxStatementAssistant } from './PixOfxStatementAssistant';
 
 const PAGE_SIZE = 50;
@@ -24,7 +23,7 @@ function csvHref(report: PixReconciliationReport) {
     return `/api/financeiro/conciliacao?${query.toString()}`;
 }
 
-function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
+function ReconciliationTable({ report, proofPatients }: { report: PixReconciliationReport; proofPatients: string[] }) {
     const [page, setPage] = useState(1);
     const pageCount = Math.max(1, Math.ceil(report.rows.length / PAGE_SIZE));
     const visibleRows = report.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -48,7 +47,6 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                         <TableHead>Situação no CRM</TableHead>
                         <TableHead>Conferida em / por</TableHead>
                         <TableHead>Origem</TableHead>
-                        <TableHead>Ação</TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -61,7 +59,9 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                         <TableCell>{times.format(new Date(row.createdAt))}</TableCell>
                         <TableCell>
                             {row.status === 'open'
-                                ? <Badge variant="outline" className="border-warning bg-warning-subtle text-warning-readable">Aguardando conferência</Badge>
+                                ? <Badge variant="outline" className="border-warning bg-warning-subtle text-warning-readable">
+                                    {proofPatients.includes(row.patientId) ? 'Comprovante recebido, aguardando extrato' : 'Aguardando conferência'}
+                                </Badge>
                                 : row.status === 'replaced'
                                     ? <Badge variant="outline" className="border-border bg-muted text-muted-foreground">Substituída</Badge>
                                     : <Badge variant="outline" className="border-primary bg-primary/10 text-primary">Confirmada no CRM</Badge>}
@@ -72,12 +72,6 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
                                 : <span className="text-muted-foreground">—</span>}
                         </TableCell>
                         <TableCell>{row.createdVia === 'automatic' ? 'Automática' : row.createdVia === 'bank' ? 'Pix bancário' : 'Manual'}</TableCell>
-                        <TableCell>
-                            {row.status !== 'paid'
-                                ? <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
-                                    amountCents={row.amountCents} txid={row.txid} dueOn={dates.format(new Date(`${row.dueOn}T12:00:00Z`))} />
-                                : <span className="text-muted-foreground">—</span>}
-                        </TableCell>
                     </TableRow>)}
                 </TableBody>
             </Table>
@@ -94,11 +88,13 @@ function ReconciliationTable({ report }: { report: PixReconciliationReport }) {
     </>;
 }
 
-export function PixReconciliationContent({ report, error, ofx, ofxError }: {
+export function PixReconciliationContent({ report, error, ofx, ofxError, proofPatients = [] }: {
     report: PixReconciliationReport | null;
     error: string | null;
     ofx: PixOfxSnapshot | null;
     ofxError: string | null;
+    /** Patients who sent a proof no statement has shown yet. */
+    proofPatients?: string[];
 }) {
     const { can } = usePermissions();
     const filters = report?.filters;
@@ -113,7 +109,7 @@ export function PixReconciliationContent({ report, error, ofx, ofxError }: {
         </PageHeader>
 
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
-            Compare paciente, valor, vencimento e TxID com o extrato. “Confirmada no CRM” registra a conferência manual da equipe; não é uma confirmação recebida do banco. Este relatório cobre somente cobranças Pix emitidas pelo CRM.
+            A baixa de um Pix só acontece quando um crédito do extrato importado é confirmado na cobrança, em “Extratos OFX e conciliação assistida”. O comprovante do paciente não quita. Este relatório cobre somente cobranças Pix emitidas pelo CRM.
         </p>
 
         <form method="get" action="/financeiro/conciliacao" className="flex flex-wrap items-end gap-3 rounded-[var(--radius-panel)] border border-border bg-card p-4">
@@ -163,9 +159,9 @@ export function PixReconciliationContent({ report, error, ofx, ofxError }: {
                     </div>
                 </dl>
             </section>
-            {can('billing:confirm') && <PixOfxStatementAssistant report={report} ofx={ofx} loadError={ofxError} />}
+            {can('billing:confirm') && <PixOfxStatementAssistant report={report} ofx={ofx} loadError={ofxError} proofPatients={proofPatients} />}
             {report.rows.length
-                ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} />
+                ? <ReconciliationTable key={`${report.filters.from}-${report.filters.to}-${report.filters.status}`} report={report} proofPatients={proofPatients} />
                 : <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhuma cobrança Pix encontrada para esta seleção.</p>}
             <p className="ds-type-label text-muted-foreground">Período por vencimento: {report.filters.from} a {report.filters.to}. O CSV exporta a seleção atual, sem o código Pix nem dados bancários.</p>
         </>}

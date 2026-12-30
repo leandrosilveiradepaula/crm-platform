@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Check, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { announceRebuild } from './announce-rebuild';
+import { StatementSettlementLink } from './StatementSettlementLink';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { formatPrice } from '@/config/scheduling';
-import { cancelMonthlyPixManualDelivery, confirmMonthlyPixChargeReceived, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
+import { cancelMonthlyPixManualDelivery, confirmMonthlyPixManualDelivery, sendMonthlyPixChargeWhatsApp } from '@/app/(dashboard)/financeiro/saldos/actions';
 import { usePermissions } from '@/hooks/usePermissions';
 import type { MonthlyBillingPixCharge } from '@/services/MonthlyBillingPreviewService';
 
@@ -21,7 +21,6 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     const router = useRouter();
     const { can } = usePermissions();
     const [copied, setCopied] = useState(false);
-    const [confirmOpen, setConfirmOpen] = useState(false);
     const [sendOpen, setSendOpen] = useState(false);
     const [sendConfirmed, setSendConfirmed] = useState(false);
     const [checkedConversation, setCheckedConversation] = useState(false);
@@ -34,7 +33,6 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
     const [confirmingManual, setConfirmingManual] = useState(false);
     const [manualPrepared, setManualPrepared] = useState(false);
     const [cancelManualOpen, setCancelManualOpen] = useState(false);
-    const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const dueOn = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', dateStyle: 'long' })
         .format(new Date(`${charge.dueOn}T12:00:00Z`));
@@ -79,22 +77,6 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
             window.setTimeout(() => setCopied(false), 2000);
         } catch {
             setError('Não foi possível copiar. Selecione o código Pix e copie manualmente.');
-        }
-    };
-
-    const confirm = async () => {
-        setSaving(true);
-        setError(null);
-        try {
-            const result = await confirmMonthlyPixChargeReceived(charge.id);
-            if (!result.success) { setError(result.error); return; }
-            setConfirmOpen(false);
-            announceRebuild(result);
-            router.refresh();
-        } catch {
-            setError('Não foi possível confirmar. Atualize o relatório e confira o crédito no banco.');
-        } finally {
-            setSaving(false);
         }
     };
 
@@ -176,6 +158,9 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
         {(charge.reservedCreditCents ?? 0) > 0 && <p className="mt-1 ds-type-label text-foreground">
             Crédito abatido: {formatPrice(charge.reservedCreditCents! / 100)} · Total das consultas: {formatPrice((charge.amountCents + charge.reservedCreditCents!) / 100)}
         </p>}
+        {charge.proofReceived && <p role="status" className="mt-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-2 ds-type-label text-foreground">
+            Comprovante recebido, aguardando extrato. A cobrança continua em aberto até o crédito aparecer no extrato.
+        </p>}
         {whatsappNotice[charge.whatsappNotificationStatus] && <p role="status" className="mt-2 rounded-[var(--radius-control)] border border-border bg-background/70 p-2 ds-type-label text-muted-foreground">
             {notificationMessage}
         </p>}
@@ -199,9 +184,7 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                     onClick={() => { setSendError(null); setSendNotice(null); setManualUrl(null); setManualQr(null); setSendConfirmed(false); setCheckedConversation(false); setSendOpen(true); }}>
                     {manualDeliveryPending ? 'Envio manual pendente' : alreadySent ? 'Enviada pelo WhatsApp' : 'Enviar cobrança pelo WhatsApp'}
                 </Button>
-                <Button type="button" size="sm" onClick={() => { setError(null); setConfirmOpen(true); }}>
-                    Confirmar Pix recebido
-                </Button>
+                <StatementSettlementLink />
             </>}
         </div>
         <p className="mt-2 text-metadata-ui text-muted-foreground">
@@ -266,26 +249,6 @@ export function MonthlyPixChargeCard({ charge, patientName, timeZone }: {
                     <Button type="button" disabled={sending || !sendConfirmed || (needsConversationReview && !checkedConversation)} onClick={() => void sendWhatsApp()}>
                         {sending ? 'Enviando…' : 'Confirmar e enviar'}
                     </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>}
-        {can('billing:confirm') && <Dialog open={confirmOpen} onOpenChange={(next) => { if (!saving) setConfirmOpen(next); }}>
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>Confirmar Pix recebido</DialogTitle>
-                    <DialogDescription>Compare o valor integral e o crédito no extrato bancário. O comprovante do paciente, sozinho, não confirma o recebimento.</DialogDescription>
-                </DialogHeader>
-                <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 ds-type-label">
-                    <div><dt className="text-muted-foreground">Paciente</dt><dd className="font-medium text-foreground">{patientName}</dd></div>
-                    <div><dt className="text-muted-foreground">Consultas nesta cobrança</dt><dd className="font-medium text-foreground">{charge.items.length}</dd></div>
-                    <div><dt className="text-muted-foreground">Valor integral</dt><dd className="font-semibold text-foreground">{formatPrice(charge.amountCents / 100)}</dd></div>
-                    {(charge.reservedCreditCents ?? 0) > 0 && <div><dt className="text-muted-foreground">Abatimento de crédito</dt><dd className="font-medium text-foreground">{formatPrice(charge.reservedCreditCents! / 100)}</dd></div>}
-                    <div><dt className="text-muted-foreground">Identificador Pix</dt><dd className="font-mono text-foreground">{charge.txid}</dd></div>
-                </dl>
-                {error && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{error}</p>}
-                <DialogFooter>
-                    <Button type="button" variant="outline" disabled={saving} onClick={() => setConfirmOpen(false)}>Voltar</Button>
-                    <Button type="button" disabled={saving} onClick={() => void confirm()}>{saving ? 'Salvando…' : 'Conferi o crédito integral'}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>}

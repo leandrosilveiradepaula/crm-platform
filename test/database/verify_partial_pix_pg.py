@@ -221,7 +221,12 @@ admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id
     VALUES (%s,%s,%s,'svc','Consulta','particular',15000,%s)""", (org, other_appt, erase_patient, user))
 def settle(appt, status, cents, reason, who=user):
     return as_service(lambda: admin.execute("SELECT public.record_plan_settlement(%s,%s,%s,%s,%s,%s,%s)", (org, appt, who, status, cents, reason, date(2026, 12, 20))))
+def send_to_plan(appt):
+    return as_service(lambda: scalar(admin, "SELECT public.create_health_plan_batch(%s,%s,'pl1','Plano A',%s,NULL,%s)", org, user, date(2026, 12, 10), [appt]))
 raises("PLAN_SETTLEMENT_NOT_PLAN_SESSION", lambda: settle(other_appt, "paid", 15000, None))
+# A plan session is settled only against the batch that sent it.
+raises("PLAN_SETTLEMENT_NOT_IN_BATCH", lambda: settle(plan_appt, "paid", 9000, None))
+send_to_plan(plan_appt)
 raises("PAYMENT_POLICY_FORBIDDEN", lambda: settle(plan_appt, "paid", 9000, None, manager))
 raises("INVALID_PLAN_SETTLEMENT", lambda: settle(plan_appt, "denied", None, "  "))
 raises("INVALID_PLAN_SETTLEMENT", lambda: settle(plan_appt, "paid", None, None))
@@ -277,6 +282,7 @@ admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id
 def glosa(appt, decision, cents, who=user, note=None):
     return as_service(lambda: admin.execute("SELECT public.decide_payout_glosa(%s,%s,%s,%s,%s,%s)", (org, appt, who, decision, cents, note)))
 raises("PAYOUT_GLOSA_NOT_DENIED", lambda: glosa(g_appt, "deduct", 3000))
+send_to_plan(g_appt)
 settle(g_appt, "denied", None, "Sem autorizacao")
 raises("PAYMENT_POLICY_FORBIDDEN", lambda: glosa(g_appt, "deduct", 3000, manager))
 raises("INVALID_PAYOUT_GLOSA", lambda: glosa(g_appt, "deduct", 0))
@@ -302,6 +308,7 @@ g2, _ = appointment(erase_patient)
 admin.execute("UPDATE public.appointments SET professional_id=%s WHERE id=%s", (g_prof, g2))
 admin.execute("""INSERT INTO public.appointment_price_snapshots (organization_id, appointment_id, lead_id, service_id, service_name, coverage_kind, plan_id, plan_name,
     amount_cents, clinic_session_price_cents, recorded_by) VALUES (%s,%s,%s,'svc','Consulta','plan','pl1','Plano A',0,9000,%s)""", (org, g2, erase_patient, user))
+send_to_plan(g2)
 settle(g2, "denied", None, "Fora da cobertura")
 glosa(g2, "deduct", 5000)
 admin.execute("INSERT INTO public.professional_payouts (organization_id, professional_id, professional_name, period_start, coverage, sessions_count, base_cents, percent, amount_cents) VALUES (%s,%s,'Prof','2027-02-01','particular',1,10000,50,3000)", (org, g_prof))

@@ -107,7 +107,7 @@ export function MonthlyBalanceContent({ preview, canManageWhatsApp = false }: { 
             <Button asChild variant="outline" size="sm"><Link href="/financeiro/conciliacao">Conciliação Pix</Link></Button>
         </PageHeader>
         <p role="note" className={`${cardClass} ds-type-body text-muted-foreground`}>
-            Confira cada cobrança antes de enviar. O envio pelo WhatsApp e a baixa continuam manuais, sem integração com o Bradesco; a equipe financeira deve conferir o crédito integral no banco antes de confirmar o recebimento.
+            Confira cada cobrança antes de enviar. A baixa é feita na Conciliação Pix, com o crédito do extrato bancário importado; o CRM não consulta o banco.
         </p>
         {!preview ? <p role="alert" className={`${cardClass} ds-type-body`}>Não foi possível carregar o relatório de saldos.</p>
             : <>

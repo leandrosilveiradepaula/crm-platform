@@ -11,7 +11,7 @@ vi.mock('@/lib/supabase/admin', () => ({
         rpc: (name: string, args: Record<string, unknown>) => { rpcCalls.push({ name, args }); return Promise.resolve({ data: true, error: null }); },
         from: (table: string) => {
             const chain: Record<string, unknown> = {};
-            for (const name of ['select', 'eq', 'is', 'in', 'order', 'limit']) chain[name] = () => chain;
+            for (const name of ['select', 'eq', 'is', 'in', 'order', 'limit', 'gte']) chain[name] = () => chain;
             chain.maybeSingle = () => Promise.resolve({ data: (tables[table] || [])[0] ?? null, error: null });
             chain.then = (resolveFn: (value: unknown) => unknown) => resolveFn({ data: tables[table] || [], error: null });
             return chain;
@@ -202,8 +202,8 @@ describe('alerts close when their cause is gone', () => {
 
     it('closes a receipt whose charge was paid, keeps one whose charge is still open', async () => {
         tables.alerts = [open('pix_receipt', ID(1)), open('pix_receipt', ID(2))];
-        tables.monthly_pix_receipts = [{ id: ID(1), charge_id: ID(5) }, { id: ID(2), charge_id: ID(6) }];
-        tables.monthly_billing_charges = [{ id: ID(5), status: 'paid' }, { id: ID(6), status: 'open' }];
+        tables.monthly_pix_receipts = [{ id: ID(1), charge_id: ID(5), patient_id: ID(7), received_at: at(60) }, { id: ID(2), charge_id: ID(6), patient_id: ID(8), received_at: at(60) }];
+        tables.monthly_billing_charges = [{ id: ID(5), patient_id: ID(7), status: 'paid' }, { id: ID(6), patient_id: ID(8), status: 'open', amount_cents: 7000 }];
         const mine = await AlertService.mine(ORG, USER, 'finance');
         expect(mine.alerts.map((item) => item.id)).toEqual([`pix_receipt-${ID(2)}`]);
         expect(rpcCalls.find((call) => call.name === 'resolve_alerts')?.args).toMatchObject({ p_kind: 'pix_receipt', p_refs: [ID(1)] });

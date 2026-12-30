@@ -24,7 +24,39 @@ export interface PlanReceivableRow {
     settledOn: string | null;
     /** The plan asks for a token on each session and none was recorded: the plan may refuse to pay. */
     tokenMissing: boolean;
+    /** The batch (malote) that sent the session; only a sent session is paid or refused. */
+    batch: { id: string; number: number; sentOn: string; protocol: string | null } | null;
 }
+
+/** One batch sent to a plan: what was asked, what came back and what is still unanswered. */
+export interface PlanBatch {
+    id: string;
+    number: number;
+    planName: string;
+    sentOn: string;
+    protocol: string | null;
+    sessions: number;
+    pendingSessions: number;
+    sentCents: number;
+    paidCents: number;
+    deniedCents: number;
+}
+
+export type PlanBatchItem = { expectedCents: number; settlement: { status: 'paid' | 'denied'; receivedCents: number | null } | null };
+
+export function batchTotals(items: readonly PlanBatchItem[]) {
+    return items.reduce((total, item) => ({
+        sessions: total.sessions + 1,
+        pendingSessions: total.pendingSessions + (item.settlement ? 0 : 1),
+        sentCents: total.sentCents + item.expectedCents,
+        paidCents: total.paidCents + (item.settlement?.status === 'paid' ? item.settlement.receivedCents ?? 0 : 0),
+        deniedCents: total.deniedCents + (item.settlement?.status === 'denied' ? item.expectedCents : 0),
+    }), { sessions: 0, pendingSessions: 0, sentCents: 0, paidCents: 0, deniedCents: 0 });
+}
+
+/** A session can go in a new batch when it has the plan's value and was neither sent nor answered. */
+export const canSendToPlan = (row: PlanReceivableRow) =>
+    Boolean(row.planId) && row.expectedCents !== null && !row.batch && (row.status === 'open' || row.status === 'overdue');
 
 export interface PlanReceivableTotals {
     planId: string | null;

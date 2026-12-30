@@ -52,7 +52,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
 }) }));
 
 import { MonthlyBillingPreviewService } from '../src/services/MonthlyBillingPreviewService';
-import { confirmMonthlyBalanceReceived, issueMonthlyPixCharge, resolveBillingReview, settleMonthlyBalanceWithCredit } from '../src/app/(dashboard)/financeiro/saldos/actions';
+import { issueMonthlyPixCharge, resolveBillingReview, settleMonthlyBalanceWithCredit } from '../src/app/(dashboard)/financeiro/saldos/actions';
 import { BillingSelection, selectionDueOn } from '../src/components/financeiro/BillingSelection';
 import { MonthlyBalanceContent } from '../src/components/financeiro/MonthlyBalanceContent';
 import { MonthlyPixChargeCard } from '../src/components/financeiro/MonthlyPixChargeCard';
@@ -215,7 +215,6 @@ describe('charge actions', () => {
         for (const role of ['manager', 'vendedor', 'therapist', 'support']) {
             fixture.role = role;
             await expect(issueMonthlyPixCharge(patient, listed, [marked], 7000, [])).rejects.toThrow('Forbidden');
-            await expect(confirmMonthlyBalanceReceived(patient, listed, [marked], 7000)).rejects.toThrow('Forbidden');
             await expect(settleMonthlyBalanceWithCredit(patient, listed, [marked], 7000)).rejects.toThrow('Forbidden');
             await expect(resolveBillingReview(id(31))).rejects.toThrow('Forbidden');
         }
@@ -241,7 +240,7 @@ describe('statement matching with a replaced code', () => {
         id: key, patientName: 'Paciente Teste', amountCents: 7000, dueOn: '2027-01-06', txid, status, createdVia: 'manual',
         createdAt: '2027-01-05T12:00:00Z', createdBy: 'Equipe', confirmedAt: null, confirmedBy: null, appointmentCount: 1,
     });
-    const credit = { id: 'credit', unavailable: false, linkOnly: false, amountCents: 7000, postedOn: '2027-01-06', transactionType: 'CREDIT' };
+    const credit = { id: 'credit', unavailable: false, amountCents: 7000, postedOn: '2027-01-06', transactionType: 'CREDIT' };
 
     it('offers the replaced charge when the money carries its code, and chooses nothing between two equal amounts', () => {
         const rows = [chargeRow(old, 'replaced', 'OLDCODE'), chargeRow(charge, 'open', 'NEWCODE')];

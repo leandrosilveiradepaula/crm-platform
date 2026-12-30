@@ -1,6 +1,6 @@
 # Planos de saúde: regras por plano, token, limite, carência e encaminhamento
 
-Estado em 24/12/2026: **PR 1** (regras, ficha, consulta, encaminhamento; migration `20270124000000`, aplicada) e **PR 2** (a receber por plano e pendências; migration `20270125000000`). Falta a **PR 3** (importar o malote que cada plano envia à clínica; depende de exemplos reais de cada plano). Nada é enviado ao plano pelo CRM: o plano já conhece as sessões pela autorização e pelo token.
+Estado em 24/12/2026: **PR 1** (regras, ficha, consulta, encaminhamento; migration `20270124000000`, aplicada) e **PR 2** (a receber por plano e pendências; migration `20270125000000`). **Malote e retorno** (migration `20270206000000`, decisão de 29/12/2026: o convênio é conferido contra o malote enviado). Falta importar o arquivo de pagamento que cada plano devolve (depende de exemplos reais). O CRM não envia nada ao plano: a clínica baixa a planilha e a envia.
 
 ## Regras de cada plano (Configurações → Agenda → Planos de saúde → “Regras do plano”)
 Ficam no cadastro do plano (`app_settings`, chave de agenda), sem migration:
@@ -30,8 +30,10 @@ O paciente envia o PDF/foto pelo WhatsApp. Na conversa ligada ao paciente, a Rec
 ## Pendências e a receber (PR 2)
 - **Pendências na Agenda** (`leads:edit`): o painel “Pendências dos planos de saúde” lista as consultas de duas semanas atrás até 30 dias à frente, de pacientes com plano, que ainda pedem token, decisão de limite/carência, carteirinha, senha, data de início ou encaminhamento. A conta é feita em lote, não consulta a consulta.
 - **Financeiro → Convênios** (`/financeiro/convenios`; ver: `billing:view`, registrar: `billing:confirm`, ou seja, Administrador e Financeiro): para cada sessão realizada de plano, o valor que o plano paga (o do “Valor da consulta” registrado) e a situação: **a receber**, **em atraso** (passou o prazo do plano), **paga** (com o valor recebido e a data), **glosada** (com o motivo) ou **sem valor do plano** (paciente com plano cuja sessão não tem valor registrado ou cadastrado). Resumo por plano e filtro por período e plano. Sessão de plano que exige token e não tem token aparece com o aviso de que o plano pode recusar.
-- Nada é enviado ao plano e nada confirma depósito: a equipe marca paga ou glosada depois de conferir o pagamento que o plano mandou. Tabela `appointment_plan_settlements` (só o resultado; escrita pelas funções `record_plan_settlement` e `clear_plan_settlement`, só Administrador e Financeiro, só para sessões cujo último valor registrado é de plano). É registro financeiro: continua quando o paciente é excluído pela LGPD.
-- A PR 3 vai preencher paga/glosada a partir do malote que o plano envia.
+- **Malote:** marcar as sessões de um plano (com valor, ainda não enviadas), informar a data de envio e o protocolo e **Montar malote** (até 500 sessões, `health_plan_batches` e `health_plan_batch_items`, que guardam o valor enviado). A **planilha** CSV traz data, paciente, carteirinha, serviço, valor e token, nunca a senha do plano; só quem registra baixa a baixa, e cada download é auditado. Uma sessão está em um malote só; o malote pode ser excluído enquanto nenhuma sessão tiver retorno.
+- **Retorno:** só uma sessão enviada em malote pode ser marcada **paga** ou **glosada**. Cada malote mostra enviado, pago, glosado e sessões sem retorno. O valor pago entra em **Recebimentos** (forma “Convênio”) e no CSV.
+- Nada confirma depósito: a equipe marca paga ou glosada depois de conferir o pagamento que o plano mandou. Tabela `appointment_plan_settlements` (só o resultado; escrita pelas funções `record_plan_settlement` e `clear_plan_settlement`, só Administrador e Financeiro, só para sessões cujo último valor registrado é de plano). É registro financeiro: continua quando o paciente é excluído pela LGPD.
+- Uma próxima etapa preencherá paga/glosada a partir do arquivo que o plano envia.
 
 ## LGPD
 - Exportação: plano (sem senha) e metadados dos encaminhamentos (sem o arquivo).
@@ -39,7 +41,7 @@ O paciente envia o PDF/foto pelo WhatsApp. Na conversa ligada ao paciente, a Rec
 
 ## Limites conhecidos
 - O painel de cada consulta carrega ao abrir; a visão geral é a lista de pendências da Agenda.
-- A tela Convênios não exporta CSV (pode vir depois, se a clínica pedir).
+- A planilha do malote é um CSV único; o formato de cada operadora ainda não é gerado. Sessão glosada não é reenviada em outro malote.
 - “Salvar como encaminhamento” exige a conversa ligada a um paciente; sem paciente ligado, o botão pede a ligação.
 - Só consultas do CRM (não as lidas do Clínica Total) usam token e limite.
 - Validado só por testes, replay em PostgreSQL descartável e leitura de código; não foi testado no navegador nem com WhatsApp real.

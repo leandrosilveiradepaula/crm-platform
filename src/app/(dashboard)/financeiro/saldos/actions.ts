@@ -33,19 +33,6 @@ export async function getMonthlyBillingPreview() {
     return MonthlyBillingPreviewService.preview(organizationId);
 }
 
-export async function confirmMonthlyBalanceReceived(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown) {
-    const context = await requirePermission('billing:confirm');
-    const { organizationId, userId } = context;
-    const chosen = selection(patientId, listedIds, appointmentIds, totalCents);
-    if (!chosen) return INVALID_BALANCE;
-    const blocked = await financialAuditBlock(context, 'balance.confirm_received', chosen.patientId);
-    if (blocked) return blocked;
-    const result = await MonthlyBillingPreviewService.confirmReceived(organizationId, userId,
-        chosen.patientId, chosen.listedIds, chosen.appointmentIds, chosen.totalCents);
-    if (result.success) revalidateSettlement();
-    return result;
-}
-
 export async function settleMonthlyBalanceWithCredit(patientId: unknown, listedIds: unknown, appointmentIds: unknown, totalCents: unknown, replacesIds: unknown = []) {
     const context = await requirePermission('billing:confirm');
     const { organizationId, userId } = context;
@@ -84,18 +71,6 @@ export async function resolveBillingReview(reviewId: unknown) {
     }
     revalidatePath('/financeiro/saldos');
     return { success: true as const };
-}
-
-export async function confirmMonthlyPixChargeReceived(chargeId: unknown) {
-    const context = await requirePermission('billing:confirm');
-    const { organizationId, userId } = context;
-    if (!isId(chargeId)) return { success: false as const, error: 'Pix inválido. Atualize o relatório e tente novamente.' };
-    const blocked = await financialAuditBlock(context, 'pix.confirm_received', chargeId);
-    if (blocked) return blocked;
-    const result = await MonthlyBillingPreviewService.confirmPixChargeReceived(organizationId, userId, chargeId);
-    if (!result.success) return { success: false as const, error: 'Não foi possível confirmar este Pix. Confira se o crédito integral consta no banco e atualize o relatório.' };
-    revalidateSettlement();
-    return result;
 }
 
 /** Sends only after a finance/admin user explicitly confirms the WhatsApp dialog. */

@@ -23,7 +23,7 @@ const DATABASE_ERRORS = ['PIX_OFX_ACCOUNT_NOT_AVAILABLE', 'PIX_OFX_ACTOR_NOT_AVA
 export type PixOfxBlockReason = 'matched' | 'account_inactive' | 'same_fitid' | 'other_account' | 'day_amount_limit';
 
 /** Warnings a person may dismiss after checking the bank. */
-export const PIX_OFX_REVIEW_REASONS = ['possible_shifted_duplicate', 'possible_manual_payment', 'same_fitid'] as const;
+export const PIX_OFX_REVIEW_REASONS = ['possible_shifted_duplicate', 'possible_manual_payment', 'same_fitid', 'before_charge'] as const;
 export type PixOfxReviewReason = (typeof PIX_OFX_REVIEW_REASONS)[number];
 
 export type PixBankAccountItem = { id: string; institution: string; accountLabel: string; active: boolean };
@@ -64,8 +64,6 @@ export type PixOfxSnapshot = {
     credits: PixOfxCreditItem[];
     /** True when the window holds more credits than the screen lists. */
     creditsTruncated: boolean;
-    /** Paid charges of the report that already have a credit. */
-    linkedChargeIds: string[];
 };
 
 export type PixOfxImportResult = {
@@ -73,23 +71,29 @@ export type PixOfxImportResult = {
     creditCount: number;
     newCreditCount: number;
     reusedFitIdCount: number;
+    /** Period the file says it covers; null when it does not say. */
+    statementStartOn: string | null;
+    statementEndOn: string | null;
 };
 
 export type PixOfxConfirmFailure =
-    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'after_payment' | 'amount_mismatch' | 'not_partial' | 'charge_not_open'
-    | 'charge_not_paid' | 'charge_already_linked' | 'not_found' | 'unavailable';
+    | PixOfxBlockReason | 'review_required' | 'before_charge' | 'amount_mismatch' | 'not_partial' | 'charge_not_open'
+    | 'not_found' | 'unavailable';
+
+export type PixOfxUnlinkFailure = 'invalid' | 'final_first' | 'not_allowed' | 'not_linked' | 'not_found' | 'unavailable';
+const UNLINK_ERRORS: Array<[string, PixOfxUnlinkFailure]> = [
+    ['PIX_OFX_UNLINK_INVALID', 'invalid'], ['PIX_OFX_UNLINK_FINAL_FIRST', 'final_first'],
+    ['PIX_OFX_UNLINK_NOT_ALLOWED', 'not_allowed'], ['PIX_OFX_UNLINK_NOT_LINKED', 'not_linked'], ['PIX_OFX_CREDIT_NOT_FOUND', 'not_found'],
+];
 
 export type PixOfxMatchResult = { ok: true } | { ok: false; reason: PixOfxConfirmFailure };
 
 const CONFIRM_ERRORS: Array<[string, PixOfxConfirmFailure]> = [
     ['PIX_OFX_REVIEW_REQUIRED', 'review_required'],
     ['PIX_OFX_CREDIT_BEFORE_CHARGE', 'before_charge'],
-    ['PIX_OFX_CREDIT_AFTER_PAYMENT', 'after_payment'],
     ['PIX_OFX_AMOUNT_MISMATCH', 'amount_mismatch'],
     ['PIX_OFX_NOT_PARTIAL', 'not_partial'],
     ['MONTHLY_BILLING_PIX_NOT_OPEN', 'charge_not_open'],
-    ['PIX_OFX_CHARGE_NOT_PAID', 'charge_not_paid'],
-    ['PIX_OFX_CHARGE_ALREADY_LINKED', 'charge_already_linked'],
     ['PIX_OFX_CREDIT_NOT_FOUND', 'not_found'],
 ];
 
@@ -138,14 +142,12 @@ function decodeOfx(bytes: Uint8Array): string {
 
 /** Server-only. Callers enforce billing:confirm and pass the session tenant. */
 export class PixBankStatementService {
-    static async snapshot(
-        organizationId: string, from: string, to: string, paidChargeIds: string[] = [],
-    ): Promise<PixOfxSnapshot> {
+    static async snapshot(organizationId: string, from: string, to: string): Promise<PixOfxSnapshot> {
         if (!validDate(from) || !validDate(to) || from > to) throw new Error('PIX_OFX_INVALID_RANGE');
         const creditsFrom = shiftDate(from, -DAYS_BEFORE_RANGE);
         const creditsTo = shiftDate(to, DAYS_AFTER_RANGE);
         const db = createAdminClient();
-        const [accounts, imports, credits, linked] = await Promise.all([
+        const [accounts, imports, credits] = await Promise.all([
             db.from('pix_bank_accounts').select('id,institution,account_label,is_active')
                 .eq('organization_id', organizationId).order('institution').order('account_label').limit(MAX_ACCOUNTS),
             db.from('pix_bank_statement_imports')
@@ -156,11 +158,8 @@ export class PixBankStatementService {
             db.rpc('list_pix_ofx_credits', {
                 p_organization_id: organizationId, p_from: creditsFrom, p_to: creditsTo, p_limit: MAX_CREDITS_PER_VIEW + 1,
             }),
-            paidChargeIds.length
-                ? db.rpc('linked_pix_ofx_charges', { p_organization_id: organizationId, p_charge_ids: paidChargeIds })
-                : Promise.resolve({ data: [], error: null }),
         ]);
-        for (const result of [accounts, imports, credits, linked]) {
+        for (const result of [accounts, imports, credits]) {
             if (result.error || !Array.isArray(result.data)) fail(result.error, 'PIX_OFX_UNAVAILABLE');
         }
 
@@ -181,7 +180,6 @@ export class PixBankStatementService {
             creditsFrom,
             creditsTo,
             creditsTruncated: creditRows.length > MAX_CREDITS_PER_VIEW,
-            linkedChargeIds: (linked.data as unknown[]).map(String),
             credits: creditRows.slice(0, MAX_CREDITS_PER_VIEW).map((row) => ({
                 id: String(row.credit_id), accountId: String(row.account_id), amountCents: Number(row.amount_cents),
                 postedOn: String(row.posted_on), transactionType: String(row.transaction_type),
@@ -271,6 +269,8 @@ export class PixBankStatementService {
             creditCount: Number(result.creditCount),
             newCreditCount: Number(result.newCreditCount),
             reusedFitIdCount: parsed.reusedFitIdCredits,
+            statementStartOn: parsed.statementStartOn,
+            statementEndOn: parsed.statementEndOn,
         };
     }
 
@@ -296,12 +296,17 @@ export class PixBankStatementService {
         return PixBankStatementService.confirmCredit(organizationId, userId, creditId, chargeId, acknowledged);
     }
 
-    /** Attaches the credit to a charge already confirmed by hand; settles nothing. */
-    static linkPaidCharge(
-        organizationId: string, userId: string, creditId: unknown, chargeId: unknown, acknowledged: unknown = [],
-    ): Promise<PixOfxMatchResult> {
-        return PixBankStatementService.match('link_pix_ofx_credit_to_paid_charge', 'p_linked_by',
-            organizationId, userId, creditId, chargeId, acknowledged);
+    /** Undoes a match made by mistake; the database refuses when something already depends on it. */
+    static async unlink(organizationId: string, userId: string, creditId: unknown, reason: unknown):
+        Promise<{ ok: true } | { ok: false; reason: PixOfxUnlinkFailure }> {
+        if (typeof creditId !== 'string' || !UUID.test(creditId)) return { ok: false, reason: 'not_found' };
+        const text = typeof reason === 'string' ? plainText(reason) : '';
+        if (text.length < 3 || text.length > 200) return { ok: false, reason: 'invalid' };
+        const { data, error } = await createAdminClient().rpc('unlink_pix_ofx_credit', {
+            p_organization_id: organizationId, p_credit_id: creditId, p_actor: userId, p_reason: text,
+        });
+        if (!error && data === true) return { ok: true };
+        return { ok: false, reason: UNLINK_ERRORS.find(([code]) => error?.message?.includes(code))?.[1] ?? 'unavailable' };
     }
 
     private static async match(

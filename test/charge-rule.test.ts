@@ -100,18 +100,7 @@ describe('charge decisions', () => {
     });
 });
 
-describe('confirming an advance payment', () => {
-    it('asks for the amount when the database has no recorded price', async () => {
-        rpc.mockResolvedValueOnce({ data: null, error: { message: 'PAID_AMOUNT_REQUIRED' } });
-        expect(await PaymentService.markPaid('org', 'id', 'staff')).toBe('amount_required');
-        expect(rpc).toHaveBeenLastCalledWith('mark_appointment_paid', { p_org: 'org', p_id: 'id', p_user: 'staff', p_amount_cents: null });
-        rpc.mockResolvedValueOnce({ data: true, error: null });
-        expect(await PaymentService.markPaid('org', 'id', 'staff', 7990)).toBe('paid');
-        expect(rpc).toHaveBeenLastCalledWith('mark_appointment_paid', { p_org: 'org', p_id: 'id', p_user: 'staff', p_amount_cents: 7990 });
-        rpc.mockResolvedValueOnce({ data: false, error: null });
-        expect(await PaymentService.markPaid('org', 'id', 'staff', 7990)).toBe('unavailable');
-    });
-
+describe('payment amounts', () => {
     it('reads typed amounts and refuses what is empty, zero, malformed or too large', () => {
         expect(['79,90', '80', '100000'].map(parseAmountCents)).toEqual([7990, 8000, 10000000]);
         expect(['', '0', '-1', '1,234', '100000,01', 'abc'].map(parseAmountCents)).toEqual([0, 0, 0, 0, 0, 0]);

@@ -33,3 +33,31 @@ export async function clearPlanSession(appointmentId: string): Promise<Result> {
         return { success: false, error: error instanceof Error && error.message ? error.message : 'Não foi possível desfazer.' };
     }
 }
+
+/** Groups the chosen sessions of one plan into the batch sent to it. */
+export async function createPlanBatch(input: unknown): Promise<Result> {
+    try {
+        const context = await requirePermission('billing:confirm');
+        const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+        await requireFinancialAudit(context, 'plan.batch_create', typeof raw.planId === 'string' ? raw.planId : null);
+        await PlanReceivableService.createBatch(context.organizationId, context.userId, {
+            planId: raw.planId, sentOn: raw.sentOn, protocol: raw.protocol, appointmentIds: raw.appointmentIds,
+        });
+        revalidatePath('/financeiro/convenios');
+        return { success: true };
+    } catch (error) {
+        return { success: false, error: error instanceof Error && error.message ? error.message : 'Não foi possível montar o malote.' };
+    }
+}
+
+export async function deletePlanBatch(batchId: string): Promise<Result> {
+    try {
+        const context = await requirePermission('billing:confirm');
+        await requireFinancialAudit(context, 'plan.batch_delete', batchId);
+        await PlanReceivableService.deleteBatch(context.organizationId, context.userId, batchId);
+        revalidatePath('/financeiro/convenios');
+        return { success: true };
+    } catch (error) {
+        return { success: false, error: error instanceof Error && error.message ? error.message : 'Não foi possível excluir o malote.' };
+    }
+}

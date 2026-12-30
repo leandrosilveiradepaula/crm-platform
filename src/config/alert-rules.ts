@@ -279,11 +279,11 @@ export function unansweredConversations(
     return found;
 }
 
-export interface ReceiptRow { id: string; received_at: string; charge_status: string | null; patient_id: string | null }
+export interface ReceiptRow { id: string; received_at: string; waiting: boolean; patient_id: string | null }
 
-/** Receipts of a charge still open that have waited `hours` or more. */
+/** Receipts no payment has answered that have waited `hours` or more. */
 export function receiptsWaiting(rows: readonly ReceiptRow[], hours: number, now: number): ReceiptRow[] {
-    return rows.filter((row) => row.charge_status === 'open' && now - Date.parse(row.received_at) >= hours * HOUR);
+    return rows.filter((row) => row.waiting && now - Date.parse(row.received_at) >= hours * HOUR);
 }
 
 // ── What the settings screen shows ─────────────────────────────────────────────────────────────

@@ -10,10 +10,8 @@ export type PixOfxMatchCredit = {
     postedOn: string;
     transactionType: string;
     references: string;
-    /** Already linked, or the database refuses to link it: never offers a button. */
+    /** Already used, or the database refuses to use it: never offers a button. */
     unavailable: boolean;
-    /** May be attached to a hand-confirmed charge but never settles an open one. */
-    linkOnly?: boolean;
 };
 
 export type PixOfxMatch = {
@@ -23,10 +21,8 @@ export type PixOfxMatch = {
 
 export const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
 
-/** A hand-confirmed charge may have been paid this many days before it was registered. */
-const EARLY_PAYMENT_DAYS = 7;
-/** ...and the credit may arrive this many days after the manual confirmation. */
-const LATE_PAYMENT_DAYS = 3;
+/** A Pix may have arrived up to this many days before its charge was registered. */
+export const EARLY_PAYMENT_DAYS = 30;
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 /** Calendar day of an instant in the organization's time zone, like the database. */
@@ -45,23 +41,15 @@ const addDays = (day: string, days: number) =>
 export const registeredAfterCredit = (row: PixReconciliationRow, postedOn: string, timeZone = DEFAULT_TIME_ZONE) =>
     dayIn(timeZone, row.createdAt) > postedOn;
 
-/** Open charges need the money after their creation; paid ones may have been paid a few days earlier. */
-function canExplain(row: PixReconciliationRow, postedOn: string, timeZone: string) {
-    const tolerance = row.status === 'paid' ? EARLY_PAYMENT_DAYS : 0;
-    return dayIn(timeZone, row.createdAt) <= addDays(postedOn, tolerance);
-}
-
-/** Linking a credit to a hand-confirmed charge: not long after that confirmation. */
-function canLink(row: PixReconciliationRow, postedOn: string, timeZone: string) {
-    return row.status === 'paid'
-        && (!row.confirmedAt || postedOn <= addDays(dayIn(timeZone, row.confirmedAt), LATE_PAYMENT_DAYS));
+/** Money can precede an unpaid charge for a while; a paid one is only shown for money after it. */
+export function canExplain(row: PixReconciliationRow, postedOn: string, timeZone = DEFAULT_TIME_ZONE) {
+    return dayIn(timeZone, row.createdAt) <= addDays(postedOn, row.status === 'paid' ? 0 : EARLY_PAYMENT_DAYS);
 }
 
 export function matchPixOfxCredit(
-    credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable' | 'linkOnly'>, allRows: PixReconciliationRow[],
+    credit: Omit<PixOfxMatchCredit, 'id' | 'unavailable'>, allRows: PixReconciliationRow[],
     timeZone = DEFAULT_TIME_ZONE,
 ): PixOfxMatch {
-    // Money received before an open charge existed does not settle it.
     const rows = allRows.filter((row) => canExplain(row, credit.postedOn, timeZone));
     const reference = credit.references.toLocaleLowerCase('en-US');
     const txidMatches = rows.filter((row) => reference.includes(row.txid.toLocaleLowerCase('en-US')));
@@ -80,35 +68,28 @@ export function matchPixOfxCredit(
 }
 
 /**
- * `offer` is the only unpaid charge (open, or replaced and still payable) a credit
- * may be confirmed against: exactly one
- * candidate, and no other available credit pointing at the same charge.
- * `linkable` are hand-confirmed charges the credit may be attached to; a person
- * picks one, and nothing is settled again.
+ * `choices` are the unpaid charges (open, or replaced and still payable) a person may
+ * confirm this credit against. `offer` is the one the CRM suggests: the only candidate
+ * that existed when the money arrived (or, with none, the only one at all), with no other
+ * available credit pointing at it. Any other choice asks the person to check the patient.
  */
 export function suggestPixOfxMatches<T extends PixOfxMatchCredit>(
-    credits: T[], rows: PixReconciliationRow[], linkedChargeIds: ReadonlySet<string> = new Set(),
-    timeZone = DEFAULT_TIME_ZONE,
+    credits: T[], rows: PixReconciliationRow[], timeZone = DEFAULT_TIME_ZONE,
 ) {
-    const entries = credits.map((credit) => ({ credit, match: matchPixOfxCredit(credit, rows, timeZone) }));
+    const entries = credits.map((credit) => {
+        const match = matchPixOfxCredit(credit, rows, timeZone);
+        const choices = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
+            ? match.rows.filter((row) => row.status !== 'paid') : [];
+        return { credit, match, choices };
+    });
     const candidateCounts = new Map<string, number>();
-    for (const { credit, match } of entries) {
-        if (credit.unavailable || credit.linkOnly || (match.kind !== 'txid' && match.kind !== 'amount')) continue;
-        for (const row of match.rows) {
-            if (row.status !== 'paid') candidateCounts.set(row.id, (candidateCounts.get(row.id) ?? 0) + 1);
-        }
+    for (const { choices } of entries) {
+        for (const row of choices) candidateCounts.set(row.id, (candidateCounts.get(row.id) ?? 0) + 1);
     }
-    return entries.map(({ credit, match }) => {
-        // Charges registered after the money arrived are only there to be linked:
-        // they neither get nor take away a confirmation.
-        const confirmable = match.rows.filter((row) => !registeredAfterCredit(row, credit.postedOn, timeZone));
-        const only = confirmable.length === 1 ? confirmable[0] : null;
-        const offer = !credit.unavailable && !credit.linkOnly && (match.kind === 'txid' || match.kind === 'amount')
-            && only && only.status !== 'paid' && candidateCounts.get(only.id) === 1
-            ? only : null;
-        const linkable = !credit.unavailable && (match.kind === 'txid' || match.kind === 'amount')
-            ? match.rows.filter((row) => canLink(row, credit.postedOn, timeZone) && !linkedChargeIds.has(row.id))
-            : [];
-        return { credit, match, offer, linkable };
+    return entries.map(({ credit, match, choices }) => {
+        const before = choices.filter((row) => !registeredAfterCredit(row, credit.postedOn, timeZone));
+        const pool = before.length ? before : choices;
+        const offer = pool.length === 1 && candidateCounts.get(pool[0].id) === 1 ? pool[0] : null;
+        return { credit, match, choices, offer };
     });
 }

@@ -1,6 +1,7 @@
 import { PixReconciliationContent } from '@/components/financeiro/PixReconciliationContent';
 import { requirePermission } from '@/lib/server-authorization';
 import { PixBankStatementService, type PixOfxSnapshot } from '@/services/PixBankStatementService';
+import { PixProofService } from '@/services/PixProofService';
 import { PixReconciliationService, type PixReconciliationReport } from '@/services/PixReconciliationService';
 
 export const metadata = { title: 'Conciliação Pix' };
@@ -35,13 +36,17 @@ export default async function PixReconciliationPage({ searchParams }: { searchPa
     const canConfirm = await requirePermission('billing:confirm').then(() => true, () => false);
     if (report && canConfirm) {
         try {
-            ofx = await PixBankStatementService.snapshot(organizationId, report.filters.from, report.filters.to,
-                report.rows.filter((row) => row.status === 'paid').map((row) => row.id));
+            ofx = await PixBankStatementService.snapshot(organizationId, report.filters.from, report.filters.to);
         } catch (cause) {
             ofxError = cause instanceof Error && cause.message === 'PIX_OFX_MIGRATION_REQUIRED'
-                ? 'A importação de extratos OFX precisa da migration 20270102000000, ainda não aplicada ao banco. A confirmação manual na tabela continua funcionando.'
-                : 'Não foi possível carregar as contas e os créditos OFX. A confirmação manual na tabela continua funcionando.';
+                ? 'A importação de extratos OFX precisa da migration 20270102000000, ainda não aplicada ao banco. Sem ela não há como dar baixa em Pix.'
+                : 'Não foi possível carregar as contas e os créditos OFX. Atualize a tela: a baixa de Pix é feita a partir deles.';
         }
     }
-    return <PixReconciliationContent report={report} error={error} ofx={ofx} ofxError={ofxError} />;
+    // Patients who sent a proof no statement has shown yet; the page works without it.
+    const proofPatients = report && canConfirm
+        ? await PixProofService.awaiting(organizationId, { patientIds: [...new Set(report.rows.filter((row) => row.status !== 'paid').map((row) => row.patientId))] })
+            .then((proofs) => [...new Set(proofs.map((proof) => proof.patientId))], () => [] as string[])
+        : [];
+    return <PixReconciliationContent report={report} error={error} ofx={ofx} ofxError={ofxError} proofPatients={proofPatients} />;
 }

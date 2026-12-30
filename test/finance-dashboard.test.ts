@@ -9,7 +9,7 @@ vi.mock('@/services/PaymentLedgerService', () => ({ PaymentLedgerService: {
     report: async (_org: string, range: unknown) => {
         fixture.calls.push(range);
         if (fixture.ledgerFails) throw new Error('PAYMENT_LEDGER_UNAVAILABLE');
-        return { totals: { pixCents: 10_000, manualCents: 5_000, creditCents: 2_000, refundedCents: 3_000, unrecordedCount: 1 } };
+        return { totals: { pixCents: 10_000, planCents: 1_000, manualCents: 5_000, creditCents: 2_000, refundedCents: 3_000, unrecordedCount: 1 } };
     },
 } }));
 vi.mock('@/services/MonthlyBillingPreviewService', () => ({ MonthlyBillingPreviewService: { preview: async () => ({
@@ -58,7 +58,7 @@ describe('financial dashboard', () => {
         fixture.ledgerFails = false;
         const dashboard = await FinancialDashboardService.report('org', '2026-12', now);
         expect(fixture.calls.at(-1)).toEqual({ from: '2026-12-01', to: '2026-12-31' });
-        expect(dashboard.received).toEqual({ ok: true, value: expect.objectContaining({ receivedCents: 17_000, refundedCents: 3_000, netCents: 14_000, unrecordedCount: 1 }) });
+        expect(dashboard.received).toEqual({ ok: true, value: expect.objectContaining({ receivedCents: 18_000, planCents: 1_000, refundedCents: 3_000, netCents: 15_000, unrecordedCount: 1 }) });
         expect(dashboard.owed).toEqual({ ok: true, value: expect.objectContaining({
             patients: 2, owedCents: 23_000, unpricedSessions: 1, heldPatients: 1, openPixCount: 1, openPixCents: 15_000, overduePixCount: 1, overduePixCents: 15_000, reviewCount: 1, reviewCents: 700,
         }) });

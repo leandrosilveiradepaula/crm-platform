@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import Link from 'next/link';
-import { BadgeCheck, Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
+import { Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCircle2, ChevronLeft, ChevronRight, FlaskConical, Info, Repeat, UserRound, UserX, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { changeAppointmentRoom, endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, markAppointmentPaid, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
+import { changeAppointmentRoom, endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, previewEndWeeklySeries, removeWaitlistEntry, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
 import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaBooking } from '@/components/agenda/AgendaBooking';
@@ -19,9 +19,7 @@ import { AppointmentPlanPanel } from '@/components/agenda/AppointmentPlanPanel';
 import { BillingReviewLink } from '@/components/agenda/BillingReviewLink';
 import { UndoAttendanceDialog } from '@/components/agenda/UndoAttendanceDialog';
 import { announceRebuild } from '@/components/financeiro/announce-rebuild';
-import { usePermissions } from '@/hooks/usePermissions';
-import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
-import { parseAmountCents } from '@/config/payment';
+import { StatementSettlementLink } from '@/components/financeiro/StatementSettlementLink';
 import { AgendaFiltersBar, PROFESSIONAL_TONES, VIEW_ICONS, VIEW_LABELS, agendaProfessionalOptions, useAgendaFilters } from '@/components/agenda/AgendaFilters';
 import {
     AGENDA_WEEKDAY_SHORT, NO_AGENDA_FILTERS, agendaColumns, agendaDays, agendaItems, agendaServices, agendaUnits, agendaWeekLabel, agendaWeekStart, freeKindOf, freeWindows,
@@ -402,12 +400,9 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
 }) {
     const [saving, setSaving] = useState(false);
     const [confirmEnd, setConfirmEnd] = useState(false);
-    /** Set when the database asked how much was received. */
-    const [received, setReceived] = useState<string | null>(null);
     // What ending the fixed time would do, read from the database; sent back unchanged so any difference aborts.
     const [endPlan, setEndPlan] = useState<{ decisions: Record<string, boolean>; free: number; charged: number } | null>(null);
     const [undoCharge, setUndoCharge] = useState<'open' | 'paid' | null>(null);
-    const { can } = usePermissions();
     const time = `${formatSlotHour(item.start, timeZone)}–${formatSlotHour(item.end, timeZone)}`;
     if (item.kind === 'free' && fromClinicaTotal) {
         // A free slot of the Clínica Total, classified by the weeks around it (see clinicaTotalSlotKinds).
@@ -503,22 +498,6 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
             toast.error('Não foi possível encerrar agora.');
         } finally { setSaving(false); }
     };
-    const confirmPayment = async () => {
-        setSaving(true);
-        try {
-            const result = await markAppointmentPaid(appointment.id, received === null ? undefined : parseAmountCents(received));
-            if (!result.success) {
-                if (result.amountRequired) setReceived((current) => current ?? '');
-                toast.error(result.error);
-                return;
-            }
-            if (result.charges) announceRebuild(result.charges);
-            toast.success('Pagamento confirmado.');
-            onChanged();
-        } catch {
-            toast.error('Não foi possível registrar agora.');
-        } finally { setSaving(false); }
-    };
     return (
         <details className={`rounded-[var(--radius-control)] border border-l-4 border-border bg-card shadow-[var(--shadow-card)] ${tone}`}>
             <summary className="focus-ring cursor-pointer list-none rounded-[var(--radius-control)] px-2.5 py-2" aria-label={`Abrir ações de ${person}, ${time}`}>
@@ -559,10 +538,8 @@ function AgendaEntry({ item, timeZone, rooms, tone, now, series, fromClinicaTota
                     <span className="font-medium text-warning-readable">
                         {`Aguardando pagamento${appointment.paymentDueAt ? ` até ${formatSlotTime(appointment.paymentDueAt, timeZone)}` : ''}`}
                     </span>
-                    {can('billing:confirm') && received !== null && <ReceivedAmountField id={appointment.id} value={received} onChange={setReceived} />}
-                    {can('billing:confirm') && <Button type="button" size="sm" variant="outline" className="h-7 px-2" disabled={saving} onClick={() => void confirmPayment()}>
-                        <BadgeCheck className="h-3.5 w-3.5" /> Marcar pago
-                    </Button>}
+                    {appointment.proofReceived && <span className="text-muted-foreground">Comprovante recebido, aguardando extrato</span>}
+                    <StatementSettlementLink className="h-7 px-2" />
                 </div>
             )}
             {!external && appointment.status === 'confirmed' && !appointment.attendance && (

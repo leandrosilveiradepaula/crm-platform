@@ -45,6 +45,7 @@ export function FinancialDashboardContent({ dashboard }: { dashboard: FinancialD
                         <Figure label="Devolvido" value={money(value.refundedCents)} tone={value.refundedCents > 0 ? 'warning' : undefined} />
                         <Figure label="Líquido do mês" value={money(value.netCents)} />
                         <Figure label="Pix das cobranças" value={money(value.pixCents)} />
+                        <Figure label="Pago por convênios" value={money(value.planCents)} />
                         <Figure label="Baixas manuais" value={money(value.manualCents)} />
                         <Figure label="Pagas com crédito" value={money(value.creditCents)} />
                     </dl>
