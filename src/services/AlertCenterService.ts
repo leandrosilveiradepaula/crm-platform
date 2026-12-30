@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { alertVisibleTo, type AlertRow } from '@/config/alerts';
 import { ESCALATION_PUSH_ROLES, alertPushMessage, inQuietHours, type PushItem } from '@/config/alert-center';
 import { AgendaAlertService } from './AgendaAlertService';
@@ -104,7 +105,8 @@ export class AlertCenterService {
     static async runAll(options: { purge?: boolean; now?: number } = {}): Promise<{ organizations: number; sent: number; purged: number }> {
         const { data } = await createAdminClient().from('alerts').select('organization_id').order('created_at', { ascending: false }).limit(5000);
         const withRules = await import('./AlertRuleService').then(({ AlertRuleService }) => AlertRuleService.organizationsWithRules()).catch(() => [] as string[]);
-        const organizations = Array.from(new Set([...((data || []) as Array<{ organization_id: string }>).map((row) => row.organization_id), ...withRules]));
+        const blocked = await OrganizationService.blockedIds(options.now);
+        const organizations = Array.from(new Set([...((data || []) as Array<{ organization_id: string }>).map((row) => row.organization_id), ...withRules])).filter((id) => !blocked.has(id));
         const total = { organizations: organizations.length, sent: 0, purged: 0 };
         for (const organizationId of organizations) {
             const result = await AlertCenterService.run(organizationId, options).catch(() => null);

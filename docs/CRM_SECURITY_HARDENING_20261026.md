@@ -137,3 +137,12 @@ Lacuna B4 da pesquisa de prontidão para SaaS: o servidor usa a chave `service_r
 **Poder de detecção (mutação):** removi o filtro de organização de `WaitlistService.forLead` (leitura) e de `WaitlistService.remove` (escrita). A varredura apontou os dois: marcador da empresa B devolvido, dado da empresa B alterado e consultas sem filtro. Mutações revertidas.
 
 **Limites (o que a prova não cobre):** a varredura é heurística, monta argumentos pelo nome do parâmetro e métodos que exigem formatos específicos podem só devolver erro; rotas públicas por token, webhooks, rotas de API, ações de servidor fora de `src/services`, armazenamento (arquivos) e chamadas do Supabase Auth não são exercitados; chamadas externas (WhatsApp, IA, e-mail) são bloqueadas. Tabelas sem semente (lista na saída) ficam sem prova de dados. Não substitui a revisão de código nem um teste de invasão.
+
+## 12. Lacunas residuais de SaaS (30/12/2026)
+
+Três itens que a pesquisa deixou em aberto, sem migration:
+- **Empresa sem acesso não recebe mensagem automática.** `OrganizationService.blockedIds()` lista as empresas suspensas, canceladas ou com teste vencido (falha fechada: se o estado não puder ser lido, a rotina para e aparece em `cron_runs`). As 10 rotinas que percorrem todas as empresas pulam essas empresas: lembretes e séries de consultas, liberação de horário não pago, lembretes de cobrança Pix, emissão e envio mensais de Pix, fechamento de repasses, pesquisas de satisfação, regra de "sem resposta", alertas de agenda e central de alertas, sincronização da Clínica Total. A limpeza de anotações paradas continua para todas (é manutenção, não envio).
+- **Leitura de assinaturas por IA na sincronização de e-mail conta no limite do plano** (`ai_calls`); no limite a leitura de assinaturas para, os e-mails continuam sincronizando.
+- **Trocar a própria senha tem limite de tentativas:** 5 senhas atuais erradas em 15 minutos bloqueiam a pessoa por 15 minutos (20 por endereço), mesma mensagem do login; acerto zera o contador. Novos baldes `password:user` e `password:ip` em `auth_attempts` (a tabela já aceita o formato).
+
+Testes: `test/blocked-organization-jobs.test.ts`, `test/password-actions.test.ts`. Seguem em aberto: exportação sem os arquivos do armazenamento, fim do período não bloqueia sozinho (decisão de produto), códigos de recuperação invalidam se `SESSION_SECRET` mudar, `web_push_keys` sem troca pela tela, `agenda-alerts` mais frequente (depende de agendador), CSP completa com nonce e vitest 3→5.

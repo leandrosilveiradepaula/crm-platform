@@ -28,6 +28,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
             select: () => query,
             update: (value: Record<string, unknown>) => { patch = value; return query; },
             eq: (column: string, value: unknown) => where((row) => row[column] === value),
+            in: (column: string, values: unknown[]) => where((row) => values.includes(row[column])),
             gt: (column: string, value: number) => where((row) => Number(row[column]) > value),
             order: (column: string) => { sort = column; return query; },
             limit: () => query,

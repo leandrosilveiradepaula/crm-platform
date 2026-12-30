@@ -5,6 +5,7 @@ import { findExistingSenderEmails } from '@/lib/email-sync-tenant';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { CONFIG } from '@/lib/config';
 import { refreshMicrosoftToken } from '@/lib/microsoft-auth';
+import { SubscriptionService } from '@/services/SubscriptionService';
 
 // Delay helper to throttle Gemini API calls and avoid rate limits
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -204,6 +205,10 @@ export async function GET(request: NextRequest) {
 
                             // 4. Chama o SDK do Gemini DIRETAMENTE (sem fetch interno)
                             // Fetch interno seria bloqueado pelo middleware de auth do Next.js
+
+                            // Each signature read spends the platform's AI key: it counts against the plan's monthly AI limit.
+                            // At the limit the rest of this sync skips the reading (the e-mails themselves still sync).
+                            if (await SubscriptionService.refuse(orgId, 'ai_calls')) break;
 
                             // Delay entre chamadas para evitar rate limit
                             await sleep(1500);

@@ -1,6 +1,7 @@
 import { isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type PaymentSettings } from '@/config/payment';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings, zonedTimeToUtc } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { AlertService } from './AlertService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 
@@ -38,7 +39,9 @@ export class MonthlyPixWhatsAppService {
         if (error || !Array.isArray(data) || data.length > PAGE_LIMIT) throw new Error('PIX_WHATSAPP_SETTINGS_UNAVAILABLE');
 
         const total = { organizations: 0, queued: 0, sent: 0, suppressed: 0, needsReview: 0, skipped: 0, failed: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of data as Array<{ organization_id: string; value: unknown }>) {
+            if (blocked.has(row.organization_id)) continue;
             const payment = sanitizePaymentSettings(row.value);
             if (!payment.monthlyBilling.automaticPixWhatsAppEnabled || !payment.monthlyBilling.automaticPixIssuanceEnabled) {
                 // Turning automation off must not leave a delayed send to be

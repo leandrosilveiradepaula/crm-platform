@@ -9,6 +9,7 @@ import { PAYMENT_SETTINGS_KEY, sanitizePaymentSettings, type ReminderSettings } 
 import { firstNameOf } from '@/config/whatsapp';
 import { REMINDER_HOURS, REMINDER_STALE_DAYS, reminderStep, shiftDay, statementCovers, type ReminderStep } from '@/lib/finance/reminders';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { AlertService } from './AlertService';
 import { PatientReceivableService, localDay } from './PatientReceivableService';
 import { PixProofService } from './PixProofService';
@@ -52,7 +53,9 @@ export class PaymentReminderService {
             .eq('key', PAYMENT_SETTINGS_KEY).limit(SETTINGS_LIMIT);
         if (error || !Array.isArray(data)) throw new Error('PAYMENT_REMINDERS_UNAVAILABLE');
         const total: ReminderCounts = { organizations: 0, sent: 0, skipped: 0, failed: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of data as Array<{ organization_id: string; value: unknown }>) {
+            if (blocked.has(row.organization_id)) continue;
             const rules = sanitizePaymentSettings(row.value).monthlyBilling.reminders;
             if (!rules.enabled) continue;
             total.organizations++;
