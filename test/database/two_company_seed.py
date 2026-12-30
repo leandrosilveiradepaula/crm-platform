@@ -242,7 +242,7 @@ class Seeder:
                     if table in self.read_only:
                         continue
                     if table == "profiles":
-                        db.execute("UPDATE public.profiles SET organization_id = %s WHERE id = %s", (ORG[tag], self.users[tag]))
+                        db.execute("UPDATE public.profiles SET organization_id = %s, role = 'admin', status = 'active' WHERE id = %s", (ORG[tag], self.users[tag]))
                     for attempt in range(4):
                         if self.insert(table, tag, attempt):
                             progress = True

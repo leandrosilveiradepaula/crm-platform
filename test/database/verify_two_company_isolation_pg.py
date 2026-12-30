@@ -35,11 +35,20 @@ ROOT = Path(__file__).resolve().parents[2]
 MIN_TABLES = 80  # a floor, so a seeder that silently stops filling tables cannot pass
 
 
+# Columns that a stranger may legitimately change on a company's row. A WhatsApp delivery to a company's number whose
+# signature does not match is shown to that company as a failed connection test ("assinatura não confere"), so a wrong
+# app secret is not silent (see api/webhooks/whatsapp). Nothing else on the row may change.
+IGNORED_COLUMNS = {"channel_connections": ["last_test_at", "last_test_ok", "last_test_message"]}
+
+
 def snapshot(db, tables, org):
     out = {}
     for table in tables:
+        row = f"(to_jsonb(t) - %s::text[])::text" if table in IGNORED_COLUMNS else "t::text"
+        args = ([IGNORED_COLUMNS[table]] if table in IGNORED_COLUMNS else []) + [org]
         out[table] = db.execute(
-            f'SELECT count(*), coalesce(md5(string_agg(t::text, \'|\' ORDER BY t::text)), \'\') FROM public."{table}" t WHERE organization_id = %s', (org,)).fetchone()
+            f'SELECT count(*), coalesce(md5(string_agg({row}, \'|\' ORDER BY {row})), \'\') FROM public."{table}" t WHERE organization_id = %s',
+            args if table not in IGNORED_COLUMNS else [IGNORED_COLUMNS[table], IGNORED_COLUMNS[table], org]).fetchone()
     return out
 
 
@@ -64,26 +73,43 @@ for table in covered:
     for tag, org in ORG.items():
         assert db.execute(f'SELECT count(*) FROM public."{table}" WHERE organization_id = %s', (org,)).fetchone()[0] >= 1, (table, tag)
 
-before = snapshot(db, covered, ORG["B"])
-with tempfile.TemporaryDirectory() as folder:
-    context, report = Path(folder, "context.json"), Path(folder, "report.json")
-    context.write_text(json.dumps({"orgs": seed["orgs"], "users": seed["users"], "tables": seed["tables"], "rows": seed["rows"]}), encoding="utf-8")
-    env = {**os.environ, "CRM_TWO_COMPANY_CONTEXT": str(context), "CRM_TWO_COMPANY_REPORT": str(report),
-           "CRM_TWO_COMPANY_REST_URL": REST, "CRM_TWO_COMPANY_JWT_SECRET": JWT_SECRET}
-    result = subprocess.run("npx vitest run test/two-company-isolation.sweep.test.ts", cwd=ROOT, env=env, shell=True)
-    sweep = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
+TESTS = [("services", "test/two-company-isolation.sweep.test.ts"), ("actions, routes, links, webhook", "test/two-company-isolation.surface.test.ts")]
+failures = []
 
-after = snapshot(db, covered, ORG["B"])
-changed = sorted(t for t in covered if before[t] != after[t])
-print(json.dumps({k: sweep.get(k) for k in ("methods", "reachedDatabase", "returnedOwnData", "requests")}))
-for item in sweep.get("notLoaded", []):
-    print("  service not loaded:", item)
-for item in sweep.get("unscopedRequests", []):
-    print("  request without company A's filter:", item["request"], "first seen in", item["firstSeenIn"])
-for leak in sweep.get("leaks", []):
-    print("  LEAK:", leak)
-for table in changed:
-    print("  COMPANY B DATA CHANGED:", table, before[table], "->", after[table])
-if result.returncode != 0 or changed or sweep.get("leaks"):
-    raise SystemExit("CRM_TWO_COMPANY_ISOLATION=FAIL")
+
+def vitest(file, report, **extra):
+    env = {**os.environ, "CRM_TWO_COMPANY_CONTEXT": str(context), "CRM_TWO_COMPANY_REPORT": str(report),
+           "CRM_TWO_COMPANY_REST_URL": REST, "CRM_TWO_COMPANY_JWT_SECRET": JWT_SECRET, **extra}
+    return subprocess.run(f"npx vitest run {file}", cwd=ROOT, env=env, shell=True).returncode
+
+
+with tempfile.TemporaryDirectory() as folder:
+    context = Path(folder, "context.json")
+    context.write_text(json.dumps({"orgs": seed["orgs"], "users": seed["users"], "tables": seed["tables"], "rows": seed["rows"]}), encoding="utf-8")
+    for me, victim in (("A", "B"), ("B", "A")):
+        for label, file in TESTS:
+            report = Path(folder, f"{me}-{Path(file).stem}.json")
+            # Both companies get a WhatsApp number and the same patient phone before anything is measured
+            # (an earlier run may have removed them, which is legitimate for the company that did it).
+            if vitest(TESTS[1][1], Path(folder, "prepare.json"), CRM_TWO_COMPANY_PHASE="prepare", CRM_TWO_COMPANY_ME=me) != 0:
+                raise SystemExit("CRM_TWO_COMPANY_ISOLATION=FAIL (prepare)")
+            before = snapshot(db, covered, ORG[victim])
+            code = vitest(file, report, CRM_TWO_COMPANY_ME=me)
+            after = snapshot(db, covered, ORG[victim])
+            changed = sorted(t for t in covered if before[t] != after[t])
+            data = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
+            print(f"[as {me}] {label}: " + json.dumps({k: v for k, v in data.items() if k not in ("leaks", "unscopedRequests", "notLoaded", "me")}))
+            for item in data.get("notLoaded", []):
+                print("  not loaded:", item)
+            for item in data.get("unscopedRequests", []):
+                print("  request without the caller's company:", item["request"], "first seen in", item["firstSeenIn"])
+            for leak in data.get("leaks", []):
+                print("  LEAK:", leak)
+            for table in changed:
+                print(f"  COMPANY {victim} DATA CHANGED:", table, before[table], "->", after[table])
+            if code != 0 or changed or data.get("leaks"):
+                failures.append(f"as {me}: {label}")
+
+if failures:
+    raise SystemExit("CRM_TWO_COMPANY_ISOLATION=FAIL " + "; ".join(failures))
 print("CRM_TWO_COMPANY_ISOLATION=PASS")

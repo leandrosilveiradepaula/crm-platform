@@ -150,3 +150,17 @@ Testes: `test/blocked-organization-jobs.test.ts`, `test/password-actions.test.ts
 ## 13. Exportação com os arquivos do armazenamento (30/12/2026)
 
 O comando `export` do operador passa a copiar também os arquivos da clínica dos 6 buckets privados (pasta `files/`), com `files.json` (tamanho e SHA-256 de cada) e aviso dos arquivos citados nas tabelas que não existem no armazenamento. Só lê; sem migration e sem tocar o banco hospedado nos testes. A lista de buckets é conferida por teste contra o código do aplicativo. Não testado com o armazenamento real do Supabase (apenas dublê); a primeira exportação real deve conferir `files.json` contra o painel. Fora da exportação: usuários do Supabase Auth.
+
+## 14. Isolamento com duas empresas: ações, rotas, links e webhook (30/12/2026)
+
+Amplia a seção 11. Agora o teste roda **uma vez como cada empresa** (A ataca B e B ataca A), e além dos serviços cobre o resto do servidor. Arquivos: `test/two-company-isolation.surface.test.ts`, `test/helpers/two-company.ts`, orquestrador `test/database/verify_two_company_isolation_pg.py`.
+
+- **Ações de servidor** (459 funções em `src/app/**/*actions*.ts`): chamadas com a sessão da empresa-alvo do ataque (a pessoa e o perfil reais, lidos do banco) e com os ids da outra empresa. 438 chegaram ao banco.
+- **Rotas de API** (27 manipuladores): ids da outra empresa na query, no corpo e no id de organização. Excluídas as rotas de cron, webhooks, saúde, operação e autenticação (têm segredo próprio) e as de link por token (próximo item). 25 chegaram ao banco.
+- **Links e chaves:** os métodos de serviço que recebem token ou chave e as rotas públicas de proposta, chat do site e assinatura são chamados com os tokens da própria empresa; a resposta não pode trazer nada da outra. As consultas que resolvem a empresa a partir do segredo do link (convite, feed de alertas, instância do WhatsApp, pesquisa de satisfação, verificação do webhook) são as únicas permitidas sem filtro de empresa, listadas uma a uma no teste.
+- **Webhook do WhatsApp:** as duas empresas têm número próprio e o **mesmo telefone de paciente**. Quatro mensagens assinadas para o número de uma empresa só podem aparecer nela; uma entrega assinada com o segredo da outra é recusada (403) e não grava nada.
+- Se a tabela de uma empresa mudar durante o ataque da outra, o teste falha. Única exceção documentada: `channel_connections.last_test_*`. Uma entrega ao número de uma clínica com assinatura errada grava ali "assinatura não confere" (para a clínica ver o erro de segredo em Configurações → Canais). Quem conhecer o `phone_number_id` de uma clínica (não é segredo) pode, portanto, fazer esse aviso aparecer sem que haja erro real. Não expõe nem altera dados; fica registrado como comportamento conhecido.
+
+**Resultado** (banco novo, Postgres 16, PostgREST 12.2.3): nenhum vazamento, nenhum dado da empresa-alvo alterado, nenhuma consulta sem filtro além das listadas, nas duas direções. **Poder de detecção:** removido o filtro de empresa de `WhatsAppService.conversationFor`, a varredura apontou a consulta sem filtro nos serviços e nas ações (mutação revertida).
+
+**Ainda fora:** webhook Evolution (a ligação por instância e segredo de cabeçalho não foi montada no teste), rotas de cron (segredo de agendador), armazenamento (arquivos) e Supabase Auth; chamadas externas (WhatsApp, IA, e-mail) seguem bloqueadas. Métodos que exigem formato de argumento específico podem só devolver erro.
