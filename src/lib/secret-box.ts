@@ -7,8 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
  */
 const VERSION = 'v1';
 
-function secretKey(): Buffer | null {
-    const raw = process.env.CRM_SECRETS_KEY;
+function keyFrom(raw: string | undefined): Buffer | null {
     if (!raw) return null;
     try {
         const key = Buffer.from(raw, 'base64');
@@ -16,6 +15,15 @@ function secretKey(): Buffer | null {
     } catch {
         return null;
     }
+}
+
+function secretKey(): Buffer | null {
+    return keyFrom(process.env.CRM_SECRETS_KEY);
+}
+
+/** The key that was current before a rotation; values sealed with it still open (docs/OPERATIONS_RUNBOOKS.md). */
+function previousKey(): Buffer | null {
+    return keyFrom(process.env.CRM_SECRETS_KEY_PREVIOUS);
 }
 
 export function isSecretBoxReady(): boolean {
@@ -36,7 +44,17 @@ export function openSecret(sealed: string): string {
     if (!key) throw new Error('SECRET_BOX_NOT_CONFIGURED');
     const [version, iv, tag, data] = sealed.split(':');
     if (version !== VERSION || !iv || !tag || !data) throw new Error('SECRET_BOX_INVALID');
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
-    decipher.setAuthTag(Buffer.from(tag, 'base64'));
-    return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+    const attempt = (candidate: Buffer) => {
+        const decipher = createDecipheriv('aes-256-gcm', candidate, Buffer.from(iv, 'base64'));
+        decipher.setAuthTag(Buffer.from(tag, 'base64'));
+        return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+    };
+    try {
+        return attempt(key);
+    } catch (error) {
+        // After a rotation, values still sealed with the previous key open until they are saved again.
+        const previous = previousKey();
+        if (!previous) throw error;
+        return attempt(previous);
+    }
 }

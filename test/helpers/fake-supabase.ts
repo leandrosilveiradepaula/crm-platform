@@ -36,6 +36,7 @@ export function createFakeDb(): FakeDb {
         private max = Infinity;
         private head = false;
         private conflict: string | null = null;
+        private sort: { column: string; ascending: boolean } | null = null;
         constructor(private table: string) {}
         select(_columns?: string, options?: { count?: string; head?: boolean }) { this.returning = true; if (options?.head) this.head = true; return this; }
         insert(rows: Row | Row[]) { this.action = 'insert'; this.payload = Array.isArray(rows) ? rows : [rows]; return this; }
@@ -50,7 +51,7 @@ export function createFakeDb(): FakeDb {
         in(column: string, values: unknown[]) { this.filters.push((r) => values.includes(r[column])); return this; }
         ilike(column: string, pattern: string) { const re = like(pattern); this.filters.push((r) => re.test(String(r[column] ?? ''))); return this; }
         or() { return this; }
-        order() { return this; }
+        order(column?: string, options?: { ascending?: boolean }) { if (column) this.sort = { column, ascending: options?.ascending !== false }; return this; }
         limit(n: number) { this.max = n; return this; }
         maybeSingle() { return this.run(true); }
         single() { return this.run(true, true); }
@@ -69,7 +70,8 @@ export function createFakeDb(): FakeDb {
                     return stored;
                 });
             } else {
-                const matched = rows.filter((row) => this.filters.every((f) => f(row))).slice(0, this.max);
+                const sorted = this.sort ? [...rows].sort((a, b) => (String(a[this.sort!.column]) < String(b[this.sort!.column]) ? -1 : String(a[this.sort!.column]) > String(b[this.sort!.column]) ? 1 : 0) * (this.sort!.ascending ? 1 : -1)) : rows;
+                const matched = sorted.filter((row) => this.filters.every((f) => f(row))).slice(0, this.max);
                 if (this.action === 'update') matched.forEach((row) => Object.assign(row, this.patch));
                 if (this.action === 'delete') db.tables[this.table] = rows.filter((row) => !matched.includes(row));
                 out = matched;

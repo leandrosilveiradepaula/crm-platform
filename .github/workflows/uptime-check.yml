@@ -1,0 +1,41 @@
+name: Uptime check
+
+# Calls the public health route of the deployed site every 30 minutes. A failed run makes GitHub
+# e-mail the people who watch the repository's workflow failures, which is the alert: nothing
+# paid is involved. The address comes from the repository variable CRM_PUBLIC_URL (for example
+# https://example.vercel.app, no trailing slash); while it is not set, the job is skipped.
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.CRM_PUBLIC_URL != '' }}
+    steps:
+      - name: Health route answers 200
+        env:
+          CRM_PUBLIC_URL: ${{ vars.CRM_PUBLIC_URL }}
+        run: |
+          set -eu
+          for attempt in 1 2 3; do
+            code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 "${CRM_PUBLIC_URL}/api/health" || echo 000)
+            echo "attempt ${attempt}: HTTP ${code}"
+            if [ "${code}" = "200" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "The site did not answer 200 on /api/health" >&2
+          exit 1
+      - name: Login page answers 200
+        env:
+          CRM_PUBLIC_URL: ${{ vars.CRM_PUBLIC_URL }}
+        run: |
+          set -eu
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 "${CRM_PUBLIC_URL}/login" || echo 000)
+          echo "HTTP ${code}"
+          test "${code}" = "200"

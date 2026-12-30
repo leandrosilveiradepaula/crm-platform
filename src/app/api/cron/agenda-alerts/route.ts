@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { startCronRun } from '@/lib/cron-run';
 import { AgendaAlertService } from '@/services/AgendaAlertService';
 import { AlertCenterService } from '@/services/AlertCenterService';
 
@@ -20,8 +21,17 @@ export async function GET(request: Request) {
     const secret = process.env.CRON_SECRET || '';
     try {
         if (secret.length >= 16 && timingSafeEqual(digest(header), digest(`Bearer ${secret}`))) {
-            const alertCenter = await AlertCenterService.runAll().catch(() => null);
-            return NextResponse.json({ ...(await AgendaAlertService.runAll()), alertCenter: alertCenter?.sent ?? null });
+            // Only the run for every clinic is recorded; the per-clinic checks come every few minutes.
+            const run = startCronRun('agenda-alerts');
+            try {
+                const alertCenter = await run.step('alert-center', () => AlertCenterService.runAll(), null);
+                const body = { ...(await AgendaAlertService.runAll()), alertCenter: alertCenter?.sent ?? null };
+                await run.finish(body);
+                return NextResponse.json(body);
+            } catch (error) {
+                await run.fail(error);
+                throw error;
+            }
         }
         const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
         const organizationId = token ? await AgendaAlertService.organizationOfToken(token) : null;

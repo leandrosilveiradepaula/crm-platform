@@ -14,6 +14,9 @@ export const PUBLIC_PATHS = new Set([
     '/api/cron/agenda-alerts',
     '/api/cron/monthly-pix-issuance',
     '/api/cron/professional-payouts',
+    // Uptime check (no data) and the operator's job status (secret in the header).
+    '/api/health',
+    '/api/ops/status',
     // Installable app: the service worker and the manifest are fetched by the
     // browser outside the session (the manifest shows the organization only
     // with a session cookie); the app icons carry nothing private.

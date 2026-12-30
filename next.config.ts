@@ -1,7 +1,17 @@
 import type { NextConfig } from "next";
 
+/**
+ * The safe part of a Content-Security-Policy: no plug-ins, no rewritten base address. The script and
+ * style rules are left out on purpose: the framework writes inline scripts, and a rule that blocks
+ * them would break every page without a per-request nonce setup (a later step).
+ */
+const CSP_BASE = "object-src 'none'; base-uri 'self'";
+
 /** Headers every page gets. The CRM never runs inside another site's frame (clickjacking). */
 const SECURITY_HEADERS = [
+  // Browsers keep to https for a year after the first visit. Without includeSubDomains or preload: other
+  // subdomains of the clinic's domain are not ours to decide.
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   // The simulator records audio notes in the browser; nothing uses the camera or location.
@@ -22,7 +32,8 @@ const nextConfig: NextConfig = {
         headers: [
           ...SECURITY_HEADERS,
           { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          // Forms and server actions only post to this site.
+          { key: 'Content-Security-Policy', value: `${CSP_BASE}; form-action 'self'; frame-ancestors 'none'` },
         ],
       },
       {
@@ -38,7 +49,7 @@ const nextConfig: NextConfig = {
         source: '/chat/:key*',
         headers: [
           ...SECURITY_HEADERS,
-          { key: 'Content-Security-Policy', value: 'frame-ancestors *' },
+          { key: 'Content-Security-Policy', value: `${CSP_BASE}; frame-ancestors *` },
         ],
       },
     ];

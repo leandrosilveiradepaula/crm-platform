@@ -3,12 +3,12 @@ import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MfaCard } from '@/components/settings/MfaCard';
 import { changeOwnPassword } from '@/app/(dashboard)/settings/password-actions';
 
 /**
- * "Segurança": the person's own password. It used to show a two-factor
- * switch and a list of devices that were only examples (nothing real behind
- * them); they were removed so the screen shows only what works.
+ * "Segurança": the person's own password and the two-step sign-in (a real
+ * authenticator-app check; the old placeholder switch and device list are gone).
  */
 export const SecurityTab = () => {
     const [showPassword, setShowPassword] = useState(false);
@@ -34,6 +34,7 @@ export const SecurityTab = () => {
 
     const type = showPassword ? 'text' : 'password';
     return (
+        <div className="space-y-6">
         <section className="rounded-[var(--radius-panel)] border border-border bg-card p-6" aria-labelledby="security-password-title">
             <div className="mb-6 flex gap-4">
                 <div className="h-fit rounded-[var(--radius-panel)] bg-primary/10 p-3"><KeyRound className="h-5 w-5 text-primary" aria-hidden="true" /></div>
@@ -72,5 +73,7 @@ export const SecurityTab = () => {
                 </div>
             </form>
         </section>
+        <MfaCard />
+        </div>
     );
 };

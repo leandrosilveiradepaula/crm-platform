@@ -4,7 +4,8 @@ import { Suspense, useEffect } from 'react';
 import { PLATFORM_PRODUCT } from '@/config/brand';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { login, signup, logout, getSessionData } from './actions';
+import { login, signup, logout, getSessionData, completeMfaLogin, cancelMfaLogin } from './actions';
+import { MfaStep } from '@/components/auth/MfaStep';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,6 +26,8 @@ function LoginForm() {
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
     const [checkingSession, setCheckingSession] = useState(true);
+    // Set when the password was accepted and the second step is next.
+    const [mfa, setMfa] = useState<{ mode: 'verify' | 'enroll'; qr?: string; secret?: string } | null>(null);
 
     useEffect(() => {
         async function checkSession() {
@@ -59,7 +62,8 @@ function LoginForm() {
         try {
             if (isLogin) {
                 const res = await login(formData);
-                if (res?.error) setError(res.error);
+                if (res && 'error' in res) setError(res.error);
+                else if (res && 'mfa' in res) setMfa(res.mfa === 'enroll' ? { mode: 'enroll', qr: res.qr, secret: res.secret } : { mode: 'verify' });
             } else {
                 const res = await signup(formData);
                 if (res?.error) setError(res.error);
@@ -100,6 +104,12 @@ function LoginForm() {
                 </div>
             </CardHeader>
             <CardContent>
+                {mfa ? (
+                    <MfaStep mode={mfa.mode} qr={mfa.qr} secret={mfa.secret}
+                        onSubmit={completeMfaLogin}
+                        onCancel={() => { void cancelMfaLogin(); setMfa(null); setError(null); }}
+                        onDone={() => router.push('/')} />
+                ) : (
                 <form action={handleSubmit} className="space-y-4">
                     {sessionEnded && !error && !success && (
                         <div role="status" className="p-3 bg-muted/40 border border-border rounded-[var(--radius-panel)] text-foreground text-metadata-ui font-bold tracking-normal">
@@ -181,6 +191,7 @@ function LoginForm() {
                         )}
                     </Button>
                 </form>
+                )}
             </CardContent>
             <CardFooter className="justify-center border-t border-border pt-6 flex-col space-y-4 pb-8">
                 {inviteToken ? (
