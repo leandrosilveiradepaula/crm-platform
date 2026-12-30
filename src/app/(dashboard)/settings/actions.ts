@@ -1,5 +1,6 @@
 'use server';
 
+import { SubscriptionService, type SubscriptionView, type UsageView } from '@/services/SubscriptionService';
 import { revalidatePath } from 'next/cache';
 import { LOGO_MAX_BYTES, isAcceptedLogoDataUrl, isLogoTone } from '../../../config/brand';
 import { UserService } from '@/services/UserService';
@@ -26,6 +27,8 @@ import { resolveWorkspace } from '../../../config/workspace';
 import { requireSessionContext } from '@/lib/auth-server';
 import { requirePermission } from '@/lib/server-authorization';
 import { requireAuditedAdminAction } from '@/lib/admin-audit';
+
+export type PlanOverview = SubscriptionView & { usage: UsageView };
 
 // ─── USERS ──────────────────────────────────────────────────────────────────
 
@@ -66,6 +69,19 @@ export async function updateUserProfile(userId: string, updates: { name?: string
 export async function createInvitationAction(email: string, role: string, professionalId?: string | null) {
     const { organizationId, userId } = await requireAuditedAdminAction('users.invite');
     return await TeamService.invite(organizationId, userId, { email, role, professionalId });
+}
+
+// ─── PLANO ──────────────────────────────────────────────────────────────────
+
+/** Read-only plan and monthly use of the clinic, for the team screen. */
+export async function getPlanOverview(): Promise<{ success: true; plan: PlanOverview } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('settings:manage_users');
+    try {
+        const [subscription, usage] = await Promise.all([SubscriptionService.get(organizationId), SubscriptionService.usage(organizationId)]);
+        return { success: true, plan: { ...subscription, usage } };
+    } catch {
+        return { success: false, error: 'Não foi possível carregar o plano agora.' };
+    }
 }
 
 // ─── EQUIPE ─────────────────────────────────────────────────────────────────

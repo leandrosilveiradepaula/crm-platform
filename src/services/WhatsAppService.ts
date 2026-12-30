@@ -7,7 +7,9 @@ import {
     WHATSAPP_FIRST_CONTACT_KEY, WHATSAPP_GRAPH_VERSION, WHATSAPP_LIMITS, firstContactText, firstNameOf, sanitizeFirstContactSettings, whatsappAgentNote, agentConversation, isOngoingAgentConversation, cleanOutgoingText, isInsideCustomerWindow,
     isWhatsAppUserId, phoneFromWaId, splitAgentReply, whatsappLeadOrigin, type WhatsAppInbound, type WhatsAppStatus,
 } from '@/config/whatsapp';
+import { UsageLimitError } from '@/config/subscription';
 import { ChannelConnectionService } from './ChannelConnectionService';
+import { SubscriptionService } from './SubscriptionService';
 import { LeadService } from './LeadService';
 import { SchedulingService } from './SchedulingService';
 import { PaymentService } from './PaymentService';
@@ -48,8 +50,8 @@ export interface ReplyButton { id: string; title: string }
 export interface TemplateSend { name: string; language: string; values: string[]; buttonPayload?: string }
 
 type WhatsAppLine =
-    | { kind: 'cloud'; phoneNumberId: string; accessToken: string }
-    | { kind: 'evolution'; evolution: EvolutionLine };
+    | { kind: 'cloud'; organizationId: string; phoneNumberId: string; accessToken: string }
+    | { kind: 'evolution'; organizationId: string; evolution: EvolutionLine };
 
 class GraphError extends Error {
     constructor(public status: number) { super('GRAPH_ERROR'); }
@@ -165,6 +167,7 @@ export function describeWhatsAppError(error: unknown): string {
         if (error.status === 429) return 'Limite de envio do WhatsApp atingido. Tente mais tarde.';
         return `O WhatsApp respondeu com erro ${error.status}.`;
     }
+    if (error instanceof UsageLimitError) return error.message;
     if (error instanceof Error && error.message === USER_ID_NEEDS_CLOUD) return 'Este contato não compartilhou o telefone; só a API oficial da Meta consegue responder.';
     return 'Não foi possível falar com o WhatsApp agora. Tente de novo.';
 }
@@ -688,30 +691,48 @@ export class WhatsAppService {
      */
     private static async line(organizationId: string): Promise<WhatsAppLine | null> {
         const evolution = await EvolutionService.line(organizationId);
-        if (evolution) return { kind: 'evolution', evolution };
+        if (evolution) return { kind: 'evolution', organizationId, evolution };
         const row = await ChannelConnectionService.row(organizationId, 'whatsapp');
         const { accessToken } = row ? ChannelConnectionService.secrets(row) : { accessToken: null };
         if (!row?.external_id || !row.enabled || !accessToken) return null;
-        return { kind: 'cloud', phoneNumberId: row.external_id, accessToken };
+        return { kind: 'cloud', organizationId, phoneNumberId: row.external_id, accessToken };
+    }
+
+    /**
+     * Every message that really leaves goes through here: the plan's monthly message limit is
+     * counted before sending and given back when the send fails. Simulated and site chat never come here.
+     */
+    private static async counted<T>(line: WhatsAppLine, send: () => Promise<T>): Promise<T> {
+        await SubscriptionService.consume(line.organizationId, 'whatsapp_messages');
+        try { return await send(); } catch (error) {
+            await SubscriptionService.release(line.organizationId, 'whatsapp_messages').catch(() => undefined);
+            throw error;
+        }
     }
 
     private static sendTextOn(line: WhatsAppLine, to: string, text: string, button?: ReplyButton): Promise<{ id: string }> {
-        if (line.kind === 'cloud') return cloudApiProvider.sendText(line.phoneNumberId, line.accessToken, to, text, button);
-        requirePhone(to);
-        return EvolutionService.sendText(line.evolution, to, text);
+        return WhatsAppService.counted(line, async () => {
+            if (line.kind === 'cloud') return cloudApiProvider.sendText(line.phoneNumberId, line.accessToken, to, text, button);
+            requirePhone(to);
+            return EvolutionService.sendText(line.evolution, to, text);
+        });
     }
 
     private static sendImageOn(line: WhatsAppLine, to: string, imageDataUrl: string, caption: string): Promise<{ id: string }> {
-        if (line.kind === 'cloud') return cloudApiProvider.sendImage(line.phoneNumberId, line.accessToken, to, imageDataUrl, caption);
-        requirePhone(to);
-        return EvolutionService.sendImage(line.evolution, to, imageDataUrl, caption);
+        return WhatsAppService.counted(line, async () => {
+            if (line.kind === 'cloud') return cloudApiProvider.sendImage(line.phoneNumberId, line.accessToken, to, imageDataUrl, caption);
+            requirePhone(to);
+            return EvolutionService.sendImage(line.evolution, to, imageDataUrl, caption);
+        });
     }
 
     /** Cloud API: the approved template. Evolution has no templates nor 24-hour window: the template's text goes as a message. */
     private static sendTemplateOn(line: WhatsAppLine, to: string, template: TemplateSend, text: string): Promise<{ id: string; waId?: string | null }> {
-        if (line.kind === 'cloud') return cloudApiProvider.sendTemplate(line.phoneNumberId, line.accessToken, to, template);
-        requirePhone(to);
-        return EvolutionService.sendText(line.evolution, to, text);
+        return WhatsAppService.counted(line, async () => {
+            if (line.kind === 'cloud') return cloudApiProvider.sendTemplate(line.phoneNumberId, line.accessToken, to, template);
+            requirePhone(to);
+            return EvolutionService.sendText(line.evolution, to, text);
+        });
     }
 
     private static async conversation(organizationId: string, conversationId: string): Promise<ConversationRow> {

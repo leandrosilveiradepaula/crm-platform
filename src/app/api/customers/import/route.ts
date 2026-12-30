@@ -1,12 +1,15 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { NextResponse } from 'next/server';
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
 export async function POST(req: Request) {
     try {
         const { organizationId } = await requireSessionContext();
+        const aiLimited = await aiLimitResponse(organizationId);
+        if (aiLimited) return aiLimited;
         const { fileName, fileContent, contentType } = await req.json();
 
         if (!fileContent) {

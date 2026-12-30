@@ -1,15 +1,19 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { NextResponse } from 'next/server';
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 
 export async function POST(req: Request) {
     // The middleware already asks for a session; the route checks it again so
     // a middleware bypass never spends the AI key.
+    let organizationId: string;
     try {
-        await requireSessionContext();
+        ({ organizationId } = await requireSessionContext());
     } catch {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await aiLimitResponse(organizationId);
+    if (limited) return limited;
     try {
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {

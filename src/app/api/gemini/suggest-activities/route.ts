@@ -1,4 +1,5 @@
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 
@@ -157,6 +158,9 @@ REGRAS:
 6. Máximo de 2 sugestões por deal. Foque em qualidade.
 7. Retorne APENAS o JSON. Sem markdown, sem texto extra.
 `;
+
+        const aiLimited = await aiLimitResponse(organizationId);
+        if (aiLimited) return aiLimited;
 
         const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
 

@@ -7,11 +7,25 @@
 //   node scripts/provision-organization.mjs reset-link --email pessoa@exemplo.com.br --yes
 //   node scripts/provision-organization.mjs suspend --org <id> [--reason "texto"] --yes
 //   node scripts/provision-organization.mjs resume --org <id> --yes
+//   node scripts/provision-organization.mjs plans
+//   node scripts/provision-organization.mjs plan-save --code basico --name "Básico" [--users 5] [--whatsapp 1000] [--ai 200] [--inactive] --yes
+//   node scripts/provision-organization.mjs set-plan --org <id> --plan basico [--period-ends 2027-02-28] --yes
+//   node scripts/provision-organization.mjs start-trial --org <id> --plan basico --days 14 --yes
+//   node scripts/provision-organization.mjs cancel --org <id> [--reason "texto"] --yes
+//   node scripts/provision-organization.mjs usage --org <id>
+//   node scripts/provision-organization.mjs export --org <id> --out ./exportacao-clinica --yes
+//
+// A missing limit means unlimited. Cancel and export never delete data.
 //
 // Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the shell
 // (never in the repository). Every write asks for --yes and names the target
 // project first. Keys are never printed.
 import { createClient } from '@supabase/supabase-js';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import {
+    cancelSubscription, exportOrganization, listPlans, savePlan, setPlan, startTrial, usageReport,
+} from './lib/billing.mjs';
 import {
     createOrganization, inviteAdministrator, issuePasswordLink, listOrganizations, setOrganizationStatus,
 } from './lib/provisioning.mjs';
@@ -34,10 +48,11 @@ const { command, flags } = parse(process.argv.slice(2));
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const siteUrl = String(flags['site-url'] || process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/+$/, '');
-const WRITES = new Set(['create', 'invite', 'reset-link', 'suspend', 'resume']);
+const WRITES = new Set(['create', 'invite', 'reset-link', 'suspend', 'resume', 'plan-save', 'set-plan', 'start-trial', 'cancel', 'export']);
+const READS = ['list', 'plans', 'usage'];
 
-if (!command || !['list', ...WRITES].includes(command)) {
-    console.error('Uso: list | create | invite | reset-link | suspend | resume (veja o cabeçalho do arquivo).');
+if (!command || ![...READS, ...WRITES].includes(command)) {
+    console.error('Uso: list | create | invite | reset-link | suspend | resume | plans | plan-save | set-plan | start-trial | cancel | usage | export (veja o cabeçalho do arquivo).');
     process.exit(2);
 }
 if (!url || !key) {
@@ -73,6 +88,31 @@ try {
     } else if (command === 'suspend' || command === 'resume') {
         const org = await setOrganizationStatus(db, { organizationId: flags.org, suspended: command === 'suspend', reason: flags.reason });
         console.log(`${org.name}: ${org.status}`);
+    } else if (command === 'plans') {
+        const show = (value) => (value === null ? 'ilimitado' : value);
+        for (const plan of await listPlans(db)) console.log(`${plan.code.padEnd(16)} ${plan.active ? 'ativo  ' : 'inativo'} pessoas ${show(plan.max_users)} | WhatsApp ${show(plan.max_whatsapp_messages)} | IA ${show(plan.max_ai_calls)}  ${plan.name}`);
+    } else if (command === 'plan-save') {
+        const plan = await savePlan(db, { code: flags.code, name: flags.name, users: flags.users, whatsapp: flags.whatsapp, ai: flags.ai, active: flags.inactive !== true });
+        console.log(`Plano salvo: ${plan.code}`);
+    } else if (command === 'set-plan') {
+        const result = await setPlan(db, { organizationId: flags.org, planCode: flags.plan, periodEnds: flags['period-ends'] });
+        console.log(`Plano ${result.plan}: ativo${result.periodEndsAt ? ` até ${result.periodEndsAt}` : ''}`);
+    } else if (command === 'start-trial') {
+        const result = await startTrial(db, { organizationId: flags.org, planCode: flags.plan, days: flags.days });
+        console.log(`Teste do plano ${result.plan} até ${result.trialEndsAt}`);
+    } else if (command === 'cancel') {
+        await cancelSubscription(db, { organizationId: flags.org, reason: flags.reason });
+        console.log('Assinatura encerrada. Nenhum dado foi apagado.');
+    } else if (command === 'usage') {
+        console.log(JSON.stringify(await usageReport(db, { organizationId: flags.org }), null, 2));
+    } else if (command === 'export') {
+        if (typeof flags.out !== 'string') throw new Error('Informe a pasta de destino com --out <pasta>.');
+        const directory = resolve(flags.out);
+        const manifest = await exportOrganization(db, {
+            organizationId: flags.org, directory,
+            files: { ensureDir: (path) => mkdir(path, { recursive: true }), writeText: (path, text) => writeFile(path, text, 'utf8') },
+        });
+        console.log(`Exportado em ${directory}: ${Object.keys(manifest.tables).length} tabelas, ${Object.values(manifest.tables).reduce((sum, count) => sum + count, 0)} linhas. Os arquivos têm dados de pacientes: guarde e entregue por canal seguro.`);
     }
 } catch (error) {
     console.error(error instanceof Error ? error.message : 'Falha inesperada.');

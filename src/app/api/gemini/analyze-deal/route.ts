@@ -1,4 +1,5 @@
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextResponse } from 'next/server';
 
@@ -96,6 +97,9 @@ IMPORTANT: Responda APENAS com o JSON. Não adicione texto antes ou depois.
 `;
 
         console.log('[GeminiAnalyzeDealRoute] deal analysis started');
+
+        const aiLimited = await aiLimitResponse(organizationId);
+        if (aiLimited) return aiLimited;
 
         const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
 

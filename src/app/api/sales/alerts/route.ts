@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 
 export async function GET(req: NextRequest) {
     try {
@@ -102,6 +103,8 @@ export async function POST(req: NextRequest) {
     // This POST method will be used for "Deep Analysis" of a specific order
     try {
         const { organizationId } = await requireSessionContext();
+        const aiLimited = await aiLimitResponse(organizationId);
+        if (aiLimited) return aiLimited;
         const { orderId, alertType } = await req.json();
         const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || '';
         if (!apiKey) throw new Error('Gemini API Key not configured');
