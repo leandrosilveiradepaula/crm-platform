@@ -5,6 +5,9 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'test/database/**'
+      - 'test/two-company-isolation.sweep.test.ts'
+      - 'src/services/**'
+      - 'src/lib/supabase/**'
       - 'scripts/verify_platform_bootstrap.sql'
       - '.github/workflows/crm-pix-ofx-postgres.yml'
 permissions:
@@ -12,7 +15,7 @@ permissions:
 jobs:
   pix-ofx-postgres:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -79,3 +82,29 @@ jobs:
           CRM_PARTIAL_PIX_ISOLATED: 'true'
           CRM_PARTIAL_PIX_TEST_DSN: postgresql://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test
         run: python test/database/verify_operations_mfa_pg.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Start PostgREST in front of the migrated database (the HTTP surface supabase-js uses)
+        run: |
+          docker run -d --name crm-rest --network host \
+            -e PGRST_DB_URI=postgres://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_JWT_SECRET=isolation-test-jwt-secret-0123456789abcdef0123 \
+            -e PGRST_SERVER_PORT=3100 postgrest/postgrest:v12.2.3
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/organizations || true)
+            if [ "$code" = "401" ] || [ "$code" = "200" ]; then exit 0; fi
+            sleep 2
+          done
+          docker logs crm-rest
+          exit 1
+      - name: Two companies in one database - every service method called as company A with company B's ids
+        env:
+          CRM_PIX_OFX_ISOLATED: 'true'
+          CRM_PIX_OFX_TEST_DSN: postgresql://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test
+          CRM_TWO_COMPANY_REST_URL: http://127.0.0.1:3100
+          CRM_TWO_COMPANY_JWT_SECRET: isolation-test-jwt-secret-0123456789abcdef0123
+        run: python test/database/verify_two_company_isolation_pg.py
