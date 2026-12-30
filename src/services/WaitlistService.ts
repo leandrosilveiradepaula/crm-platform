@@ -1,12 +1,13 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { WAITLIST_LIMITS, cleanWaitlistPreference, type WaitlistEntry } from '@/config/waitlist';
+import { WAITLIST_LIMITS, cleanWaitlistPeriods, cleanWaitlistPreference, cleanWaitlistWeekdays, type WaitlistEntry } from '@/config/waitlist';
 import type { SchedulingSettings } from '@/config/scheduling';
 
 type Row = {
     id: string; lead_id: string; service_id: string | null; service_name: string | null;
     professional_id: string | null; professional_name: string | null; preference: string | null; created_at: string;
+    weekdays: number[] | null; periods: string[] | null; notify_consent_at: string | null;
 };
-const COLUMNS = 'id,lead_id,service_id,service_name,professional_id,professional_name,preference,created_at';
+const COLUMNS = 'id,lead_id,service_id,service_name,professional_id,professional_name,preference,created_at,weekdays,periods,notify_consent_at';
 
 /**
  * Waiting list of the agenda. The admin client bypasses RLS, so every
@@ -27,6 +28,7 @@ export class WaitlistService {
             id: row.id, leadId: row.lead_id, leadName: names.get(row.lead_id) || 'Contato',
             serviceId: row.service_id, serviceName: row.service_name, professionalId: row.professional_id, professionalName: row.professional_name,
             preference: row.preference, createdAt: row.created_at,
+            weekdays: cleanWaitlistWeekdays(row.weekdays), periods: cleanWaitlistPeriods(row.periods), notifyConsent: Boolean(row.notify_consent_at),
         }));
     }
 
@@ -49,7 +51,7 @@ export class WaitlistService {
 
     /** Puts the lead on the list; service and professional must exist in the agenda settings. */
     static async add(organizationId: string, userId: string, settings: SchedulingSettings,
-        input: { leadId: string; serviceId?: string | null; professionalId?: string | null; preference?: unknown }):
+        input: { leadId: string; serviceId?: string | null; professionalId?: string | null; preference?: unknown; weekdays?: unknown; periods?: unknown; notifyWhatsapp?: unknown }):
         Promise<{ ok: true; entry: WaitlistEntry } | { ok: false; message: string }> {
         const service = input.serviceId ? settings.services.find((item) => item.id === input.serviceId) : null;
         if (input.serviceId && !service) return { ok: false, message: 'Serviço inválido.' };
@@ -62,6 +64,8 @@ export class WaitlistService {
             service_id: service?.id ?? null, service_name: service?.name ?? null,
             professional_id: professional?.id ?? null, professional_name: professional?.name ?? null,
             preference: cleanWaitlistPreference(input.preference), status: 'waiting',
+            weekdays: cleanWaitlistWeekdays(input.weekdays), periods: cleanWaitlistPeriods(input.periods),
+            notify_consent_at: input.notifyWhatsapp === true ? new Date().toISOString() : null,
         }]).select(COLUMNS).single();
         if (error || !data) return { ok: false, message: error?.code === '23505' ? 'Esta pessoa já está na lista de espera.' : 'Não foi possível colocar na lista de espera.' };
         return { ok: true, entry: (await WaitlistService.withNames(organizationId, [data as Row]))[0] };

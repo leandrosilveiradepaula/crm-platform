@@ -8,9 +8,10 @@ import { Bot, Building2, CalendarClock, CalendarDays, CalendarX2, Check, CheckCi
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { changeAppointmentRoom, endWeeklySeries, getAttendanceCharge, markAppointmentAttendance, previewEndWeeklySeries, removeWaitlistEntry, sendAppointmentVideoLink, type AgendaWeek } from '@/app/(dashboard)/agenda/actions';
-import { firstFitPerEntry, type WaitlistEntry } from '@/config/waitlist';
+import { firstFitPerEntry, waitlistPreferenceLabel, type WaitlistEntry } from '@/config/waitlist';
 import { SchedulingSheet } from '@/components/inbox/SchedulingSheet';
 import { AgendaBooking } from '@/components/agenda/AgendaBooking';
+import { WaitlistOffers } from '@/components/agenda/WaitlistOffers';
 import { ExternalAgendaActions, ExternalAgendaBooking } from '@/components/agenda/ExternalAgendaActions';
 import { appointmentChargeable } from '@/config/payment';
 import { AgendaClosedTimes } from '@/components/agenda/AgendaClosedTimes';
@@ -306,6 +307,7 @@ export function AgendaView({ week, initialView = 'day', initialDay = null }: { w
             {cancelling?.leadId && <SchedulingSheet open onOpenChange={(open) => { if (!open) setCancelling(null); }}
                 target={{ leadId: cancelling.leadId }} contactName={cancelling.leadName || 'Contato'} cancelId={cancelling.id} onChanged={() => router.refresh()} />}
             {bookingSlot && <AgendaBooking slot={bookingSlot} onClose={() => setBookingSlot(null)} onChanged={() => router.refresh()} />}
+            <WaitlistOffers slots={week.openSlots} timeZone={settings.timeZone} onChanged={() => router.refresh()} />
             <WaitlistPanel week={week} settings={settings} days={days} appointments={appointments} now={now} onChanged={() => router.refresh()} />
         </>
     );
@@ -363,7 +365,7 @@ function WaitlistPanel({ week, settings, days, appointments, now, onChanged }: {
                                 <div className="min-w-0 space-y-0.5">
                                     <Link href={`/leads?lead=${entry.leadId}`} className="focus-ring block truncate rounded-[var(--radius-control)] ds-type-body font-semibold text-foreground hover:underline">{entry.leadName}</Link>
                                     <p className="ds-type-label text-muted-foreground">
-                                        {entry.serviceName || 'Qualquer serviço'} · {entry.professionalName || 'qualquer profissional'}{entry.preference ? ` · ${entry.preference}` : ''}
+                                        {entry.serviceName || 'Qualquer serviço'} · {entry.professionalName || 'qualquer profissional'}{waitlistPreferenceLabel(entry) ? ` · ${waitlistPreferenceLabel(entry)}` : ''}{entry.notifyConsent ? '' : ' · sem autorização de aviso por WhatsApp'}
                                     </p>
                                     <p className={`ds-type-label font-medium ${fit ? 'text-success-readable' : 'text-muted-foreground'}`}>
                                         {fit ? `Cabe: ${when(fit.start)} com ${fit.professionalName}` : 'Nenhum horário livre que sirva nesta semana.'}

@@ -11,6 +11,7 @@ import { PaymentService } from './PaymentService';
 import { PixProofService } from './PixProofService';
 import { MonthlyBillingPreviewService, type RebuildResult } from './MonthlyBillingPreviewService';
 import { WaitlistService } from './WaitlistService';
+import { WaitlistOfferService } from './WaitlistOfferService';
 import { ClinicaTotalService } from './ClinicaTotalService';
 import { AgendaBlockService } from './AgendaBlockService';
 import { blocksAsBusy, withoutBlocked, type AgendaBlockView } from '@/config/agenda-blocks';
@@ -328,6 +329,8 @@ export class SchedulingService {
         const appointment = view(row);
         const leadMoved = await SchedulingService.moveLead(organizationId, lead as { id: string; status: string }, input.actor);
         await WaitlistService.markBooked(organizationId, input.leadId).catch(() => undefined);
+        // The time is no longer free: an open offer of it is over.
+        await WaitlistOfferService.slotTaken(organizationId, slot.professionalId, slot.start);
         // The booked service fills the lead's interest when nobody set one.
         await supabase.from('leads').update({ interest: slot.serviceName })
             .eq('id', input.leadId).eq('organization_id', organizationId).or('interest.is.null,interest.eq.');
@@ -988,6 +991,9 @@ export class SchedulingService {
     static async endSeries(organizationId: string, seriesId: string, userId: string, expected: Record<string, boolean> | null = null):
         Promise<{ ok: true; decisions: Record<string, boolean> } | { ok: false; message: string }> {
         const since = Date.now();
+        // The dates that are about to become free (only when the end really happens, not on the preview).
+        // A failed read only means no offer is raised: the series still ends.
+        const freed = expected ? await SchedulingService.futureSeriesTimes(organizationId, seriesId, since).catch(() => []) : [];
         const { data, error } = await retryOnCreditLock(() => createAdminClient().rpc('end_appointment_series', {
             p_org: organizationId, p_series: seriesId, p_user: userId, p_expected: expected,
         }));
@@ -1000,7 +1006,31 @@ export class SchedulingService {
         }
         if (expected) await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since);
         queueAgendaAlertCheck(organizationId, { soon: true });
+        if (freed.length) {
+            const settings = await SchedulingService.settings(organizationId).catch(() => null);
+            if (settings) {
+                for (const item of freed) {
+                    await WaitlistOfferService.offerFreedTime(organizationId, settings, {
+                        professionalId: item.professional_id, start: item.starts_at, end: item.ends_at, serviceId: item.service_id, serviceName: item.service_name ?? '',
+                        professionalName: item.professional_name ?? '', modality: item.modality, place: item.place,
+                    }, item.lead_id).catch(() => 0);
+                }
+            }
+        }
         return { ok: true, decisions: data as Record<string, boolean> };
+    }
+
+    /** The confirmed future dates of a fixed weekly time, with what a freed time needs to be offered. */
+    private static async futureSeriesTimes(organizationId: string, seriesId: string, now: number) {
+        const { data, error } = await createAdminClient().from('appointments')
+            .select('professional_id,professional_name,service_id,service_name,starts_at,ends_at,modality,place,lead_id')
+            .eq('organization_id', organizationId).eq('series_id', seriesId).eq('status', 'confirmed').gt('starts_at', new Date(now).toISOString())
+            .order('starts_at', { ascending: true }).limit(60);
+        if (error) throw new Error('read failed');
+        return (data || []) as Array<{
+            professional_id: string | null; professional_name: string | null; service_id: string | null; service_name: string | null;
+            starts_at: string; ends_at: string | null; modality: string | null; place: string | null; lead_id: string | null;
+        }>;
     }
 
     /** Series of a professional's own appointment, to check who may end it. */
@@ -1258,6 +1288,11 @@ export class SchedulingService {
             const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { by: { type: 'system' }, leadId: row.lead_id }).catch(() => null);
             if (!result?.ok) continue;
             released++;
+            // The freed time may suit someone on the waiting list.
+            await SchedulingService.settings(organizationId).then((settings) => WaitlistOfferService.offerFreedTime(organizationId, settings, {
+                professionalId: row.professional_id, start: row.starts_at, end: row.ends_at, serviceId: row.service_id, serviceName: row.service_name ?? '',
+                professionalName: row.professional_name ?? '', modality: row.modality, place: row.place,
+            }, row.lead_id)).catch(() => 0);
             if (!row.lead_id) continue;
             const supabase = createAdminClient();
             const { data: lead } = await supabase.from('leads').select('owner_id').eq('id', row.lead_id).eq('organization_id', organizationId).maybeSingle();

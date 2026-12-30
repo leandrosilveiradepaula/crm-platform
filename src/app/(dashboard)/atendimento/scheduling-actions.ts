@@ -251,14 +251,14 @@ async function fitsFor(organizationId: string, settings: Awaited<ReturnType<type
 }
 
 /** Puts the target's lead on the waiting list, optionally for one service and one professional. */
-export async function joinWaitlist(target: SchedulingTarget, input: { serviceId?: string | null; professionalId?: string | null; preference?: string | null }): Promise<Result<WaitlistEntry>> {
+export async function joinWaitlist(target: SchedulingTarget, input: { serviceId?: string | null; professionalId?: string | null; preference?: string | null; weekdays?: number[]; periods?: string[]; notifyWhatsapp?: boolean }): Promise<Result<WaitlistEntry>> {
     const ready = await context(target);
     if (!ready || !ready.conversation.leadId) return { success: false, error: notFound(target) };
     const result = await WaitlistService.add(ready.organizationId, ready.userId, ready.settings, {
         leadId: ready.conversation.leadId,
         serviceId: typeof input?.serviceId === 'string' && input.serviceId ? input.serviceId : null,
         professionalId: typeof input?.professionalId === 'string' && input.professionalId ? input.professionalId : null,
-        preference: input?.preference,
+        preference: input?.preference, weekdays: input?.weekdays, periods: input?.periods, notifyWhatsapp: input?.notifyWhatsapp === true,
     });
     revalidatePath('/agenda');
     return result.ok ? { success: true, data: result.entry } : { success: false, error: result.message };

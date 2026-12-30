@@ -26,6 +26,7 @@ import { SessionNoteService, type SessionAudioSource } from './SessionNoteServic
 import { PixReceiptService } from './PixReceiptService';
 import { ProfessionalPayoutService } from './ProfessionalPayoutService';
 import { WhatsAppUsageService } from './WhatsAppUsageService';
+import { WaitlistOfferService } from './WaitlistOfferService';
 import { payoutReceivedText } from '@/config/professional-payouts';
 import QRCode from 'qrcode';
 import { SESSION_NOTE_LIMITS, SESSION_NOTE_TEXTS } from '@/config/session-notes';
@@ -34,12 +35,17 @@ import { EVOLUTION_CHANNEL, isTestNumberAllowed } from '@/config/evolution';
 
 /** Who delivers messages: Meta's Cloud API, or the built-in simulator. */
 export interface WhatsAppProvider {
-    sendText(phoneNumberId: string, accessToken: string, to: string, body: string): Promise<{ id: string }>;
+    sendText(phoneNumberId: string, accessToken: string, to: string, body: string, button?: ReplyButton): Promise<{ id: string }>;
     sendImage(phoneNumberId: string, accessToken: string, to: string, imageDataUrl: string, caption: string): Promise<{ id: string }>;
     fetchNumber(phoneNumberId: string, accessToken: string): Promise<{ displayPhone: string; verifiedName: string }>;
     /** Approved template, the only kind of message WhatsApp takes outside the 24-hour window. */
-    sendTemplate(phoneNumberId: string, accessToken: string, to: string, template: { name: string; language: string; values: string[] }): Promise<{ id: string; waId?: string | null }>;
+    sendTemplate(phoneNumberId: string, accessToken: string, to: string, template: TemplateSend): Promise<{ id: string; waId?: string | null }>;
 }
+
+/** One quick-reply button: its id comes back when the person taps it. */
+export interface ReplyButton { id: string; title: string }
+/** The approved template; `buttonPayload` fills its first quick-reply button. */
+export interface TemplateSend { name: string; language: string; values: string[]; buttonPayload?: string }
 
 type WhatsAppLine =
     | { kind: 'cloud'; phoneNumberId: string; accessToken: string }
@@ -78,9 +84,12 @@ async function requestContactInfo(phoneNumberId: string, accessToken: string, us
 }
 
 export const cloudApiProvider: WhatsAppProvider = {
-    async sendText(phoneNumberId, accessToken, to, body) {
+    async sendText(phoneNumberId, accessToken, to, body, button) {
         const data = await graph(`${encodeURIComponent(phoneNumberId)}/messages`, accessToken, {
-            messaging_product: 'whatsapp', recipient_type: 'individual', ...addressee(to), type: 'text', text: { body, preview_url: false },
+            messaging_product: 'whatsapp', recipient_type: 'individual', ...addressee(to),
+            ...(button
+                ? { type: 'interactive', interactive: { type: 'button', body: { text: body.slice(0, 1024) }, action: { buttons: [{ type: 'reply', reply: { id: button.id.slice(0, 256), title: button.title.slice(0, 20) } }] } } }
+                : { type: 'text', text: { body, preview_url: false } }),
         });
         const id = Array.isArray(data.messages) ? (data.messages[0] as { id?: unknown })?.id : null;
         if (typeof id !== 'string') throw new GraphError(502);
@@ -116,9 +125,10 @@ export const cloudApiProvider: WhatsAppProvider = {
             template: {
                 name: template.name, language: { code: template.language },
                 // A template without variables takes no body parameters.
-                ...(template.values.length
-                    ? { components: [{ type: 'body', parameters: template.values.map((text) => ({ type: 'text', text: text.slice(0, 1000) })) }] }
-                    : {}),
+                ...(template.values.length || template.buttonPayload ? { components: [
+                    ...(template.values.length ? [{ type: 'body', parameters: template.values.map((text) => ({ type: 'text', text: text.slice(0, 1000) })) }] : []),
+                    ...(template.buttonPayload ? [{ type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: template.buttonPayload.slice(0, 256) }] }] : []),
+                ] } : {}),
             },
         });
         const id = Array.isArray(data.messages) ? (data.messages[0] as { id?: unknown })?.id : null;
@@ -404,6 +414,15 @@ export class WhatsAppService {
         await WhatsAppService.reopenOnReturn(organizationId, conversation.lead_id, conversation.id).catch(() => undefined);
         if (!simulated) await ChannelConnectionService.touch(organizationId, channel);
         await SchedulingService.noteContactReply(organizationId, conversation.id, inbound.text).catch(() => false);
+        // An answer to an offer of a freed time is booked (or told it was filled) here; the assistant stays out of it.
+        // It runs after the conversation took the new message, so the answer reaches the person inside the reply window.
+        const aboutOffer = !simulated && !pixReceiptId && !inbound.media && conversation.lead_id
+            ? await WaitlistOfferService.handleReply(organizationId, { id: conversation.id, leadId: conversation.lead_id }, inbound.text, inbound.replyId ?? null).catch(() => false)
+            : false;
+        if (aboutOffer) {
+            await supabase.from('omnichannel_conversations').update({ unread_count: Math.max(0, conversation.unread_count || 0) })
+                .eq('id', conversation.id).eq('organization_id', organizationId);
+        }
         if (pixReceiptId) {
             await supabase.from('omnichannel_conversations').update({ handled_by: 'human', status: 'pending', closed_at: null })
                 .eq('id', conversation.id).eq('organization_id', organizationId);
@@ -416,7 +435,7 @@ export class WhatsAppService {
         if (pixReceiptId) await AlertService.tryRaise(organizationId, 'pix_receipt', { ref: pixReceiptId, leadId: conversation.lead_id, conversationId: conversation.id });
         await AlertService.checkRisk(organizationId, { id: conversation.id, leadId: conversation.lead_id }, inbound.text).catch(() => undefined);
         return {
-            conversationId: conversation.id, leadCreated, duplicate: false, handledBy: pixReceiptId ? 'human' : handledBy,
+            conversationId: conversation.id, leadCreated, duplicate: false, handledBy: pixReceiptId || aboutOffer ? 'human' : handledBy,
             ...(pixReceiptId ? { pixReceiptId } : {}), ...(openedWithoutPhone ? { askPhone: true } : {}),
         };
     }
@@ -676,8 +695,8 @@ export class WhatsAppService {
         return { kind: 'cloud', phoneNumberId: row.external_id, accessToken };
     }
 
-    private static sendTextOn(line: WhatsAppLine, to: string, text: string): Promise<{ id: string }> {
-        if (line.kind === 'cloud') return cloudApiProvider.sendText(line.phoneNumberId, line.accessToken, to, text);
+    private static sendTextOn(line: WhatsAppLine, to: string, text: string, button?: ReplyButton): Promise<{ id: string }> {
+        if (line.kind === 'cloud') return cloudApiProvider.sendText(line.phoneNumberId, line.accessToken, to, text, button);
         requirePhone(to);
         return EvolutionService.sendText(line.evolution, to, text);
     }
@@ -689,7 +708,7 @@ export class WhatsAppService {
     }
 
     /** Cloud API: the approved template. Evolution has no templates nor 24-hour window: the template's text goes as a message. */
-    private static sendTemplateOn(line: WhatsAppLine, to: string, template: { name: string; language: string; values: string[] }, text: string): Promise<{ id: string; waId?: string | null }> {
+    private static sendTemplateOn(line: WhatsAppLine, to: string, template: TemplateSend, text: string): Promise<{ id: string; waId?: string | null }> {
         if (line.kind === 'cloud') return cloudApiProvider.sendTemplate(line.phoneNumberId, line.accessToken, to, template);
         requirePhone(to);
         return EvolutionService.sendText(line.evolution, to, text);
@@ -759,24 +778,26 @@ export class WhatsAppService {
      * and without one it is not sent. Simulated conversations never leave.
      */
     static async sendAutomated(organizationId: string, conversationId: string,
-        message: { text: string; templateText?: string; template: { name: string; language: string; values: string[] } | null; kind: 'reminder' | 'survey' }):
+        message: { text: string; templateText?: string; template: TemplateSend | null; kind: 'reminder' | 'survey' | 'waitlist_offer'; button?: ReplyButton; plainText?: string }):
         Promise<{ ok: true; viaTemplate?: boolean } | { ok: false; message: string }> {
         const text = cleanOutgoingText(message.text);
         if (!text) return { ok: false, message: 'Mensagem vazia.' };
         const conversation = await WhatsAppService.conversation(organizationId, conversationId);
         if (conversation.channel !== 'whatsapp' || !conversation.external_id) return { ok: false, message: 'A conversa não é do WhatsApp.' };
         const inside = isInsideCustomerWindow(conversation.last_inbound_at);
+        // Without buttons (unofficial channel, simulator) the person answers in words.
+        const plain = (message.plainText && cleanOutgoingText(message.plainText)) || text;
         let sent: { id: string };
         // Set when only the approved template could leave: the conversation keeps its wording.
         let viaTemplate = false;
         let kept = text;
         const templateText = cleanOutgoingText(message.templateText ?? text) || text;
         try {
-            if (conversation.is_simulated) sent = await simulatedProvider.sendText('', '', conversation.external_id, text);
+            if (conversation.is_simulated) sent = await simulatedProvider.sendText('', '', conversation.external_id, kept = plain);
             else {
                 const line = await WhatsAppService.line(organizationId);
                 if (!line) return { ok: false, message: 'O WhatsApp da organização não está conectado.' };
-                if (inside || line.kind === 'evolution') sent = await WhatsAppService.sendTextOn(line, conversation.external_id, text);
+                if (inside || line.kind === 'evolution') sent = await WhatsAppService.sendTextOn(line, conversation.external_id, kept = line.kind === 'evolution' ? plain : text, message.button);
                 else if (message.template) sent = await WhatsAppService.sendTemplateOn(line, conversation.external_id, message.template, kept = templateText);
                 else return { ok: false, message: 'Já passaram 24 horas da última mensagem do contato e não há modelo aprovado configurado.' };
                 viaTemplate = !inside && line.kind !== 'evolution';

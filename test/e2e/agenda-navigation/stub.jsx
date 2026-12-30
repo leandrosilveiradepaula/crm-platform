@@ -8,6 +8,8 @@ export const markAppointmentAttendance = forbidden;
 export const previewEndWeeklySeries = forbidden;
 export const removeWaitlistEntry = forbidden;
 export const sendAppointmentVideoLink = forbidden;
+export const getWaitlistOfferCandidates = forbidden;
+export const sendWaitlistOffers = forbidden;
 export const announceRebuild = forbidden;
 export const SchedulingSheet = ({ cancelId }) => <div role="dialog" aria-label="Gerenciar horário" data-cancel={cancelId || ''}>Gerenciar horário</div>;
 export const AgendaBooking = ({ slot }) => <div role="dialog" aria-label="Agendar horário" data-professional={slot.professionalId} data-start={slot.start}>Escolher pessoa</div>;

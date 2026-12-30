@@ -44,6 +44,8 @@ export interface WhatsAppInbound {
     media?: WhatsAppInboundMedia | null;
     /** Patient-submitted image/PDF, retained only after a Pix receipt is identified. */
     receiptAttachment?: WhatsAppReceiptAttachment;
+    /** Id of the button the person tapped (the payload we set when sending it). */
+    replyId?: string | null;
 }
 
 export interface WhatsAppInboundMedia { kind: 'audio'; id: string; mimeType: string | null }
@@ -115,6 +117,13 @@ function messageText(message: Record<string, unknown>): string {
         return caption ? `${MEDIA_LABELS[type]} ${caption}` : MEDIA_LABELS[type];
     }
     return '[Mensagem não suportada]';
+}
+
+/** The id behind a tapped button: a reply button carries it as `id`, a template quick-reply as `payload`. */
+function replyIdOf(message: Record<string, unknown>): string | null {
+    if (message.type === 'button') return clean(record(message.button).payload, 200);
+    if (message.type === 'interactive') return clean(record(record(message.interactive).button_reply).id, 200);
+    return null;
 }
 
 /** Audio messages carry a media id; the file is fetched from Meta with the number's token. */
@@ -211,6 +220,7 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
                     referral: referralOf(message.referral),
                     media: mediaOf(message),
                     ...(receiptAttachment ? { receiptAttachment } : {}),
+                    ...(replyIdOf(message) ? { replyId: replyIdOf(message) } : {}),
                 });
             }
             for (const item of Array.isArray(value.statuses) ? value.statuses : []) {

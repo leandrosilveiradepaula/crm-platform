@@ -7,7 +7,8 @@ import { PatientMinorService } from '@/services/PatientMinorService';
 import { localDay } from '@/services/PatientReceivableService';
 import { MonthlyBillingPreviewService, type RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { WaitlistService } from '@/services/WaitlistService';
-import type { WaitlistEntry } from '../../../config/waitlist';
+import { WaitlistOfferService, type OfferSendResult } from '@/services/WaitlistOfferService';
+import type { OfferCandidate, OpenSlotView, WaitlistEntry } from '../../../config/waitlist';
 import { agendaDays, agendaMonthDays, agendaMonthEntries, agendaMonthStart, agendaWeekRange, agendaWeekStart, type AgendaAppointment, type AgendaDay, type AgendaMonthEntry, type FreeWindow } from '../../../config/agenda';
 import { APPOINTMENT_ATTENDANCE, type AppointmentAttendance, type SchedulingSettings, type WeeklySeries } from '../../../config/scheduling';
 import { revalidatePath } from 'next/cache';
@@ -23,6 +24,8 @@ export interface AgendaWeek {
     appointments: AgendaAppointment[] | null;
     /** Everyone on the waiting list; null when it did not load. */
     waitlist: WaitlistEntry[] | null;
+    /** Freed times someone on the list fits, to offer; null when they did not load. */
+    openSlots?: OpenSlotView[] | null;
     /** Fixed weekly times still running: a free time inside one is a one-off hole. */
     series: WeeklySeries[];
     /** Free slots read from the Clínica Total; null when free time comes from the opening hours. */
@@ -58,6 +61,7 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
     const appointments = read.appointments?.map((item) => pending.has(item.id) ? { ...item, minorPending: true } : item) ?? null;
     const waitlist = settings.provider === 'none' ? [] : await WaitlistService.list(organizationId).catch(() => null);
     const series = settings.provider === 'none' ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
+    const openSlots = await WaitlistOfferService.openSlots(organizationId, settings, now).catch(() => null);
     return {
         weekStart,
         serverNow: new Date(now).toISOString(),
@@ -65,6 +69,7 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         truncated: 'truncated' in read && read.truncated === true,
         appointments,
         waitlist,
+        openSlots,
         series,
         free: read.free,
         source: read.source,
@@ -210,4 +215,31 @@ export async function sendAppointmentVideoLink(appointmentId: string): ReturnTyp
     const { organizationId, userId } = await requirePermission('leads:edit');
     if (!isUuid(appointmentId)) return { ok: false, message: 'Agendamento não encontrado.' };
     return SchedulingService.sendVideoLink(organizationId, userId, appointmentId);
+}
+
+/** Who of the waiting list can receive a freed time, with the reason when someone cannot. Needs `leads:edit`. */
+export async function getWaitlistOfferCandidates(slotId: string):
+    Promise<{ success: true; slot: OpenSlotView; candidates: OfferCandidate[]; timeZone: string } | { success: false; error: string }> {
+    const { organizationId } = await requirePermission('leads:edit');
+    if (!isUuid(slotId)) return { success: false, error: 'Esta vaga não está mais aberta.' };
+    try {
+        const settings = await SchedulingService.settings(organizationId);
+        const view = await WaitlistOfferService.candidates(organizationId, settings, slotId);
+        return view ? { success: true, ...view, timeZone: settings.timeZone } : { success: false, error: 'Esta vaga não está mais aberta.' };
+    } catch {
+        return { success: false, error: 'Não foi possível carregar a lista. Nada foi enviado.' };
+    }
+}
+
+/** Offers a freed time to up to three people of the waiting list, by WhatsApp. Needs `leads:edit`. */
+export async function sendWaitlistOffers(slotId: string, entryIds: string[]): Promise<OfferSendResult> {
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    if (!isUuid(slotId) || !Array.isArray(entryIds) || entryIds.length > 20 || entryIds.some((id) => !isUuid(id))) return { ok: false, message: 'Esta vaga não está mais aberta.' };
+    try {
+        const result = await WaitlistOfferService.send(organizationId, userId, await SchedulingService.settings(organizationId), slotId, entryIds);
+        revalidatePath('/agenda');
+        return result;
+    } catch {
+        return { ok: false, message: 'Não foi possível enviar agora. Confira as conversas antes de tentar de novo.' };
+    }
 }

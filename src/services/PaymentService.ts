@@ -16,6 +16,12 @@ type PaymentRow = { id: string; lead_id?: string | null; payment_status: string 
  * bypasses RLS, so every decision is scoped by organization. Financial
  * reads fail closed when the policy or payment data are unavailable.
  */
+/** An appointment whose advance payment did not come: enough of it to offer the freed time. */
+export interface OverdueAppointment {
+    id: string; organization_id: string; lead_id: string | null; professional_id: string | null; professional_name: string | null;
+    service_id: string | null; service_name: string | null; starts_at: string; ends_at: string | null; modality: string | null; place: string | null;
+}
+
 export class PaymentService {
     /** Explicit errors are essential: an unavailable record is not an unset preference. */
     static async leadMonthlyDueDay(organizationId: string, leadId: string): Promise<number | null> {
@@ -213,10 +219,11 @@ export class PaymentService {
     }
 
     /** Appointments still waiting for payment after their deadline, across organizations. */
-    static async overdue(now = Date.now()): Promise<{ id: string; organization_id: string; lead_id: string | null }[]> {
+    static async overdue(now = Date.now()): Promise<OverdueAppointment[]> {
         const supabase = createAdminClient();
-        const { data, error } = await supabase.from('appointments').select('id,organization_id,lead_id')
+        const { data, error } = await supabase.from('appointments')
+            .select('id,organization_id,lead_id,professional_id,professional_name,service_id,service_name,starts_at,ends_at,modality,place')
             .eq('payment_status', 'pending').eq('status', 'confirmed').lt('payment_due_at', new Date(now).toISOString()).limit(500);
-        return error ? [] : (data || []) as { id: string; organization_id: string; lead_id: string | null }[];
+        return error ? [] : (data || []) as OverdueAppointment[];
     }
 }

@@ -8,15 +8,16 @@ const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf
 const HOUR = 3_600_000;
 const format = (iso: string) => iso.slice(0, 16);
 
-describe('Lista de espera, uma pessoa por vez (A8)', () => {
-    it('creates one task for the first person who fits a freed time', () => {
+describe('Lista de espera: a Recepção escolhe quem recebe a vaga (A8)', () => {
+    it('opens one slot and one alert for a freed time instead of a task for the first person', () => {
         const offer = source('src/services/WaitlistOfferService.ts');
-        expect(offer).toContain('if (fits[0])');
-        expect(offer).not.toMatch(/fits\.forEach|for \(const .* of fits\)/);
+        expect(offer).toContain("'waitlist_slot_open'");
+        expect(offer).not.toContain('ServiceFlowService.task');
         expect(waitlistOfferTaskTitle({ start: '2026-12-10T13:00:00.000Z', serviceName: 'Psicoterapia', professionalName: 'Dra. Exemplo' }, format))
             .toBe('Oferecer a vaga de 2026-12-10T13:00 (Psicoterapia com Dra. Exemplo): 1º da lista de espera');
         expect(source('src/app/(dashboard)/atendimento/scheduling-actions.ts')).toContain('WaitlistOfferService.offerFreedTime(');
         expect(source('src/services/AppointmentChangeService.ts')).toContain('WaitlistOfferService.offerFreedTime(');
+        expect(source('src/services/SchedulingService.ts')).toContain('WaitlistOfferService.offerFreedTime(');
     });
 });
 

@@ -208,6 +208,9 @@ export class AlertService {
         agenda_closed: (organizationId, refs) => stillOpenWhere<{ id: string; conflicts: unknown; conflicts_resolved_at: string | null }>(
             organizationId, 'agenda_blocks', 'id,conflicts,conflicts_resolved_at', refs,
             (row) => !row.conflicts_resolved_at && Array.isArray(row.conflicts) && row.conflicts.length > 0),
+        waitlist_slot_open: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; starts_at: string }>(
+            organizationId, 'waitlist_open_slots', 'id,status,starts_at', refs,
+            (row) => row.status === 'open' && Date.parse(row.starts_at) > Date.now()),
         payout_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; alert_status: string | null }>(
             organizationId, 'professional_payouts', 'id,status,alert_status', refs,
             (row) => row.status === 'waiting_invoice' && (row.alert_status === 'failed' || row.alert_status === 'no_phone')),
