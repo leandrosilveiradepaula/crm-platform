@@ -74,3 +74,8 @@ jobs:
           CRM_PARTIAL_PIX_ISOLATED: 'true'
           CRM_PARTIAL_PIX_TEST_DSN: postgresql://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test
         run: python test/database/verify_plans_usage_export_pg.py
+      - name: Verify scheduled-job record and two-step sign-in tables
+        env:
+          CRM_PARTIAL_PIX_ISOLATED: 'true'
+          CRM_PARTIAL_PIX_TEST_DSN: postgresql://crm_ci:crm_ci@127.0.0.1:5432/crm_pix_ofx_test
+        run: python test/database/verify_operations_mfa_pg.py

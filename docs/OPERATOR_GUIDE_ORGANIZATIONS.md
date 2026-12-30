@@ -59,3 +59,10 @@ Em Configurações → Usuários, o administrador usa o botão **Nova senha** ao
 ## Limites de tentativas
 
 Depois de 5 senhas erradas para o mesmo e-mail em 15 minutos, ou 20 do mesmo endereço, o acesso fica bloqueado por 15 minutos com mensagem genérica. Link de nova senha e convite têm limite próprio (10 erros em 15 minutos, bloqueio de 30). Os contadores guardam só um código de verificação (HMAC), nunca o e-mail nem o endereço, e são apagados após 2 dias pela rotina diária.
+
+## Acompanhamento e duas etapas (passo 4)
+
+- `ops-status`: última execução de cada rotina agendada, as atrasadas (sem rodar há mais de 36 horas) e o que não terminou `ok` nos últimos 7 dias. Só leitura.
+- `mfa-reset --email <e-mail> --yes`: remove a verificação em duas etapas de uma pessoa que perdeu o celular e os códigos de recuperação. Fica em `organization_events`.
+- `mfa-optional --org <id> --yes`: a clínica deixa de exigir a verificação (resgate; para exigir, o administrador da clínica liga em Configurações → Segurança).
+- Site fora do ar: o workflow `uptime-check.yml` chama `/api/health` a cada 30 minutos e falha quando não há 200; precisa da variável `CRM_PUBLIC_URL` no GitHub. Detalhes e roteiros de homologação, backup e troca de chave em [OPERATIONS_RUNBOOKS.md](OPERATIONS_RUNBOOKS.md).

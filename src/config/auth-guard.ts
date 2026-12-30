@@ -11,6 +11,9 @@ export const AUTH_LIMITS = {
     'login:ip': { max: 20, windowSeconds: 15 * 60, lockSeconds: 15 * 60 },
     // Wrong or expired new password links.
     'reset:ip': { max: 10, windowSeconds: 15 * 60, lockSeconds: 30 * 60 },
+    // Wrong second-step codes (or passwords asked again in Configurações), per person and per address.
+    'mfa:user': { max: 5, windowSeconds: 15 * 60, lockSeconds: 15 * 60 },
+    'mfa:ip': { max: 20, windowSeconds: 15 * 60, lockSeconds: 15 * 60 },
     // Wrong or used invitation links.
     'invite:ip': { max: 10, windowSeconds: 15 * 60, lockSeconds: 30 * 60 },
 } as const satisfies Record<string, AuthLimit>;

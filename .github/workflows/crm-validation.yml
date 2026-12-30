@@ -67,6 +67,8 @@ jobs:
         run: node test/e2e/run-component-a11y.mjs
       - name: Plan and usage card (content, themes, sizes, WCAG A/AA)
         run: node test/e2e/run-plan-usage-component.mjs
+      - name: Two-step sign-in screens (content, flow, themes, sizes, WCAG A/AA)
+        run: node test/e2e/run-mfa-component.mjs
       - name: Diff check
         shell: bash
         run: |

@@ -15,8 +15,20 @@ import { requireSessionContext } from '@/lib/auth-server';
 import { AUTH_LOCKED_MESSAGE, AUTH_SUSPENDED_MESSAGE } from '@/config/auth-guard';
 import { ACCESS_MESSAGES, LIMIT_MESSAGES } from '@/config/subscription';
 import { SubscriptionService } from '@/services/SubscriptionService';
+import { MfaService } from '@/services/MfaService';
+import { openMfaToken, sealMfaToken } from '@/lib/mfa-tokens';
+import { MFA_MESSAGES, MFA_PENDING_COOKIE, MFA_PENDING_TTL_SECONDS, type LoginResult } from '@/config/mfa';
 
-export async function login(formData: FormData) {
+/** A sign-in whose password was accepted and whose second step is still to come. */
+interface PendingLogin {
+    userId: string;
+    organizationId: string;
+    accessToken: string;
+    /** The unconfirmed secret when the person is enrolling now. */
+    enrollSecret?: string;
+}
+
+export async function login(formData: FormData): Promise<LoginResult | undefined> {
     const email = formData.get('email') as string;
     const password = formData.get('password') as string;
 
@@ -71,12 +83,41 @@ export async function login(formData: FormData) {
     }
     await AuthGuardService.clear('login:email', emailKey);
 
-    // Save session
+    // Two-step sign-in: no session exists until the second step is accepted.
+    let step;
+    try {
+        step = await MfaService.loginStep(data.user.id, organizationId);
+    } catch {
+        return { error: MFA_MESSAGES.unavailable };
+    }
+    if (step === 'unavailable') return { error: MFA_MESSAGES.unavailable };
+    if (step !== 'none') {
+        const pending: PendingLogin = { userId: data.user.id, organizationId, accessToken: data.session.access_token };
+        let result: LoginResult = { mfa: 'verify' };
+        if (step === 'enroll') {
+            const enrollment = await MfaService.beginEnrollment(typeof email === 'string' ? email : data.user.id);
+            pending.enrollSecret = enrollment.secret;
+            result = { mfa: 'enroll', qr: enrollment.qr, secret: enrollment.secret };
+        }
+        const cookieStore = await cookies();
+        cookieStore.set(MFA_PENDING_COOKIE, await sealMfaToken('login', pending, MFA_PENDING_TTL_SECONDS), {
+            httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: MFA_PENDING_TTL_SECONDS,
+        });
+        return result;
+    }
+
+    await openSession(data.user.id, organizationId, data.session.access_token);
+    revalidatePath('/', 'layout');
+    redirect('/');
+}
+
+/** Opens the signed-in session and the cookies that go with it. */
+async function openSession(userId: string, organizationId: string, accessToken: string) {
     const session = await getSession();
     session.destroy();
 
     const newSession = await getSession();
-    newSession.userId = data.user.id;
+    newSession.userId = userId;
     newSession.organizationId = organizationId;
     newSession.isLoggedIn = true;
     newSession.issuedAt = Date.now();
@@ -84,15 +125,63 @@ export async function login(formData: FormData) {
 
     // Store JWT in httpOnly cookie (used by middleware to build X-Supabase-Token header)
     const cookieStore = await cookies();
-    cookieStore.set('crm_access_token', data.session.access_token, {
+    cookieStore.set('crm_access_token', accessToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',
         maxAge: SESSION_TTL_SECONDS // same life as the sign-in session
     });
+}
 
+/**
+ * Second step of the sign-in: the code of the authenticator app or a recovery code. When the
+ * clinic requires the step and the person has none yet, the same call confirms the enrollment
+ * and answers the recovery codes (the session is open by then; the screen shows the codes once).
+ */
+export async function completeMfaLogin(code: string): Promise<{ error: string } | { recoveryCodes: string[] } | undefined> {
+    const cookieStore = await cookies();
+    const pending = await openMfaToken<PendingLogin>('login', cookieStore.get(MFA_PENDING_COOKIE)?.value);
+    if (!pending || typeof code !== 'string') return { error: MFA_MESSAGES.expired };
+
+    const ip = AuthGuardService.clientIp(await headers());
+    const keys = [{ bucket: 'mfa:user' as const, value: pending.userId }, { bucket: 'mfa:ip' as const, value: ip }];
+    if (await AuthGuardService.lockedUntil(keys)) return { error: AUTH_LOCKED_MESSAGE };
+
+    // The person or the clinic may have been blocked while the code was typed.
+    const { data: profile } = await createAdminClient().from('profiles').select('organization_id,status').eq('id', pending.userId).maybeSingle();
+    if (!profile || profile.status !== 'active' || profile.organization_id !== pending.organizationId) return { error: MFA_MESSAGES.expired };
+    const access = await OrganizationService.access(pending.organizationId).catch(() => 'ok' as const);
+    if (access !== 'ok') return { error: access === 'suspended' ? AUTH_SUSPENDED_MESSAGE : ACCESS_MESSAGES[access] };
+
+    let recoveryCodes: string[] | null = null;
+    let accepted = false;
+    try {
+        if (pending.enrollSecret) {
+            recoveryCodes = await MfaService.confirmEnrollment(pending.userId, pending.organizationId, pending.enrollSecret, code);
+            accepted = recoveryCodes !== null;
+        } else {
+            accepted = await MfaService.verify(pending.userId, code);
+        }
+    } catch {
+        return { error: MFA_MESSAGES.unavailable };
+    }
+    if (!accepted) {
+        await Promise.all(keys.map((key) => AuthGuardService.recordFailure(key.bucket, key.value)));
+        return { error: MFA_MESSAGES.wrongCode };
+    }
+
+    await AuthGuardService.clear('mfa:user', pending.userId);
+    cookieStore.delete(MFA_PENDING_COOKIE);
+    await openSession(pending.userId, pending.organizationId, pending.accessToken);
+    await MfaService.audit(pending.userId, pending.organizationId, pending.enrollSecret ? 'enabled_at_sign_in' : 'sign_in_verified', 'Second step accepted');
     revalidatePath('/', 'layout');
+    if (recoveryCodes) return { recoveryCodes };
     redirect('/');
+}
+
+/** Gives up the half-finished sign-in (back to e-mail and password). */
+export async function cancelMfaLogin() {
+    (await cookies()).delete(MFA_PENDING_COOKIE);
 }
 
 export async function validateInviteAction(token: string) {

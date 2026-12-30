@@ -14,6 +14,9 @@
 //   node scripts/provision-organization.mjs cancel --org <id> [--reason "texto"] --yes
 //   node scripts/provision-organization.mjs usage --org <id>
 //   node scripts/provision-organization.mjs export --org <id> --out ./exportacao-clinica --yes
+//   node scripts/provision-organization.mjs ops-status
+//   node scripts/provision-organization.mjs mfa-reset --email pessoa@exemplo.com.br --yes
+//   node scripts/provision-organization.mjs mfa-optional --org <id> --yes
 //
 // A missing limit means unlimited. Cancel and export never delete data.
 //
@@ -26,6 +29,7 @@ import { resolve } from 'node:path';
 import {
     cancelSubscription, exportOrganization, listPlans, savePlan, setPlan, startTrial, usageReport,
 } from './lib/billing.mjs';
+import { makeMfaOptional, opsStatus, resetMfa } from './lib/operations.mjs';
 import {
     createOrganization, inviteAdministrator, issuePasswordLink, listOrganizations, setOrganizationStatus,
 } from './lib/provisioning.mjs';
@@ -48,11 +52,11 @@ const { command, flags } = parse(process.argv.slice(2));
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const siteUrl = String(flags['site-url'] || process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/+$/, '');
-const WRITES = new Set(['create', 'invite', 'reset-link', 'suspend', 'resume', 'plan-save', 'set-plan', 'start-trial', 'cancel', 'export']);
-const READS = ['list', 'plans', 'usage'];
+const WRITES = new Set(['create', 'invite', 'reset-link', 'suspend', 'resume', 'plan-save', 'set-plan', 'start-trial', 'cancel', 'export', 'mfa-reset', 'mfa-optional']);
+const READS = ['list', 'plans', 'usage', 'ops-status'];
 
 if (!command || ![...READS, ...WRITES].includes(command)) {
-    console.error('Uso: list | create | invite | reset-link | suspend | resume | plans | plan-save | set-plan | start-trial | cancel | usage | export (veja o cabeçalho do arquivo).');
+    console.error('Uso: list | create | invite | reset-link | suspend | resume | plans | plan-save | set-plan | start-trial | cancel | usage | export | ops-status | mfa-reset | mfa-optional (veja o cabeçalho do arquivo).');
     process.exit(2);
 }
 if (!url || !key) {
@@ -105,6 +109,19 @@ try {
         console.log('Assinatura encerrada. Nenhum dado foi apagado.');
     } else if (command === 'usage') {
         console.log(JSON.stringify(await usageReport(db, { organizationId: flags.org }), null, 2));
+    } else if (command === 'ops-status') {
+        const report = await opsStatus(db);
+        for (const { job, lastRun, stale } of report.jobs) {
+            console.log(`${job.padEnd(24)} ${lastRun ? `${lastRun.status.padEnd(8)} ${lastRun.started_at}` : 'nunca rodou'}${stale ? '  ATRASADA' : ''}`);
+        }
+        console.log(report.failures.length ? `\nSem sucesso completo nos últimos 7 dias (${report.failures.length}):` : '\nNenhuma falha nos últimos 7 dias.');
+        for (const run of report.failures) console.log(`${run.started_at}  ${run.job.padEnd(24)} ${run.status.padEnd(8)} ${run.error ?? ''}`);
+    } else if (command === 'mfa-reset') {
+        await resetMfa(db, { email: flags.email });
+        console.log('Verificação em duas etapas removida desta pessoa. Ela entra só com a senha e ativa de novo.');
+    } else if (command === 'mfa-optional') {
+        const org = await makeMfaOptional(db, { organizationId: flags.org });
+        console.log(`${org.name}: a verificação em duas etapas deixou de ser obrigatória.`);
     } else if (command === 'export') {
         if (typeof flags.out !== 'string') throw new Error('Informe a pasta de destino com --out <pasta>.');
         const directory = resolve(flags.out);

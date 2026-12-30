@@ -11,6 +11,7 @@ const ADMIN_EVENT_PERMISSIONS = {
   'users.invite_revoke': 'settings:manage_users',
   'users.password_link': 'settings:manage_users',
   'users.reactivate': 'settings:manage_users',
+  'mfa.policy': 'settings:manage_organization',
   'organization.save': 'settings:manage_organization',
   'vocabulary.save': 'settings:manage_organization',
   'workspace.save': 'settings:manage_organization',

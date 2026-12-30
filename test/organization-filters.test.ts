@@ -10,6 +10,12 @@ import { describe, expect, it } from 'vitest';
 const ALLOWED: Record<string, { count: number; why: string }> = {
     'src/app/(dashboard)/pipeline/proposals/editor/actions.ts|profiles': { count: 1, why: 'owner of a deal that was just read for the organization' },
     'src/app/actions/theme-actions.ts|profiles': { count: 2, why: "the signed-in user's own row, by id" },
+    'src/app/api/health/route.ts|organizations': { count: 1, why: 'uptime check: reads one id to prove the database answers, returns no data' },
+    'src/lib/cron-run.ts|cron_runs': { count: 1, why: 'platform table with no organization: removes job runs past the retention' },
+    'src/services/OperationsService.ts|cron_runs': { count: 2, why: 'platform table with no organization: job runs read for the operator' },
+    'src/services/MfaService.ts|user_mfa': { count: 4, why: 'one person\'s own enrollment, keyed by the person\'s user id (globally unique)' },
+    'src/services/MfaService.ts|mfa_recovery_codes': { count: 4, why: 'one person\'s own recovery codes, keyed by the person\'s user id (globally unique)' },
+    'src/services/MfaService.ts|organizations': { count: 2, why: 'the company row is read and updated by its own id (the requirement to use two steps)' },
     'src/services/AuthGuardService.ts|auth_attempts': { count: 2, why: 'platform counters keyed by a hash of the e-mail or address; purge of expired rows' },
     'src/services/PasswordResetService.ts|password_reset_tokens': { count: 1, why: 'public reset link: the token hash names one row, which carries its own organization' },
     'src/services/AgendaAlertService.ts|web_push_keys': { count: 1, why: 'one global VAPID key pair' },
