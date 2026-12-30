@@ -9,13 +9,21 @@ import { SchedulingService } from '@/services/SchedulingService';
 import { MonthlyBillingPreviewService, type RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { SessionNoteService } from '@/services/SessionNoteService';
 import { PatientReferralService } from '@/services/PatientReferralService';
+import { PatientMinorService } from '@/services/PatientMinorService';
+import { localDay } from '@/services/PatientReceivableService';
 import { localToday, myAgendaProfessionals, pickProfessional, professionalColor, shiftDay, validDay, type ProfessionalColor } from '../../../config/my-agenda';
 import {
-    APPOINTMENT_ATTENDANCE, SCHEDULING_PROVIDER_LABELS, isAppointmentModality, isAppointmentPlace, zonedTimeToUtc,
+    APPOINTMENT_ATTENDANCE, SCHEDULING_PROVIDER_LABELS, isAppointmentModality, isAppointmentPlace, videoLinkFor, zonedTimeToUtc,
     type AppointmentAttendance, type AppointmentModality, type AppointmentPlace, type AppointmentView, type SchedulingProviderId,
 } from '../../../config/scheduling';
 
-export type MyAgendaAppointment = AppointmentView & { leadId: string | null; leadName: string | null };
+export type MyAgendaAppointment = AppointmentView & {
+    leadId: string | null; leadName: string | null;
+    /** Under 18 on the day of the session, without the guardian's written authorization. */
+    minorPending?: boolean;
+    /** Video room of the professional, on online appointments. */
+    videoUrl?: string | null;
+};
 
 export interface MyAgendaDay {
     date: string;
@@ -36,6 +44,8 @@ export interface MyAgendaDay {
     source: 'crm' | 'clinica_total';
     /** Read from the Clínica Total, but the professional shown is not linked to a code there yet. */
     unlinked: boolean;
+    /** The authorizations of minors could not be checked. */
+    minorCheckFailed?: boolean;
 }
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -72,7 +82,15 @@ export async function getMyAgendaDay(date?: string | null, professionalId?: stri
         ? { appointments: [], source: 'crm' as const }
         : await SchedulingService.agendaBetween(organizationId, scheduling, from, to, { professionalIds: [chosen], now })
             .catch(() => ({ appointments: null, source: scheduling.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const }));
-    const appointments = read.appointments;
+    let minorCheckFailed = false;
+    const pending = await PatientMinorService.pendingSessions(organizationId, (read.appointments ?? []).filter((item) => item.status === 'confirmed')
+        .map((item) => ({ key: item.id, leadId: item.leadId, day: localDay(scheduling.timeZone, Date.parse(item.start)) })))
+        .catch(() => { minorCheckFailed = true; return new Set<string>(); });
+    const appointments = read.appointments?.map((item): MyAgendaAppointment => ({
+        ...item,
+        ...(pending.has(item.id) ? { minorPending: true } : {}),
+        ...(videoLinkFor(scheduling.professionals, item) ? { videoUrl: videoLinkFor(scheduling.professionals, item) } : {}),
+    })) ?? null;
     const unlinked = read.source === 'clinica_total' && !scheduling.professionals.find((item) => item.id === chosen)?.clinicaTotalId;
     return {
         date: day,
@@ -88,6 +106,7 @@ export async function getMyAgendaDay(date?: string | null, professionalId?: stri
         appointments,
         source: read.source,
         unlinked,
+        ...(minorCheckFailed ? { minorCheckFailed } : {}),
     };
 }
 

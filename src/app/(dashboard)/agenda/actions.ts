@@ -3,6 +3,8 @@
 import { requirePermission } from '@/lib/server-authorization';
 import { queueAgendaAlertCheck } from '@/lib/agenda-alert-trigger';
 import { SchedulingService } from '@/services/SchedulingService';
+import { PatientMinorService } from '@/services/PatientMinorService';
+import { localDay } from '@/services/PatientReceivableService';
 import { MonthlyBillingPreviewService, type RebuildResult } from '@/services/MonthlyBillingPreviewService';
 import { WaitlistService } from '@/services/WaitlistService';
 import type { WaitlistEntry } from '../../../config/waitlist';
@@ -29,6 +31,8 @@ export interface AgendaWeek {
     source: 'crm' | 'clinica_total';
     /** Periods the professionals closed (never free); the private note is left out. */
     blocks: AgendaBlockView[];
+    /** The authorizations of minors could not be checked: no warning does not mean none is missing. */
+    minorCheckFailed?: boolean;
 }
 
 /**
@@ -47,7 +51,11 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         ? { appointments: [], free: null, source: 'crm' as const, blocks: [] }
         : await SchedulingService.agendaBetween(organizationId, settings, range.from, range.to, { free: true, now })
             .catch(() => ({ appointments: null, free: null, source: settings.provider === 'clinica_total' ? 'clinica_total' as const : 'crm' as const, blocks: [] }));
-    const appointments = read.appointments;
+    let minorCheckFailed = false;
+    const pending = await PatientMinorService.pendingSessions(organizationId, (read.appointments ?? []).filter((item) => item.status === 'confirmed')
+        .map((item) => ({ key: item.id, leadId: item.leadId, day: localDay(settings.timeZone, Date.parse(item.start)) })))
+        .catch(() => { minorCheckFailed = true; return new Set<string>(); });
+    const appointments = read.appointments?.map((item) => pending.has(item.id) ? { ...item, minorPending: true } : item) ?? null;
     const waitlist = settings.provider === 'none' ? [] : await WaitlistService.list(organizationId).catch(() => null);
     const series = settings.provider === 'none' ? [] : await SchedulingService.activeSeries(organizationId, settings.timeZone, now);
     return {
@@ -61,6 +69,7 @@ export async function getAgendaWeek(requested?: string | null): Promise<AgendaWe
         free: read.free,
         source: read.source,
         blocks: read.blocks,
+        ...(minorCheckFailed ? { minorCheckFailed } : {}),
     };
 }
 
@@ -194,4 +203,11 @@ export async function getAttendanceCharge(appointmentId: string):
     } catch {
         return { success: false, error: 'Não foi possível conferir a cobrança desta consulta.' };
     }
+}
+
+/** Sends the video room of an online appointment to the patient, or prepares the message for the team. Needs `leads:edit`. */
+export async function sendAppointmentVideoLink(appointmentId: string): ReturnType<typeof SchedulingService.sendVideoLink> {
+    const { organizationId, userId } = await requirePermission('leads:edit');
+    if (!isUuid(appointmentId)) return { ok: false, message: 'Agendamento não encontrado.' };
+    return SchedulingService.sendVideoLink(organizationId, userId, appointmentId);
 }

@@ -6,6 +6,8 @@ import { requirePermission } from '@/lib/server-authorization';
 import { WaitlistOfferService } from '@/services/WaitlistOfferService';
 import { SchedulingService } from '@/services/SchedulingService';
 import { WhatsAppService } from '@/services/WhatsAppService';
+import { PatientMinorService } from '@/services/PatientMinorService';
+import { localDay } from '@/services/PatientReceivableService';
 import { WaitlistService } from '@/services/WaitlistService';
 import { AppointmentChangeService } from '@/services/AppointmentChangeService';
 import { PaymentService } from '@/services/PaymentService';
@@ -43,6 +45,8 @@ async function visibleCharges(organizationId: string, charges: RebuildResult | u
 export type SchedulingTarget = { conversationId: string } | { leadId: string };
 
 export interface ConversationScheduling {
+    /** The patient is under 18 and has no written authorization of a guardian. */
+    minorPending?: boolean;
     providerLabel: string;
     simulated: boolean;
     timeZone: string;
@@ -116,9 +120,12 @@ export async function getScheduling(target: SchedulingTarget): Promise<Result<Co
     if (!ready) return { success: false, error: notFound(target) };
     const { organizationId, conversation, settings } = ready;
     try {
+        const minorPending = conversation.leadId ? (await PatientMinorService.pendingSessions(organizationId,
+            [{ key: conversation.leadId, leadId: conversation.leadId, day: localDay(settings.timeZone, Date.now()) }]).catch(() => new Set<string>())).size > 0 : false;
         return {
             success: true,
             data: {
+                ...(minorPending ? { minorPending } : {}),
                 providerLabel: SCHEDULING_PROVIDER_LABELS[settings.provider],
                 simulated: settings.provider === 'simulated',
                 timeZone: settings.timeZone,

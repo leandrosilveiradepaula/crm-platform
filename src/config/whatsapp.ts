@@ -26,8 +26,15 @@ export interface WhatsAppReferral {
     ctwaClid: string | null;
 }
 
+/** Business-scoped user ID: country code, a period and letters or digits, e.g. "US.13491208655302741918". */
+const WHATSAPP_USER_ID = /^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/;
+export const isWhatsAppUserId = (value: string): boolean => WHATSAPP_USER_ID.test(value);
+
 export interface WhatsAppInbound {
+    /** Phone number in digits; empty when the person uses a username and WhatsApp did not share it. */
     waId: string;
+    /** Identifies the person to this business even without the phone number. */
+    userId?: string | null;
     name: string | null;
     messageId: string;
     timestamp: string;
@@ -42,7 +49,12 @@ export interface WhatsAppInbound {
 export interface WhatsAppInboundMedia { kind: 'audio'; id: string; mimeType: string | null }
 export interface WhatsAppReceiptAttachment { id: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' }
 
-export interface WhatsAppStatus { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error?: string | null }
+export interface WhatsAppStatus {
+    messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error?: string | null;
+    /** How Meta priced the message, when it says so. */
+    pricing?: WhatsAppPricing; at?: string;
+}
+export interface WhatsAppPricing { category: string; type: string; subtype: string | null }
 
 export interface WhatsAppDelivery { phoneNumberId: string; inbound: WhatsAppInbound[]; statuses: WhatsAppStatus[] }
 
@@ -55,6 +67,34 @@ const clean = (value: unknown, max: number): string | null => {
 };
 const digits = (value: unknown, max = 20): string | null =>
     typeof value === 'string' && new RegExp(`^\\d{6,${max}}$`).test(value) ? value : null;
+
+const userIdOf = (value: unknown): string | null => typeof value === 'string' && isWhatsAppUserId(value) ? value : null;
+
+/** The person's own number, sent through the "share contact info" button. A forwarded contact card is not it. */
+function sharedPhoneOf(message: Record<string, unknown>): string | null {
+    if (message.type !== 'contacts' || !Array.isArray(message.contacts)) return null;
+    for (const item of message.contacts) {
+        const contact = record(item);
+        if (contact.origin !== 'contact_request' || !Array.isArray(contact.phones)) continue;
+        const phone = record(contact.phones[0]);
+        const value = digits(phone.wa_id) ?? digits(typeof phone.phone === 'string' ? phone.phone.replace(/\D/g, '') : null);
+        if (value) return value;
+    }
+    return null;
+}
+
+function pricingOf(value: unknown): WhatsAppPricing | null {
+    const raw = record(value);
+    const label = (item: unknown) => typeof item === 'string' && /^[a-z_-]{1,40}$/.test(item) ? item : null;
+    const category = label(raw.category);
+    const type = label(raw.type) ?? (raw.billable === true ? 'regular' : raw.billable === false ? 'free' : null);
+    return category && type ? { category, type, subtype: label(raw.subtype) } : null;
+}
+
+const timeOf = (value: unknown): string => {
+    const seconds = Number(value);
+    return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : new Date().toISOString();
+};
 
 const MEDIA_LABELS: Record<string, string> = {
     image: '[Imagem]', audio: '[Áudio]', video: '[Vídeo]', document: '[Documento]', sticker: '[Figurinha]',
@@ -140,24 +180,34 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
             if (!phoneNumberId) continue;
             const delivery = deliveries.get(phoneNumberId) || { phoneNumberId, inbound: [], statuses: [] };
             deliveries.set(phoneNumberId, delivery);
-            const names = new Map<string, string>();
-            for (const contact of Array.isArray(value.contacts) ? value.contacts : []) {
-                const waId = digits(record(contact).wa_id);
-                const name = clean(record(record(contact).profile).name, 120);
-                if (waId && name) names.set(waId, name);
+            // Contacts come keyed by phone, by user ID, or both.
+            const contacts = new Map<string, { name: string | null; waId: string | null; userId: string | null }>();
+            for (const item of Array.isArray(value.contacts) ? value.contacts : []) {
+                const profile = record(record(item).profile);
+                const username = clean(profile.username, 40);
+                const contact = {
+                    name: clean(profile.name, 120) ?? (username ? `@${username.replace(/^@/, '')}` : null),
+                    waId: digits(record(item).wa_id), userId: userIdOf(record(item).user_id),
+                };
+                if (contact.waId) contacts.set(contact.waId, contact);
+                if (contact.userId) contacts.set(contact.userId, contact);
             }
             for (const item of Array.isArray(value.messages) ? value.messages : []) {
                 const message = record(item);
-                const waId = digits(message.from);
+                const from = digits(message.from);
+                const fromUser = userIdOf(message.from_user_id);
+                const contact = contacts.get(from ?? '') ?? contacts.get(fromUser ?? '');
+                const shared = sharedPhoneOf(message);
+                const waId = from ?? contact?.waId ?? shared ?? '';
+                const userId = fromUser ?? contact?.userId ?? null;
                 const messageId = clean(message.id, 200);
-                if (!waId || !messageId || count >= WHATSAPP_LIMITS.messages) continue;
+                if ((!waId && !userId) || !messageId || count >= WHATSAPP_LIMITS.messages) continue;
                 count++;
-                const seconds = Number(message.timestamp);
                 const receiptAttachment = receiptAttachmentOf(message);
                 delivery.inbound.push({
-                    waId, name: names.get(waId) || null, messageId,
-                    timestamp: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : new Date().toISOString(),
-                    text: messageText(message),
+                    waId, ...(userId ? { userId } : {}), name: contact?.name ?? null, messageId,
+                    timestamp: timeOf(message.timestamp),
+                    text: shared ? '[Telefone compartilhado]' : messageText(message),
                     referral: referralOf(message.referral),
                     media: mediaOf(message),
                     ...(receiptAttachment ? { receiptAttachment } : {}),
@@ -168,7 +218,11 @@ export function parseWhatsAppWebhook(payload: unknown): WhatsAppDelivery[] {
                 const messageId = clean(status.id, 200);
                 const state = status.status;
                 if (messageId && (state === 'sent' || state === 'delivered' || state === 'read' || state === 'failed')) {
-                    delivery.statuses.push({ messageId, status: state, ...(state === 'failed' ? { error: statusError(status.errors) } : {}) });
+                    const pricing = pricingOf(status.pricing);
+                    delivery.statuses.push({
+                        messageId, status: state, ...(state === 'failed' ? { error: statusError(status.errors) } : {}),
+                        ...(pricing ? { pricing, at: timeOf(status.timestamp) } : {}),
+                    });
                 }
             }
         }

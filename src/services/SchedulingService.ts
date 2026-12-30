@@ -22,8 +22,9 @@ import { sessionNoteAccessCovers, type SessionNoteAccess } from '@/config/sessio
 import { SettingsService } from '@/services/SettingsService';
 import { LeadService } from '@/services/LeadService';
 import { AlertService } from './AlertService';
+import { whatsappDigits } from '@/utils/whatsapp';
 import {
-    AGENT_MODALITIES, AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, rotationOffer, rotationOrder, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
+    AGENT_MODALITIES, AGENT_SCHEDULING_TOOLS, SCHEDULING_LIMITS, agentWantsOnline, isAttendanceConfirmation, reminderMessage, reminderTemplateValues, videoLinkFor, videoLinkMessage, SCHEDULING_SETTINGS_KEY, appointmentLine, attendanceLine, canMarkAttendance, formatSlotTime, schedulingIssues, slotsForAgent, availableSlots, rotationOffer, rotationOrder, parseSlotRef, sanitizeSchedulingSettings, reminderCutoff, reminderDue,
     isAppointmentModality, isAppointmentPlace, needsRoom, sessionPlaceOf, type SessionPlace, pickRoom, roomPlan, type AppointmentPlace, type RoomBusy, weeklyDates, zonedParts, zonedTimeToUtc, WEEKLY_SERIES_WEEKS_AHEAD, agendaIsLocal,
     type SlotKind, type WeeklySeries, type AppointmentAttendance, type AppointmentModality, type AppointmentView, type BusyPeriod, type SchedulingSettings, type SchedulingProfessional, type ClinicRoom, type Slot,
 } from '@/config/scheduling';
@@ -782,7 +783,7 @@ export class SchedulingService {
                         ...(agentWantsOnline(args.modalidade) ? { modality: 'online' as const } : { modality: 'in_person' as const, place: 'clinic' as const }),
                     });
                     return result.ok
-                        ? { text: `Agendado: ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.${result.paymentNote ? ` ${result.paymentNote} Envie essas instruções à pessoa.` : ''}` }
+                        ? { text: `Agendado: ${result.slot.serviceName} com ${result.slot.professionalName}, ${formatSlotTime(result.slot.start, result.timeZone)}.${result.paymentNote ? ` ${result.paymentNote} Envie essas instruções à pessoa.` : videoLinkFor(settings.professionals, result.appointment) ? ` Link da consulta online para enviar à pessoa: ${videoLinkFor(settings.professionals, result.appointment)}` : ''}` }
                         : { text: result.message, isError: true };
                 }
                 return { text: 'Ferramenta desconhecida.', isError: true };
@@ -1108,6 +1109,39 @@ export class SchedulingService {
         return { ok: true };
     }
 
+    // ── Teleconsultation link ───────────────────────────────────────────────
+
+    /**
+     * Sends the professional's video room to the patient of an online appointment. When the CRM may not send it
+     * (24-hour window, channel off), returns a wa.me draft for the team to send.
+     */
+    static async sendVideoLink(organizationId: string, userId: string, appointmentId: string):
+        Promise<{ ok: true; mode: 'crm' } | { ok: true; mode: 'manual'; url: string; notice: string } | { ok: false; message: string }> {
+        const supabase = createAdminClient();
+        const { data, error } = await supabase.from('appointments').select(COLUMNS).eq('id', appointmentId).eq('organization_id', organizationId).maybeSingle();
+        const row = data as AppointmentRow | null;
+        if (error || !row || row.status !== 'confirmed' || row.provider === 'simulated') return { ok: false, message: 'Agendamento não encontrado.' };
+        const settings = await SchedulingService.settings(organizationId);
+        const item = view(row);
+        const videoUrl = videoLinkFor(settings.professionals, item);
+        if (!videoUrl) return { ok: false, message: item.modality === 'online' ? 'Cadastre o link da sala no profissional, em Configurações da agenda.' : 'Esta consulta não é online.' };
+        const text = videoLinkMessage(item, settings.timeZone, videoUrl);
+        const conversationId = row.conversation_id ?? (row.lead_id ? await LeadService.latestConversationId(organizationId, row.lead_id).catch(() => null) : null);
+        let notice = 'Este paciente não tem conversa no WhatsApp do CRM.';
+        if (conversationId) {
+            const sent = await WhatsAppService.sendTeamReply(organizationId, conversationId, userId, text);
+            if (sent.ok) return { ok: true, mode: 'crm' };
+            notice = sent.message;
+        }
+        const { data: lead } = row.lead_id
+            ? await supabase.from('leads').select('phone').eq('id', row.lead_id).eq('organization_id', organizationId).maybeSingle()
+            : { data: null };
+        const digits = whatsappDigits((lead as { phone: string | null } | null)?.phone ?? '');
+        return digits
+            ? { ok: true, mode: 'manual', url: `https://wa.me/${digits}?text=${encodeURIComponent(text)}`, notice }
+            : { ok: false, message: `${notice} A ficha também não tem telefone.` };
+    }
+
     // ── Reminders ───────────────────────────────────────────────────────────
 
     /**
@@ -1140,13 +1174,26 @@ export class SchedulingService {
             if (!row.conversation_id && row.lead_id) row.conversation_id = await LeadService.latestConversationId(organizationId, row.lead_id).catch(() => null);
             if (!row.conversation_id) outcome = { ok: false, message: 'Sem conversa de WhatsApp ligada ao agendamento.' };
             else {
-                outcome = await WhatsAppService.sendAutomated(organizationId, row.conversation_id, {
-                    text: reminderMessage(item, settings.timeZone),
-                    template: settings.reminder.templateName
-                        ? { name: settings.reminder.templateName, language: settings.reminder.templateLanguage, values: reminderTemplateValues(item, settings.timeZone) }
-                        : null,
+                const videoUrl = videoLinkFor(settings.professionals, item);
+                const { templateName, onlineTemplateName, templateLanguage } = settings.reminder;
+                const onlineTemplate = videoUrl && onlineTemplateName
+                    ? { name: onlineTemplateName, language: templateLanguage, values: [...reminderTemplateValues(item, settings.timeZone), videoUrl] }
+                    : null;
+                const text = reminderMessage(item, settings.timeZone, videoUrl);
+                const sent: Awaited<ReturnType<typeof WhatsAppService.sendAutomated>> = await WhatsAppService.sendAutomated(organizationId, row.conversation_id, {
+                    text,
+                    template: onlineTemplate ?? (templateName ? { name: templateName, language: templateLanguage, values: reminderTemplateValues(item, settings.timeZone) } : null),
+                    // What the conversation keeps must be what the template said.
+                    templateText: onlineTemplate ? text : reminderMessage(item, settings.timeZone),
                     kind: 'reminder',
                 }).catch(() => ({ ok: false as const, message: 'Falha inesperada ao enviar.' }));
+                if (sent.ok && sent.viaTemplate && videoUrl && !onlineTemplate) {
+                    await supabase.from('omnichannel_messages').insert([{
+                        organization_id: organizationId, conversation_id: row.conversation_id, direction: 'outbound', sender_type: 'system',
+                        content: 'O lembrete saiu sem o link da consulta online: falta o modelo com link. Envie o link pelo agendamento.',
+                    }]);
+                }
+                outcome = sent;
             }
             await supabase.from('appointments').update({
                 reminder_status: outcome.ok ? 'sent' : 'failed', reminder_note: outcome.ok ? null : outcome.message.slice(0, 300), updated_at: new Date().toISOString(),

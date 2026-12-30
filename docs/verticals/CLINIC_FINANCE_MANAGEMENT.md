@@ -48,7 +48,7 @@ Base: IN RFB nº 2.074/2022 (prestador pessoa jurídica informa CPF e nome de qu
 - Pagamento por empresa aparece à parte e fica fora dos totais. Convênio não entra.
 - Recebido = créditos do extrato no ano. Devoluções aparecem separadas, com o líquido: **quem decide o que declarar é o contador**.
 - CPF ausente ou inválido aparece como pendência e vai no CSV. O CPF é corrigido na ficha do paciente (cadastro e responsável financeiro), que agora recusa CPF com dígito verificador errado.
-- O CRM não guarda data de nascimento (exigida quando o beneficiário não tem CPF).
+- A data de nascimento (exigida quando o beneficiário não tem CPF) pode ser registrada na ficha do paciente, mas **ainda não sai no CSV da DMED**.
 - A exclusão LGPD remove o CPF do paciente; exporte a DMED do ano antes, se for o caso.
 
 O CSV **não é o arquivo da DMED**: os dados são digitados ou importados no programa da Receita.

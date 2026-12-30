@@ -185,7 +185,7 @@ export class SessionNoteService {
         const typed = options.transcript?.replace(/\u0000/g, '').trim().slice(0, SESSION_NOTE_LIMITS.transcript);
         if (typed) { transcript = typed; transcriptionStatus = 'simulated'; }
         else if (file) {
-            const result = await TranscriptionService.transcribe(organizationId, file.bytes, file.mimeType, candidates.slice(0, 30).map((item) => item.name));
+            const result = await TranscriptionService.transcribe(organizationId, file.bytes, file.mimeType);
             if (result.ok) { transcript = result.text; transcriptionStatus = 'done'; }
             else transcriptionStatus = result.reason === 'failed' ? 'failed' : 'unavailable';
         }

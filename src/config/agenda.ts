@@ -78,7 +78,11 @@ export function agendaWeekRange(days: AgendaDay[]): { from: string; to: string }
     return { from: new Date(days[0].from).toISOString(), to: new Date(days[days.length - 1].to).toISOString() };
 }
 
-export type AgendaAppointment = AppointmentView & { leadId: string | null; leadName: string | null; professionalId?: string | null };
+export type AgendaAppointment = AppointmentView & {
+    leadId: string | null; leadName: string | null; professionalId?: string | null;
+    /** Under 18 on the day of the session, without the guardian's written authorization. */
+    minorPending?: boolean;
+};
 
 export interface FreeWindow {
     professionalId: string; professionalName: string; start: string; end: string;

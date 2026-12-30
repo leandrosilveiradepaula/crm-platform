@@ -42,7 +42,7 @@ export function DmedContent({ year, report }: { year: number; report: DmedReport
         </form>
         <p role="note" className={`${cardClass} ds-type-body text-muted-foreground`}>
             Entram os créditos do extrato ligados a cobranças, pelo dia no banco; convênios ficam de fora. O pagador é o responsável financeiro cadastrado hoje ou, sem ele, o próprio paciente.
-            O CPF é corrigido na ficha do paciente. A DMED aceita a data de nascimento de paciente sem CPF, que o CRM não guarda. O prazo é o último dia útil de fevereiro do ano seguinte. Confira com o contador: este relatório não é o arquivo da declaração.
+            O CPF é corrigido na ficha do paciente. A DMED aceita a data de nascimento de paciente sem CPF: ela fica na ficha do paciente e ainda não sai neste relatório. O prazo é o último dia útil de fevereiro do ano seguinte. Confira com o contador: este relatório não é o arquivo da declaração.
         </p>
         {!report ? <p role="alert" className={`${cardClass} ds-type-body`}>Não foi possível gerar o relatório.</p> : <>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

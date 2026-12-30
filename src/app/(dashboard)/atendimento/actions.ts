@@ -296,7 +296,7 @@ export async function dictateInboxText(form: FormData): Promise<{ success: true;
     if (!(audio instanceof Blob) || audio.size === 0) return { success: false, error: 'Não recebi o áudio. Tente de novo.' };
     if (audio.size > DICTATION_MAX_BYTES) return { success: false, error: 'Áudio longo demais. Fale até 1 minuto.' };
     if (audio.type && !audio.type.startsWith('audio/')) return { success: false, error: 'Formato de áudio não aceito.' };
-    const result = await TranscriptionService.transcribe(organizationId, new Uint8Array(await audio.arrayBuffer()), audio.type || null, [], fetch, 'message');
+    const result = await TranscriptionService.transcribe(organizationId, new Uint8Array(await audio.arrayBuffer()), audio.type || null, fetch, 'message');
     if (!result.ok) {
         return { success: false, error: result.reason === 'failed' ? 'Não consegui entender o áudio. Tente de novo.' : 'Falar em vez de digitar precisa da chave da OpenAI em Agente de IA, Conexão.' };
     }

@@ -216,6 +216,8 @@ export interface SchedulingProfessional {
     acceptsNewPatients: boolean;
     /** Attends online from this age (years); null: does not attend online. */
     onlineMinAge: number | null;
+    /** Fixed https link of the professional's video room, sent to online appointments. */
+    videoUrl?: string | null;
     /** Off: attends only online, never at a unit. */
     attendsInPerson: boolean;
     /** Ages the professional prefers: chosen first among those who match, never a restriction. Null leaves that end open; both null: no preference. */
@@ -367,6 +369,8 @@ export interface ReminderSettings {
      */
     templateName: string | null;
     templateLanguage: string;
+    /** Template for online appointments, with the video link as a fourth value. */
+    onlineTemplateName?: string | null;
 }
 
 /** Reasons offered for closing a period of the agenda when nothing was saved. */
@@ -456,12 +460,14 @@ function cleanIntervals(value: unknown): TimeInterval[] {
 function sanitizeReminder(input: unknown): ReminderSettings {
     const raw = record(input);
     const template = typeof raw.templateName === 'string' ? raw.templateName.trim().toLowerCase() : '';
+    const online = typeof raw.onlineTemplateName === 'string' ? raw.onlineTemplateName.trim().toLowerCase() : '';
     const language = typeof raw.templateLanguage === 'string' ? raw.templateLanguage.trim() : '';
     return {
         enabled: raw.enabled === true,
         hoursBefore: REMINDER_HOURS.includes(raw.hoursBefore as typeof REMINDER_HOURS[number]) ? raw.hoursBefore as number : 24,
         sendHour: REMINDER_SEND_HOURS.includes(raw.sendHour as typeof REMINDER_SEND_HOURS[number]) ? raw.sendHour as number : REMINDER_DEFAULT_HOUR,
         templateName: /^[a-z0-9_]{1,512}$/.test(template) ? template : null,
+        ...(/^[a-z0-9_]{1,512}$/.test(online) ? { onlineTemplateName: online } : {}),
         templateLanguage: /^[a-z]{2,3}(_[A-Z]{2})?$/.test(language) ? language : 'pt_BR',
     };
 }
@@ -528,6 +534,7 @@ export function sanitizeSchedulingSettings(input: unknown): SchedulingSettings {
         professionals.push({
             id, name: label, serviceIds: offered, phone, units, ageMin, ageMax, clinicaTotalId,
             profession, acceptsNewPatients: row.acceptsNewPatients !== false, attendsInPerson: row.attendsInPerson !== false, onlineMinAge, preferredAgeMin, preferredAgeMax, notes,
+            videoUrl: cleanVideoUrl(row.videoUrl),
             hours: Array.isArray(row.hours) && row.hours.length === 7 ? row.hours.map(cleanIntervals) : null,
             healthPlanIds: professionalPlans(row.healthPlanIds, healthPlans.map((plan) => plan.id)),
             placeHours: sanitizePlaceHours(row.placeHours),
@@ -1173,9 +1180,31 @@ export function canMarkAttendance(item: { status: AppointmentStatus; start: stri
     return item.status === 'confirmed' && Number.isFinite(at) && at <= now;
 }
 
+export const VIDEO_URL_MAX = 500;
+/** Only an https address without spaces is sent to a patient. */
+export function cleanVideoUrl(value: unknown): string | null {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (!text || text.length > VIDEO_URL_MAX || /[\s<>"]/.test(text)) return null;
+    try {
+        const url = new URL(text);
+        return url.protocol === 'https:' && !url.username && !url.password ? text : null;
+    } catch { return null; }
+}
+
+/** The video room of an online appointment; null for in person or a professional without a link. */
+export function videoLinkFor(professionals: readonly Pick<SchedulingProfessional, 'id' | 'videoUrl'>[], item: { modality?: string | null; professionalId?: string | null }): string | null {
+    if (item.modality !== 'online') return null;
+    return professionals.find((professional) => professional.id === item.professionalId)?.videoUrl || null;
+}
+
 /** Reminder text, also used inside the 24-hour window instead of the template. */
-export function reminderMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string): string {
-    return `Olá! Lembrete do seu horário: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}. Responda CONFIRMO para confirmar ou escreva aqui se precisar remarcar.`;
+export function reminderMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string, videoUrl: string | null = null): string {
+    return `Olá! Lembrete do seu horário: ${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}.${videoUrl ? ` A consulta é online; entre por este link: ${videoUrl}` : ''} Responda CONFIRMO para confirmar ou escreva aqui se precisar remarcar.`;
+}
+
+/** The link alone, sent by the team from the appointment. */
+export function videoLinkMessage(item: { start: string; serviceName: string; professionalName: string }, timeZone: string, videoUrl: string): string {
+    return `Olá! Link da sua consulta online (${item.serviceName} com ${item.professionalName}, ${formatSlotTime(item.start, timeZone)}): ${videoUrl}`;
 }
 
 /** Values of the approved template body, in order: service, professional, date/time. */
