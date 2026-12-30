@@ -19,9 +19,11 @@ vi.mock('next/headers', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 vi.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error(`REDIRECT:${path}`); } }));
 
-import { login, validateInviteAction } from '../src/app/login/actions';
+import { login, signup, validateInviteAction } from '../src/app/login/actions';
 import { OrganizationService } from '../src/services/OrganizationService';
 import { AUTH_LOCKED_MESSAGE, AUTH_SUSPENDED_MESSAGE } from '../src/config/auth-guard';
+import { ACCESS_MESSAGES, LIMIT_MESSAGES } from '../src/config/subscription';
+import { SubscriptionService } from '../src/services/SubscriptionService';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -33,6 +35,7 @@ beforeEach(() => {
     process.env.SESSION_SECRET = 'a-test-secret-with-more-than-thirty-two-characters';
     ip = '203.0.113.9';
     OrganizationService.forget(ORG);
+    SubscriptionService.forget(ORG);
     db.errors.rpcs.clear();
     db.tables = {
         profiles: [{ id: USER, organization_id: ORG, status: 'active', role: 'admin' }],
@@ -98,5 +101,29 @@ describe('sign-in guard', () => {
         db.tables.invitations = [];
         for (let i = 0; i < 10; i++) expect(await validateInviteAction('00000000-0000-4000-8000-00000000000' + (i % 10))).toMatchObject({ success: false });
         expect(await validateInviteAction('00000000-0000-4000-8000-000000000099')).toEqual({ success: false, error: AUTH_LOCKED_MESSAGE });
+    });
+
+    it('S-3/S-4: an ended trial and a cancelled subscription are refused after the right password', async () => {
+        signIn.mockResolvedValue(right);
+        db.tables.organization_subscriptions = [{ organization_id: ORG, status: 'trial', trial_ends_at: '2020-01-01T00:00:00.000Z', plans: { code: 'basico', name: 'Básico' } }];
+        expect(await login(form('alguem@exemplo.com'))).toEqual({ error: ACCESS_MESSAGES.trial_ended });
+        OrganizationService.forget(ORG);
+        db.tables.organization_subscriptions = [{ organization_id: ORG, status: 'canceled', plans: { code: 'basico', name: 'Básico' } }];
+        expect(await login(form('alguem@exemplo.com'))).toEqual({ error: ACCESS_MESSAGES.canceled });
+        expect(sessionStore.isLoggedIn).toBe(false);
+    });
+
+    it('U-1: an invitation is not turned into an account when the plan has no room, nor when the company is blocked', async () => {
+        const invite = '22222222-2222-4222-8222-222222222222';
+        db.tables.invitations = [{ id: invite, email: 'novo@exemplo.com', role: 'admin', organization_id: ORG, status: 'pending', expires_at: new Date(Date.now() + 86_400_000).toISOString() }];
+        const data = new FormData();
+        data.set('invite_token', invite); data.set('password', 'uma-senha-forte-1'); data.set('name', 'Pessoa Nova');
+        db.tables.organization_subscriptions = [{ organization_id: ORG, status: 'active', plans: { code: 'basico', name: 'Básico', max_users: 1 } }];
+        expect(await signup(data)).toEqual({ error: LIMIT_MESSAGES.users });
+        expect(db.tables.invitations[0].status).toBe('pending');
+        db.tables.organization_subscriptions = [{ organization_id: ORG, status: 'canceled', plans: { code: 'basico', name: 'Básico' } }];
+        OrganizationService.forget(ORG);
+        expect(await signup(data)).toEqual({ error: ACCESS_MESSAGES.canceled });
+        expect(db.tables.invitations[0].status).toBe('pending');
     });
 });

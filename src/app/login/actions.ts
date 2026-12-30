@@ -13,6 +13,8 @@ import { AuthGuardService } from '@/services/AuthGuardService';
 import { OrganizationService } from '@/services/OrganizationService';
 import { requireSessionContext } from '@/lib/auth-server';
 import { AUTH_LOCKED_MESSAGE, AUTH_SUSPENDED_MESSAGE } from '@/config/auth-guard';
+import { ACCESS_MESSAGES, LIMIT_MESSAGES } from '@/config/subscription';
+import { SubscriptionService } from '@/services/SubscriptionService';
 
 export async function login(formData: FormData) {
     const email = formData.get('email') as string;
@@ -63,8 +65,9 @@ export async function login(formData: FormData) {
         return { error: 'Conta sem organização ativa. Entre em contato com o administrador.' };
     }
     const organizationId = profile.organization_id;
-    if (await OrganizationService.isSuspended(organizationId).catch(() => false)) {
-        return { error: AUTH_SUSPENDED_MESSAGE };
+    const access = await OrganizationService.access(organizationId).catch(() => 'ok' as const);
+    if (access !== 'ok') {
+        return { error: access === 'suspended' ? AUTH_SUSPENDED_MESSAGE : ACCESS_MESSAGES[access] };
     }
     await AuthGuardService.clear('login:email', emailKey);
 
@@ -129,6 +132,11 @@ export async function signup(formData: FormData) {
     // Full name is for display only. Role and organization stay exclusively
     // on the server-owned profile, derived from a verified invitation.
     const userMetadata = { full_name: name };
+
+    // A company that is blocked or already at its people limit takes no new account.
+    const blocked = await OrganizationService.access(organization_id).catch(() => 'ok' as const);
+    if (blocked !== 'ok') return { error: blocked === 'suspended' ? AUTH_SUSPENDED_MESSAGE : ACCESS_MESSAGES[blocked] };
+    if (!(await SubscriptionService.canActivateInvitedUser(organization_id))) return { error: LIMIT_MESSAGES.users };
 
     // Use the invitation up before creating anything: a second sign-up with the same link stops here.
     const claimed = await UserService.acceptInvitation(invite_token);

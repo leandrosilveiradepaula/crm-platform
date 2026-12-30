@@ -1,13 +1,17 @@
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 import { GoogleGenAI } from '@google/genai';
 import { NextResponse } from 'next/server';
 
 export async function POST(request: Request) {
+    let organizationId: string;
     try {
-        await requireSessionContext();
+        ({ organizationId } = await requireSessionContext());
     } catch {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await aiLimitResponse(organizationId);
+    if (limited) return limited;
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {

@@ -3,6 +3,7 @@ import { getSession } from './session';
 import { createAdminClient } from './supabase/admin';
 import { isBillingOnlyRole, isOwnAgendaOnlyRole } from './permission-matrix';
 import { OrganizationService } from '../services/OrganizationService';
+import { BLOCKED_SESSION_ERROR } from '../config/subscription';
 
 export interface AuthorizedSessionContext {
     userId: string;
@@ -56,9 +57,9 @@ export async function requireSessionContext(options: SessionContextOptions = {})
     if (notBefore && (session.issuedAt ?? 0) < Date.parse(notBefore)) {
         throw new Error('Unauthorized: Session ended');
     }
-    // A suspended company opens nothing, even for people already signed in.
-    if (await OrganizationService.isSuspended(profile.organization_id)) {
-        throw new Error('Forbidden: organization suspended');
+    // A suspended company, an ended trial or a cancelled subscription opens nothing, even for people already signed in.
+    if (await OrganizationService.isBlocked(profile.organization_id)) {
+        throw new Error(BLOCKED_SESSION_ERROR);
     }
     // A therapist sees only their own agenda: patients, conversations and
     // every other screen stay closed to them on the server, not just hidden.

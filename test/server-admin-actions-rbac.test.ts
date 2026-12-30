@@ -26,6 +26,8 @@ vi.mock('@/services/ServiceAgentDocumentService',()=>({ServiceAgentDocumentServi
 vi.mock('@/services/ServiceAgentLlmService',()=>({ServiceAgentLlmService:{}}));
 vi.mock('@/services/PaymentService', () => ({ PaymentService: { settings: async () => null } }));
 vi.mock('@/services/LeadInactivityService', () => ({ LeadInactivityService: {} }));
+// Plans and limits have their own tests (plan-limits); this file is about who may change the team.
+vi.mock('@/services/SubscriptionService', () => ({ SubscriptionService: { canAddUser: async () => true, get: async () => ({}), usage: async () => ({}) } }));
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}));
 
 import * as settings from '../src/app/(dashboard)/settings/actions';

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { OWN_BILLING_ENTITY_VALUE } from '@/config/brand';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 
 type InstallmentSalesOrder = {
     deal?: {
@@ -15,6 +16,8 @@ type InstallmentSalesOrder = {
 export async function POST(req: NextRequest) {
     try {
         const { organizationId } = await requireSessionContext();
+        const aiLimited = await aiLimitResponse(organizationId);
+        if (aiLimited) return aiLimited;
         const body = await req.json();
         const { statementText } = body;
         const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || '';

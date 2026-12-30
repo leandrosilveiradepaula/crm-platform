@@ -1,3 +1,5 @@
+import { SubscriptionService } from './SubscriptionService';
+import { LIMIT_MESSAGES } from '@/config/subscription';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { invitationRole } from '../lib/permission-matrix';
 import {
@@ -102,6 +104,9 @@ export class TeamService {
         const { data: existing } = await supabase.from('profiles').select('id').ilike('email', email.replace(/[\\%_]/g, (c) => '\\' + c)).limit(1);
         if (existing && existing.length) return { success: false, error: 'Este e-mail já tem acesso ao sistema.' };
 
+        // The plan's people limit counts active people and pending invitations; a new invitation for the same e-mail replaces the old one.
+        if (!(await SubscriptionService.canAddUser(organizationId, { replacingInvitationFor: email }))) return { success: false, error: LIMIT_MESSAGES.users };
+
         await supabase.from('invitations').update({ status: 'revoked', updated_at: new Date().toISOString() })
             .eq('organization_id', organizationId).eq('email', email).eq('status', 'pending');
 
@@ -184,6 +189,7 @@ export class TeamService {
         if (!active && userId.toLowerCase() === actorId.toLowerCase()) return { success: false, error: 'Você não pode desativar o seu próprio acesso.' };
         const current = await TeamService.member(organizationId, userId);
         if (!current) return { success: false, error: 'Pessoa não encontrada.' };
+        if (active && current.status !== 'active' && !(await SubscriptionService.canAddUser(organizationId))) return { success: false, error: LIMIT_MESSAGES.users };
         if (!active) {
             const others = await TeamService.otherActiveAdmins(organizationId, userId);
             if (!keepsAnAdministrator({ currentRole: current.role, currentStatus: current.status, nextRole: current.role, nextActive: false, otherActiveAdmins: others })) {

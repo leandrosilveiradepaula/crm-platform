@@ -1,4 +1,5 @@
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 import { GoogleGenAI } from '@google/genai';
 import { NextResponse } from 'next/server';
 
@@ -19,11 +20,14 @@ type ExtractedProduct = {
 
 export async function POST(request: Request) {
     // 1. Auth Guard (iron-session)
+    let organizationId: string;
     try {
-        await requireSessionContext();
+        ({ organizationId } = await requireSessionContext());
     } catch {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await aiLimitResponse(organizationId);
+    if (limited) return limited;
 
     // 2. Validation
     const apiKey = process.env.GEMINI_API_KEY;

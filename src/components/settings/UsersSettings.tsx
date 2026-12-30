@@ -8,6 +8,7 @@ import type { TeamMember, TeamOverview } from '@/services/TeamService';
 import { InviteUserModal } from './InviteUserModal';
 import { ArchiveUserModal } from './ArchiveUserModal';
 import { PasswordLinkModal } from './PasswordLinkModal';
+import { PlanUsageCard } from './PlanUsageCard';
 import { EditUserModal } from './EditUserModal';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -149,6 +150,7 @@ export function UsersSettings() {
             />
 
             <div className="space-y-6">
+                <PlanUsageCard />
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-3">
                         <div className="rounded-[var(--radius-panel)] bg-primary/10 p-2.5"><Users className="h-5 w-5 text-primary" /></div>

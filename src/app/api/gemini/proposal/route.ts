@@ -1,4 +1,5 @@
 import { requireSessionContext } from '@/lib/auth-server';
+import { aiLimitResponse } from '@/lib/ai-route-guard';
 import { NextResponse } from 'next/server';
 
 const apiKey = process.env.GEMINI_API_KEY;
@@ -11,11 +12,14 @@ type ProposalProduct = {
 };
 
 export async function POST(request: Request) {
+    let organizationId: string;
     try {
-        await requireSessionContext();
+        ({ organizationId } = await requireSessionContext());
     } catch {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const limited = await aiLimitResponse(organizationId);
+    if (limited) return limited;
 
     if (!apiKey) {
         return NextResponse.json({ error: 'Server configuration error: GEMINI_API_KEY missing' }, { status: 500 });

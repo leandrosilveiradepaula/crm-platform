@@ -34,12 +34,14 @@ export function createFakeDb(): FakeDb {
         private patch: Row = {};
         private returning = false;
         private max = Infinity;
+        private head = false;
+        private conflict: string | null = null;
         constructor(private table: string) {}
-        select() { this.returning = true; return this; }
+        select(_columns?: string, options?: { count?: string; head?: boolean }) { this.returning = true; if (options?.head) this.head = true; return this; }
         insert(rows: Row | Row[]) { this.action = 'insert'; this.payload = Array.isArray(rows) ? rows : [rows]; return this; }
         update(patch: Row) { this.action = 'update'; this.patch = patch; return this; }
         delete() { this.action = 'delete'; return this; }
-        upsert(rows: Row | Row[]) { return this.insert(rows); }
+        upsert(rows: Row | Row[], options?: { onConflict?: string }) { this.conflict = options?.onConflict ?? null; return this.insert(rows); }
         eq(column: string, value: unknown) { this.filters.push((r) => r[column] === value); return this; }
         neq(column: string, value: unknown) { this.filters.push((r) => r[column] !== value); return this; }
         is(column: string, value: unknown) { this.filters.push((r) => (r[column] ?? null) === value); return this; }
@@ -59,13 +61,20 @@ export function createFakeDb(): FakeDb {
             const rows = (db.tables[this.table] ??= []);
             let out: Row[] = [];
             if (this.action === 'insert') {
-                out = this.payload.map((row) => { const stored = { id: randomUUID(), ...(TABLE_DEFAULTS[this.table] ?? {}), ...row }; rows.push(stored); return stored; });
+                out = this.payload.map((row) => {
+                    const existing = this.conflict ? rows.find((r) => r[this.conflict!] === row[this.conflict!]) : undefined;
+                    if (existing) { Object.assign(existing, row); return existing; }
+                    const stored = { id: randomUUID(), ...(TABLE_DEFAULTS[this.table] ?? {}), ...row };
+                    rows.push(stored);
+                    return stored;
+                });
             } else {
                 const matched = rows.filter((row) => this.filters.every((f) => f(row))).slice(0, this.max);
                 if (this.action === 'update') matched.forEach((row) => Object.assign(row, this.patch));
                 if (this.action === 'delete') db.tables[this.table] = rows.filter((row) => !matched.includes(row));
                 out = matched;
             }
+            if (this.head) return { data: null, count: out.length, error: null } as { data: unknown; error: unknown };
             if (single) {
                 if (out.length === 0) return { data: null, error: strict ? { message: 'no row' } : null };
                 return { data: this.returning || this.action === 'select' ? out[0] : null, error: null };
@@ -113,5 +122,25 @@ export function installAuthAttemptRpcs(db: FakeDb, clock: () => number = Date.no
     db.rpcs.auth_locked_until = (args) => {
         const row = find(args.p_bucket, args.p_key_hash);
         return row && row.locked_until && Number(row.locked_until) > clock() ? new Date(Number(row.locked_until)).toISOString() : null;
+    };
+}
+
+/**
+ * `consume_usage` with the same rules as the migration (the month is the caller's `period`,
+ * since the fake has no time zone): counts unless the limit would be passed, negative gives back.
+ */
+export function installUsageRpc(db: FakeDb, period: () => string = () => '2027-01-01') {
+    db.rpcs.consume_usage = (args) => {
+        const rows = (db.tables.organization_usage ??= []);
+        const amount = Number(args.p_amount);
+        const limit = args.p_limit === null || args.p_limit === undefined ? null : Number(args.p_limit);
+        let row = rows.find((r) => r.organization_id === args.p_organization_id && r.period === period() && r.metric === args.p_metric);
+        if (amount === 0) return true;
+        if (amount < 0) { if (row) row.used = Math.max(0, Number(row.used) + amount); return true; }
+        if (limit !== null && amount > limit) return false;
+        if (!row) { row = { organization_id: args.p_organization_id, period: period(), metric: args.p_metric, used: 0 }; rows.push(row); }
+        if (limit !== null && Number(row.used) + amount > limit) return false;
+        row.used = Number(row.used) + amount;
+        return true;
     };
 }

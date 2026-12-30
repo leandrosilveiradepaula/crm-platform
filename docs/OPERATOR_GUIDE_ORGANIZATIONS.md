@@ -31,6 +31,27 @@ node scripts/provision-organization.mjs resume --org <id> --yes
 - **reset-link:** gera o link de nova senha (uso único, 24 h) para quem ficou sem acesso. Só funciona para uma pessoa ativa e única com aquele e-mail.
 - **suspend / resume:** suspende ou reativa a clínica. Suspensa, ninguém entra e as sessões abertas caem em até 15 segundos.
 
+### Planos, teste, uso e exportação
+
+```powershell
+node scripts/provision-organization.mjs plans
+node scripts/provision-organization.mjs plan-save --code basico --name "Básico" --users 5 --whatsapp 1000 --ai 200 --yes
+node scripts/provision-organization.mjs set-plan --org <id> --plan basico --period-ends 2027-02-28 --yes
+node scripts/provision-organization.mjs start-trial --org <id> --plan basico --days 14 --yes
+node scripts/provision-organization.mjs cancel --org <id> --reason "motivo" --yes
+node scripts/provision-organization.mjs usage --org <id>
+node scripts/provision-organization.mjs export --org <id> --out .\exportacao-clinica --yes
+```
+
+- **plan-save:** cria ou altera um plano. Limite que não for informado (ou `ilimitado`) fica sem limite: `--users` (pessoas com acesso, contando convites pendentes), `--whatsapp` (mensagens por mês) e `--ai` (usos de IA por mês). O sistema não tem preço nem cobrança: quem cobra é você, fora dele.
+- **set-plan:** põe a clínica no plano como assinatura ativa (também tira de teste ou de encerramento). `--period-ends` só informa até quando o período está pago; o sistema **não bloqueia sozinho** quando ele passa: suspenda ou encerre à mão.
+- **start-trial:** teste de 1 a 90 dias. Terminado o teste, a clínica deixa de entrar com a mensagem de teste encerrado.
+- **cancel:** encerra a assinatura sem apagar nada. A clínica deixa de entrar.
+- **usage:** plano, pessoas, convites pendentes e uso do mês (mês de São Paulo).
+- **export:** os dados da clínica em arquivos JSON; ver [ORGANIZATION_DATA_EXPORT_AND_ERASURE.md](ORGANIZATION_DATA_EXPORT_AND_ERASURE.md). A exclusão é só procedimento, sem comando.
+- Clínica sem assinatura registrada não tem limites e continua entrando (as que existiam antes desta tabela).
+- Todo comando que escreve grava uma linha em `organization_events` (o que foi feito e quando).
+
 ## Link de nova senha dentro do sistema
 
 Em Configurações → Usuários, o administrador usa o botão **Nova senha** ao lado de um membro. O sistema mostra o link uma única vez, para ser entregue à pessoa (o sistema não envia e-mail). O link vale 24 h, só funciona uma vez, fica registrado na auditoria e cancela o link anterior daquela pessoa. Ao redefinir, todas as sessões antigas da pessoa são encerradas.

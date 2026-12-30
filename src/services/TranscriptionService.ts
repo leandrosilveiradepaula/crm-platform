@@ -1,3 +1,4 @@
+import { SubscriptionService } from './SubscriptionService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import { audioExtension } from '@/config/session-notes';
 
@@ -9,7 +10,9 @@ export const TRANSCRIPTION_MODELS = ['gpt-transcribe', 'gpt-4o-transcribe'] as c
 
 export type TranscriptionResult =
     | { ok: true; text: string }
-    | { ok: false; reason: 'no_key' | 'not_openai' | 'failed' };
+    | { ok: false; reason: 'no_key' | 'not_openai' | 'failed' }
+    // The plan's monthly AI limit was reached; `message` is what to show.
+    | { ok: false; reason: 'limit'; message: string };
 
 type Fetcher = typeof fetch;
 
@@ -22,6 +25,8 @@ export class TranscriptionService {
     static async transcribe(organizationId: string, audio: Uint8Array, mimeType: string | null, fetcher: Fetcher = fetch, purpose: 'note' | 'message' = 'note'): Promise<TranscriptionResult> {
         const key = await ServiceAgentLlmService.openAiKey(organizationId);
         if ('error' in key) return { ok: false, reason: key.error === 'not_openai' ? 'not_openai' : 'no_key' };
+        const limited = await SubscriptionService.refuse(organizationId, 'ai_calls');
+        if (limited) return { ok: false, reason: 'limit', message: limited };
         const prompt = purpose === 'message' ? 'Mensagem de WhatsApp da recepção de uma clínica para uma pessoa, em português do Brasil.' : 'Anotação de um atendimento de psicologia, em português do Brasil.';
         for (const model of TRANSCRIPTION_MODELS) {
             const form = new FormData();
