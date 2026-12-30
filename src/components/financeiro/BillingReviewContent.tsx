@@ -3,7 +3,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/config/scheduling';
 import type { BillingReviewPage } from '@/services/BillingReviewService';
-import { ConfirmAppointmentPaymentButton } from './ConfirmAppointmentPaymentButton';
+import { StatementSettlementLink } from './StatementSettlementLink';
 import { RecordRefundButton } from './RecordRefundButton';
 import { RefundReceiptLink } from './RefundReceiptLink';
 import { ReviewPatientCreditButton } from './ReviewPatientCreditButton';
@@ -20,7 +20,7 @@ export function BillingReviewContent({ page, resolutions = false }: { page: Bill
         </PageHeader>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
             {resolutions ? 'Esta lista registra decisões. Créditos confirmados aqui ficam disponíveis para abatimento em Cobranças; a devolução ao paciente é feita fora do CRM e depois baixada aqui.'
-                : 'Compare os pagamentos com o extrato bancário antes de confirmar. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.'}
+                : 'A baixa é feita na Conciliação Pix, com o crédito do extrato bancário. Estar nesta lista não significa que a consulta está em aberto. Consultas antigas são tratadas manualmente.'}
         </p>
         {!page ? <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">Não foi possível carregar a revisão financeira ou seu perfil não tem acesso.</p>
             : !page.items.length ? <p className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">{resolutions ? 'Nenhum crédito ou devolução nesta página.' : 'Nenhuma consulta realizada, falta ou cancelamento cobrável nesta página.'}</p>
@@ -54,11 +54,7 @@ export function BillingReviewContent({ page, resolutions = false }: { page: Bill
                             <div>
                                 <dt className="text-muted-foreground">Pagamento</dt>
                                 <dd className="font-medium text-foreground">{item.paymentStatus === 'paid' ? 'Pagamento anterior registrado; conferir' : item.paymentStatus === 'pending' ? 'Pagamento anterior pendente; conferir' : 'Pagamento não verificado'}</dd>
-                                {item.paymentStatus === 'pending' && <ConfirmAppointmentPaymentButton
-                                    appointmentId={item.appointmentId}
-                                    appointment={`${item.patientName} · ${item.serviceName} · ${date!.format(new Date(item.startsAt))}`}
-                                    amount={item.priceMismatch ? 'Valor divergente; confira no extrato antes de confirmar' : item.price ? `${formatPrice(item.price.amountCents / 100)} · ${item.price.coverageLabel}` : 'Sem valor registrado; confirme com outra referência no banco'}
-                                />}
+                                {item.paymentStatus === 'pending' && <StatementSettlementLink className="mt-2" />}
                             </div>
                         </dl>}
                     </li>)}

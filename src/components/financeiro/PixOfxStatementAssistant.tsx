@@ -4,14 +4,15 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { formatPrice } from '@/config/scheduling';
-import { registeredAfterCredit, suggestPixOfxMatches } from '@/lib/finance/pix-ofx-match';
-import type { PixReconciliationReport } from '@/services/PixReconciliationService';
+import { canExplain, registeredAfterCredit, suggestPixOfxMatches } from '@/lib/finance/pix-ofx-match';
+import type { PixReconciliationReport, PixReconciliationRow } from '@/services/PixReconciliationService';
 import type { PixOfxBlockReason, PixOfxReviewReason, PixOfxSnapshot } from '@/services/PixBankStatementService';
 import {
     createPixBankAccount, importPixBankStatement, setPixBankAccountActive,
 } from '@/app/(dashboard)/financeiro/conciliacao/actions';
 import { RecordPartialPixButton } from './RecordPartialPixButton';
 import { ConfirmPixReconciliationButton } from './ConfirmPixReconciliationButton';
+import { UnlinkPixCreditButton } from './UnlinkPixCreditButton';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const CONTROL = 'h-[var(--ds-control-height-default)] min-w-0 rounded-[var(--radius-control)] border border-input bg-background px-3 ds-type-control text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -20,15 +21,16 @@ const EMPTY = 'rounded-[var(--radius-control)] border border-dashed border-borde
 
 const BLOCKED: Record<Exclude<PixOfxBlockReason, 'matched'>, string> = {
     account_inactive: 'Conta desativada: este crédito não pode ser vinculado.',
-    same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado, então ele não quita cobrança em aberto. Confira no extrato; se for o recebimento de uma baixa manual, vincule-o a ela.',
+    same_fitid: 'Outro crédito com o mesmo identificador do banco já foi conciliado, então ele não quita cobrança. Confira no extrato.',
     other_account: 'Um crédito igual já foi conciliado em outra conta. Confira se o extrato foi importado na conta certa.',
     day_amount_limit: 'Os créditos desse dia e valor já foram conciliados. Este pode ser o mesmo lançamento exportado novamente.',
 };
 
 const REVIEW: Record<PixOfxReviewReason, string> = {
     possible_shifted_duplicate: 'Atenção: já há um crédito deste valor conciliado a até 3 dias, e nenhum extrato mostrou os dois juntos. Pode ser o mesmo lançamento com outra data.',
-    possible_manual_payment: 'Atenção: há cobrança deste valor confirmada manualmente e sem crédito. Se este crédito for dela, vincule-o (filtro “Todas” ou “Confirmadas no CRM”).',
+    possible_manual_payment: 'Atenção: há cobrança deste valor já baixada e sem crédito vinculado. Confira se este recebimento não é o dela.',
     same_fitid: 'Atenção: outro crédito com o mesmo identificador do banco já foi conciliado.',
+    before_charge: 'Atenção: este crédito é anterior à cobrança.',
 };
 
 function displayDate(value: string | null): string {
@@ -37,10 +39,42 @@ function displayDate(value: string | null): string {
         .format(new Date(`${value}T12:00:00.000Z`));
 }
 
-export function PixOfxStatementAssistant({ report, ofx, loadError }: {
+type Credit = PixOfxSnapshot['credits'][number];
+
+/** Warnings of the credit, plus the one for money that came before the charge. */
+const reasonsFor = (credit: Credit, row: PixReconciliationRow, timeZone: string): PixOfxReviewReason[] =>
+    registeredAfterCredit(row, credit.postedOn, timeZone) ? [...credit.reviewReasons, 'before_charge'] : credit.reviewReasons;
+
+/** When the CRM has no suggestion, a person picks the charge after checking the statement. */
+function OtherCharge({ credit, rows, timeZone }: { credit: Credit; rows: PixReconciliationRow[]; timeZone: string }) {
+    const [chosen, setChosen] = useState('');
+    if (!rows.length) return null;
+    const row = rows.find((item) => item.id === chosen);
+    const id = `pix-ofx-other-${credit.id}`;
+    return <div className="mt-2 flex flex-wrap items-end gap-2">
+        <div className="grid min-w-0 flex-1 gap-1.5">
+            <label htmlFor={id} className="ds-type-label text-muted-foreground">Outra cobrança</label>
+            <select id={id} value={chosen} onChange={(event) => setChosen(event.target.value)} className={CONTROL}>
+                <option value="">Escolher…</option>
+                {rows.map((item) => <option key={item.id} value={item.id}>
+                    {item.patientName} · {formatPrice(item.amountCents / 100)} · vence {displayDate(item.dueOn)}
+                </option>)}
+            </select>
+        </div>
+        {row && (row.amountCents === credit.amountCents
+            ? <ConfirmPixReconciliationButton key={row.id} chargeId={row.id} patientName={row.patientName} amountCents={row.amountCents}
+                txid={row.txid} dueOn={displayDate(row.dueOn)} statementCreditId={credit.id} reviewReasons={reasonsFor(credit, row, timeZone)} checkPatient />
+            : <RecordPartialPixButton key={row.id} chargeId={row.id} patientName={row.patientName} amountCents={row.amountCents}
+                creditAmountCents={credit.amountCents} statementCreditId={credit.id} reviewReasons={reasonsFor(credit, row, timeZone)} />)}
+    </div>;
+}
+
+export function PixOfxStatementAssistant({ report, ofx, loadError, proofPatients = [] }: {
     report: PixReconciliationReport;
     ofx: PixOfxSnapshot | null;
     loadError: string | null;
+    /** Patients who sent a proof no statement has shown yet. */
+    proofPatients?: string[];
 }) {
     const router = useRouter();
     const [busy, setBusy] = useState<string | null>(null);
@@ -49,10 +83,8 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
 
     const entries = useMemo(() => suggestPixOfxMatches((ofx?.credits ?? []).map((credit) => ({
         ...credit,
-        // A reused FITID still lets a person link the credit to a hand confirmation.
-        unavailable: credit.blockReason !== null && credit.blockReason !== 'same_fitid',
-        linkOnly: credit.blockReason === 'same_fitid',
-    })), report.rows, new Set(ofx?.linkedChargeIds), report.timeZone), [ofx, report.rows, report.timeZone]);
+        unavailable: credit.blockReason !== null,
+    })), report.rows, report.timeZone), [ofx, report.rows, report.timeZone]);
     const accountNames = useMemo(() => new Map((ofx?.accounts ?? [])
         .map((account) => [account.id, `${account.institution} · ${account.accountLabel}`])), [ofx]);
     const patientByCharge = useMemo(() => new Map(report.rows.map((row) => [row.id, row.patientName])), [report.rows]);
@@ -106,10 +138,10 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
         <div className="space-y-5 border-t border-border p-4">
             <p className="ds-type-label text-muted-foreground">
                 Importe um extrato OFX por conta (até 2 MB e 500 lançamentos, em reais). O arquivo não é armazenado e os débitos são descartados:
-                o CRM grava só os créditos (data, valor, tipo e referência do banco). As sugestões nunca confirmam pagamento; confira o crédito no banco antes de registrar a baixa.
+                o CRM grava só os créditos (data, valor, tipo e referência do banco). Este é o único caminho para dar baixa em um Pix: confira o crédito no banco antes de confirmar.
             </p>
             <p role="note" className={WARNING}>
-                Confira se o extrato pertence à conta escolhida e se o mesmo recebimento já foi usado em outra baixa, inclusive uma confirmação manual. O CRM não identifica todos os pagamentos duplicados. A referência do banco pode conter dados pessoais do pagador.
+                Confira se o extrato pertence à conta escolhida e se o mesmo recebimento já foi usado em outra baixa. O CRM não identifica todos os pagamentos duplicados. Se o paciente pagou mais de uma cobrança em um só Pix, gere em Cobranças uma única cobrança com essas consultas e confirme o crédito nela. A referência do banco pode conter dados pessoais do pagador.
             </p>
             {loadError && <p role="alert" className={WARNING}>{loadError}</p>}
             {error && <p role="alert" className="rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 p-3 ds-type-label text-destructive-readable">{error}</p>}
@@ -186,7 +218,7 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                         O relatório está filtrado para cobranças confirmadas. Para confirmar cobranças em aberto, selecione “Todas” ou “Aguardando conferência”.
                     </p>}
                     {entries.length ? <ol tabIndex={0} aria-label="Créditos importados de extratos OFX" className="max-h-96 space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                        {entries.map(({ credit, match, offer, linkable }) => {
+                        {entries.map(({ credit, match, offer, choices }) => {
                             const matchedPatient = credit.matchedChargeId ? patientByCharge.get(credit.matchedChargeId) : null;
                             return <li key={credit.id} className="rounded-[var(--radius-control)] border border-border bg-background p-3">
                                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -198,9 +230,11 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                 {credit.references && <p className="mt-1 break-words ds-type-label text-muted-foreground">{credit.references}</p>}
                                 {!credit.hasFitId && <p className="mt-1 ds-type-label text-muted-foreground">Sem identificador confiável do banco (FITID): confira com atenção.</p>}
                                 {credit.blockReason === 'matched' && <p className="mt-2 ds-type-label font-medium text-primary">
-                                    {credit.matchKind === 'manual_link' ? 'Vinculado à baixa manual' : credit.matchKind === null ? 'Recebimento parcial registrado' : 'Conciliado'}
+                                    {credit.matchKind === null ? 'Recebimento parcial registrado' : 'Conciliado'}
                                     {matchedPatient ? ` de ${matchedPatient}` : ''}{credit.confirmedAt ? ` em ${times.format(new Date(credit.confirmedAt))}` : ''}.
                                 </p>}
+                                {credit.blockReason === 'matched' && credit.matchKind !== 'manual_link' && <UnlinkPixCreditButton creditId={credit.id}
+                                    description={`Crédito de ${formatPrice(credit.amountCents / 100)} de ${displayDate(credit.postedOn)}${matchedPatient ? `, ${matchedPatient}` : ''}`} />}
                                 {!credit.blockReason && credit.reviewReasons.map((reason) => <p key={reason} className="mt-2 ds-type-label text-warning-readable">{REVIEW[reason]}</p>)}
                                 {credit.blockReason && credit.blockReason !== 'matched' && <p className="mt-2 ds-type-label text-warning-readable">{BLOCKED[credit.blockReason]}</p>}
                                 {credit.blockReason !== 'matched' && <>
@@ -213,7 +247,7 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                         {!credit.blockReason && match.rows.filter((row) => row.status === 'open').map((row) => <div key={`partial-${row.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] bg-muted/30 p-3">
                                             <p className="ds-type-label text-muted-foreground">{row.patientName}: recebimento parcial ou saldo restante</p>
                                             <RecordPartialPixButton chargeId={row.id} patientName={row.patientName} amountCents={row.amountCents}
-                                                creditAmountCents={credit.amountCents} statementCreditId={credit.id} reviewReasons={credit.reviewReasons} />
+                                                creditAmountCents={credit.amountCents} statementCreditId={credit.id} reviewReasons={reasonsFor(credit, row, report.timeZone)} />
                                         </div>)}
                                     </div>}
                                     {(match.kind === 'txid' || match.kind === 'amount') && <div className="mt-2 space-y-2">
@@ -225,21 +259,24 @@ export function PixOfxStatementAssistant({ report, ofx, loadError }: {
                                                 <p className="truncate ds-type-label font-medium text-foreground">{row.patientName}</p>
                                                 <p className="ds-type-label text-muted-foreground">
                                                     Vencimento {displayDate(row.dueOn)} · {row.status === 'open' ? 'Aguardando conferência' : row.status === 'replaced' ? 'Substituída; o código ainda funciona no banco' : 'Já confirmada no CRM'} · TxID {row.txid}
+                                                    {row.status !== 'paid' && proofPatients.includes(row.patientId) && ' · enviou comprovante'}
                                                     {registeredAfterCredit(row, credit.postedOn, report.timeZone) && ' · registrada depois deste crédito'}
                                                 </p>
                                             </div>
-                                            {(offer?.id === row.id || linkable.some((paid) => paid.id === row.id))
+                                            {choices.some((choice) => choice.id === row.id)
                                                 && <ConfirmPixReconciliationButton chargeId={row.id} patientName={row.patientName}
                                                     amountCents={row.amountCents} txid={row.txid} dueOn={displayDate(row.dueOn)}
-                                                    statementCreditId={credit.id}
-                                                    reviewReasons={row.status === 'paid' && credit.blockReason === 'same_fitid'
-                                                        ? [...credit.reviewReasons, 'same_fitid'] : credit.reviewReasons}
-                                                    linkPaidCharge={row.status === 'paid'} />}
+                                                    statementCreditId={credit.id} reviewReasons={reasonsFor(credit, row, report.timeZone)}
+                                                    checkPatient={offer?.id !== row.id} />}
                                         </div>)}
                                         {!offer && !credit.blockReason && <p className="ds-type-label text-warning-readable">
                                             Há mais de uma possibilidade ou a cobrança já está confirmada. O CRM não escolhe; confira o extrato.
                                         </p>}
                                     </div>}
+                                    {!credit.blockReason && <OtherCharge credit={credit} timeZone={report.timeZone}
+                                        rows={report.rows.filter((row) => row.status !== 'paid' && canExplain(row, credit.postedOn, report.timeZone)
+                                            && !choices.some((choice) => choice.id === row.id)
+                                            && (row.status === 'open' ? row.amountCents >= credit.amountCents : row.amountCents === credit.amountCents))} />}
                                 </>}
                             </li>;
                         })}

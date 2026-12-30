@@ -28,5 +28,6 @@ export default async function PlanReceivablesPage({ searchParams }: { searchPara
             : code === 'PLAN_RECEIVABLES_TOO_LARGE' ? 'Há mais de 2.000 sessões no período. Reduza as datas.'
                 : 'Não foi possível carregar os valores a receber dos planos.';
     }
-    return <PlanReceivablesContent report={report} error={error} range={range} />;
+    const batches = await PlanReceivableService.batches(organizationId, one(params.plano) || null).catch(() => null);
+    return <PlanReceivablesContent report={report} error={error} range={range} batches={batches} />;
 }

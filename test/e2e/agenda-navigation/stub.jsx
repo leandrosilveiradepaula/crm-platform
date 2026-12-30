@@ -5,7 +5,6 @@ export const changeAppointmentRoom = forbidden;
 export const endWeeklySeries = forbidden;
 export const getAttendanceCharge = forbidden;
 export const markAppointmentAttendance = forbidden;
-export const markAppointmentPaid = forbidden;
 export const previewEndWeeklySeries = forbidden;
 export const removeWaitlistEntry = forbidden;
 export const announceRebuild = forbidden;

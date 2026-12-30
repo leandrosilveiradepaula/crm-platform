@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { PixProofService } from './PixProofService';
 import { ServiceAgentLlmService } from './ServiceAgentLlmService';
 import type { WhatsAppReceiptAttachment } from '@/config/whatsapp';
 
@@ -10,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type StoredProof = {
     id: string;
-    charge_id: string;
+    charge_id: string | null;
     conversation_id: string;
     message_external_id: string;
     media_id: string;
@@ -34,11 +35,14 @@ type StoredProof = {
 
 export type PixReceiptListItem = {
     id: string;
-    chargeId: string;
+    chargeId: string | null;
     patientName: string;
-    chargeAmountCents: number;
-    dueOn: string;
-    chargeStatus: 'open' | 'paid' | 'replaced';
+    /** Null while there is no charge for this proof. */
+    chargeAmountCents: number | null;
+    dueOn: string | null;
+    chargeStatus: 'open' | 'paid' | 'replaced' | null;
+    /** Still not seen in a bank statement. */
+    awaitingStatement: boolean;
     mimeType: WhatsAppReceiptAttachment['mimeType'];
     fileSize: number | null;
     ingestStatus: StoredProof['ingest_status'];
@@ -89,8 +93,8 @@ function pathFor(organizationId: string, proofId: string, mimeType: WhatsAppRece
 
 export class PixReceiptService {
     /**
-     * Attach a clearly identified WhatsApp receipt to the patient's single
-     * open monthly Pix request. No file or message is sent to an AI provider
+     * Keeps a clearly identified WhatsApp receipt of a patient, linked to the latest open
+     * charge when there is one. No file or message is sent to an AI provider
      * here; extraction is always a later, explicitly confirmed finance action.
      */
     static async captureIncoming(input: {
@@ -104,17 +108,28 @@ export class PixReceiptService {
     }): Promise<string | null> {
         if (!UUID.test(input.organizationId) || !input.patientId || !UUID.test(input.patientId)
             || !UUID.test(input.conversationId) || !receiptCue(input.text)) return null;
+        return PixReceiptService.register({ ...input, patientId: input.patientId });
+    }
+
+    private static async register(input: {
+        organizationId: string;
+        patientId: string;
+        conversationId: string;
+        messageExternalId: string;
+        attachment: WhatsAppReceiptAttachment;
+        channel: 'whatsapp' | 'whatsapp_evolution';
+    }): Promise<string> {
         const db = createAdminClient();
         const { data: charge, error: chargeError } = await db.from('monthly_billing_charges')
             .select('id').eq('organization_id', input.organizationId).eq('patient_id', input.patientId)
             // With more than one open charge, the receipt goes to the latest one; finance checks it anyway.
             .eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle();
         if (chargeError) throw new Error('Não foi possível conferir a cobrança Pix aberta.');
-        if (!charge || typeof charge.id !== 'string') return null;
 
         const row = {
             organization_id: input.organizationId,
-            charge_id: charge.id,
+            charge_id: typeof charge?.id === 'string' ? charge.id : null,
+            patient_id: input.patientId,
             conversation_id: input.conversationId,
             message_external_id: input.messageExternalId.slice(0, 200),
             media_id: input.attachment.id.slice(0, 200),
@@ -125,9 +140,63 @@ export class PixReceiptService {
         if (!error && data && typeof data.id === 'string') return data.id;
         if (error?.code !== '23505') throw new Error('Não foi possível registrar o comprovante Pix.');
         const { data: existing, error: existingError } = await db.from('monthly_pix_receipts').select('id')
-            .eq('organization_id', input.organizationId).eq('message_external_id', input.messageExternalId).maybeSingle();
+            .eq('organization_id', input.organizationId).eq('message_external_id', row.message_external_id).maybeSingle();
         if (existingError || typeof existing?.id !== 'string') throw new Error('Não foi possível recuperar o comprovante já recebido.');
         return existing.id;
+    }
+
+    /**
+     * "Salvar como comprovante": for a photo or PDF sent without a word that identifies it.
+     * A person chose the file, so no cue is needed. Returns the proof and its patient.
+     */
+    static async captureFromMessage(organizationId: string, conversationId: string, messageId: string,
+        download: (channel: 'whatsapp' | 'whatsapp_evolution', mediaId: string) => PixReceiptDownload,
+    ): Promise<{ proofId: string; patientId: string; stored: boolean }> {
+        if (![organizationId, conversationId, messageId].every((id) => UUID.test(id))) throw new Error('Mensagem inválida.');
+        const db = createAdminClient();
+        const [{ data: message }, { data: conversation }] = await Promise.all([
+            db.from('omnichannel_messages').select('id,direction,external_id,metadata').eq('organization_id', organizationId)
+                .eq('conversation_id', conversationId).eq('id', messageId).maybeSingle(),
+            db.from('omnichannel_conversations').select('lead_id').eq('organization_id', organizationId).eq('id', conversationId).maybeSingle(),
+        ]);
+        if (!message || !conversation) throw new Error('Mensagem não encontrada.');
+        const patientId = (conversation as { lead_id: string | null }).lead_id;
+        if (!patientId) throw new Error('Ligue a conversa a um paciente para salvar o comprovante.');
+        const row = message as { direction: string; external_id: string | null; metadata: { attachment?: { id?: unknown; mimeType?: unknown; channel?: unknown } } | null };
+        const attachment = row.metadata?.attachment;
+        const mimeType = attachment?.mimeType as WhatsAppReceiptAttachment['mimeType'];
+        if (row.direction !== 'inbound' || !attachment || typeof attachment.id !== 'string'
+            || !['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(mimeType)) {
+            throw new Error('Esta mensagem não tem um arquivo que possa ser salvo.');
+        }
+        const channel = attachment.channel === 'whatsapp_evolution' ? 'whatsapp_evolution' : 'whatsapp';
+        const proofId = await PixReceiptService.register({
+            organizationId, patientId, conversationId, messageExternalId: row.external_id ?? messageId,
+            attachment: { id: attachment.id, mimeType }, channel,
+        });
+        await PixReceiptService.storeIncoming(organizationId, proofId, download(channel, attachment.id));
+        const { data: saved } = await db.from('monthly_pix_receipts').select('ingest_status')
+            .eq('organization_id', organizationId).eq('id', proofId).maybeSingle();
+        return { proofId, patientId, stored: saved?.ingest_status === 'stored' };
+    }
+
+    /**
+     * LGPD erasure: a proof with no charge is not a financial record, so its file goes with the
+     * patient. Proofs of a charge are kept with it. Throws so nothing is half-erased.
+     */
+    static async removeUnchargedForLead(organizationId: string, leadId: string): Promise<void> {
+        const db = createAdminClient();
+        const { data, error } = await db.from('monthly_pix_receipts').select('id,storage_path')
+            .eq('organization_id', organizationId).eq('patient_id', leadId).is('charge_id', null);
+        if (error || !Array.isArray(data)) throw new Error('Não foi possível conferir os comprovantes do paciente. Nada foi apagado.');
+        const rows = data as Array<{ id: string; storage_path: string | null }>;
+        if (!rows.length) return;
+        const paths = rows.map((row) => row.storage_path).filter((path): path is string => Boolean(path?.startsWith(`${organizationId}/`)));
+        if (paths.length && (await db.storage.from(BUCKET).remove(paths)).error) {
+            throw new Error('Não foi possível apagar os arquivos de comprovante. Nada foi apagado.');
+        }
+        const removed = await db.from('monthly_pix_receipts').delete().eq('organization_id', organizationId).in('id', rows.map((row) => row.id));
+        if (removed.error) throw new Error('Não foi possível apagar os comprovantes do paciente.');
     }
 
     /** Downloads once, validates the actual file signature, then stores it privately. */
@@ -161,34 +230,38 @@ export class PixReceiptService {
     static async list(organizationId: string): Promise<PixReceiptListItem[]> {
         const db = createAdminClient();
         const { data, error } = await db.from('monthly_pix_receipts')
-            .select('id,charge_id,mime_type,file_size,ingest_status,extraction_status,is_pix_receipt,extracted_amount_cents,extracted_date,extracted_txid,extracted_end_to_end_id,extracted_provider,extracted_model,received_at')
+            .select('id,charge_id,patient_id,mime_type,file_size,ingest_status,extraction_status,is_pix_receipt,extracted_amount_cents,extracted_date,extracted_txid,extracted_end_to_end_id,extracted_provider,extracted_model,received_at')
             .eq('organization_id', organizationId).order('received_at', { ascending: false }).order('id', { ascending: false }).limit(200);
         if (error || !Array.isArray(data)) throw new Error('Não foi possível carregar os comprovantes Pix.');
-        const proofs = data as Pick<StoredProof, 'id' | 'charge_id' | 'mime_type' | 'file_size' | 'ingest_status' | 'extraction_status' | 'is_pix_receipt' | 'extracted_amount_cents' | 'extracted_date' | 'extracted_txid' | 'extracted_end_to_end_id' | 'extracted_provider' | 'extracted_model' | 'received_at'>[];
+        const proofs = data as Array<Pick<StoredProof, 'id' | 'mime_type' | 'file_size' | 'ingest_status' | 'extraction_status' | 'is_pix_receipt' | 'extracted_amount_cents' | 'extracted_date' | 'extracted_txid' | 'extracted_end_to_end_id' | 'extracted_provider' | 'extracted_model' | 'received_at'>
+            & { charge_id: string | null; patient_id: string | null }>;
         if (!proofs.length) return [];
 
-        const chargeIds = Array.from(new Set(proofs.map((proof) => proof.charge_id)));
-        const { data: charges, error: chargeError } = await db.from('monthly_billing_charges')
-            .select('id,patient_id,amount_cents,due_on,status').eq('organization_id', organizationId).in('id', chargeIds);
+        const chargeIds = Array.from(new Set(proofs.map((proof) => proof.charge_id).filter((id): id is string => Boolean(id))));
+        const { data: charges, error: chargeError } = chargeIds.length
+            ? await db.from('monthly_billing_charges').select('id,patient_id,amount_cents,due_on,status').eq('organization_id', organizationId).in('id', chargeIds)
+            : { data: [], error: null };
         if (chargeError || !Array.isArray(charges)) throw new Error('Não foi possível conferir as cobranças dos comprovantes.');
         const chargeRows = charges as { id: string; patient_id: string; amount_cents: number; due_on: string; status: 'open' | 'paid' | 'replaced' }[];
-        const patientIds = Array.from(new Set(chargeRows.map((charge) => charge.patient_id)));
+        const chargeMap = new Map(chargeRows.map((charge) => [charge.id, charge]));
+        const patientIds = Array.from(new Set(proofs.map((proof) => proof.patient_id ?? chargeMap.get(proof.charge_id ?? '')?.patient_id)
+            .filter((id): id is string => Boolean(id))));
         const { data: leads, error: leadError } = await db.from('leads').select('id,contact_name,company')
             .eq('organization_id', organizationId).in('id', patientIds);
         if (leadError || !Array.isArray(leads)) throw new Error('Não foi possível carregar os pacientes dos comprovantes.');
-        const chargeMap = new Map(chargeRows.map((charge) => [charge.id, charge]));
         const leadMap = new Map((leads as { id: string; contact_name: string | null; company: string | null }[])
             .map((lead) => [lead.id, lead.contact_name?.trim() || lead.company?.trim() || 'Paciente']));
+        const waiting = new Set((await PixProofService.awaiting(organizationId, { ids: proofs.map((proof) => proof.id) })).map((item) => item.id));
 
         return proofs.flatMap((proof): PixReceiptListItem[] => {
-            const charge = chargeMap.get(proof.charge_id);
-            if (!charge) return [];
-            const amountCents = asInteger(charge.amount_cents);
+            const charge = proof.charge_id ? chargeMap.get(proof.charge_id) : undefined;
+            if (proof.charge_id && !charge) return [];
+            const amountCents = charge ? asInteger(charge.amount_cents) : null;
             const extractedAmountCents = proof.extracted_amount_cents === null ? null : asInteger(proof.extracted_amount_cents);
-            if (!amountCents) throw new Error('Os dados de uma cobrança associada estão inconsistentes.');
+            if (charge && !amountCents) throw new Error('Os dados de uma cobrança associada estão inconsistentes.');
             return [{
-                id: proof.id, chargeId: charge.id, patientName: leadMap.get(charge.patient_id) || 'Paciente',
-                chargeAmountCents: amountCents, dueOn: charge.due_on, chargeStatus: charge.status,
+                id: proof.id, chargeId: charge?.id ?? null, patientName: leadMap.get(proof.patient_id ?? charge?.patient_id ?? '') || 'Paciente',
+                chargeAmountCents: amountCents, dueOn: charge?.due_on ?? null, chargeStatus: charge?.status ?? null, awaitingStatement: waiting.has(proof.id),
                 mimeType: proof.mime_type, fileSize: proof.file_size === null ? null : asFileSize(proof.file_size), ingestStatus: proof.ingest_status,
                 extractionStatus: proof.extraction_status, isPixReceipt: proof.is_pix_receipt,
                 extractedAmountCents, extractedDate: proof.extracted_date, extractedTxid: proof.extracted_txid,

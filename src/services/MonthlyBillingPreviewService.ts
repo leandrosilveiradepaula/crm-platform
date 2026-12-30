@@ -6,6 +6,7 @@ import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/sc
 import { createAdminClient } from '@/lib/supabase/admin';
 import QRCode from 'qrcode';
 import { AlertService } from './AlertService';
+import { PixProofService } from './PixProofService';
 import { randomUUID } from 'node:crypto';
 
 /*
@@ -77,6 +78,8 @@ export type MonthlyBillingPixCharge = {
     whatsappNotificationDetail: string | null; whatsappNotificationSentAt: string | null;
     appointmentIds: string[]; items: MonthlyBillingPixChargeItem[];
     reservedCreditCents?: number;
+    /** A WhatsApp proof arrived for this patient and no statement has shown the money yet. */
+    proofReceived?: boolean;
 };
 export type MonthlyBillingPreviewPatient = {
     patientId: string;
@@ -437,6 +440,9 @@ export class MonthlyBillingPreviewService {
         const patientIds = [...new Set([...items.keys(), ...issues.keys(), ...charges.map((entry) => entry.patientId),
             ...reviews.map((review) => review.patientId)])];
         const patients = await loadPatients(organizationId, patientIds);
+        const proofs = new Set(await PixProofService.awaiting(organizationId,
+            { patientIds: [...new Set(charges.filter((entry) => entry.charge.status === 'open').map((entry) => entry.patientId))] }, now)
+            .then((list) => list.map((proof) => proof.patientId), () => []));
         for (const patientId of patientIds) {
             const own = charges.filter((entry) => entry.patientId === patientId).map((entry) => entry.charge);
             const patientItems = items.get(patientId) ?? [];
@@ -450,7 +456,7 @@ export class MonthlyBillingPreviewService {
                 creditCents: credits.get(patientId) ?? 0,
                 status: patientIssues.length ? 'review' : 'ready',
                 items: patientItems, issues: patientIssues,
-                charges: own.filter((charge) => charge.status === 'open'),
+                charges: own.filter((charge) => charge.status === 'open').map((charge) => proofs.has(patientId) ? { ...charge, proofReceived: true } : charge),
                 replacedCharges: own.filter((charge) => charge.status === 'replaced'),
             });
         }
@@ -582,17 +588,6 @@ export class MonthlyBillingPreviewService {
         return { chargesCreated, skipped, failed };
     }
 
-    /** Settles only the consultations of this code, open or replaced, after finance matches the credit. */
-    static async confirmPixChargeReceived(organizationId: string, userId: string, chargeId: string):
-        Promise<({ success: true } & RebuildResult) | { success: false }> {
-        const since = Date.now();
-        const { data, error } = await createAdminClient().rpc('confirm_monthly_billing_pix_charge', {
-            p_organization_id: organizationId, p_charge_id: chargeId, p_confirmed_by: userId,
-        });
-        if (error || data !== true) return { success: false };
-        return { success: true, ...await MonthlyBillingPreviewService.rebuildReplaced(organizationId, since) };
-    }
-
     /**
      * After an old code is paid, or a consultation stops being chargeable, issues
      * again what is left of the charges that stopped being valid (REQ-17, REQ-25).
@@ -649,17 +644,6 @@ export class MonthlyBillingPreviewService {
         if (charges.error) throw new Error('MONTHLY_BILLING_CHARGES_UNAVAILABLE');
         const statuses = ((charges.data ?? []) as { status: string }[]).map((charge) => charge.status);
         return statuses.includes('paid') ? 'paid' : statuses.includes('open') ? 'open' : null;
-    }
-
-    /** Settles the chosen consultations without a Pix code; the database verifies them under lock. */
-    static async confirmReceived(organizationId: string, userId: string, patientId: string, listedIds: string[],
-        appointmentIds: string[], totalCents: number): Promise<Result> {
-        const { data, error } = await createAdminClient().rpc('confirm_monthly_billing_paid', {
-            p_org: organizationId, p_patient: patientId, p_listed: listedIds, p_ids: appointmentIds,
-            p_total: totalCents, p_confirmed_by: userId,
-        });
-        if (error || data !== true) return { success: false, error: chargeError(error?.message ?? '') };
-        return { success: true };
     }
 
     static async resolveReview(organizationId: string, userId: string, reviewId: string): Promise<boolean> {

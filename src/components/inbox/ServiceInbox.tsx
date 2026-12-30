@@ -29,6 +29,7 @@ import { useReceptionMode } from '@/components/providers/WorkspaceLayoutProvider
 import { useWaitingAlert } from './useWaitingAlert';
 import { useDictation } from './useDictation';
 import { leadStageLabel, type LeadFunnel } from '@/config/lead-funnel';
+import { saveMessageAsPixReceipt } from '@/app/(dashboard)/leads/pix-proof-actions';
 import { saveMessageAsReferral } from '@/app/(dashboard)/leads/health-plan-actions';
 import { usePermissions } from '@/hooks/usePermissions';
 
@@ -953,6 +954,15 @@ function MessageBubble({ message, simple = false, conversationId, leadId }: { me
     const time = formatMessageTime(message.createdAt);
     const { can } = usePermissions();
     const [saving, setSaving] = useState(false);
+    const [savingProof, setSavingProof] = useState(false);
+    const saveProof = async () => {
+        setSavingProof(true);
+        try {
+            const result = await saveMessageAsPixReceipt(conversationId, message.id);
+            if (!result.success) toast.error(result.error);
+            else toast.success(result.stored ? 'Comprovante salvo para o Financeiro. O pagamento continua aguardando o extrato.' : 'Comprovante registrado, mas o arquivo não foi baixado. Peça para o paciente enviar de novo.');
+        } catch { toast.error('Não foi possível salvar o comprovante.'); } finally { setSavingProof(false); }
+    };
     const saveReferral = async () => {
         if (!leadId) return;
         setSaving(true);
@@ -991,8 +1001,11 @@ function MessageBubble({ message, simple = false, conversationId, leadId }: { me
                 )}
                 <p className="whitespace-pre-wrap ds-type-body text-foreground [overflow-wrap:anywhere]">{message.content}</p>
                 {!outbound && message.attachment && can('leads:edit') && (leadId
-                    ? <Button type="button" size="sm" variant="outline" className="mt-2" disabled={saving} onClick={() => void saveReferral()}>{saving ? 'Salvando…' : 'Salvar como encaminhamento'}</Button>
-                    : <p className="mt-2 ds-type-label text-muted-foreground">Ligue a conversa a um paciente para salvar este arquivo como encaminhamento.</p>)}
+                    ? <div className="mt-2 flex flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => void saveReferral()}>{saving ? 'Salvando…' : 'Salvar como encaminhamento'}</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={savingProof} onClick={() => void saveProof()}>{savingProof ? 'Salvando…' : 'Salvar como comprovante'}</Button>
+                    </div>
+                    : <p className="mt-2 ds-type-label text-muted-foreground">Ligue a conversa a um paciente para salvar este arquivo como encaminhamento ou comprovante.</p>)}
                 <p className="mt-1 flex items-center justify-end gap-1 ds-type-label text-muted-foreground">
                     {time}
                     {outbound && message.delivery && <DeliveryMark state={message.delivery} />}

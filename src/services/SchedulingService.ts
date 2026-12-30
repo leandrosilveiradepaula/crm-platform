@@ -8,6 +8,7 @@ import { retryOnCreditLock } from '@/lib/supabase/credit-retry';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import type { ChangeConfirmation } from '@/config/payment';
 import { PaymentService } from './PaymentService';
+import { PixProofService } from './PixProofService';
 import { MonthlyBillingPreviewService, type RebuildResult } from './MonthlyBillingPreviewService';
 import { WaitlistService } from './WaitlistService';
 import { ClinicaTotalService } from './ClinicaTotalService';
@@ -1194,8 +1195,19 @@ export class SchedulingService {
      */
     static async releaseUnpaid(now = Date.now()): Promise<number> {
         let released = 0;
-        for (const row of await PaymentService.overdue(now)) {
+        const overdue = await PaymentService.overdue(now);
+        // A patient who sent a proof keeps the time until the statement answers it. If the proofs
+        // cannot be read, nothing of that organization is released in this run.
+        const holding = new Map<string, Set<string> | null>();
+        for (const organizationId of new Set(overdue.map((row) => row.organization_id))) {
+            const patientIds = [...new Set(overdue.flatMap((row) => row.organization_id === organizationId && row.lead_id ? [row.lead_id] : []))];
+            holding.set(organizationId, await PixProofService.awaiting(organizationId, { patientIds }, now)
+                .then((proofs) => new Set(proofs.map((proof) => proof.patientId)), () => null));
+        }
+        for (const row of overdue) {
             const organizationId = row.organization_id;
+            const waiting = holding.get(organizationId);
+            if (!waiting || (row.lead_id && waiting.has(row.lead_id))) continue;
             const result = await SchedulingService.cancel(organizationId, row.id, 'Pagamento não confirmado', { by: { type: 'system' }, leadId: row.lead_id }).catch(() => null);
             if (!result?.ok) continue;
             released++;

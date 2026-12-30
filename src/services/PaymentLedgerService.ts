@@ -2,7 +2,7 @@ import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/sc
 import { createAdminClient } from '@/lib/supabase/admin';
 import { FinancialGuardianService } from '@/services/FinancialGuardianService';
 
-export type LedgerMethod = 'pix_charge' | 'manual' | 'credit' | 'refund';
+export type LedgerMethod = 'pix_charge' | 'manual' | 'credit' | 'refund' | 'health_plan';
 export type LedgerRow = {
     kind: 'payment' | 'refund'; occurredAt: string; appointmentId: string; patientId: string | null; patientName: string;
     serviceName: string; professionalName: string; startsAt: string; amountCents: number | null;
@@ -10,12 +10,12 @@ export type LedgerRow = {
     guardianName: string | null;
     method: LedgerMethod; chargeId: string | null; reference: string | null;
 };
-export type LedgerTotals = { pixCents: number; manualCents: number; creditCents: number; refundedCents: number; unrecordedCount: number };
+export type LedgerTotals = { pixCents: number; planCents: number; manualCents: number; creditCents: number; refundedCents: number; unrecordedCount: number };
 export type PaymentLedger = { from: string; to: string; patientId: string | null; rows: LedgerRow[]; totals: LedgerTotals; timeZone: string };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const METHODS: readonly string[] = ['pix_charge', 'manual', 'credit', 'refund'];
+const METHODS: readonly string[] = ['pix_charge', 'manual', 'credit', 'refund', 'health_plan'];
 export const LEDGER_LIMIT = 5000;
 // Calendar days follow the clinic's time zone; the scheduling setting is read by the caller.
 const OFFSET = new Map<string, string>();
@@ -47,11 +47,12 @@ function addDays(day: string, days: number): string {
 }
 
 export function summarizeLedger(rows: LedgerRow[]): LedgerTotals {
-    const totals: LedgerTotals = { pixCents: 0, manualCents: 0, creditCents: 0, refundedCents: 0, unrecordedCount: 0 };
+    const totals: LedgerTotals = { pixCents: 0, planCents: 0, manualCents: 0, creditCents: 0, refundedCents: 0, unrecordedCount: 0 };
     for (const row of rows) {
         if (row.amountCents === null) { totals.unrecordedCount += 1; continue; }
         if (row.kind === 'refund') totals.refundedCents += row.amountCents;
         else if (row.method === 'pix_charge') totals.pixCents += row.amountCents;
+        else if (row.method === 'health_plan') totals.planCents += row.amountCents;
         else if (row.method === 'credit') totals.creditCents += row.amountCents;
         else totals.manualCents += row.amountCents;
     }
@@ -105,7 +106,7 @@ function csvCell(value: string): string {
 }
 const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const LEDGER_METHOD_LABEL: Record<LedgerMethod, string> = {
-    pix_charge: 'Pix da cobrança', manual: 'Baixa manual', credit: 'Crédito do paciente', refund: 'Devolução',
+    pix_charge: 'Pix da cobrança', manual: 'Baixa manual', credit: 'Crédito do paciente', refund: 'Devolução', health_plan: 'Convênio',
 };
 
 /** Semicolon-delimited with BOM for Brazilian spreadsheet defaults. Refunds are negative. */

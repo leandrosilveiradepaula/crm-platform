@@ -13,7 +13,6 @@ import { formatPlanDate } from '@/config/payment-plan';
 import { formatPrice } from '@/config/scheduling';
 import type { MonthlyBillingBalanceItem, MonthlyBillingPreviewPatient } from '@/services/MonthlyBillingPreviewService';
 import { usePermissions } from '@/hooks/usePermissions';
-import { ConfirmMonthlyBalanceButton } from './ConfirmMonthlyBalanceButton';
 
 /** The due date of a charge is the one of its latest charge day, the same rule the database applies. */
 export function selectionDueOn(items: MonthlyBillingBalanceItem[]): string | null {
@@ -138,9 +137,6 @@ export function BillingSelection({ patient, timeZone, pixRecipientReady }: {
                 <Button type="button" disabled={saving || !ready} onClick={() => replaced.length ? setConfirmOpen(true) : void issue()}>
                     {saving ? 'Preparando Pix…' : `${replaced.length ? 'Refazer cobrança' : 'Gerar Pix'} · ${pixTotal}`}
                 </Button>
-                <ConfirmMonthlyBalanceButton patientId={patient.patientId} patientName={patient.patientName} listedIds={listedIds}
-                    appointmentIds={selectedIds} totalCents={totalCents ?? 0}
-                    disabled={saving || !totalCents || selected.some((item) => item.openChargeId !== null)} />
             </div>
         </div>}
         <Dialog open={confirmOpen} onOpenChange={(open) => { if (!saving) setConfirmOpen(open); }}>

@@ -1147,6 +1147,8 @@ export interface AppointmentView {
     source?: 'clinica_total' | null;
     /** First appointment paid in advance: waiting or paid (Configurações → Pagamento). */
     payment?: 'pending' | 'paid' | null;
+    /** A WhatsApp proof arrived for a pending payment; only the statement confirms it. */
+    proofReceived?: boolean;
     paymentDueAt?: string | null;
     /** What decided a cancelled slot: only a recorded decision (cancel or reschedule) can be charged. */
     changeKind?: string | null;

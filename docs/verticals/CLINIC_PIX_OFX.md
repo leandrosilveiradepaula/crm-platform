@@ -2,7 +2,9 @@
 
 Disponível em **Financeiro → Conciliação Pix**, para Administrador e Financeiro (`billing:confirm`). Quem só tem `billing:view` vê o relatório, sem contas, extratos ou créditos.
 
-Requer a migration `20270102000000_platform_pix_ofx_reconciliation.sql`. Sem ela, a tela avisa e a confirmação manual continua funcionando; a importação e as sugestões ficam indisponíveis.
+Requer as migrations `20270102000000_platform_pix_ofx_reconciliation.sql` e `20270205000000_platform_receipt_conference.sql`.
+
+**Só o extrato dá baixa em um pagamento particular** (regra do proprietário, 29/12/2026). A clínica recebe apenas por Pix e não há botão de baixa manual em nenhuma tela, sem exceção; o banco também recusa ao servidor as funções antigas de baixa manual. Sem data de início da cobrança e chave Pix não existem cobranças, e portanto nada a confirmar (o pagamento antecipado da primeira consulta é a exceção: recebe Pix mesmo sem plano de pagamento).
 
 ## O que se faz
 
@@ -10,9 +12,17 @@ Requer a migration `20270102000000_platform_pix_ofx_reconciliation.sql`. Sem ela
 2. Importar um extrato OFX por vez, escolhendo a conta. O servidor exige extensão `.ofx` ou `.qfx`, até 2 MB, moeda BRL, um único extrato no arquivo e até 500 lançamentos.
 3. Conferir as sugestões (TxID ou valor) e confirmar, uma a uma, no banco e depois no CRM. A confirmação liga o crédito à cobrança e dá a baixa na mesma transação.
 
-4. Numa cobrança já confirmada manualmente, **vincular** o crédito que a pagou: o crédito é consumido e nenhuma baixa é repetida.
+4. Se um crédito foi ligado à cobrança errada, **Desfazer vínculo**, com o motivo (3 a 200 caracteres, registrado em `pix_ofx_unlinks`): o crédito volta a ficar livre e a cobrança e as consultas voltam a ficar em aberto. Recusado quando a cobrança já tem devolução, crédito do paciente, revisão, pedido ao banco ou código substituído; numa cobrança quitada em partes, desfaz-se primeiro o último recebimento.
 
-**A sugestão nunca confirma sozinha.** Não há conexão bancária, credencial de banco nem baixa automática. A confirmação manual pela tabela, sem OFX, segue igual.
+**A sugestão nunca confirma sozinha.** Não há conexão bancária, credencial de banco nem baixa automática. O CRM sugere uma cobrança quando há um único candidato; a pessoa pode confirmar outro (inclusive em **Outra cobrança**), marcando que conferiu que o dinheiro é daquele paciente. Um Pix que chegou **até 30 dias antes** de a cobrança ser criada pode quitá-la, com mais uma marcação; antes disso é recusado. Um Pix único para várias cobranças: gerar uma única cobrança com as consultas e confirmar o crédito nela.
+
+## Comprovante do paciente
+
+O comprovante enviado pelo WhatsApp **nunca dá baixa**. Ele fica **aguardando extrato** (também sem cobrança em aberto) por até 60 dias, até o paciente ter um pagamento confirmado, e aparece ao lado das cobranças na conciliação. Foto ou PDF sem legenda não é capturado sozinho: a Recepção usa **Salvar como comprovante** na conversa (`leads:edit`; o arquivo continua visível só para o Financeiro).
+
+Ao importar um extrato, cada comprovante com data dentro do período (menos o último dia do arquivo) e sem crédito do mesmo valor em até 3 dias gera o alerta **Comprovante sem crédito no extrato** para Financeiro e Administrador; comprovante de valor desconhecido não é julgado. Enquanto o paciente tem comprovante aguardando, o horário reservado por pagamento antecipado não é liberado.
+
+## Créditos na tela
 
 A tela lista os créditos lançados de 31 dias antes a 31 dias depois do período de vencimento filtrado (até 900) e as 20 últimas importações.
 
@@ -23,14 +33,14 @@ Somente créditos. **O arquivo OFX não é armazenado** (não há bucket, caminh
 | Registro | Dados |
 |---|---|
 | Importação | conta, hash SHA-256 do arquivo, nome sanitizado, tamanho, período, contagens, usuário e data |
-| Crédito | valor, data, tipo, referência do banco (NAME, MEMO, REFNUM, CHECKNUM, FITID), FITID, contagem usada contra repetição, cobrança vinculada, tipo do vínculo (confirmação pelo OFX ou baixa manual), alertas dispensados, usuário e hora |
+| Crédito | valor, data, tipo, referência do banco (NAME, MEMO, REFNUM, CHECKNUM, FITID), FITID, contagem usada contra repetição, cobrança vinculada, tipo do vínculo, alertas dispensados, usuário e hora |
 | Aparição | em quais importações cada crédito foi visto |
 
-A referência do banco pode conter o nome do pagador e outros dados pessoais. O vínculo crédito → cobrança não pode ser alterado nem apagado pela aplicação, só aponta para cobrança paga de mesmo valor, e o limite por dia nunca diminui.
+A referência do banco pode conter o nome do pagador e outros dados pessoais. O vínculo crédito → cobrança só é desfeito pelo botão acima, com o registro do motivo; ele só aponta para cobrança paga de mesmo valor, e o limite por dia nunca diminui.
 
 ## Um crédito nunca quita duas cobranças
 
-As regras ficam no banco; importações, confirmações (inclusive a manual, sem OFX) e vínculos de uma organização são executados um de cada vez, então uma baixa manual é sempre vista pelos alertas de uma confirmação por OFX simultânea. Os dias das regras abaixo seguem o fuso da organização (`scheduling.timeZone`; America/Sao_Paulo quando ausente ou inválido), no banco e na tela. Há dois níveis: **bloqueio** (o crédito não pode ser vinculado) e **alerta** (pode, depois que a pessoa marca no diálogo que conferiu o banco; o alerta dispensado fica registrado).
+As regras ficam no banco; importações, confirmações e desvínculos de uma organização são executados um de cada vez. Os dias das regras abaixo seguem o fuso da organização (`scheduling.timeZone`; America/Sao_Paulo quando ausente ou inválido), no banco e na tela. Há dois níveis: **bloqueio** (o crédito não pode ser usado) e **alerta** (pode, depois que a pessoa marca no diálogo que conferiu o banco; o alerta dispensado fica registrado).
 
 **Identidade do crédito na conta:** data, valor e FITID. MEMO e NAME não entram, então reexportar o mesmo período com textos diferentes não cria outro crédito. Sem FITID, a identidade é data, valor e a ordem entre os lançamentos iguais do arquivo. O mesmo arquivo na mesma conta não grava nada de novo.
 
@@ -39,32 +49,22 @@ As regras ficam no banco; importações, confirmações (inclusive a manual, sem
 | Situação | Tratamento |
 |---|---|
 | Crédito já vinculado | bloqueio |
-| Crédito com data anterior à criação da cobrança | recusado na confirmação por OFX (e na sugestão dela) |
-| Vínculo a baixa manual | aceito com crédito de até 7 dias antes da criação da cobrança até 3 dias depois da confirmação manual dela; fora disso, recusado |
+| Crédito anterior à criação da cobrança | até 30 dias: aceito com a marcação de que foi conferido (registrada); mais de 30 dias: recusado |
 | Banco gerou outro FITID, ou exportou sem FITID, na mesma data | bloqueio: por conta, dia e valor, só podem ser vinculados tantos créditos quanto o **maior número visto num único arquivo**. Se houver mesmo dois pagamentos iguais, importar um extrato com o dia inteiro libera o segundo |
-| Mesmo FITID e valor, datas a até 7 dias | bloqueio para quitar cobrança em aberto (data alterada ou FITID reutilizado); o crédito ainda pode ser vinculado a uma baixa manual, depois que a pessoa marca que conferiu no banco (a dispensa fica registrada) |
+| Mesmo FITID e valor, datas a até 7 dias | bloqueio (data alterada ou FITID reutilizado) |
 | Outro FITID (ou sem FITID), mesmo valor, datas a até 3 dias de um crédito já vinculado, e nenhum arquivo mostrou os dois juntos | **alerta** de possível duplicata |
-| Cobrança de mesmo valor confirmada manualmente, sem crédito, e crédito datado entre 7 dias antes da criação dela e 3 dias após a confirmação | **alerta** de possível baixa manual, até vincular o crédito certo |
 | Mesmo arquivo em outra conta | importação recusada |
 | Mesmo FITID, data e valor em outra conta já vinculada; ou, sem FITID, mesma data, valor e referência | bloqueio |
 | Conta desativada | não importa nem vincula |
 
-Um crédito bloqueado não impede a confirmação manual da cobrança. Não há botão de confirmação enquanto o mesmo pagamento aparecer duas vezes na lista (FITID regenerado ou extrato na conta errada): confirme pela tabela, vincule o crédito depois ou desative a conta errada.
-
 ### Alertas que podem ser falsos
 
-Com preço fixo, dois pagamentos legítimos se parecem. Espere alerta quando:
-
-- pagamentos de mesmo valor em dias próximos (até 3) chegam em extratos separados, por exemplo importação diária; importar o período em um só arquivo evita o alerta;
-- há cobrança antiga confirmada manualmente cujo dinheiro não veio por esta conta (dinheiro, outra conta, extrato não importado): créditos do mesmo valor, de 7 dias antes da criação dela a 3 dias após a confirmação, continuam alertando até que um seja vinculado (ou, para os que ficaram fora dessa janela, deixam de alertar).
+Com preço fixo, dois pagamentos legítimos se parecem: pagamentos de mesmo valor em dias próximos (até 3) que chegam em extratos separados (por exemplo, importação diária) pedem conferência. Importar o período em um só arquivo evita o alerta.
 
 ### Limites conhecidos
 
 O CRM não tem como detectar, e a conferência humana continua necessária, quando:
 
-- o Pix caiu **mais de 7 dias antes** de a cobrança ser registrada no CRM e ela foi confirmada manualmente: esse crédito não pode ser vinculado a ela e, sem alerta, ainda pode quitar outra cobrança aberta do mesmo valor criada antes dele;
-- o crédito é usado numa cobrança e **depois** outra é confirmada manualmente com base no mesmo dinheiro (a confirmação manual não consulta o extrato; enquanto nenhuma cobrança paga estiver sem crédito, não há o que alertar);
-- o recebimento foi registrado **sem cobrança Pix** (saldo ou consulta marcados como pagos): o crédito continua livre e sem alerta;
-- a pessoa dispensa um alerta ou vincula o crédito errado a uma cobrança já confirmada (o vínculo não pode ser desfeito);
+- o Pix é de um paciente e a pessoa o confirma na cobrança de outro (desfazer o vínculo);
 - o banco muda a data em mais de 3 dias e também o FITID (ou não o envia);
 - o extrato de uma conta é importado em outra conta e, entre as duas exportações, mudam o FITID, a data ou (sem FITID) a referência.

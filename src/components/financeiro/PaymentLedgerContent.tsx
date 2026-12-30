@@ -22,12 +22,12 @@ export function PaymentLedgerContent({ ledger, error, range }: { ledger: Payment
             {ledger?.patientId && <Button asChild variant="outline" size="sm"><Link href={`/financeiro/recebimentos?${new URLSearchParams({ inicio: range.from, fim: range.to })}`}>Todos os pacientes</Link></Button>}
         </form>
         <p role="note" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">
-            Cada linha é uma consulta marcada como paga, na data da baixa, ou uma devolução concluída. Isto não é extrato bancário: pagamentos com crédito do paciente aparecem à parte porque o dinheiro entrou quando o crédito foi criado. Confira o banco antes de fechar a contabilidade.
+            Cada linha é uma consulta paga, na data da baixa, uma sessão paga por um convênio, na data do retorno do malote, ou uma devolução concluída. Isto não é extrato bancário: pagamentos com crédito do paciente aparecem à parte porque o dinheiro entrou quando o crédito foi criado. Confira o banco antes de fechar a contabilidade.
         </p>
         {error && <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">{error}</p>}
         {ledger && totals && <>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {[['Pix das cobranças', totals.pixCents], ['Baixas manuais', totals.manualCents], ['Pagas com crédito', totals.creditCents], ['Devolvido', totals.refundedCents]].map(([label, cents]) =>
+                {[['Pix das cobranças', totals.pixCents], ['Convênios', totals.planCents], ...(totals.manualCents ? [['Baixas manuais', totals.manualCents]] : []), ['Pagas com crédito', totals.creditCents], ['Devolvido', totals.refundedCents]].map(([label, cents]) =>
                     <div key={label as string} className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
                         <dt className="ds-type-label text-muted-foreground">{label}</dt>
                         <dd className="ds-type-body font-semibold text-foreground">{formatPrice((cents as number) / 100)}</dd>

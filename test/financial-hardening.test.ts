@@ -26,7 +26,9 @@ vi.mock('@/services/ProfessionalPayoutService', () => ({ ProfessionalPayoutServi
     clearGlosa: async () => undefined,
     invoiceUrl: async () => 'https://example.test/x',
 } }));
-vi.mock('@/services/PlanReceivableService', () => ({ PlanReceivableService: { settle: async () => undefined, clear: async () => undefined } }));
+vi.mock('@/services/PlanReceivableService', () => ({ PlanReceivableService: {
+    settle: async () => undefined, clear: async () => undefined, createBatch: async () => undefined, deleteBatch: async () => undefined,
+} }));
 
 import { FINANCIAL_AUDIT_FAILED, recordFinancialAudit, requireFinancialAudit } from '../src/lib/financial-audit';
 import { clearPayoutGlosa, decidePayoutGlosa, markPayoutPaid, resendPayoutAlert, savePayoutSettings } from '../src/app/(dashboard)/financeiro/repasses/actions';

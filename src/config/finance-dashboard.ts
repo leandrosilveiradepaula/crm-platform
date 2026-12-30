@@ -28,11 +28,11 @@ export function monthBounds(month: string): { from: string; to: string } {
 
 export const monthLabel = (month: string): string => `${MONTHS[Number(month.slice(5, 7)) - 1] ?? ''} de ${month.slice(0, 4)}`;
 
-export type ReceivedSummary = { pixCents: number; manualCents: number; creditCents: number; receivedCents: number; refundedCents: number; netCents: number; unrecordedCount: number };
+export type ReceivedSummary = { pixCents: number; planCents: number; manualCents: number; creditCents: number; receivedCents: number; refundedCents: number; netCents: number; unrecordedCount: number };
 
 /** Money received in the month, what was given back, and the net. A payment with credit counts as received on the day it is used. */
 export function receivedSummary(totals: LedgerTotals): ReceivedSummary {
-    const receivedCents = totals.pixCents + totals.manualCents + totals.creditCents;
+    const receivedCents = totals.pixCents + totals.planCents + totals.manualCents + totals.creditCents;
     return { ...totals, receivedCents, netCents: receivedCents - totals.refundedCents };
 }
 

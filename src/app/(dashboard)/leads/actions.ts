@@ -16,6 +16,7 @@ import { PaymentService } from '@/services/PaymentService';
 import { AppointmentPriceService } from '@/services/AppointmentPriceService';
 import { PatientHealthPlanService } from '@/services/PatientHealthPlanService';
 import { PatientReferralService } from '@/services/PatientReferralService';
+import { PixReceiptService } from '@/services/PixReceiptService';
 import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { PatientRecordService } from '@/services/PatientRecordService';
 import { SessionNoteService } from '@/services/SessionNoteService';
@@ -191,6 +192,7 @@ export async function eraseLeadData(id: string) {
     // One transaction that can be repeated. The anotações de atendimento (and their audio) are kept on
     // purpose: they are the professional's clinical record, tied to the anonymized patient row.
     // The referral files (CID, medical data) are erased with the patient; the rows go with the patient row.
+    await PixReceiptService.removeUnchargedForLead(organizationId, id);
     await PatientReferralService.removeFilesForLead(organizationId, id);
     await LeadService.eraseLeadData(organizationId, id, userId);
     revalidatePath('/leads');

@@ -6,9 +6,10 @@ import {
 import { formatSlotTime, type AppointmentView } from '@/config/scheduling';
 import { whatsappDigits } from '@/utils/whatsapp';
 import { PaymentPolicyService } from '@/services/PaymentPolicyService';
+import { PixProofService } from '@/services/PixProofService';
 import { MonthlyBillingPreviewService } from '@/services/MonthlyBillingPreviewService';
 
-type PaymentRow = { id: string; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; no_show_chargeable: boolean | null; change_kind: string | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
+type PaymentRow = { id: string; lead_id?: string | null; payment_status: string | null; payment_due_at: string | null; cancel_charged: boolean | null; no_show_chargeable: boolean | null; change_kind: string | null; cancel_requested_at: string | null; reschedule_requested_at: string | null };
 
 /**
  * Payment policy and the payment fields of appointments. The admin client
@@ -115,15 +116,19 @@ export class PaymentService {
     static async decorate<T extends AppointmentView>(organizationId: string, items: T[]): Promise<T[]> {
         if (!items.length) return items;
         const supabase = createAdminClient();
-        const { data, error } = await supabase.from('appointments').select('id,payment_status,payment_due_at,cancel_charged,no_show_chargeable,change_kind,cancel_requested_at,reschedule_requested_at')
+        const { data, error } = await supabase.from('appointments').select('id,lead_id,payment_status,payment_due_at,cancel_charged,no_show_chargeable,change_kind,cancel_requested_at,reschedule_requested_at')
             .eq('organization_id', organizationId).in('id', items.map((item) => item.id));
         if (error) throw new Error('Não foi possível conferir os pagamentos.');
         const rows = new Map(((data || []) as PaymentRow[]).map((row) => [row.id, row]));
+        // "Comprovante recebido, aguardando extrato"; a failed read only drops the hint.
+        const pending = [...new Set([...rows.values()].flatMap((row) => row.payment_status === 'pending' && row.lead_id ? [row.lead_id] : []))];
+        const proofs = new Set(await PixProofService.awaiting(organizationId, { patientIds: pending })
+            .then((list) => list.map((proof) => proof.patientId), () => []));
         return items.map((item) => {
             const row = rows.get(item.id);
             if (!row) return item;
             const payment = row.payment_status === 'pending' || row.payment_status === 'paid' ? row.payment_status : null;
-            return { ...item, noShowChargeable: row.no_show_chargeable === true, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, changeKind: row.change_kind,
+            return { ...item, ...(payment === 'pending' && row.lead_id && proofs.has(row.lead_id) ? { proofReceived: true } : {}), noShowChargeable: row.no_show_chargeable === true, payment, paymentDueAt: payment === 'pending' ? row.payment_due_at : null, changeKind: row.change_kind,
                 cancelCharged: row.change_kind != null && row.cancel_charged === true,
                 cancelRequestedAt: row.cancel_requested_at, rescheduleRequestedAt: row.reschedule_requested_at };
         });
@@ -147,19 +152,6 @@ export class PaymentService {
             .or('payment_status.is.null,payment_status.neq.paid').select('id');
         if (error || !data?.length) return null;
         return `Pagamento antecipado da primeira consulta: ${settings.firstVisit.instructions} O horário fica reservado até ${formatSlotTime(due, timeZone)}; sem o pagamento, ele é liberado.`;
-    }
-
-    /**
-     * The team confirms the payment of an appointment waiting for it. The
-     * database keeps the recorded price; without one it asks for the amount.
-     */
-    static async markPaid(organizationId: string, appointmentId: string, userId: string,
-        amountCents: number | null = null): Promise<'paid' | 'amount_required' | 'unavailable'> {
-        const { data, error } = await createAdminClient().rpc('mark_appointment_paid', {
-            p_org: organizationId, p_id: appointmentId, p_user: userId, p_amount_cents: amountCents,
-        });
-        if (error?.message === 'PAID_AMOUNT_REQUIRED') return 'amount_required';
-        return !error && data === true ? 'paid' : 'unavailable';
     }
 
     /** One transaction owns both the old slot and the optional, server-built replacement. */

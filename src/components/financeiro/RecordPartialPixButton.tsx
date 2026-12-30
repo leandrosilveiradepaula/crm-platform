@@ -8,12 +8,8 @@ import { formatPrice } from '@/config/scheduling';
 import { usePermissions } from '@/hooks/usePermissions';
 import { recordPartialPixFromOfx } from '@/app/(dashboard)/financeiro/conciliacao/actions';
 import type { PixOfxReviewReason } from '@/services/PixBankStatementService';
-
-const ACKNOWLEDGEMENTS: Record<PixOfxReviewReason, string> = {
-    possible_shifted_duplicate: 'Conferi no banco: são dois recebimentos diferentes, não o mesmo lançamento com outra data.',
-    possible_manual_payment: 'Conferi no banco: este crédito não é o de uma cobrança já confirmada manualmente.',
-    same_fitid: 'Conferi no banco: este crédito tem o mesmo identificador de outro já conciliado, mas é um recebimento diferente.',
-};
+import { ACKNOWLEDGEMENTS } from './statement-acknowledgements';
+import { announceRebuild } from './announce-rebuild';
 
 /** Keeps a smaller credit as a partial payment; a credit equal to the remaining balance settles the charge. */
 export function RecordPartialPixButton({ chargeId, patientName, amountCents, creditAmountCents, statementCreditId, reviewReasons = [] }: {
@@ -33,7 +29,7 @@ export function RecordPartialPixButton({ chargeId, patientName, amountCents, cre
         try {
             const result = await recordPartialPixFromOfx(chargeId, statementCreditId, checked);
             if (!result.success) setError(result.error);
-            else { setOpen(false); router.refresh(); }
+            else { setOpen(false); if (result.charges) announceRebuild(result.charges); router.refresh(); }
         } catch { setError('Não foi possível registrar. Atualize o relatório e confira o crédito no banco.'); }
         finally { setSaving(false); }
     };
@@ -45,7 +41,7 @@ export function RecordPartialPixButton({ chargeId, patientName, amountCents, cre
                     <DialogTitle>Registrar recebimento parcial</DialogTitle>
                     <DialogDescription>
                         O crédito de {formatPrice(creditAmountCents / 100)} fica vinculado à cobrança de {patientName} ({formatPrice(amountCents / 100)}).
-                        As consultas só são baixadas quando a soma dos recebimentos igualar o valor da cobrança. Se a cobrança for substituída antes disso, o valor vai para a Revisão de pagamentos. O registro não pode ser desfeito.
+                        As consultas só são baixadas quando a soma dos recebimentos igualar o valor da cobrança. Se a cobrança for substituída antes disso, o valor vai para a Revisão de pagamentos.
                     </DialogDescription>
                 </DialogHeader>
                 {reviewReasons.map((reason) => <label key={reason} className="flex items-start gap-2 rounded-[var(--radius-control)] border border-warning bg-warning-subtle p-3 ds-type-label text-warning-readable">

@@ -9,6 +9,8 @@ import { INBOX_TEAM_QUEUE } from '@/config/service-inbox';
 import { leadStageKind, resolveLeadFunnel } from '@/config/lead-funnel';
 import { queueAlertDispatch } from '@/lib/alert-dispatch-trigger';
 import { SchedulingService } from './SchedulingService';
+import { PixProofService } from './PixProofService';
+import { PROOF_WAIT_DAYS } from '@/lib/finance/pix-proof';
 import { SettingsService } from './SettingsService';
 
 const RULE_COLUMNS = 'id,kind,threshold,window_days,audience,severity,escalate_minutes,enabled';
@@ -143,20 +145,19 @@ export class AlertRuleService {
     private static async receiptFindings(organizationId: string, rule: AlertRule, now: number, receiptIds?: string[]): Promise<Finding[]> {
         if (receiptIds && receiptIds.length === 0) return [];
         const supabase = createAdminClient();
-        let query = supabase.from('monthly_pix_receipts').select('id,charge_id,received_at').eq('organization_id', organizationId);
+        let query = supabase.from('monthly_pix_receipts').select('id,received_at').eq('organization_id', organizationId);
         query = receiptIds
             ? query.in('id', receiptIds.slice(0, 200))
-            : query.lte('received_at', new Date(now - rule.threshold * HOUR).toISOString()).order('received_at', { ascending: true }).limit(200);
+            : query.gte('received_at', new Date(now - PROOF_WAIT_DAYS * 24 * HOUR).toISOString())
+                .lte('received_at', new Date(now - rule.threshold * HOUR).toISOString()).order('received_at', { ascending: true }).limit(200);
         const { data, error } = await query;
         if (error) throw new Error('receipts unavailable');
-        const receipts = (data || []) as Array<{ id: string; charge_id: string; received_at: string }>;
+        const receipts = (data || []) as Array<{ id: string; received_at: string }>;
         if (receipts.length === 0) return [];
-        const charges = await supabase.from('monthly_billing_charges').select('id,status,patient_id')
-            .eq('organization_id', organizationId).in('id', [...new Set(receipts.map((row) => row.charge_id))]);
-        if (charges.error) throw new Error('charges unavailable');
-        const chargeOf = new Map(((charges.data || []) as Array<{ id: string; status: string; patient_id: string | null }>).map((row) => [row.id, row]));
+        const waiting = new Map((await PixProofService.awaiting(organizationId, { ids: receipts.map((row) => row.id) }, now))
+            .map((proof) => [proof.id, proof.patientId]));
         const rows: ReceiptRow[] = receipts.map((row) => ({
-            id: row.id, received_at: row.received_at, charge_status: chargeOf.get(row.charge_id)?.status ?? null, patient_id: chargeOf.get(row.charge_id)?.patient_id ?? null,
+            id: row.id, received_at: row.received_at, waiting: waiting.has(row.id), patient_id: waiting.get(row.id) ?? null,
         }));
         return receiptsWaiting(rows, rule.threshold, now).map((row) => ({ ref: ruleRef(rule.id, row.id), leadId: row.patient_id }));
     }

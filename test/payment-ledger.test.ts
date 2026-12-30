@@ -19,10 +19,11 @@ beforeEach(() => { fixture.rows = []; fixture.calls = []; fixture.fail = false; 
 describe('payment ledger', () => {
     it('queries whole local days and totals by method, refunds apart', async () => {
         fixture.rows = [row(1), row(2, { method: 'manual', amount_cents: 5000 }), row(3, { method: 'credit', amount_cents: 2000 }),
-            row(4, { kind: 'refund', method: 'refund', amount_cents: 1000, reference: 'TED 1' }), row(5, { amount_cents: null, method: 'manual' })];
+            row(4, { kind: 'refund', method: 'refund', amount_cents: 1000, reference: 'TED 1' }), row(5, { amount_cents: null, method: 'manual' }),
+            row(6, { method: 'health_plan', amount_cents: 7000, charge_id: null })];
         const ledger = await PaymentLedgerService.report('org', { from: '2026-12-01', to: '2026-12-31' }, 'America/Sao_Paulo');
         expect(fixture.calls[0]).toMatchObject({ p_org: 'org', p_from: '2026-12-01T03:00:00.000Z', p_to: '2027-01-01T03:00:00.000Z', p_patient: null });
-        expect(ledger.totals).toEqual({ pixCents: 9000, manualCents: 5000, creditCents: 2000, refundedCents: 1000, unrecordedCount: 1 });
+        expect(ledger.totals).toEqual({ pixCents: 9000, planCents: 7000, manualCents: 5000, creditCents: 2000, refundedCents: 1000, unrecordedCount: 1 });
     });
 
     it('rejects invalid ranges, patients, oversized and malformed data', async () => {

@@ -57,7 +57,7 @@ describe('plan receivables safeguards', () => {
         const page = read('src/app/(dashboard)/financeiro/convenios/page.tsx');
         expect(page).toContain("requirePermission('billing:view')");
         const actions = read('src/app/(dashboard)/financeiro/convenios/actions.ts');
-        expect(actions.match(/requirePermission\('billing:confirm'\)/g)).toHaveLength(2);
+        expect(actions.match(/requirePermission\('billing:confirm'\)/g)).toHaveLength(4);
         const sql = read('supabase/migrations/20270125000000_platform_plan_settlements.sql');
         expect(sql).toContain('GRANT SELECT ON TABLE public.appointment_plan_settlements TO service_role');
         expect(sql).not.toMatch(/GRANT (INSERT|UPDATE|DELETE|ALL)[^;]*appointment_plan_settlements/);

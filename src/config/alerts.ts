@@ -33,6 +33,11 @@ export const ALERT_KIND_CONFIG = {
         audience: ['finance', 'admin'], severity: 'warning', title: 'Comprovante Pix para conferir',
         body: 'Um paciente enviou um comprovante. Confira no extrato e confirme o pagamento.', escalateMinutes: 240, href: '/financeiro/comprovantes', showsPatient: true,
     },
+    pix_proof_not_found: {
+        audience: ['finance', 'admin'], severity: 'warning', title: 'Comprovante sem crédito no extrato',
+        body: 'O extrato importado cobre a data do comprovante e não tem um crédito desse valor. Confira no banco e fale com o paciente.',
+        escalateMinutes: 240, href: '/financeiro/comprovantes', showsPatient: true,
+    },
     appointment_missed: {
         audience: ['vendedor'], severity: 'warning', title: 'Paciente faltou',
         body: 'Veja se é preciso falar com o paciente e remarcar.', escalateMinutes: 120, href: '/agenda', showsPatient: true,

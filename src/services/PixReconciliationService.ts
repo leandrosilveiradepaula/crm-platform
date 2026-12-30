@@ -13,6 +13,7 @@ export type PixReconciliationQuery = { from?: unknown; to?: unknown; status?: un
 
 export type PixReconciliationRow = {
     id: string;
+    patientId: string;
     patientName: string;
     amountCents: number;
     dueOn: string;
@@ -185,6 +186,7 @@ export class PixReconciliationService {
             const paidBy = row.paid_by as string | null;
             return {
                 id: row.id as string,
+                patientId,
                 patientName: patientNames.get(patientId) ?? 'Paciente não identificado',
                 amountCents: amount(row.amount_cents),
                 dueOn: row.due_on as string,

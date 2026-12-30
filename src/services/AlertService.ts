@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { PixProofService } from './PixProofService';
 import {
     ALERT_KIND_CONFIG, ALERT_PANEL_LIMIT, RULE_ALERT_KIND, alertShowsPatient, alertVisibleTo, alertView, sortAlerts,
     type AlertKind, type AlertRow, type AlertView,
@@ -190,15 +191,8 @@ export class AlertService {
             if (error) return new Set(refs);
             return AlertService.waitingConversations(organizationId, (data || []) as { id: string; handled_by: string | null; status: string | null }[]);
         },
-        pix_receipt: async (organizationId, refs) => {
-            const receipts = await createAdminClient().from('monthly_pix_receipts').select('id,charge_id')
-                .eq('organization_id', organizationId).in('id', refs.filter((ref) => UUID.test(ref)));
-            if (receipts.error) return new Set(refs);
-            const rows = (receipts.data || []) as { id: string; charge_id: string }[];
-            const open = await stillOpenWhere<{ id: string; status: string }>(organizationId, 'monthly_billing_charges', 'id,status',
-                rows.map((row) => row.charge_id), (charge) => charge.status === 'open');
-            return new Set(rows.filter((row) => open.has(row.charge_id)).map((row) => row.id));
-        },
+        pix_receipt: (organizationId, refs) => AlertService.proofsStillWaiting(organizationId, refs),
+        pix_proof_not_found: (organizationId, refs) => AlertService.proofsStillWaiting(organizationId, refs),
         appointment_missed: (organizationId, refs) => stillOpenWhere<{ id: string; attendance: string | null }>(
             organizationId, 'appointments', 'id,attendance', refs, (row) => row.attendance === 'no_show'),
         reminder_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; reminder_status: string | null; starts_at: string }>(
@@ -218,6 +212,20 @@ export class AlertService {
             organizationId, 'professional_payouts', 'id,status,alert_status', refs,
             (row) => row.status === 'waiting_invoice' && (row.alert_status === 'failed' || row.alert_status === 'no_phone')),
     };
+
+    /** A proof alert stays while no payment has answered the proof. */
+    private static async proofsStillWaiting(organizationId: string, refs: string[]): Promise<Set<string>> {
+        const ids = refs.filter((ref) => UUID.test(ref));
+        const waiting = new Set<string>();
+        try {
+            for (let index = 0; index < ids.length; index += 200) {
+                for (const proof of await PixProofService.awaiting(organizationId, { ids: ids.slice(index, index + 200) })) waiting.add(proof.id);
+            }
+        } catch {
+            return new Set(refs);
+        }
+        return waiting;
+    }
 
     /** Closes the open alerts whose cause is gone and returns the ones that are still true. */
     static async reconcile(organizationId: string, open: AlertRow[]): Promise<AlertRow[]> {

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BadgeCheck, CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CalendarX, FlaskConical, ListPlus, Loader2, Search } from 'lucide-react';
 import { AppointmentPriceEditor } from '@/components/agenda/AppointmentPriceEditor';
 import { AppointmentPlanPanel } from '@/components/agenda/AppointmentPlanPanel';
 import { preferredAgendaSlot } from '@/config/agenda-booking';
@@ -18,9 +18,7 @@ import {
     type ConversationScheduling, type SchedulingTarget,
 } from '@/app/(dashboard)/atendimento/scheduling-actions';
 import { announceRebuild } from '@/components/financeiro/announce-rebuild';
-import { markAppointmentPaid } from '@/app/(dashboard)/agenda/actions';
-import { ReceivedAmountField } from '@/components/financeiro/ReceivedAmountField';
-import { parseAmountCents } from '@/config/payment';
+import { StatementSettlementLink } from '@/components/financeiro/StatementSettlementLink';
 import { ChangeFields, changePreview, emptyChange, NoticeReasonField } from './ChangeFields';
 import { usePermissions } from '@/hooks/usePermissions';
 import { needsRoom, roomPlan, sessionPlaceFields, sessionPlaceOf, SESSION_PLACES, SESSION_PLACE_LABELS, type SessionPlace, SLOT_KIND_HELP, SLOT_KIND_LABELS, formatSlotHour, formatSlotTime, groupSlotsByDay, servicePriceLines, weeklyLabel, weeklyOf, type AppointmentView, type HealthPlan, type SchedulingProfessional, type SchedulingServiceItem, type Slot } from '@/config/scheduling';
@@ -236,25 +234,6 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
         onChanged({ leadMoved: false });
     };
 
-    /** Set when the database asked how much was received for this appointment. */
-    const [received, setReceived] = useState<{ id: string; value: string } | null>(null);
-    const markPaid = async (appointment: AppointmentView) => {
-        setBusy(true);
-        const typed = received?.id === appointment.id ? parseAmountCents(received.value) : undefined;
-        const result = await markAppointmentPaid(appointment.id, typed);
-        setBusy(false);
-        if (!result.success) {
-            if (result.amountRequired) setReceived((current) => current?.id === appointment.id ? current : { id: appointment.id, value: '' });
-            toast.error(result.error);
-            return;
-        }
-        setReceived(null);
-        if (result.charges) announceRebuild(result.charges);
-        toast.success('Pagamento confirmado.');
-        await reload();
-        onChanged({ leadMoved: false });
-    };
-
     return (
         <>
                 <SheetHeader className="border-b border-border p-4">
@@ -316,7 +295,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                         ))}
                                         {item.status === 'confirmed' && item.payment && (
                                             <p className={`mt-1 ds-type-label font-medium ${item.payment === 'paid' ? 'text-success-readable' : 'text-warning-readable'}`}>
-                                                {item.payment === 'paid' ? 'Pago' : `Aguardando pagamento${item.paymentDueAt ? ` até ${formatSlotTime(item.paymentDueAt, data.timeZone)}` : ''}`}
+                                                {item.payment === 'paid' ? 'Pago' : `Aguardando pagamento${item.paymentDueAt ? ` até ${formatSlotTime(item.paymentDueAt, data.timeZone)}` : ''}${item.proofReceived ? ' · comprovante recebido, aguardando extrato' : ''}`}
                                             </p>
                                         )}
                                         {upcoming.includes(item) && (confirmCancel === item.id ? (
@@ -348,14 +327,7 @@ function SchedulingBody({ target, contactName, rescheduleId = null, cancelId = n
                                                         <CalendarClock className="h-4 w-4" /> Remarcar
                                                     </Button>
                                                 )}
-                                                {item.payment === 'pending' && can('billing:confirm') && received?.id === item.id && (
-                                                    <ReceivedAmountField id={item.id} value={received.value} onChange={(value) => setReceived({ id: item.id, value })} />
-                                                )}
-                                                {item.payment === 'pending' && can('billing:confirm') && (
-                                                    <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void markPaid(item)}>
-                                                        <BadgeCheck className="h-4 w-4" /> Marcar pago
-                                                    </Button>
-                                                )}
+                                                {item.payment === 'pending' && <StatementSettlementLink />}
                                                 <Button type="button" size="sm" variant="ghost" onClick={() => { setCancelReason(''); setCancelForm(emptyChange); setNoticeReason(''); setConfirmCancel(item.id); }}>
                                                     <CalendarX className="h-4 w-4" /> Cancelar
                                                 </Button>

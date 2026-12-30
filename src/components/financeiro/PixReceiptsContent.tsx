@@ -93,7 +93,7 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
             <div>
                 <h1 className="ds-type-heading text-foreground">Comprovantes Pix</h1>
                 <p className="mt-1 max-w-3xl ds-type-body text-muted-foreground">
-                    Comprovantes enviados por WhatsApp com uma cobrança Pix aberta. A leitura da IA é somente uma sugestão; confirme o crédito no extrato antes de dar baixa no Pix.
+                    Comprovantes enviados por WhatsApp. Eles não quitam nada: o pagamento aguarda o extrato, e a leitura da IA é somente uma sugestão.
                 </p>
             </div>
             <Button asChild variant="outline"><Link href="/financeiro/conciliacao">Abrir conciliação Pix</Link></Button>
@@ -110,7 +110,7 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
         {!error && items.length === 0 && <div className="rounded-[var(--radius-panel)] border border-border bg-card p-8 text-center">
             <FileText aria-hidden="true" className="mx-auto size-8 text-muted-foreground" />
             <h2 className="mt-3 ds-type-body font-semibold text-foreground">Nenhum comprovante recebido</h2>
-            <p className="mt-1 ds-type-label text-muted-foreground">Quando um paciente responder a uma cobrança Pix aberta com uma imagem ou PDF identificado como comprovante, ele aparecerá aqui.</p>
+            <p className="mt-1 ds-type-label text-muted-foreground">Quando um paciente enviar uma imagem ou PDF identificado como comprovante, ou alguém usar “Salvar como comprovante” na conversa, ele aparecerá aqui.</p>
         </div>}
 
         <div className="grid gap-4">
@@ -118,6 +118,8 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
                 const canReadImage = item.mimeType !== 'application/pdf' && item.ingestStatus === 'stored' && item.extractionStatus !== 'read'
                     && item.fileSize !== null && item.fileSize <= 4 * 1024 * 1024;
                 const amountMatches = item.extractedAmountCents !== null && item.extractedAmountCents === item.chargeAmountCents;
+                const state = item.chargeStatus === 'paid' ? 'Pix confirmado no CRM' : item.awaitingStatement ? 'Aguardando extrato'
+                    : item.chargeStatus === null ? 'Sem cobrança' : item.chargeStatus === 'replaced' ? 'Cobrança substituída' : 'Cobrança ainda aberta';
                 return <article key={item.id} className="rounded-[var(--radius-panel)] border border-border bg-card p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -126,13 +128,13 @@ export function PixReceiptsContent({ items: initialItems, error, ai }: { items: 
                         </div>
                         <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 ds-type-label font-medium ${item.chargeStatus === 'paid' ? 'bg-success-subtle text-success-readable' : 'bg-warning-subtle text-warning-readable'}`}>
                             {item.chargeStatus === 'paid' ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> : <AlertCircle aria-hidden="true" className="size-3.5" />}
-                            {item.chargeStatus === 'paid' ? 'Pix confirmado no CRM' : item.chargeStatus === 'replaced' ? 'Cobrança substituída' : 'Cobrança ainda aberta'}
+                            {state}
                         </span>
                     </div>
 
                     <dl className="mt-4 grid gap-x-6 gap-y-3 rounded-[var(--radius-control)] border border-border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-4">
-                        <div><dt className="ds-type-label text-muted-foreground">Valor da cobrança</dt><dd className="ds-type-body font-semibold text-foreground">{formatPrice(item.chargeAmountCents / 100)}</dd></div>
-                        <div><dt className="ds-type-label text-muted-foreground">Vencimento</dt><dd className="ds-type-body text-foreground">{date(item.dueOn)}</dd></div>
+                        <div><dt className="ds-type-label text-muted-foreground">Valor da cobrança</dt><dd className="ds-type-body font-semibold text-foreground">{item.chargeAmountCents === null ? 'Sem cobrança' : formatPrice(item.chargeAmountCents / 100)}</dd></div>
+                        <div><dt className="ds-type-label text-muted-foreground">Vencimento</dt><dd className="ds-type-body text-foreground">{item.dueOn === null ? 'Sem cobrança' : date(item.dueOn)}</dd></div>
                         {item.extractionStatus === 'read' && <>
                             <div><dt className="ds-type-label text-muted-foreground">Valor lido pela IA</dt><dd className="ds-type-body font-semibold text-foreground">{item.extractedAmountCents === null ? 'Não identificado' : formatPrice(item.extractedAmountCents / 100)}</dd></div>
                             <div><dt className="ds-type-label text-muted-foreground">Data no comprovante</dt><dd className="ds-type-body text-foreground">{item.extractedDate ? date(item.extractedDate) : 'Não identificada'}</dd></div>

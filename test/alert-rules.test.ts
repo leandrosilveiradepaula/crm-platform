@@ -175,11 +175,11 @@ describe('patient away for a while', () => {
 });
 
 describe('receipts waiting', () => {
-    it('keeps open charges whose receipt waited the hours asked', () => {
+    it('keeps proofs still waiting for the statement for the hours asked', () => {
         const rows = [
-            { id: 'a', received_at: new Date(NOW - 30 * 3_600_000).toISOString(), charge_status: 'open', patient_id: LEAD },
-            { id: 'b', received_at: new Date(NOW - 5 * 3_600_000).toISOString(), charge_status: 'open', patient_id: LEAD },
-            { id: 'c', received_at: new Date(NOW - 30 * 3_600_000).toISOString(), charge_status: 'paid', patient_id: LEAD },
+            { id: 'a', received_at: new Date(NOW - 30 * 3_600_000).toISOString(), waiting: true, patient_id: LEAD },
+            { id: 'b', received_at: new Date(NOW - 5 * 3_600_000).toISOString(), waiting: true, patient_id: LEAD },
+            { id: 'c', received_at: new Date(NOW - 30 * 3_600_000).toISOString(), waiting: false, patient_id: LEAD },
         ];
         expect(receiptsWaiting(rows, 24, NOW).map((row) => row.id)).toEqual(['a']);
     });
