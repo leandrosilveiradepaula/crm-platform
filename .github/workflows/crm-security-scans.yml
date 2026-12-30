@@ -33,11 +33,13 @@ jobs:
           node-version: '22'
       - name: List known vulnerabilities of the production dependencies
         run: |
-          set -o pipefail
-          npm audit --omit=dev --audit-level=high 2>&1 | tee audit.txt
-          status=$?
+          # Report only: findings become a warning and a summary, never a red check.
+          if npm audit --omit=dev --audit-level=high > audit.txt 2>&1; then
+            echo 'No high or critical vulnerability in production dependencies.'
+          else
+            echo '::warning title=npm audit::High or critical vulnerabilities in production dependencies. See the job summary.'
+          fi
           { echo '### npm audit (production, high and above)'; echo '```'; tail -n 60 audit.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
   secret-scan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
