@@ -6,8 +6,10 @@ import { PatientSurveyService } from '@/services/PatientSurveyService';
 import { ProfessionalProfileService } from '@/services/ProfessionalProfileService';
 import { AgendaAlertService } from '@/services/AgendaAlertService';
 import { AlertCenterService } from '@/services/AlertCenterService';
+import { PaymentReminderService } from '@/services/PaymentReminderService';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
 
@@ -28,6 +30,8 @@ export async function GET(request: Request) {
         const reminders = await SchedulingService.sendAllReminders();
         // First appointments not paid in time are released on the same run.
         const released = await SchedulingService.releaseUnpaid().catch(() => 0);
+        // Due-date reminders of Pix charges, for the clinics that turned them on.
+        const dueReminders = await PaymentReminderService.run().catch(() => null);
         // Audio notes nobody said the patient of for days are discarded with their file.
         const staleNotes = await SessionNoteService.discardStale().catch(() => 0);
         // Satisfaction surveys after appointments, and last month's summary of the comments.
@@ -38,7 +42,7 @@ export async function GET(request: Request) {
         const agendaAlerts = await AgendaAlertService.runAll({ force: true }).catch(() => null);
         // The alert center: escalations, the alerts that waited through the quiet hours and the handled ones past their retention.
         const alertCenter = await AlertCenterService.runAll({ purge: true }).catch(() => null);
-        return NextResponse.json({ ...reminders, released, staleNotes, weekly, professionals, agendaAlerts: agendaAlerts?.sent ?? null, alertCenter: alertCenter?.sent ?? null, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
+        return NextResponse.json({ ...reminders, released, dueReminders, staleNotes, weekly, professionals, agendaAlerts: agendaAlerts?.sent ?? null, alertCenter: alertCenter?.sent ?? null, surveys: surveys ? { created: surveys.created, sent: surveys.sent, summaries: surveys.summaries } : null });
     } catch {
         return NextResponse.json({ error: 'failed' }, { status: 500 });
     }

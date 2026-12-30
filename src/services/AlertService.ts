@@ -34,7 +34,7 @@ interface RaiseInput {
 }
 
 /** Scheduled money jobs and the screen where each one is checked. */
-const BILLING_JOBS = { pix_issuance: '/financeiro/saldos', pix_delivery: '/financeiro/saldos', payout_closing: '/financeiro/repasses' } as const;
+const BILLING_JOBS = { pix_issuance: '/financeiro/saldos', pix_delivery: '/financeiro/saldos', payout_closing: '/financeiro/repasses', pix_reminder: '/financeiro/inadimplencia' } as const;
 
 /** Which alerts of one kind are still true: refs that came back are kept, the others are closed. */
 type StillOpen = (organizationId: string, refs: string[]) => Promise<Set<string>>;

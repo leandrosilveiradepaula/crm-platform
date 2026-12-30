@@ -24,6 +24,22 @@ Comprovantes via WhatsApp estão publicados na PR #70 (`69105ac`): apenas imagen
 
 Os resultados são paginados por data e identificador estáveis. A leitura e a emissão são executadas no servidor com filtros por organização; clientes autenticados e anônimos não podem chamar as funções SQL diretamente. Erros de consulta não são apresentados como lista vazia.
 
+## Lembretes, inadimplência e extrato
+
+Valem para qualquer plano. Desde a migration `20270207000000`.
+
+**Lembrete de vencimento** (Configurações → Agenda → Pagamento, desligado por padrão): antes do vencimento (0 a 10 dias; padrão 2) e depois dele (até 3 lembretes; padrão 2, a cada 3 dias). Nada sai no próprio dia. Roda com os lembretes de consulta, entre 8h e 20h no fuso da clínica.
+
+- Só para cobrança Pix aberta que já foi enviada ao paciente, a quem é cobrado (responsável financeiro habilitado, senão o paciente), com autorização registrada para o número atual. No máximo uma mensagem por paciente por dia.
+- Não sai com comprovante aguardando extrato, pagamento parcial, consulta já paga, ou crédito de mesmo valor sem conferência nos últimos 15 dias.
+- Depois do vencimento, só sai quando os extratos de **todas** as contas ativas cobrem cada dia desde a criação da cobrança até o vencimento (o último dia de cada arquivo não conta).
+- Fora das 24 h da API oficial exige modelo aprovado com quatro campos (nome, valor, vencimento, Pix copia e cola).
+- Cada etapa sai no máximo uma vez (`billing_charge_reminders`). O que não saiu por cadastro ou canal é tentado de novo; falha depois de tentar o envio não é repetida e gera o alerta de rotina financeira.
+
+**Inadimplência** (`/financeiro/inadimplencia`, `billing:view`): valor vencido por paciente, dias de atraso, filtros e CSV. O atraso conta do vencimento do Pix. Consulta sem Pix segue o vencimento atual do plano: em planos que acumulam tudo, esse vencimento avança a cada ciclo, por isso a tela mostra também a consulta mais antiga.
+
+**Extrato do paciente** (`/financeiro/extrato?paciente=…`): consultas em aberto com vencimento, Pix abertos e pagamentos de 3, 6 ou 12 meses; PDF com serviço e profissional. O envio por WhatsApp é pedido por quem tem `billing:confirm` e leva só datas, valores e o código Pix. Não é enviado sozinho. Abrir, baixar, exportar e enviar ficam na auditoria.
+
 ## A1 · Regra de cobrança da agenda CRM
 
 A migration `20270108000000_platform_charge_rule.sql` deve preceder a atualização do aplicativo. A agenda simulada e o Clínica Total ficam fora dos saldos. A data inicial da cobrança e o corte pelo início da sessão permanecem em vigor; o dia de cobrança e o vencimento seguem o plano (migrations `20270110000000` e `20270111000000`).

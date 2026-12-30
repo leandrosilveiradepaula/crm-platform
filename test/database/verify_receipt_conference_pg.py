@@ -245,8 +245,26 @@ service.execute("SELECT public.clear_plan_settlement(%s,%s,%s)", (org, two, fina
 assert scalar(service, "SELECT public.delete_health_plan_batch(%s,%s,%s)", org, finance, batch) is True
 assert scalar(admin, "SELECT count(*) FROM public.health_plan_batch_items WHERE organization_id=%s", org) == 0
 
-# 7. New objects stay server-only.
-for table in ("pix_ofx_unlinks", "health_plan_batches", "health_plan_batch_items"):
+# 7. A due-date reminder is claimed once per charge and step.
+reminded, _ = charge(cents=12000)
+owner = scalar(admin, "SELECT patient_id FROM public.monthly_billing_charges WHERE id=%s", reminded)
+
+
+def remind(charge_id=reminded, organization=org, status="sending"):
+    service.execute("""INSERT INTO public.billing_charge_reminders (organization_id, charge_id, kind, sequence, patient_id, status)
+        VALUES (%s, %s, 'after', 1, %s, %s)""", (organization, charge_id, owner, status))
+
+
+remind()
+raises("billing_charge_reminders_pkey", remind)
+raises("violates foreign key constraint", lambda: remind(organization=uuid.uuid4()))
+raises("billing_charge_reminders_status_check", lambda: remind(charge_id=uuid.uuid4(), status="queued"))
+service.execute("UPDATE public.billing_charge_reminders SET status='sent' WHERE charge_id=%s", (reminded,))
+raises("permission denied", lambda: service.execute("UPDATE public.billing_charge_reminders SET patient_id=%s", (uuid.uuid4(),)))
+raises("permission denied", lambda: service.execute("DELETE FROM public.billing_charge_reminders"))
+
+# 8. New objects stay server-only.
+for table in ("pix_ofx_unlinks", "health_plan_batches", "health_plan_batch_items", "billing_charge_reminders"):
     assert scalar(admin, "SELECT relrowsecurity FROM pg_class WHERE oid=%s::regclass", f"public.{table}") is True, table
     for role in ("anon", "authenticated"):
         assert scalar(admin, "SELECT has_table_privilege(%s, %s, 'SELECT')", role, f"public.{table}") is False, (table, role)
