@@ -24,9 +24,13 @@ export interface WorkspaceShell {
     ownAgendaOnly: boolean;
     /** The finance profile is confined to the financial review screen. */
     billingOnly: boolean;
+    /** The sign-in no longer counts (ended by a password reset, archived person or suspended company). */
+    sessionEnded: boolean;
 }
 
-const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, professionalOnly: false, ownAgendaOnly: false, billingOnly: false };
+const FALLBACK: WorkspaceShell = { workspace: DEFAULT_WORKSPACE, brand: { name: 'Sua organização', logoUrl: null, logoTone: 'dark' }, professionalOnly: false, ownAgendaOnly: false, billingOnly: false, sessionEnded: false };
+
+const ENDED_SESSION = /^(Unauthorized|Forbidden: organization suspended)/;
 
 async function professionalAccess(organizationId: string, userId: string): Promise<{ professionalOnly: boolean; ownAgendaOnly: boolean; billingOnly: boolean }> {
     const { data } = await createAdminClient().from('profiles').select('role').eq('id', userId).eq('organization_id', organizationId).maybeSingle();
@@ -64,8 +68,9 @@ export const loadWorkspaceShell = cache(async (): Promise<WorkspaceShell> => {
             professionalOnly: professional.professionalOnly,
             ownAgendaOnly: professional.ownAgendaOnly,
             billingOnly: professional.billingOnly,
+            sessionEnded: false,
         };
-    } catch {
-        return FALLBACK;
+    } catch (error) {
+        return { ...FALLBACK, sessionEnded: error instanceof Error && ENDED_SESSION.test(error.message) };
     }
 });
