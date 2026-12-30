@@ -4,6 +4,7 @@ import { queueAlertRuleCheck } from '@/lib/alert-rule-trigger';
 import type { AgentTools } from '@/services/ServiceAgentLlmService';
 import { WhatsAppService } from '@/services/WhatsAppService';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { retryOnCreditLock } from '@/lib/supabase/credit-retry';
 import type { LeadTimelineAppointment } from '@/config/lead-timeline';
 import type { ChangeConfirmation } from '@/config/payment';
@@ -959,9 +960,11 @@ export class SchedulingService {
         const supabase = createAdminClient();
         const { data, error } = await supabase.from('appointment_series').select('*').is('ends_on', null).limit(5000);
         if (error) return 0;
+        const blocked = await OrganizationService.blockedIds(now);
         const zones = new Map<string, SchedulingSettings>();
         let booked = 0;
         for (const row of (data || []) as SeriesRow[]) {
+            if (blocked.has(row.organization_id)) continue;
             if (!zones.has(row.organization_id)) zones.set(row.organization_id, await SchedulingService.settings(row.organization_id));
             booked += (await SchedulingService.extendSeries(row.organization_id, row, zones.get(row.organization_id)!, now).catch(() => ({ booked: 0 }))).booked;
         }
@@ -1249,7 +1252,9 @@ export class SchedulingService {
         const { data, error } = await supabase.from('app_settings').select('organization_id,value').eq('key', SCHEDULING_SETTINGS_KEY).limit(5000);
         if (error) throw new Error('Não foi possível carregar as agendas.');
         const total = { organizations: 0, sent: 0, failed: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of (data || []) as { organization_id: string; value: unknown }[]) {
+            if (blocked.has(row.organization_id)) continue;
             const settings = sanitizeSchedulingSettings(row.value);
             // Called once a day by Vercel and, when set up, every hour by an external scheduler: each organization starts at its own hour.
             if (!settings.reminder.enabled || !providerFor(settings) || !reminderDue(settings, now)) continue;
@@ -1272,7 +1277,8 @@ export class SchedulingService {
      */
     static async releaseUnpaid(now = Date.now()): Promise<number> {
         let released = 0;
-        const overdue = await PaymentService.overdue(now);
+        const blocked = await OrganizationService.blockedIds(now);
+        const overdue = (await PaymentService.overdue(now)).filter((row) => !blocked.has(row.organization_id));
         // A patient who sent a proof keeps the time until the statement answers it. If the proofs
         // cannot be read, nothing of that organization is released in this run.
         const holding = new Map<string, Set<string> | null>();

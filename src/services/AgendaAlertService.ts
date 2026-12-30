@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import webpush from 'web-push';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { isSecretBoxReady, openSecret, sealSecret } from '@/lib/secret-box';
 import {
     AGENDA_ALERT_LIMITS, AGENDA_ALERT_SETTINGS_KEY, AGENDA_ALERT_THROTTLE_MS, agendaAlertUrl, agendaChanges, bundledAlert, changeAlert, deviceLabel,
@@ -398,7 +399,8 @@ export class AgendaAlertService {
     /** Every organization with a phone that accepted alerts (daily run). */
     static async runAll(options: { now?: number; force?: boolean } = {}): Promise<{ organizations: number; sent: number }> {
         const { data } = await createAdminClient().from('push_subscriptions').select('organization_id').limit(5000);
-        const organizations = Array.from(new Set(((data || []) as Array<{ organization_id: string }>).map((row) => row.organization_id)));
+        const blocked = await OrganizationService.blockedIds(options.now);
+        const organizations = Array.from(new Set(((data || []) as Array<{ organization_id: string }>).map((row) => row.organization_id))).filter((id) => !blocked.has(id));
         let sent = 0;
         for (const organizationId of organizations) {
             const result = await AgendaAlertService.check(organizationId, options).catch(() => null);

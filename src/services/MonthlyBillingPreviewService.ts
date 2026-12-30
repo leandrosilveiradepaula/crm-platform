@@ -4,6 +4,7 @@ import { planDayKind, type PaymentPlanRule } from '@/config/payment-plan';
 import { buildPixPayload } from '@/config/pix';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import QRCode from 'qrcode';
 import { AlertService } from './AlertService';
 import { PixProofService } from './PixProofService';
@@ -504,7 +505,9 @@ export class MonthlyBillingPreviewService {
         if (error || !Array.isArray(data) || data.length > PAGE_LIMIT) throw new Error('MONTHLY_AUTOMATION_SETTINGS_UNAVAILABLE');
 
         const total = { organizations: 0, chargesCreated: 0, skipped: 0, failed: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of data as Array<{ organization_id: string; value: unknown }>) {
+            if (blocked.has(row.organization_id)) continue;
             const payment = sanitizePaymentSettings(row.value);
             if (!payment.monthlyBilling.automaticPixIssuanceEnabled) continue;
             total.organizations++;

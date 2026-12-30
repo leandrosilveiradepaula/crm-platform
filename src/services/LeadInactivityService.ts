@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import {
     isWaitingTooLongForContact, leadInactivityRule, leadStageLabel, resolveLeadFunnel, sanitizeLeadFunnelSettings, type LeadFunnel,
 } from '@/config/lead-funnel';
@@ -65,7 +66,9 @@ export class LeadInactivityService {
         const { data, error } = await supabase.from('app_settings').select('organization_id,value').eq('key', 'lead_funnel').limit(5000);
         if (error) throw new Error('Não foi possível carregar os funis.');
         const total = { organizations: 0, moved: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of (data || []) as { organization_id: string; value: unknown }[]) {
+            if (blocked.has(row.organization_id)) continue;
             const funnel = resolveLeadFunnel(sanitizeLeadFunnelSettings(row.value));
             if (!leadInactivityRule(funnel)) continue;
             total.organizations++;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { samePhone } from '@/lib/phone-match';
 import {
     DEFAULT_PAYOUT_SETTINGS, MAX_PAYOUT_REMINDERS, PROFESSIONAL_PAYOUT_SETTINGS_KEY, addDays, closingDayFor, closingReached, payoutAlertText, payoutAmountCents,
@@ -196,7 +197,9 @@ export class ProfessionalPayoutService {
         const { data, error } = await db.from('app_settings').select('organization_id,value').eq('key', PROFESSIONAL_PAYOUT_SETTINGS_KEY).limit(5001);
         if (error || !Array.isArray(data) || data.length > 5000) throw new Error('PAYOUTS_SETTINGS_UNAVAILABLE');
         const total = { organizations: 0, created: 0, alerted: 0, failed: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of data as Array<{ organization_id: string; value: unknown }>) {
+            if (blocked.has(row.organization_id)) continue;
             const settings = sanitizePayoutSettings(row.value);
             if (!settings.enabled) continue;
             total.organizations++;

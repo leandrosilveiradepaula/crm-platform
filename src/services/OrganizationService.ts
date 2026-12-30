@@ -40,6 +40,25 @@ export class OrganizationService {
         return (await this.access(organizationId)) !== 'ok';
     }
 
+    /**
+     * Companies that may not be used (suspended, canceled or past their trial), for the scheduled jobs:
+     * a company without access receives no automatic message and nothing is generated for it.
+     * Throws when the state cannot be read, so a job stops instead of messaging a blocked company.
+     */
+    static async blockedIds(now: number = Date.now()): Promise<Set<string>> {
+        const supabase = createAdminClient();
+        const [suspended, subscriptions] = await Promise.all([
+            supabase.from('organizations').select('id').eq('status', 'suspended').limit(5000),
+            supabase.from('organization_subscriptions').select('organization_id,status,trial_ends_at').in('status', ['canceled', 'trial']).limit(5000),
+        ]);
+        if (suspended.error || subscriptions.error) throw new Error('Unauthorized: Organization unavailable');
+        const blocked = new Set<string>(((suspended.data || []) as { id: string }[]).map((row) => row.id));
+        for (const row of (subscriptions.data || []) as { organization_id: string; status: string; trial_ends_at: string | null }[]) {
+            if (row.status === 'canceled' || (row.trial_ends_at && new Date(row.trial_ends_at).getTime() <= now)) blocked.add(row.organization_id);
+        }
+        return blocked;
+    }
+
     /** Test hook: forget what was cached. */
     static forget(organizationId?: string): void {
         if (organizationId) accessCache.delete(organizationId);

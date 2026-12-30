@@ -5,6 +5,9 @@ import { requireSessionContext } from '@/lib/auth-server';
 import { getSession } from '@/lib/session';
 import { isWeakPasswordMessage } from '@/config/password-reset';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { headers } from 'next/headers';
+import { AuthGuardService } from '@/services/AuthGuardService';
+import { AUTH_LOCKED_MESSAGE } from '@/config/auth-guard';
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -20,6 +23,12 @@ export async function changeOwnPassword(current: string, next: string): Promise<
     if (next.length > 72) return { success: false, error: 'A nova senha pode ter até 72 caracteres.' };
     if (next === current) return { success: false, error: 'A nova senha precisa ser diferente da atual.' };
 
+    // The current password is a guess target for anyone on a computer left open: wrong tries are counted and lock.
+    const ip = AuthGuardService.clientIp(await headers());
+    if (await AuthGuardService.lockedUntil([{ bucket: 'password:user', value: userId }, { bucket: 'password:ip', value: ip }])) {
+        return { success: false, error: AUTH_LOCKED_MESSAGE };
+    }
+
     const admin = createAdminClient();
     const { data: found } = await admin.auth.admin.getUserById(userId);
     const email = found?.user?.email;
@@ -27,7 +36,11 @@ export async function changeOwnPassword(current: string, next: string): Promise<
 
     const check = createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
     const { error: signInError } = await check.auth.signInWithPassword({ email, password: current });
-    if (signInError) return { success: false, error: 'A senha atual não confere.' };
+    if (signInError) {
+        await Promise.all([AuthGuardService.recordFailure('password:user', userId), AuthGuardService.recordFailure('password:ip', ip)]);
+        return { success: false, error: 'A senha atual não confere.' };
+    }
+    await AuthGuardService.clear('password:user', userId);
     await check.auth.signOut().catch(() => null);
 
     const { error } = await admin.auth.admin.updateUserById(userId, { password: next });

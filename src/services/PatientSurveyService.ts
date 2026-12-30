@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import { AlertService } from './AlertService';
 import { WhatsAppService } from './WhatsAppService';
 import { LeadService } from './LeadService';
@@ -279,7 +280,9 @@ export class PatientSurveyService {
         const { data, error } = await supabase.from('app_settings').select('organization_id,value').eq('key', PATIENT_SURVEY_SETTINGS_KEY).limit(5000);
         if (error) throw new Error('Não foi possível carregar as pesquisas.');
         const total = { organizations: 0, created: 0, sent: 0, summaries: 0 };
+        const blocked = await OrganizationService.blockedIds(now);
         for (const row of (data || []) as Array<{ organization_id: string; value: unknown }>) {
+            if (blocked.has(row.organization_id)) continue;
             const settings = sanitizePatientSurveySettings(row.value);
             try {
                 const result = await PatientSurveyService.runOrganization(row.organization_id, settings, now);

@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { OrganizationService } from '@/services/OrganizationService';
 import {
     EMPTY_PROFESSIONAL_RECORD, clinicaTotalProfessionalCopy, fillFromClinicaTotal, looksLikeMobile, sanitizeProfessionalRecord,
     type ProfessionalClinicaTotalCopy, type ProfessionalProfile, type ProfessionalRecord,
@@ -102,7 +103,9 @@ export class ProfessionalProfileService {
         const supabase = createAdminClient();
         const { data } = await supabase.from('clinica_total_connection').select('organization_id').not('api_key_ciphertext', 'is', null).limit(200);
         let read = 0;
+        const blocked = await OrganizationService.blockedIds();
         for (const row of (data || []) as { organization_id: string }[]) {
+            if (blocked.has(row.organization_id)) continue;
             const settings = await SchedulingService.settings(row.organization_id).catch(() => null);
             if (settings?.provider !== 'clinica_total') continue;
             read += (await ProfessionalProfileService.syncFromClinicaTotal(row.organization_id, { fillWhatsApp: true, schedule: true }).catch(() => ({ read: 0 }))).read;
