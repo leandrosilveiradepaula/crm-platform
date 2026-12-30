@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 export interface SessionData {
     userId?: string;
     organizationId?: string;
+    /** When this sign-in was made (ms). A password reset ends every sign-in made before it. */
+    issuedAt?: number;
     isLoggedIn: boolean;
 }
 

@@ -11,6 +11,7 @@ const ADMIN_EVENT_LABELS: Record<string, string> = {
     'users.archive': 'Tirou o acesso de uma pessoa',
     'users.invite': 'Convidou uma pessoa para a equipe',
     'users.invite_revoke': 'Cancelou um convite',
+    'users.password_link': 'Gerou um link de nova senha para uma pessoa da equipe',
     'users.reactivate': 'Devolveu o acesso de uma pessoa',
     'organization.save': 'Salvou os dados da organização',
     'vocabulary.save': 'Salvou o vocabulário',

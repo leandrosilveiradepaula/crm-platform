@@ -5,14 +5,25 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getSession, SESSION_TTL_SECONDS } from '@/lib/session';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { UserService } from '@/services/UserService';
 import { invitationRole } from '@/lib/permission-matrix';
 import { TeamService } from '@/services/TeamService';
+import { AuthGuardService } from '@/services/AuthGuardService';
+import { OrganizationService } from '@/services/OrganizationService';
+import { requireSessionContext } from '@/lib/auth-server';
+import { AUTH_LOCKED_MESSAGE, AUTH_SUSPENDED_MESSAGE } from '@/config/auth-guard';
 
 export async function login(formData: FormData) {
     const email = formData.get('email') as string;
     const password = formData.get('password') as string;
+
+    // Too many failures lock the e-mail and the address alike, with one message that says nothing about the account.
+    const ip = AuthGuardService.clientIp(await headers());
+    const emailKey = typeof email === 'string' ? email : '';
+    if (await AuthGuardService.lockedUntil([{ bucket: 'login:email', value: emailKey }, { bucket: 'login:ip', value: ip }])) {
+        return { error: AUTH_LOCKED_MESSAGE };
+    }
 
     // Use raw supabase-js to avoid setting SSR cookies
     const supabase = createSupabaseClient(
@@ -27,6 +38,7 @@ export async function login(formData: FormData) {
     });
 
     if (error || !data.user || !data.session) {
+        await Promise.all([AuthGuardService.recordFailure('login:email', emailKey), AuthGuardService.recordFailure('login:ip', ip)]);
         if (error?.message === 'Email not confirmed') {
             return { error: 'Por favor, confirme seu email antes de fazer login. Verifique sua caixa de entrada.' };
         }
@@ -51,6 +63,10 @@ export async function login(formData: FormData) {
         return { error: 'Conta sem organização ativa. Entre em contato com o administrador.' };
     }
     const organizationId = profile.organization_id;
+    if (await OrganizationService.isSuspended(organizationId).catch(() => false)) {
+        return { error: AUTH_SUSPENDED_MESSAGE };
+    }
+    await AuthGuardService.clear('login:email', emailKey);
 
     // Save session
     const session = await getSession();
@@ -60,6 +76,7 @@ export async function login(formData: FormData) {
     newSession.userId = data.user.id;
     newSession.organizationId = organizationId;
     newSession.isLoggedIn = true;
+    newSession.issuedAt = Date.now();
     await newSession.save();
 
     // Store JWT in httpOnly cookie (used by middleware to build X-Supabase-Token header)
@@ -77,7 +94,12 @@ export async function login(formData: FormData) {
 
 export async function validateInviteAction(token: string) {
     if (!token) return { success: false, error: 'Token não fornecido.' };
-    return await UserService.validateInvitation(token);
+    // Wrong or used invitation links count against the address.
+    const ip = AuthGuardService.clientIp(await headers());
+    if (await AuthGuardService.lockedUntil([{ bucket: 'invite:ip', value: ip }])) return { success: false, error: AUTH_LOCKED_MESSAGE };
+    const result = await UserService.validateInvitation(token);
+    if (!result.success) await AuthGuardService.recordFailure('invite:ip', ip);
+    return result;
 }
 
 export async function signup(formData: FormData) {
@@ -172,6 +194,17 @@ export async function logout() {
 
 export async function getSessionData() {
     const session = await getSession();
+    if (session.isLoggedIn) {
+        // A sign-in ended by a password reset, an archived person or a suspended company is cleared here,
+        // so the login page does not send the person back to a dashboard that refuses them.
+        const valid = await requireSessionContext({ allowOwnAgendaOnly: true, allowBillingOnly: true }).then(() => true).catch(() => false);
+        if (!valid) {
+            session.destroy();
+            const cookieStore = await cookies();
+            cookieStore.delete('crm_access_token');
+            return { isLoggedIn: false, userId: undefined };
+        }
+    }
     return {
         isLoggedIn: !!session.isLoggedIn,
         userId: session.userId,

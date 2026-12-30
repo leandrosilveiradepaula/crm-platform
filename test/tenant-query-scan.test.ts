@@ -133,6 +133,11 @@ const ALLOWED: Record<string, string> = {
     'src/app/(dashboard)/pipeline/dealroom-actions.ts::rpc:get_deal_room_by_token::1': 'public deal room link: the token names one room',
     'src/app/api/proposals/public/[token]/route.ts::rpc:get_proposal_by_public_token::1': 'public proposal link: the token names one proposal',
     'src/app/api/proposals/sign/route.ts::rpc:sign_proposal::1': 'public signature: the token names one proposal',
+    'src/services/AuthGuardService.ts::auth_attempts::1': 'platform table with no organization: counters are keyed by a hash of the e-mail or address',
+    'src/services/AuthGuardService.ts::auth_attempts::2': 'platform table with no organization: purge of expired counters',
+    'src/services/AuthGuardService.ts::rpc:auth_locked_until::1': 'platform function with no organization: reads one counter by hashed key',
+    'src/services/AuthGuardService.ts::rpc:register_auth_failure::1': 'platform function with no organization: writes one counter by hashed key',
+    'src/services/PasswordResetService.ts::password_reset_tokens::1': 'public reset link: the token hash names one row, which carries its own organization',
 };
 
 const findings = sourceFiles(join(ROOT, 'src'))

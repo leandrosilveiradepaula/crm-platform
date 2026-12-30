@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { LOGO_MAX_BYTES, isAcceptedLogoDataUrl, isLogoTone } from '../../../config/brand';
 import { UserService } from '@/services/UserService';
 import { TeamService, type TeamOverview } from '@/services/TeamService';
+import { PasswordResetService } from '@/services/PasswordResetService';
 import { SettingsService, type PipelineStage } from '@/services/SettingsService';
 import { PaymentService } from '@/services/PaymentService';
 import { SchedulingService } from '@/services/SchedulingService';
@@ -91,6 +92,12 @@ export async function setTeamMemberActive(userId: string, active: boolean, trans
     const result = await TeamService.setActive(organizationId, actorId, userId, active === true, transferTo);
     if (result.success) revalidatePath('/settings');
     return result;
+}
+
+/** An administrator issues a single-use "new password" link for a person of the same company. */
+export async function createPasswordLinkAction(memberId: string) {
+    const { organizationId, userId } = await requireAuditedAdminAction('users.password_link');
+    return await PasswordResetService.issue(organizationId, userId, memberId);
 }
 
 export async function revokeInvitationAction(invitationId: string) {

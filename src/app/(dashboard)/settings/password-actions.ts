@@ -2,6 +2,8 @@
 
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { requireSessionContext } from '@/lib/auth-server';
+import { getSession } from '@/lib/session';
+import { isWeakPasswordMessage } from '@/config/password-reset';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 const PASSWORD_MIN_LENGTH = 8;
@@ -12,7 +14,7 @@ const PASSWORD_MIN_LENGTH = 8;
  * Supabase still applies the project's own password rules.
  */
 export async function changeOwnPassword(current: string, next: string): Promise<{ success: true } | { success: false; error: string }> {
-    const { userId } = await requireSessionContext();
+    const { userId, organizationId } = await requireSessionContext();
     if (typeof current !== 'string' || typeof next !== 'string' || !current || !next) return { success: false, error: 'Preencha a senha atual e a nova.' };
     if (next.length < PASSWORD_MIN_LENGTH) return { success: false, error: `A nova senha precisa ter pelo menos ${PASSWORD_MIN_LENGTH} caracteres.` };
     if (next.length > 72) return { success: false, error: 'A nova senha pode ter até 72 caracteres.' };
@@ -30,8 +32,14 @@ export async function changeOwnPassword(current: string, next: string): Promise<
 
     const { error } = await admin.auth.admin.updateUserById(userId, { password: next });
     if (error) {
-        const weak = /weak|password|characters|pwned|leaked/i.test(error.message || '');
+        const weak = isWeakPasswordMessage(error.message);
         return { success: false, error: weak ? 'Essa senha não segue as regras de segurança. Use letras maiúsculas, minúsculas, números e símbolos.' : 'Não foi possível trocar a senha agora.' };
     }
+    // Every other sign-in of this person ends; this one is renewed so the person is not thrown out.
+    const now = Date.now();
+    await admin.from('profiles').update({ session_not_before: new Date(now).toISOString() }).eq('id', userId).eq('organization_id', organizationId);
+    const session = await getSession();
+    session.issuedAt = now;
+    await session.save();
     return { success: true };
 }

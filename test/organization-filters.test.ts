@@ -10,6 +10,9 @@ import { describe, expect, it } from 'vitest';
 const ALLOWED: Record<string, { count: number; why: string }> = {
     'src/app/(dashboard)/pipeline/proposals/editor/actions.ts|profiles': { count: 1, why: 'owner of a deal that was just read for the organization' },
     'src/app/actions/theme-actions.ts|profiles': { count: 2, why: "the signed-in user's own row, by id" },
+    'src/services/AuthGuardService.ts|auth_attempts': { count: 2, why: 'platform counters keyed by a hash of the e-mail or address; purge of expired rows' },
+    'src/services/OrganizationService.ts|organizations': { count: 1, why: 'the company row itself, by id' },
+    'src/services/PasswordResetService.ts|password_reset_tokens': { count: 1, why: 'public reset link: the token hash names one row, which carries its own organization' },
     'src/services/AgendaAlertService.ts|web_push_keys': { count: 1, why: 'one global VAPID key pair' },
     'src/services/AgendaAlertService.ts|push_subscriptions': { count: 2, why: 'by the id of a subscription already read for the organization' },
     'src/services/ChannelConnectionService.ts|channel_connections': { count: 1, why: 'webhook lookup by the provider account id, unique across organizations' },

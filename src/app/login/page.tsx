@@ -17,6 +17,7 @@ function LoginForm() {
     const router = useRouter();
 
     const inviteToken = searchParams.get('invite_token');
+    const sessionEnded = searchParams.get('encerrada') === '1';
     
     // Se tiver um token de convite, força a tela de registro
     const [isLogin, setIsLogin] = useState(!inviteToken);
@@ -100,6 +101,11 @@ function LoginForm() {
             </CardHeader>
             <CardContent>
                 <form action={handleSubmit} className="space-y-4">
+                    {sessionEnded && !error && !success && (
+                        <div role="status" className="p-3 bg-muted/40 border border-border rounded-[var(--radius-panel)] text-foreground text-metadata-ui font-bold tracking-normal">
+                            Seu acesso terminou. Entre de novo para continuar.
+                        </div>
+                    )}
                     {error && (
                         <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-[var(--radius-panel)] flex items-center gap-3 text-destructive-readable text-metadata-ui font-black">
                             <AlertCircle className="h-4 w-4 flex-shrink-0" />
@@ -186,9 +192,14 @@ function LoginForm() {
                         Já tem uma conta? Voltar para o Login
                     </button>
                 ) : (
-                    <p className="text-metadata-ui text-muted-foreground font-medium tracking-wide cursor-default">
-                        O cadastro no sistema é feito exclusivamente por convite
-                    </p>
+                    <>
+                        <p className="text-metadata-ui text-muted-foreground font-medium tracking-wide cursor-default text-center">
+                            Esqueceu a senha? Peça ao administrador da clínica um link de nova senha.
+                        </p>
+                        <p className="text-metadata-ui text-muted-foreground font-medium tracking-wide cursor-default">
+                            O cadastro no sistema é feito exclusivamente por convite
+                        </p>
+                    </>
                 )}
             </CardFooter>
         </Card>

@@ -28,6 +28,8 @@ export const PUBLIC_PATTERNS = [
     /^\/portal\/[a-f0-9]{32}$/i,
     // Patient satisfaction survey: the random token in the link opens one survey.
     /^\/pesquisa\/[a-f0-9]{32}$/,
+    // New password link issued by an administrator: the 256-bit token opens one reset page.
+    /^\/redefinir-senha\/[a-f0-9]{64}$/,
     /^\/api\/proposals\/public\/[a-f0-9]{16,32}$/i,
     /^\/chat\/[a-f0-9]{24}$/,
     // Painel da TV: the random token of the link opens the panel of one clinic, read-only.

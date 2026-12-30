@@ -170,3 +170,5 @@ updated: '2026-12-30'
 ## Seguimento
 
 O passo 1 da ordem sugerida (I1, I4, I5 e parte de B4) está em [plan-saas-hardening-step-1.md](../plan-saas-hardening-step-1.md): permissões do banco, varredura das consultas, varreduras de dependências e segredos e agendamento de `agenda-alerts`. A varredura das consultas revisou uma a uma as 56 chamadas sem filtro visível de organização (de 936) e não achou vazamento; isso reduz, mas não elimina, a lacuna B4 (falta o ensaio com duas empresas reais).
+
+O passo 2 (B1 parcial, B3, I2, I8) está implementado na branch `claude/saas-onboarding`; ver [CRM_SECURITY_HARDENING_20261026.md](../../docs/CRM_SECURITY_HARDENING_20261026.md), seção 7. Seguem em aberto planos, cobrança e limites (B2), exportação e exclusão por empresa (B6), isolamento provado com duas empresas (B4), MFA e demais itens.

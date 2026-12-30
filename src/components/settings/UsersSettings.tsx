@@ -7,11 +7,12 @@ import { getTeam, revokeInvitationAction, setTeamMemberActive } from '@/app/(das
 import type { TeamMember, TeamOverview } from '@/services/TeamService';
 import { InviteUserModal } from './InviteUserModal';
 import { ArchiveUserModal } from './ArchiveUserModal';
+import { PasswordLinkModal } from './PasswordLinkModal';
 import { EditUserModal } from './EditUserModal';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, CalendarDays, Clock, Copy, Edit2, Loader2, Mail, RefreshCw, UserCheck, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { AlertCircle, CalendarDays, Clock, Copy, Edit2, KeyRound, Loader2, Mail, RefreshCw, UserCheck, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { roleNeedsProfessional, teamRoleLabel } from '@/config/team-roles';
 
@@ -37,6 +38,7 @@ export function UsersSettings() {
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [inviteOpen, setInviteOpen] = useState(false);
     const [archiving, setArchiving] = useState<TeamMember | null>(null);
+    const [passwordFor, setPasswordFor] = useState<TeamMember | null>(null);
     const [editing, setEditing] = useState<TeamMember | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
 
@@ -117,6 +119,11 @@ export function UsersSettings() {
                             <Button variant="outline" size="sm" onClick={() => setEditing(member)}>
                                 <Edit2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" /> Editar
                             </Button>
+                            {!isMe && (
+                                <Button variant="outline" size="sm" onClick={() => setPasswordFor(member)}>
+                                    <KeyRound className="mr-2 h-3.5 w-3.5" aria-hidden="true" /> Nova senha
+                                </Button>
+                            )}
                             <Button variant="ghost" size="icon" onClick={() => setArchiving(member)} disabled={isMe}
                                 aria-label={`Desativar acesso de ${member.name}`} title={isMe ? 'Você não pode desativar o seu próprio acesso' : 'Desativar acesso'}
                                 className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-readable">
@@ -216,6 +223,8 @@ export function UsersSettings() {
                     </>
                 )}
             </div>
+
+            <PasswordLinkModal member={passwordFor} onClose={() => setPasswordFor(null)} />
 
             <ArchiveUserModal
                 isOpen={!!archiving}

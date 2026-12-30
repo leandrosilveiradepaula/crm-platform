@@ -2,6 +2,7 @@ import { headers } from 'next/headers';
 import { getSession } from './session';
 import { createAdminClient } from './supabase/admin';
 import { isBillingOnlyRole, isOwnAgendaOnlyRole } from './permission-matrix';
+import { OrganizationService } from '../services/OrganizationService';
 
 export interface AuthorizedSessionContext {
     userId: string;
@@ -41,7 +42,7 @@ export async function requireSessionContext(options: SessionContextOptions = {})
     const admin = createAdminClient();
     const { data: profile, error } = await admin
         .from('profiles')
-        .select('organization_id,status,role')
+        .select('organization_id,status,role,session_not_before')
         .eq('id', session.userId)
         .maybeSingle();
 
@@ -49,6 +50,15 @@ export async function requireSessionContext(options: SessionContextOptions = {})
         typeof profile.organization_id !== 'string' ||
         !UUID.test(profile.organization_id)) {
         throw new Error('Unauthorized: Profile unavailable, inactive or without organization');
+    }
+    // A password reset or change ends every sign-in made before it.
+    const notBefore = (profile as { session_not_before?: string | null }).session_not_before;
+    if (notBefore && (session.issuedAt ?? 0) < Date.parse(notBefore)) {
+        throw new Error('Unauthorized: Session ended');
+    }
+    // A suspended company opens nothing, even for people already signed in.
+    if (await OrganizationService.isSuspended(profile.organization_id)) {
+        throw new Error('Forbidden: organization suspended');
     }
     // A therapist sees only their own agenda: patients, conversations and
     // every other screen stay closed to them on the server, not just hidden.

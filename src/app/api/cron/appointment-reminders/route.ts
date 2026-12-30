@@ -7,6 +7,7 @@ import { ProfessionalProfileService } from '@/services/ProfessionalProfileServic
 import { AgendaAlertService } from '@/services/AgendaAlertService';
 import { AlertCenterService } from '@/services/AlertCenterService';
 import { PaymentReminderService } from '@/services/PaymentReminderService';
+import { AuthGuardService } from '@/services/AuthGuardService';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -32,6 +33,8 @@ export async function GET(request: Request) {
         const released = await SchedulingService.releaseUnpaid().catch(() => 0);
         // Due-date reminders of Pix charges, for the clinics that turned them on.
         const dueReminders = await PaymentReminderService.run().catch(() => null);
+        // Old failed sign-in counters that are no longer locked are removed.
+        await AuthGuardService.purge();
         // Audio notes nobody said the patient of for days are discarded with their file.
         const staleNotes = await SessionNoteService.discardStale().catch(() => 0);
         // Satisfaction surveys after appointments, and last month's summary of the comments.

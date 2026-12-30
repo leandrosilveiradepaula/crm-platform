@@ -22,6 +22,8 @@ export default async function DashboardLayout({
         getOrganizationVocabulary().catch(() => DEFAULT_VOCABULARY),
         loadWorkspaceShell(),
     ]);
+    // Ended by a password reset, an archived person or a suspended company: back to the sign-in page.
+    if (shell.sessionEnded) redirect('/login?encerrada=1');
     if (shell.ownAgendaOnly) {
         const pathname = (await headers()).get('X-Crm-Pathname') || '';
         if (pathname !== OWN_AGENDA_PATH && !pathname.startsWith(OWN_AGENDA_PATH + '/')) redirect(OWN_AGENDA_PATH);
