@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createFakeDb } from './helpers/fake-supabase';
 import {
-    cancelSubscription, exportOrganization, limitValue, listPlans, savePlan, setPlan, startTrial, usagePeriod, usageReport,
+    EXPORT_BUCKETS, cancelSubscription, exportOrganization, limitValue, safeObjectPath, listPlans, savePlan, setPlan, startTrial, usagePeriod, usageReport,
 } from '../scripts/lib/billing.mjs';
 import { usagePeriod as appUsagePeriod } from '../src/services/SubscriptionService';
 import { PLAN_CODE, TRIAL_DAYS } from '../src/config/subscription';
@@ -136,5 +137,94 @@ describe('export of one company', () => {
         expect(cli).toContain("flags.yes !== true");
         expect(cli).toMatch(/WRITES = new Set\(\[[^\]]*'export'/);
         expect(lib).not.toMatch(/\.delete\(\)|DELETE FROM|TRUNCATE/i);
+    });
+});
+
+describe('export of the stored files', () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    type Stored = Record<string, Record<string, string>>; // bucket -> path -> content
+
+    function filesDb(stored: Stored, options: { missingBuckets?: string[] } = {}) {
+        const db = setup();
+        db.rpcs.export_catalog = () => [{ table_name: 'patient_minor_records', omitted: [] }, { table_name: 'professional_payouts', omitted: [] }];
+        db.rpcs.export_table_page = (args) => (args.p_table === 'patient_minor_records'
+            ? [{ id: 1, storage_path: `${ORG}/lead/a.pdf` }, { id: 2, storage_path: `${ORG}/lead/lost.pdf` }]
+            : [{ id: 3, invoice_path: `${ORG}/nota.pdf` }]).slice(Number(args.p_offset), Number(args.p_offset) + Number(args.p_limit));
+        (db.client as unknown as { storage: unknown }).storage = {
+            from: (bucket: string) => ({
+                list: async (folder: string) => {
+                    if (options.missingBuckets?.includes(bucket)) return { data: null, error: { statusCode: '404', message: 'Bucket not found' } };
+                    const inside = Object.keys(stored[bucket] ?? {}).filter((path) => path.startsWith(`${folder}/`)).map((path) => path.slice(folder.length + 1));
+                    const entries = new Map<string, { name: string; id: string | null }>();
+                    for (const rest of inside) {
+                        const [head, ...tail] = rest.split('/');
+                        entries.set(head, { name: head, id: tail.length ? null : `id-${head}` });
+                    }
+                    return { data: [...entries.values()], error: null };
+                },
+                download: async (path: string) => ({ data: new Blob([stored[bucket][path]]), error: null }),
+            }),
+        };
+        return db;
+    }
+    const sink = () => {
+        const text = new Map<string, string>();
+        const bytes = new Map<string, Uint8Array>();
+        return { text, bytes, files: { ensureDir: async () => undefined, writeText: async (p: string, t: string) => { text.set(p, t); }, writeBytes: async (p: string, b: Uint8Array) => { bytes.set(p, b); } } };
+    };
+
+    it('F-1: copies only this company\'s objects, in folders, with size and SHA-256, and lists what the tables cite but storage lacks', async () => {
+        const stored: Stored = {
+            documents: { [`${ORG}/lead/1/x.png`]: 'imagem', [`${OTHER}/lead/1/y.png`]: 'de outra clínica' },
+            'patient-consents': { [`${ORG}/lead/a.pdf`]: 'termo' },
+            'professional-invoices': { [`${ORG}/nota.pdf`]: 'nota' },
+            'monthly-pix-receipts': { [`${ORG}/p.jpg`]: 'comprovante', [`refunds/${ORG}/r.jpg`]: 'estorno', [`refunds/${OTHER}/r.jpg`]: 'de outra' },
+        };
+        const out = sink();
+        const manifest = await exportOrganization(filesDb(stored).client, { organizationId: ORG, directory: '/saida', files: out.files, includeFiles: true, now: NOW });
+        expect([...out.bytes.keys()].sort()).toEqual([
+            '/saida/files/documents/' + ORG + '/lead/1/x.png',
+            '/saida/files/monthly-pix-receipts/' + ORG + '/p.jpg',
+            '/saida/files/monthly-pix-receipts/refunds/' + ORG + '/r.jpg',
+            '/saida/files/patient-consents/' + ORG + '/lead/a.pdf',
+            '/saida/files/professional-invoices/' + ORG + '/nota.pdf',
+        ]);
+        expect(manifest.files).toMatchObject({ count: 5, totalBytes: 'imagem'.length + 'comprovante'.length + 'estorno'.length + 'termo'.length + 'nota'.length, skipped: 0, referencedMissing: [`${ORG}/lead/lost.pdf`] });
+        const listed = JSON.parse(out.text.get('/saida/files.json')!) as { bucket: string; path: string; bytes: number; sha256: string }[];
+        expect(listed.find((item) => item.path === `${ORG}/nota.pdf`)).toEqual({ bucket: 'professional-invoices', path: `${ORG}/nota.pdf`, bytes: 4, sha256: createHash('sha256').update('nota').digest('hex') });
+        expect(JSON.stringify([...out.text.values()])).not.toContain('de outra');
+    });
+
+    it('F-1: leaves the files out unless asked, and names buckets the project does not have', async () => {
+        const stored: Stored = { documents: { [`${ORG}/a.png`]: 'x' } };
+        const without = sink();
+        expect((await exportOrganization(filesDb(stored).client, { organizationId: ORG, directory: '/s', files: without.files, now: NOW })).files).toBeUndefined();
+        expect(without.bytes.size).toBe(0);
+        const missing = sink();
+        const manifest = await exportOrganization(filesDb(stored, { missingBuckets: ['session-audio'] }).client, { organizationId: ORG, directory: '/s', files: missing.files, includeFiles: true, now: NOW });
+        expect(manifest.files.unavailableBuckets).toEqual(['session-audio']);
+        expect(manifest.files.count).toBe(1);
+    });
+
+    it('F-1: refuses object names that climb out of the folder', () => {
+        for (const bad of ['', '../x', 'a/../b', 'a//b', 'a\\b', 'C:/x', 'a/./b']) expect(safeObjectPath(bad)).toBe(false);
+        expect(safeObjectPath(`${ORG}/lead/1/arquivo (1).png`)).toBe(true);
+    });
+
+    it('F-1: covers every bucket the application writes to, and the command line copies files by default', () => {
+        const used = new Set<string>();
+        const walk = (dir: string) => {
+            for (const name of readdirSync(dir)) {
+                const path = `${dir}/${name}`;
+                if (statSync(path).isDirectory()) walk(path);
+                else if (/\.tsx?$/.test(name)) {
+                    const text = readFileSync(path, 'utf8');
+                    for (const match of text.matchAll(/(?:BUCKET\s*=\s*|storage\s*\.from\()'([a-z-]+)'/g)) used.add(match[1]);
+                }
+            }
+        };
+        walk('src');
+        expect([...used].sort()).toEqual(EXPORT_BUCKETS.map((entry) => entry.bucket).sort());
+        expect(readFileSync('scripts/provision-organization.mjs', 'utf8')).toContain("includeFiles: flags['no-files'] !== true");
     });
 });
