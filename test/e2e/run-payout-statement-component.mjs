@@ -41,8 +41,15 @@ try {
             page.on('pageerror', error => errors.push(error.stack || error.message));
             await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
             const open = async (query = '') => { await page.goto(`${base}/payout-statement.html?theme=${theme}${query}`); await page.getByRole('heading', { name: 'Repasses', exact: true }).waitFor({ timeout: 15000 }); };
-            const rowOf = (name) => page.locator('tbody tr').filter({ hasText: name }).first();
+            const rowOf = (name) => page.getByRole('table', { name: 'Repasses por profissional e mês' }).locator('tbody tr').filter({ hasText: name }).first();
             await open();
+            const unpriced = page.getByRole('region', { name: /Sessões atendidas sem valor \(3\)/ });
+            await unpriced.waitFor();
+            await unpriced.getByRole('cell', { name: 'Sem valor registrado' }).waitFor();
+            await unpriced.getByText('Plano sem o valor da consulta').waitFor();
+            await unpriced.getByText('Mostrando 2 de 3.').waitFor();
+            await unpriced.getByText(/antes do fechamento \(dia 5 de cada mês\)/).waitFor();
+            assert.match(await unpriced.getByRole('link', { name: /Abrir o dia/ }).first().getAttribute('href'), /^\/agenda\?semana=2027-03-09&dia=2027-03-09$/);
             const first = rowOf('Ana Teste');
             assert.match(await first.getByRole('link', { name: 'PDF' }).getAttribute('href'), /\/api\/financeiro\/repasses\/demonstrativo\?repasse=one$/);
             assert.match(await first.getByRole('link', { name: 'CSV' }).getAttribute('href'), /repasse=one&formato=csv$/);
@@ -74,6 +81,8 @@ try {
             assert.equal(await page.getByText('Demonstrativo enviado.').count(), 0);
             // A reader who can only view has the lines and the downloads, never the send button.
             await open('&role=view');
+            assert.equal(await page.getByRole('link', { name: /Abrir o dia/ }).count(), 0, 'sem acesso à Agenda não há link');
+            await page.getByText(/Peça à Recepção para registrar o valor na Agenda/).waitFor();
             assert.equal(await page.getByRole('button', { name: 'Enviar ao profissional' }).count(), 0);
             await rowOf('Ana Teste').getByRole('button', { name: 'Ver sessões' }).click();
             await page.getByRole('table', { name: /Sessões do repasse/ }).waitFor();

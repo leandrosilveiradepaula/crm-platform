@@ -62,6 +62,11 @@ export const ALERT_KIND_CONFIG = {
         audience: ['finance', 'admin'], severity: 'warning', title: 'Aviso de repasse não enviado',
         body: 'O profissional não recebeu o aviso. Envie de novo na tela de repasses.', escalateMinutes: 60, href: '/financeiro/repasses', showsPatient: false,
     },
+    payout_unpriced: {
+        audience: ['finance', 'admin'], severity: 'warning', title: 'Sessões sem valor antes do fechamento do repasse',
+        body: 'Há sessões atendidas sem valor registrado. Registre o valor na Agenda antes do fechamento: depois dele, a sessão fica fora do repasse.',
+        escalateMinutes: 1440, href: '/financeiro/repasses', showsPatient: false,
+    },
     billing_job_failed: {
         audience: ['finance', 'admin'], severity: 'warning', title: 'Rotina financeira não concluiu',
         body: 'A rotina automática de cobrança ou de repasse falhou. Confira a tela antes de seguir.', escalateMinutes: 240, href: '/financeiro/saldos', showsPatient: false,
