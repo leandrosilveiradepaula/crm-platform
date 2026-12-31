@@ -2,7 +2,7 @@ import { createAdminClient } from './supabase/admin';
 
 /** Reviewed literal names for money-related actions; the log never holds names, amounts or free text. */
 export type FinancialAuditAction =
-  | 'payout.settings_save' | 'payout.alert_resend' | 'payout.mark_paid' | 'payout.glosa_decide' | 'payout.glosa_clear'
+  | 'payout.settings_save' | 'payout.alert_resend' | 'payout.mark_paid' | 'payout.glosa_decide' | 'payout.glosa_clear' | 'payout.statement_export' | 'payout.statement_send'
   | 'plan.settle' | 'plan.clear' | 'plan.batch_create' | 'plan.batch_delete' | 'plan.batch_export'
   | 'balance.settle_credit' | 'balance.issue_pix' | 'balance.resolve_review'
   | 'pix.manual_delivery_confirm' | 'pix.manual_delivery_cancel' | 'pix.send_whatsapp'

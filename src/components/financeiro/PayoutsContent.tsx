@@ -4,10 +4,10 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/usePermissions';
-import { clearPayoutGlosa, decidePayoutGlosa, markPayoutPaid, openPayoutInvoice, resendPayoutAlert, savePayoutSettings } from '@/app/(dashboard)/financeiro/repasses/actions';
+import { clearPayoutGlosa, decidePayoutGlosa, loadPayoutStatement, markPayoutPaid, openPayoutInvoice, resendPayoutAlert, savePayoutSettings, sendPayoutStatement } from '@/app/(dashboard)/financeiro/repasses/actions';
 import { PAYOUT_ALERT_LABELS, PAYOUT_COVERAGE_LABELS, PAYOUT_STATUS_LABELS, PAYOUT_PLACES, PAYOUT_PLACE_LABELS, dateLabel, percentFor, periodLabel } from '@/config/professional-payouts';
 import { formatPrice } from '@/config/scheduling';
-import type { GlosaItem, PayoutRow, ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
+import type { GlosaItem, PayoutRow, PayoutStatementLine, ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
 
 type Report = Awaited<ReturnType<typeof ProfessionalPayoutService.report>>;
 const money = (cents: number) => formatPrice(cents / 100);
@@ -30,7 +30,7 @@ export function PayoutsContent({ report, error }: { report: Report | null; error
                         <caption className="sr-only">Repasses por profissional e mês</caption>
                         <thead><tr className="text-left text-muted-foreground">
                             <th scope="col" className="p-2">Mês</th><th scope="col" className="p-2">Profissional</th><th scope="col" className="p-2">Tipo</th><th scope="col" className="p-2 text-right">Sessões</th>
-                            <th scope="col" className="p-2 text-right">Base</th><th scope="col" className="p-2 text-right">Repasse</th><th scope="col" className="p-2">Situação</th>{canChange && <th scope="col" className="p-2">Ação</th>}
+                            <th scope="col" className="p-2 text-right">Base</th><th scope="col" className="p-2 text-right">Repasse</th><th scope="col" className="p-2">Situação</th><th scope="col" className="p-2">Demonstrativo</th>{canChange && <th scope="col" className="p-2">Ação</th>}
                         </tr></thead>
                         <tbody>{report.rows.map((row) => <Row key={row.id} row={row} canChange={canChange} />)}</tbody>
                     </table>
@@ -164,6 +164,16 @@ function Row({ row, canChange }: { row: PayoutRow; canChange: boolean }) {
     const [paying, setPaying] = useState(false);
     const [note, setNote] = useState('');
     const [error, setError] = useState('');
+    const [lines, setLines] = useState<{ items: PayoutStatementLine[]; timeZone: string } | null>(null);
+    const [sent, setSent] = useState(false);
+    const toggleLines = async () => {
+        if (lines !== null) { setLines(null); return; }
+        setBusy(true); setError('');
+        try {
+            const result = await loadPayoutStatement(row.id);
+            if (result.success) setLines({ items: result.lines, timeZone: result.timeZone }); else setError(result.error);
+        } catch { setError('Não foi possível abrir o demonstrativo.'); } finally { setBusy(false); }
+    };
     const run = async (action: () => Promise<{ success: boolean; error?: string }>, reload = true) => {
         setBusy(true); setError('');
         try {
@@ -177,7 +187,7 @@ function Row({ row, canChange }: { row: PayoutRow; canChange: boolean }) {
         if (result.success) window.open(result.url, '_blank', 'noopener,noreferrer');
         return result;
     }, false);
-    return <tr className="border-t border-border align-top">
+    return <><tr className="border-t border-border align-top">
         <td className="p-2">{periodLabel(row.periodStart)}</td>
         <td className="p-2">{row.professionalName}</td>
         <td className="p-2">{PAYOUT_COVERAGE_LABELS[row.coverage]}</td>
@@ -190,6 +200,15 @@ function Row({ row, canChange }: { row: PayoutRow; canChange: boolean }) {
             {row.status === 'invoice_received' && row.expectedPayOn && <span className="block text-muted-foreground">Pagar até {dateLabel(row.expectedPayOn)}</span>}
             {row.status === 'waiting_invoice' && <span className={`block ${row.alertStatus === 'failed' || row.alertStatus === 'no_phone' ? 'text-warning-readable' : 'text-muted-foreground'}`}>{row.amountCents === 0 ? 'Sem valor para repassar' : PAYOUT_ALERT_LABELS[row.alertStatus]}</span>}
             {row.status === 'paid' && row.paidNote && <span className="block text-muted-foreground">{row.paidNote}</span>}
+        </td>
+        <td className="space-y-1 p-2">
+            <Button type="button" size="sm" variant="outline" disabled={busy} aria-expanded={lines !== null} onClick={() => void toggleLines()}>{lines === null ? 'Ver sessões' : 'Ocultar sessões'}</Button>
+            <span className="flex gap-2">
+                <a className="underline" href={`/api/financeiro/repasses/demonstrativo?repasse=${row.id}`} download>PDF</a>
+                <a className="underline" href={`/api/financeiro/repasses/demonstrativo?repasse=${row.id}&formato=csv`} download>CSV</a>
+            </span>
+            {canChange && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => sendPayoutStatement(row.id), false).then(() => setSent(true))}>Enviar ao profissional</Button>}
+            {sent && !error && <span role="status" className="block text-muted-foreground">Demonstrativo enviado.</span>}
         </td>
         {canChange && <td className="space-y-1 p-2">
             {row.status === 'waiting_invoice' && row.amountCents > 0 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => resendPayoutAlert(row.id))}>{row.alertStatus === 'sent' ? 'Avisar de novo' : 'Avisar agora'}</Button>}
@@ -205,5 +224,34 @@ function Row({ row, canChange }: { row: PayoutRow; canChange: boolean }) {
             {error && <p role="alert" className="text-destructive-readable">{error}</p>}
         </td>}
         {!canChange && row.hasInvoice && <td className="p-2"><Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void open()}>Ver nota</Button></td>}
-    </tr>;
+    </tr>
+    {!canChange && error && <tr><td colSpan={9} className="p-2"><p role="alert" className="text-destructive-readable">{error}</p></td></tr>}
+    {lines !== null && <tr className="bg-muted/30"><td colSpan={9} className="p-2"><StatementLines row={row} items={lines.items} timeZone={lines.timeZone} /></td></tr>}
+    </>;
+}
+
+/** The sessions a payout was built from: date, service, place and money, never the patient. */
+function StatementLines({ row, items, timeZone }: { row: PayoutRow; items: PayoutStatementLine[]; timeZone: string }) {
+    if (!items.length) return <p role="status" className="text-muted-foreground">Este repasse foi fechado antes do demonstrativo existir e não tem as sessões registradas.</p>;
+    const date = new Intl.DateTimeFormat('pt-BR', { timeZone, day: '2-digit', month: '2-digit' });
+    const time = new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit' });
+    return <table className="w-full ds-type-label">
+        <caption className="sr-only">Sessões do repasse de {row.professionalName} em {periodLabel(row.periodStart)}</caption>
+        <thead><tr className="text-left text-muted-foreground">
+            <th scope="col" className="p-1">Data</th><th scope="col" className="p-1">Serviço</th><th scope="col" className="p-1">Local</th>
+            <th scope="col" className="p-1 text-right">Sessão</th><th scope="col" className="p-1 text-right">Percentual</th><th scope="col" className="p-1 text-right">Repasse</th>
+        </tr></thead>
+        <tbody>{items.map((item, index) => <tr key={index} className="border-t border-border">
+            <td className="p-1">{date.format(new Date(item.startsAt))} {time.format(new Date(item.startsAt))}</td>
+            <td className="p-1">{item.serviceName || '—'}</td>
+            <td className="p-1">{PAYOUT_PLACE_LABELS[item.place]}</td>
+            <td className="p-1 text-right">{item.baseCents === null ? <span className="text-warning-readable">sem valor</span> : money(item.baseCents)}</td>
+            <td className="p-1 text-right">{item.percent === null ? '—' : `${String(item.percent).replace('.', ',')}%`}</td>
+            <td className="p-1 text-right">{item.amountCents === null ? '—' : money(item.amountCents)}</td>
+        </tr>)}</tbody>
+        <tfoot><tr className="border-t border-border font-medium">
+            <td className="p-1" colSpan={3}>Total ({row.sessions} sessões)</td><td className="p-1 text-right">{money(row.baseCents)}</td><td />
+            <td className="p-1 text-right">{money(row.amountCents + row.deductionCents)}</td>
+        </tr>{row.deductionCents > 0 && <tr><td className="p-1" colSpan={5}>Desconto de sessões recusadas pelo plano</td><td className="p-1 text-right">−{money(row.deductionCents)}</td></tr>}</tfoot>
+    </table>;
 }

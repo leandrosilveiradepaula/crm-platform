@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { resolveOrganizationBrand } from '@/config/brand';
 import { OrganizationService } from '@/services/OrganizationService';
 import { samePhone } from '@/lib/phone-match';
 import {
     DEFAULT_PAYOUT_SETTINGS, MAX_PAYOUT_REMINDERS, PROFESSIONAL_PAYOUT_SETTINGS_KEY, addDays, closingDayFor, closingReached, payoutAlertText, payoutAmountCents,
-    percentForSession, payoutPlaceOf, previousMonthStart, sanitizePayoutSettings,
-    type PayoutAlertStatus, type PayoutCoverage, type PayoutStatus, type ProfessionalPayoutSettings,
+    percentForSession, payoutLineOf, payoutPlaceOf, previousMonthStart, sanitizePayoutSettings, totalsByPayout,
+    type PayoutAlertStatus, type PayoutCoverage, type PayoutPlace, type PayoutStatus, type ProfessionalPayoutSettings,
 } from '@/config/professional-payouts';
 import { zonedParts, zonedTimeToUtc, type SchedulingProfessional } from '@/config/scheduling';
+import { payoutStatementMessages } from '@/lib/finance/payout-statement';
 import { EvolutionService } from './EvolutionService';
 import { sniffMime } from './PixReceiptService';
 import { SchedulingService } from './SchedulingService';
@@ -30,6 +32,14 @@ export interface PayoutRow {
     /** Already taken off `amountCents`: sessions the plan refused and the Financeiro decided to deduct. */
     deductionCents: number;
 }
+
+/** One line of the statement of a payout: a session with its date, service, place and money (no patient). */
+export interface PayoutStatementLine {
+    startsAt: string; serviceName: string; place: PayoutPlace;
+    /** Null when the session had no registered value (it is not part of the total). */
+    baseCents: number | null; percent: number | null; amountCents: number | null;
+}
+export interface PayoutStatement { payout: PayoutRow; clinicName: string; timeZone: string; lines: PayoutStatementLine[] }
 
 /** A plan session the plan refused (glosa), with what the professional received for it and what the Financeiro decided. */
 export interface GlosaItem {
@@ -233,20 +243,20 @@ export class ProfessionalPayoutService {
             const periodStart = previousMonthStart(today.year, today.month);
             const from = zonedTimeToUtc(Number(periodStart.slice(0, 4)), Number(periodStart.slice(5, 7)), 1, 0, 0, scheduling.timeZone);
             const until = zonedTimeToUtc(today.year, today.month, 1, 0, 0, scheduling.timeZone);
-            created = await ProfessionalPayoutService.createPeriod(organizationId, settings, scheduling.professionals, periodStart, from, until, reached, addDays(todayDate, settings.invoiceDueDays));
+            created = await ProfessionalPayoutService.createPeriod(organizationId, settings, scheduling.professionals, scheduling.services, periodStart, from, until, reached, addDays(todayDate, settings.invoiceDueDays));
         }
         const alerted = await ProfessionalPayoutService.alertPending(organizationId, scheduling.professionals)
             + await ProfessionalPayoutService.remindPending(organizationId, settings, scheduling.professionals, now);
         return { created, alerted };
     }
 
-    private static async createPeriod(organizationId: string, settings: ProfessionalPayoutSettings, professionals: SchedulingProfessional[], periodStart: string, from: number, until: number, reached: Set<string>, invoiceDueOn: string): Promise<number> {
+    private static async createPeriod(organizationId: string, settings: ProfessionalPayoutSettings, professionals: SchedulingProfessional[], services: Array<{ id: string; name: string }>, periodStart: string, from: number, until: number, reached: Set<string>, invoiceDueOn: string): Promise<number> {
         const db = createAdminClient();
-        const { data, error } = await db.from('appointments').select('id,professional_id,service_id,modality,place')
+        const { data, error } = await db.from('appointments').select('id,professional_id,service_id,modality,place,starts_at')
             .eq('organization_id', organizationId).eq('provider', 'crm').eq('status', 'confirmed').eq('attendance', 'attended')
             .gte('starts_at', new Date(from).toISOString()).lt('starts_at', new Date(until).toISOString()).limit(MAX_SESSIONS + 1);
         if (error || !Array.isArray(data) || data.length > MAX_SESSIONS) throw new Error('PAYOUTS_SESSIONS_UNAVAILABLE');
-        const sessions = data as Array<{ id: string; professional_id: string; service_id: string | null; modality: string | null; place: string | null }>;
+        const sessions = data as Array<{ id: string; professional_id: string; service_id: string | null; modality: string | null; place: string | null; starts_at: string }>;
         if (!sessions.length) return 0;
 
         const latest = new Map<string, { kind: string; amount: number | string; clinic: number | string | null }>();
@@ -259,43 +269,65 @@ export class ProfessionalPayoutService {
                 if (!latest.has(snapshot.appointment_id)) latest.set(snapshot.appointment_id, { kind: snapshot.coverage_kind, amount: snapshot.amount_cents, clinic: snapshot.clinic_session_price_cents });
             }
         }
-        const byKey = new Map<string, { sessions: number; unpriced: number; base: number; amount: number }>();
-        for (const session of sessions) {
-            const price = latest.get(session.id);
-            const key = `${session.professional_id}|${price?.kind === 'plan' ? 'plan' : 'particular'}`;
-            const entry = byKey.get(key) ?? { sessions: 0, unpriced: 0, base: 0, amount: 0 };
-            // A session of a health plan counts at the plan's value for the clinic; a private one at what was set for the patient.
-            const value = price ? Number(price.kind === 'plan' ? price.clinic : price.amount) : NaN;
-            entry.sessions++;
-            if (Number.isFinite(value) && value >= 0) {
-                entry.base += value;
-                // The percentage depends on the service and on where the session was held; each session is rounded down on its own.
-                entry.amount += payoutAmountCents(value, percentForSession(settings, session.professional_id, session.service_id, payoutPlaceOf(session.modality, session.place)));
-            } else entry.unpriced++;
-            byKey.set(key, entry);
-        }
+        const serviceNames = new Map(services.map((item) => [item.id, item.name]));
+        // One line per session (what the statement shows); the totals of a payout are the sum of its lines.
+        const byKey = totalsByPayout(sessions.map((session) => payoutLineOf(settings, {
+            id: session.id, professionalId: session.professional_id, startsAt: session.starts_at, serviceId: session.service_id,
+            serviceName: (session.service_id && serviceNames.get(session.service_id)) || '', modality: session.modality, place: session.place,
+        }, latest.get(session.id))));
 
         const records = [];
+        const items = [];
         for (const professional of professionals) {
             for (const coverage of ['particular', 'plan'] as const) {
                 const key = `${professional.id}|${coverage}`;
                 const entry = byKey.get(key);
                 if (!entry || !reached.has(key)) continue;
                 // The percentage shown is the blended one (what the professional receives over the base).
-                const percent = entry.base > 0 ? Math.min(100, Math.round((entry.amount / entry.base) * 10_000) / 100) : percentForSession(settings, professional.id, null, 'clinic');
+                const percent = entry.baseCents > 0 ? Math.min(100, Math.round((entry.amountCents / entry.baseCents) * 10_000) / 100) : percentForSession(settings, professional.id, null, 'clinic');
                 records.push({
-                    organization_id: organizationId, professional_id: professional.id, professional_name: professional.name.slice(0, 120), period_start: periodStart, coverage,
-                    sessions_count: entry.sessions, unpriced_count: entry.unpriced, base_cents: entry.base, percent, amount_cents: entry.amount,
+                    professional_id: professional.id, professional_name: professional.name.slice(0, 120), period_start: periodStart, coverage,
+                    sessions_count: entry.sessions, unpriced_count: entry.unpriced, base_cents: entry.baseCents, percent, amount_cents: entry.amountCents,
                     invoice_due_on: invoiceDueOn,
                 });
+                for (const line of entry.lines) {
+                    items.push({
+                        professional_id: professional.id, coverage, period_start: periodStart, appointment_id: line.appointmentId, starts_at: line.startsAt,
+                        service_name: line.serviceName, place: line.place, base_cents: line.baseCents, percent: line.percent, amount_cents: line.amountCents,
+                    });
+                }
             }
         }
         if (!records.length) return 0;
-        // Already closed periods are kept as they were (values are frozen at the first closing).
-        const { data: inserted, error: insertError } = await db.from('professional_payouts')
-            .upsert(records, { onConflict: 'organization_id,professional_id,period_start,coverage', ignoreDuplicates: true }).select('id');
+        // The payouts and their lines go in together; periods already closed are kept as they were (values are frozen at the first closing).
+        const { data: created, error: insertError } = await db.rpc('create_professional_payouts', { p_org: organizationId, p_payouts: records, p_items: items });
         if (insertError) throw new Error('PAYOUTS_CREATE_FAILED');
-        return Array.isArray(inserted) ? inserted.length : 0;
+        return Number(created) || 0;
+    }
+
+    /** The statement of one payout: its frozen lines (no patient) with the totals the payout was closed with. */
+    static async statement(organizationId: string, id: string): Promise<PayoutStatement | null> {
+        if (!UUID.test(id)) throw new Error('Repasse inválido.');
+        const db = createAdminClient();
+        const { data: payout, error } = await db.from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId).eq('id', id).maybeSingle();
+        if (error) throw new Error('PAYOUTS_UNAVAILABLE');
+        if (!payout) return null;
+        const [{ data: lines, error: linesError }, scheduling, organization] = await Promise.all([
+            db.from('professional_payout_items').select('starts_at,service_name,place,base_cents,percent,amount_cents')
+                .eq('organization_id', organizationId).eq('payout_id', id).order('starts_at', { ascending: true }).limit(MAX_SESSIONS),
+            SchedulingService.settings(organizationId),
+            db.from('app_settings').select('value').eq('organization_id', organizationId).eq('key', 'organization').maybeSingle(),
+        ]);
+        if (linesError || !Array.isArray(lines)) throw new Error('PAYOUTS_UNAVAILABLE');
+        return {
+            payout: toRow(payout as DbRow),
+            clinicName: resolveOrganizationBrand((organization.data as { value: unknown } | null)?.value as Parameters<typeof resolveOrganizationBrand>[0]).displayName,
+            timeZone: scheduling.timeZone,
+            lines: (lines as Array<{ starts_at: string; service_name: string; place: PayoutPlace; base_cents: number | string | null; percent: number | string | null; amount_cents: number | string | null }>).map((line) => ({
+                startsAt: line.starts_at, serviceName: line.service_name, place: line.place,
+                baseCents: line.base_cents === null ? null : Number(line.base_cents), percent: line.percent === null ? null : Number(line.percent), amountCents: line.amount_cents === null ? null : Number(line.amount_cents),
+            })),
+        };
     }
 
     private static async alertPending(organizationId: string, professionals: SchedulingProfessional[]): Promise<number> {
@@ -345,6 +377,20 @@ export class ProfessionalPayoutService {
         await createAdminClient().from('professional_payouts').update(change)
             .eq('organization_id', organizationId).eq('id', row.id).eq('status', 'waiting_invoice');
         return status;
+    }
+
+    /** The Financeiro sends the statement of one payout to the professional's WhatsApp, as text (no patient on any line). */
+    static async sendStatement(organizationId: string, id: string): Promise<void> {
+        const statement = await ProfessionalPayoutService.statement(organizationId, id);
+        if (!statement) throw new Error('Repasse não encontrado.');
+        if (!statement.lines.length) throw new Error('Este repasse foi fechado antes do demonstrativo existir e não tem as sessões registradas.');
+        const scheduling = await SchedulingService.settings(organizationId);
+        const professional = scheduling.professionals.find((item) => item.id === statement.payout.professionalId);
+        if (!professional?.phone.replace(/\D/g, '')) throw new Error('O profissional não tem WhatsApp cadastrado (Configurações → Agenda → Profissionais).');
+        for (const text of payoutStatementMessages(statement)) {
+            const result = await WhatsAppService.sendToProfessional(organizationId, professional, text);
+            if (!result.ok) throw new Error(result.message);
+        }
     }
 
     /** The team sends the alert again (it failed, or the professional lost it). */

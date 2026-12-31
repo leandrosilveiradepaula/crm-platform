@@ -316,6 +316,35 @@ assert as_service(lambda: scalar(admin, "SELECT public.apply_payout_deductions(%
 assert admin.execute("SELECT amount_cents, deduction_cents FROM public.professional_payouts WHERE professional_id=%s AND period_start='2027-02-01'", (g_prof,)).fetchone() == (0, 3000)
 assert scalar(admin, "SELECT applied_cents FROM public.payout_glosa_decisions WHERE appointment_id=%s", g2) == 3000
 assert as_service(lambda: scalar(admin, "SELECT public.clear_payout_glosa(%s,%s,%s)", org, g2, user)) is False
+# 6f. Statement of a payout: the payout and its lines go in together and only once; a session without value has no money fields;
+# the lines are readable by the server but never written or deleted by it directly; a line cannot point at another company's payout.
+st_appt, _ = appointment(erase_patient)
+st_key = {"professional_id": "prof-st", "coverage": "particular", "period_start": "2027-03-01"}
+st_payouts = [{**st_key, "professional_name": "Ana St", "sessions_count": 2, "unpriced_count": 1, "base_cents": 10000, "percent": 60, "amount_cents": 6000, "invoice_due_on": "2027-04-12"}]
+st_items = [
+    {**st_key, "appointment_id": str(st_appt), "starts_at": "2027-03-02T13:00:00Z", "service_name": "Consulta", "place": "clinic", "base_cents": 10000, "percent": 60, "amount_cents": 6000},
+    {**st_key, "appointment_id": None, "starts_at": "2027-03-03T13:00:00Z", "service_name": "Consulta", "place": "online", "base_cents": None, "percent": None, "amount_cents": None},
+]
+def create_payouts(payouts, items):
+    return as_service(lambda: scalar(admin, "SELECT public.create_professional_payouts(%s,%s::jsonb,%s::jsonb)", org, json.dumps(payouts), json.dumps(items)))
+assert create_payouts(st_payouts, st_items) == 1
+st_id = scalar(admin, "SELECT id FROM public.professional_payouts WHERE organization_id=%s AND professional_id='prof-st'", org)
+assert scalar(admin, "SELECT count(*) FROM public.professional_payout_items WHERE payout_id=%s", st_id) == 2
+assert scalar(admin, "SELECT sum(amount_cents) FROM public.professional_payout_items WHERE payout_id=%s", st_id) == 6000
+assert create_payouts(st_payouts, st_items) == 0  # a period already closed is kept as it was, with no second set of lines
+assert scalar(admin, "SELECT count(*) FROM public.professional_payout_items WHERE payout_id=%s", st_id) == 2
+raises("INVALID_PAYOUT_BATCH", lambda: as_service(lambda: scalar(admin, "SELECT public.create_professional_payouts(%s,%s::jsonb,%s::jsonb)", org, json.dumps({}), json.dumps([]))))
+raises("professional_payout_items_priced_check", lambda: admin.execute("INSERT INTO public.professional_payout_items (organization_id, payout_id, starts_at, place, base_cents) VALUES (%s,%s,now(),'clinic',100)", (org, st_id)))
+raises("professional_payout_items_place_check", lambda: admin.execute("INSERT INTO public.professional_payout_items (organization_id, payout_id, starts_at, place) VALUES (%s,%s,now(),'street')", (org, st_id)))
+raises("CRM_CROSS_ORGANIZATION_REFERENCE", lambda: admin.execute("INSERT INTO public.professional_payout_items (organization_id, payout_id, starts_at, place) VALUES (%s,%s,now(),'clinic')", (uuid.uuid4(), st_id)))
+assert as_service(lambda: scalar(admin, "SELECT count(*) FROM public.professional_payout_items WHERE payout_id=%s", st_id)) == 2
+raises("permission denied", lambda: as_service(lambda: admin.execute("INSERT INTO public.professional_payout_items (organization_id, payout_id, starts_at, place) VALUES (%s,%s,now(),'clinic')", (org, st_id))))
+raises("permission denied", lambda: as_service(lambda: admin.execute("DELETE FROM public.professional_payout_items WHERE payout_id=%s", (st_id,))))
+raises("permission denied", lambda: as_service(lambda: admin.execute("UPDATE public.professional_payout_items SET amount_cents=1 WHERE payout_id=%s", (st_id,))))
+# A session removed later leaves its line (the total was built from it); only the link goes.
+admin.execute("DELETE FROM public.appointments WHERE id=%s", (st_appt,))
+assert scalar(admin, "SELECT count(*) FROM public.professional_payout_items WHERE payout_id=%s AND appointment_id IS NULL", st_id) == 2
+admin.execute("UPDATE public.professional_payouts SET deductions_applied_at = now() WHERE deductions_applied_at IS NULL")
 # Alert center: one open alert per (kind, ref), a "handled" shared by the target profile, auto resolution, escalation.
 def raise_alert(kind, ref, audience, users=(), escalate=None):
     return as_service(lambda: scalar(admin, "SELECT public.raise_alert(%s,%s,%s,%s,%s,'warning','Titulo','Corpo',NULL,NULL,'/atendimento',%s)",
