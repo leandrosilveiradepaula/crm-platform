@@ -33,6 +33,10 @@ export interface PatientReferral {
     cid: string;
     doctorName: string;
     issuedOn: string | null;
+    /** Last day the referral covers; null: no expiry stated. */
+    validUntil: string | null;
+    /** Plan sessions it authorizes; null: not stated. */
+    sessionsAuthorized: number | null;
     signatureConfirmed: boolean;
     signatureConfirmedAt: string | null;
     extractionStatus: 'not_run' | 'read' | 'unavailable' | 'failed';
@@ -43,6 +47,8 @@ export interface PatientReferralInput {
     cid: string;
     doctorName: string;
     issuedOn: string | null;
+    validUntil?: string | null;
+    sessionsAuthorized?: number | null;
     signatureConfirmed: boolean;
 }
 

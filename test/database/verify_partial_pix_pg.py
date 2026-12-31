@@ -244,6 +244,12 @@ admin.execute("INSERT INTO public.patient_health_plans (organization_id, lead_id
 ref_id = uuid.uuid4()
 admin.execute("INSERT INTO public.patient_referrals (id, organization_id, lead_id, storage_path, mime_type, file_size, cid) VALUES (%s,%s,%s,%s,'application/pdf',10,'F41.1')", (ref_id, org, erase_patient, f"{org}/{ref_id}.pdf"))
 raises("patient_referrals_path_check", lambda: admin.execute("INSERT INTO public.patient_referrals (id, organization_id, lead_id, storage_path, mime_type, file_size) VALUES (gen_random_uuid(),%s,%s,'other/path.pdf','application/pdf',10)", (org, erase_patient)))
+# Validity and quantity of the referral are optional (empty by default) and checked by the database.
+assert admin.execute("SELECT valid_until, sessions_authorized FROM public.patient_referrals WHERE id=%s", (ref_id,)).fetchone() == (None, None)
+admin.execute("UPDATE public.patient_referrals SET issued_on='2027-01-10', valid_until='2027-04-10', sessions_authorized=12 WHERE id=%s", (ref_id,))
+raises("patient_referrals_validity_check", lambda: admin.execute("UPDATE public.patient_referrals SET valid_until='2027-01-09' WHERE id=%s", (ref_id,)))
+raises("sessions_authorized_check", lambda: admin.execute("UPDATE public.patient_referrals SET sessions_authorized=0 WHERE id=%s", (ref_id,)))
+raises("sessions_authorized_check", lambda: admin.execute("UPDATE public.patient_referrals SET sessions_authorized=501 WHERE id=%s", (ref_id,)))
 raises("PATIENT_ERASURE_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, user)))
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True
 assert as_service(lambda: scalar(admin, "SELECT public.erase_patient_data(%s,%s,%s)", org, erase_patient, manager)) is True

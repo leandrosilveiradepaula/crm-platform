@@ -82,6 +82,8 @@ export async function savePatientReferral(id: string, input: unknown): Promise<R
         const value: PatientReferralInput = {
             cid: typeof raw.cid === 'string' ? raw.cid : '', doctorName: typeof raw.doctorName === 'string' ? raw.doctorName : '',
             issuedOn: typeof raw.issuedOn === 'string' && raw.issuedOn ? raw.issuedOn : null, signatureConfirmed: raw.signatureConfirmed === true,
+            validUntil: typeof raw.validUntil === 'string' && raw.validUntil ? raw.validUntil : null,
+            sessionsAuthorized: typeof raw.sessionsAuthorized === 'number' ? raw.sessionsAuthorized : null,
         };
         await PatientReferralService.update(organizationId, userId, id, value);
         return { success: true, value: null };
