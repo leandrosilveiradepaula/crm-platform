@@ -125,6 +125,8 @@ function ReferralItem({ item, busy, setBusy, setError, onChanged }: {
     const [cid, setCid] = useState(item.cid);
     const [doctor, setDoctor] = useState(item.doctorName);
     const [issuedOn, setIssuedOn] = useState(item.issuedOn ?? '');
+    const [validUntil, setValidUntil] = useState(item.validUntil ?? '');
+    const [sessions, setSessions] = useState(item.sessionsAuthorized === null ? '' : String(item.sessionsAuthorized));
     const [signed, setSigned] = useState(item.signatureConfirmed);
     const isImage = item.mimeType !== 'application/pdf';
 
@@ -165,6 +167,12 @@ function ReferralItem({ item, busy, setBusy, setError, onChanged }: {
             <label className="space-y-1"><span className="text-metadata-ui text-muted-foreground">Data do encaminhamento</span>
                 <input className={field} type="date" value={issuedOn} disabled={busy} onChange={(event) => setIssuedOn(event.target.value)} /></label>
         </div>
+        <div className="grid gap-2 sm:grid-cols-3">
+            <label className="space-y-1"><span className="text-metadata-ui text-muted-foreground">Vale até (se o encaminhamento disser)</span>
+                <input className={field} type="date" value={validUntil} disabled={busy} onChange={(event) => setValidUntil(event.target.value)} /></label>
+            <label className="space-y-1"><span className="text-metadata-ui text-muted-foreground">Sessões autorizadas (se disser)</span>
+                <input className={field} inputMode="numeric" value={sessions} maxLength={3} placeholder="Sem limite" disabled={busy} onChange={(event) => setSessions(event.target.value.replace(/\D/g, ''))} /></label>
+        </div>
         <label htmlFor={`${id}-sig`} className="flex items-start gap-3 text-metadata-ui text-foreground">
             <Checkbox id={`${id}-sig`} checked={signed} disabled={busy} onCheckedChange={(checked) => setSigned(checked === true)} />
             <span>Conferi o arquivo: tem o CID e a assinatura do médico.</span>
@@ -172,7 +180,7 @@ function ReferralItem({ item, busy, setBusy, setError, onChanged }: {
         <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void open()}>Abrir arquivo</Button>
             {isImage && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void suggest()}>Sugerir com IA</Button>}
-            <Button type="button" size="sm" disabled={busy} onClick={() => void act(() => savePatientReferral(item.id, { cid, doctorName: doctor, issuedOn: issuedOn || null, signatureConfirmed: signed }), 'Encaminhamento salvo.')}>Salvar</Button>
+            <Button type="button" size="sm" disabled={busy} onClick={() => void act(() => savePatientReferral(item.id, { cid, doctorName: doctor, issuedOn: issuedOn || null, validUntil: validUntil || null, sessionsAuthorized: sessions ? Number(sessions) : null, signatureConfirmed: signed }), 'Encaminhamento salvo.')}>Salvar</Button>
             <Button type="button" size="sm" variant="outline" className="text-destructive-readable" disabled={busy}
                 onClick={() => { if (window.confirm('Apagar este encaminhamento e o arquivo?')) void act(() => deletePatientReferral(item.id), 'Encaminhamento apagado.'); }}>Apagar</Button>
         </div>

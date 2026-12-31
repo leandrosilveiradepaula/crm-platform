@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import { PLAN_PENDENCY_LABELS, evaluatePlanRules, isParticularDecision, isParticularReason, sessionNumbers, type ParticularReason } from '@/config/health-plan-rules';
+import { PLAN_PENDENCY_LABELS, currentReferral, evaluatePlanRules, isParticularDecision, isParticularReason, referralCountsFrom, referralUsedUp, sessionNumbers, type ParticularReason, type ReferralFact } from '@/config/health-plan-rules';
 import { PATIENT_PLAN_LIMITS, type AppointmentPlanView, type PlanPendingItem } from '@/config/patient-health-plan';
 import { zonedParts, zonedTimeToUtc } from '@/config/scheduling';
 import { PatientHealthPlanService } from './PatientHealthPlanService';
@@ -34,9 +34,20 @@ export class AppointmentPlanService {
         const from = new Date(zonedTimeToUtc(local.year, local.month, 1, 0, 0, timeZone)).toISOString();
         const nextYear = local.month === 12 ? local.year + 1 : local.year;
         const to = new Date(zonedTimeToUtc(nextYear, local.month === 12 ? 1 : local.month + 1, 1, 0, 0, timeZone)).toISOString();
+        return AppointmentPlanService.positionBetween(organizationId, appointment, from, to);
+    }
+
+    /** Where this session falls among the patient's plan sessions since the referral began (cancelled, missed and particular ones do not count). */
+    private static async positionSince(organizationId: string, appointment: AppointmentRow, countsFrom: string, timeZone: string): Promise<number> {
+        const [year, month, day] = countsFrom.split('-').map(Number);
+        const from = new Date(zonedTimeToUtc(year, month, day, 0, 0, timeZone)).toISOString();
+        return AppointmentPlanService.positionBetween(organizationId, appointment, from, new Date(Date.parse(appointment.starts_at) + 1000).toISOString());
+    }
+
+    private static async positionBetween(organizationId: string, appointment: AppointmentRow, from: string, to: string): Promise<number> {
         const db = createAdminClient();
         const { data, error } = await db.from('appointments').select('id,starts_at,attendance').eq('organization_id', organizationId).eq('lead_id', appointment.lead_id!)
-            .eq('provider', 'crm').eq('status', 'confirmed').gte('starts_at', from).lt('starts_at', to).limit(500);
+            .eq('provider', 'crm').eq('status', 'confirmed').gte('starts_at', from).lt('starts_at', to).order('starts_at', { ascending: true }).limit(1000);
         if (error || !Array.isArray(data)) throw new Error('Não foi possível contar as sessões do mês.');
         const sessions = (data as Array<{ id: string; starts_at: string; attendance: string | null }>).filter((row) => row.attendance !== 'no_show');
         const ids = sessions.map((row) => row.id);
@@ -58,16 +69,20 @@ export class AppointmentPlanService {
         const plan = settings.healthPlans.find((item) => item.id === patientPlan.planId);
         if (!plan) return null;
         const db = createAdminClient();
-        const [{ data: auth }, hasReferral, sessionNumber] = await Promise.all([
+        const [{ data: auth }, referrals, sessionNumber] = await Promise.all([
             db.from('appointment_plan_authorizations').select('token,particular_reason').eq('organization_id', organizationId).eq('appointment_id', appointmentId).maybeSingle(),
-            plan.requiresReferral ? PatientReferralService.hasConfirmed(organizationId, leadId) : Promise.resolve(true),
+            plan.requiresReferral ? PatientReferralService.confirmedFacts(organizationId, leadId) : Promise.resolve([] as ReferralFact[]),
             AppointmentPlanService.sessionNumber(organizationId, appointment, settings.timeZone),
         ]);
         const row = auth as { token: string | null; particular_reason: string | null } | null;
         const local = zonedParts(Date.parse(appointment.starts_at), settings.timeZone);
+        const date = `${local.year}-${pad(local.month)}-${pad(local.day)}`;
+        const { current, expired } = currentReferral(referrals, date);
+        const usedUp = current && current.sessionsAuthorized !== null
+            ? referralUsedUp(current, await AppointmentPlanService.positionSince(organizationId, appointment, referralCountsFrom(current), settings.timeZone)) : false;
         const result = evaluatePlanRules({
-            plan, serviceId: appointment.service_id, date: `${local.year}-${pad(local.month)}-${pad(local.day)}`, patient: patientPlan.facts,
-            hasReferral, hasToken: Boolean(row?.token), sessionNumber, particularReason: isParticularReason(row?.particular_reason) ? row!.particular_reason as ParticularReason : null,
+            plan, serviceId: appointment.service_id, date, patient: patientPlan.facts,
+            hasReferral: !plan.requiresReferral || referrals.length > 0, referralExpired: expired, referralUsedUp: usedUp, hasToken: Boolean(row?.token), sessionNumber, particularReason: isParticularReason(row?.particular_reason) ? row!.particular_reason as ParticularReason : null,
         });
         return {
             appointmentId, leadId, planName: plan.name,
@@ -110,6 +125,42 @@ export class AppointmentPlanService {
     }
 
     /**
+     * The sessions that would be past the quantity their referral authorizes. One extra read of the sessions of the
+     * patients whose referral states a quantity, only when there is one.
+     */
+    private static async referralsUsedUp(
+        organizationId: string, planned: Array<{ id: string; lead_id: string; starts_at: string }>, referralsByLead: Map<string, ReferralFact[]>, timeZone: string,
+        read: <T,>(table: string, columns: string, key: string, ids: string[], extra?: (query: any) => any) => Promise<T[]>, // eslint-disable-line @typescript-eslint/no-explicit-any
+    ): Promise<Set<string>> {
+        const dateOf = (at: number) => { const p = zonedParts(at, timeZone); return `${p.year}-${pad(p.month)}-${pad(p.day)}`; };
+        const limited = new Map<string, string>(); // patient -> earliest day any quantity-limited referral starts counting
+        for (const [leadId, items] of referralsByLead) {
+            for (const item of items) if (item.sessionsAuthorized !== null) limited.set(leadId, [limited.get(leadId), referralCountsFrom(item)].filter(Boolean).sort()[0]!);
+        }
+        const leadIds = planned.map((row) => row.lead_id).filter((id, index, all) => limited.has(id) && all.indexOf(id) === index);
+        if (!leadIds.length) return new Set();
+        const earliest = [...limited.values()].sort()[0];
+        const [year, month, day] = earliest.split('-').map(Number);
+        const sessions = await read<{ id: string; lead_id: string; starts_at: string; attendance: string | null }>(
+            'appointments', 'id,lead_id,starts_at,attendance', 'lead_id', leadIds,
+            (query) => query.eq('provider', 'crm').eq('status', 'confirmed').gte('starts_at', new Date(zonedTimeToUtc(year, month, day, 0, 0, timeZone)).toISOString()).order('starts_at', { ascending: true }));
+        const counted = sessions.filter((row) => row.attendance !== 'no_show');
+        const overrides = await read<{ appointment_id: string; particular_reason: string | null }>('appointment_plan_authorizations', 'appointment_id,particular_reason', 'appointment_id', counted.map((row) => row.id));
+        const particular = new Set(overrides.filter((row) => row.particular_reason).map((row) => row.appointment_id));
+        const used = new Set<string>();
+        for (const row of planned) {
+            const { current } = currentReferral(referralsByLead.get(row.lead_id) ?? [], dateOf(Date.parse(row.starts_at)));
+            if (!current || current.sessionsAuthorized === null) continue;
+            const from = referralCountsFrom(current);
+            const since = counted.filter((item) => item.lead_id === row.lead_id && dateOf(Date.parse(item.starts_at)) >= from && item.starts_at <= row.starts_at);
+            const withThis = since.some((item) => item.id === row.id) ? since : [...since, { id: row.id, lead_id: row.lead_id, starts_at: row.starts_at, attendance: null }];
+            const position = sessionNumbers(withThis.map((item) => ({ id: item.id, startsAt: item.starts_at })), particular).get(row.id) ?? 1;
+            if (referralUsedUp(current, position)) used.add(row.id);
+        }
+        return used;
+    }
+
+    /**
      * Consultations from two weeks ago to thirty days ahead, of patients with a registered plan, that still have something to
      * settle (token, limit, carência, missing card or referral). One batch of queries, not one per consultation.
      */
@@ -149,13 +200,13 @@ export class AppointmentPlanService {
         const planned = appointments.filter((row) => planByLead.has(row.lead_id));
         if (!planned.length) return [];
         const plannedLeads = [...new Set(planned.map((row) => row.lead_id))];
-        const [auths, referrals, leads] = await Promise.all([
+        const [auths, referralsByLead, leads] = await Promise.all([
             read<{ appointment_id: string; token: string | null; particular_reason: string | null }>('appointment_plan_authorizations', 'appointment_id,token,particular_reason', 'appointment_id', planned.map((row) => row.id)),
-            read<{ lead_id: string }>('patient_referrals', 'lead_id', 'lead_id', plannedLeads, (query) => query.eq('signature_confirmed', true)),
+            PatientReferralService.confirmedFactsForLeads(organizationId, plannedLeads),
             read<{ id: string; contact_name: string | null; company: string | null }>('leads', 'id,contact_name,company', 'id', plannedLeads),
         ]);
         const authByAppointment = new Map(auths.map((row) => [row.appointment_id, row]));
-        const withReferral = new Set(referrals.map((row) => row.lead_id));
+        const usedUpAt = await AppointmentPlanService.referralsUsedUp(organizationId, planned, referralsByLead, timeZone, read);
         const names = new Map(leads.map((row) => [row.id, row.contact_name?.trim() || row.company?.trim() || 'Paciente']));
 
         const groups = new Map<string, Row[]>();
@@ -182,7 +233,9 @@ export class AppointmentPlanService {
             const result = evaluatePlanRules({
                 plan, serviceId: row.service_id, date: `${local.year}-${pad(local.month)}-${pad(local.day)}`,
                 patient: { hasCard: Boolean(patient.card_number), hasPassword: Boolean(patient.plan_password), cardValidUntil: patient.card_valid_until, startedOn: patient.started_on },
-                hasReferral: !plan.requiresReferral || withReferral.has(row.lead_id), hasToken: Boolean(auth?.token), sessionNumber: numbers.get(row.id) ?? 1,
+                hasReferral: !plan.requiresReferral || (referralsByLead.get(row.lead_id)?.length ?? 0) > 0,
+                referralExpired: currentReferral(referralsByLead.get(row.lead_id) ?? [], `${local.year}-${pad(local.month)}-${pad(local.day)}`).expired,
+                referralUsedUp: usedUpAt.has(row.id), hasToken: Boolean(auth?.token), sessionNumber: numbers.get(row.id) ?? 1,
                 particularReason: isParticularReason(auth?.particular_reason) ? auth!.particular_reason as ParticularReason : null,
             });
             if (!result.pendencies.length) continue;

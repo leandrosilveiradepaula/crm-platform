@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { PatientReferral, PatientReferralInput } from '@/config/patient-health-plan';
+import type { ReferralFact } from '@/config/health-plan-rules';
 import { EvolutionService } from './EvolutionService';
 import { sniffMime } from './PixReceiptService';
 import { ServiceAgentLlmService, cleanCid, type ReferralExtraction } from './ServiceAgentLlmService';
@@ -15,13 +16,17 @@ type Mime = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
 const MIMES: readonly string[] = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 
 interface Row {
-    id: string; mime_type: string; cid: string | null; doctor_name: string | null; issued_on: string | null; signature_confirmed: boolean;
+    id: string; mime_type: string; cid: string | null; doctor_name: string | null; issued_on: string | null; valid_until: string | null; sessions_authorized: number | null; signature_confirmed: boolean;
     signature_confirmed_at: string | null; extraction_status: PatientReferral['extractionStatus']; created_at: string;
 }
-const COLUMNS = 'id,mime_type,cid,doctor_name,issued_on,signature_confirmed,signature_confirmed_at,extraction_status,created_at';
+const COLUMNS = 'id,mime_type,cid,doctor_name,issued_on,valid_until,sessions_authorized,signature_confirmed,signature_confirmed_at,extraction_status,created_at';
 const view = (row: Row): PatientReferral => ({
     id: row.id, mimeType: row.mime_type, cid: row.cid ?? '', doctorName: row.doctor_name ?? '', issuedOn: row.issued_on,
+    validUntil: row.valid_until, sessionsAuthorized: row.sessions_authorized,
     signatureConfirmed: row.signature_confirmed, signatureConfirmedAt: row.signature_confirmed_at, extractionStatus: row.extraction_status, createdAt: row.created_at,
+});
+const referralFactOf = (row: { issued_on: string | null; valid_until: string | null; sessions_authorized: number | null; created_at: string }): ReferralFact => ({
+    issuedOn: row.issued_on, validUntil: row.valid_until, sessionsAuthorized: row.sessions_authorized, receivedOn: row.created_at.slice(0, 10),
 });
 const extension = (mime: Mime) => mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'pdf';
 const validDate = (value: unknown): string | null => {
@@ -47,12 +52,26 @@ export class PatientReferralService {
         return (data as Row[]).map(view);
     }
 
-    /** True when the patient has a referral whose signature a person has checked. */
-    static async hasConfirmed(organizationId: string, leadId: string): Promise<boolean> {
-        const { data, error } = await createAdminClient().from('patient_referrals').select('id')
-            .eq('organization_id', organizationId).eq('lead_id', leadId).eq('signature_confirmed', true).limit(1);
-        if (error) throw new Error('REFERRAL_UNAVAILABLE');
-        return Boolean(data?.length);
+    /** The checked referrals of the patient with their validity and quantity, for the plan rules. */
+    static async confirmedFacts(organizationId: string, leadId: string): Promise<ReferralFact[]> {
+        const { data, error } = await createAdminClient().from('patient_referrals').select('issued_on,valid_until,sessions_authorized,created_at')
+            .eq('organization_id', organizationId).eq('lead_id', leadId).eq('signature_confirmed', true).limit(50);
+        if (error || !Array.isArray(data)) throw new Error('REFERRAL_UNAVAILABLE');
+        return (data as Array<{ issued_on: string | null; valid_until: string | null; sessions_authorized: number | null; created_at: string }>).map(referralFactOf);
+    }
+
+    /** The checked referrals of many patients at once (one query per 150 patients), by patient. */
+    static async confirmedFactsForLeads(organizationId: string, leadIds: string[]): Promise<Map<string, ReferralFact[]>> {
+        const byLead = new Map<string, ReferralFact[]>();
+        for (let index = 0; index < leadIds.length; index += 150) {
+            const { data, error } = await createAdminClient().from('patient_referrals').select('lead_id,issued_on,valid_until,sessions_authorized,created_at')
+                .eq('organization_id', organizationId).eq('signature_confirmed', true).in('lead_id', leadIds.slice(index, index + 150));
+            if (error || !Array.isArray(data)) throw new Error('REFERRAL_UNAVAILABLE');
+            for (const row of data as Array<{ lead_id: string; issued_on: string | null; valid_until: string | null; sessions_authorized: number | null; created_at: string }>) {
+                byLead.set(row.lead_id, [...(byLead.get(row.lead_id) ?? []), referralFactOf(row)]);
+            }
+        }
+        return byLead;
     }
 
     /** CID, doctor and date of the latest checked referral; for the therapist of that patient (no file). */
@@ -119,6 +138,11 @@ export class PatientReferralService {
         const doctor = typeof input.doctorName === 'string' ? input.doctorName.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
         const issuedOn = input.issuedOn ? validDate(input.issuedOn) : null;
         if (input.issuedOn && !issuedOn) throw new Error('Confira a data do encaminhamento.');
+        const validUntil = input.validUntil ? validDate(input.validUntil) : null;
+        if (input.validUntil && !validUntil) throw new Error('Confira a validade do encaminhamento.');
+        if (validUntil && issuedOn && validUntil < issuedOn) throw new Error('A validade do encaminhamento não pode ser anterior à data dele.');
+        const quantity = input.sessionsAuthorized === null || input.sessionsAuthorized === undefined || (input.sessionsAuthorized as unknown) === '' ? null : Number(input.sessionsAuthorized);
+        if (quantity !== null && (!Number.isInteger(quantity) || quantity < 1 || quantity > 500)) throw new Error('Informe as sessões autorizadas como um número de 1 a 500.');
         const db = createAdminClient();
         const { data: current } = await db.from('patient_referrals').select('signature_confirmed,signature_confirmed_by,signature_confirmed_at')
             .eq('organization_id', organizationId).eq('id', id).maybeSingle();
@@ -128,7 +152,7 @@ export class PatientReferralService {
         const signature = input.signatureConfirmed === true
             ? (was ? {} : { signature_confirmed: true, signature_confirmed_by: userId, signature_confirmed_at: now })
             : { signature_confirmed: false, signature_confirmed_by: null, signature_confirmed_at: null };
-        const { error } = await db.from('patient_referrals').update({ cid, doctor_name: doctor || null, issued_on: issuedOn, ...signature, updated_at: now })
+        const { error } = await db.from('patient_referrals').update({ cid, doctor_name: doctor || null, issued_on: issuedOn, valid_until: validUntil, sessions_authorized: quantity, ...signature, updated_at: now })
             .eq('organization_id', organizationId).eq('id', id);
         if (error) throw new Error('Não foi possível salvar o encaminhamento.');
     }

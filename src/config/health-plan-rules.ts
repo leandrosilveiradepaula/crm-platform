@@ -4,7 +4,7 @@ import type { HealthPlan } from './scheduling';
  * Rules of one health plan applied to one appointment. Pure: the services read the data,
  * this decides what is missing or what needs the Recepção's confirmation.
  */
-export type PlanPendency = 'card' | 'card_expired' | 'password' | 'token' | 'referral' | 'plan_start' | 'waiting_period' | 'monthly_limit';
+export type PlanPendency = 'card' | 'card_expired' | 'password' | 'token' | 'referral' | 'referral_expired' | 'referral_sessions' | 'plan_start' | 'waiting_period' | 'monthly_limit';
 
 /** What the Recepção resolves by confirming the session as particular (self-pay). */
 export const PARTICULAR_REASONS = ['monthly_limit', 'waiting_period'] as const;
@@ -17,6 +17,8 @@ export const PLAN_PENDENCY_LABELS: Readonly<Record<PlanPendency, string>> = Obje
     password: 'Falta a senha do plano.',
     token: 'Falta o token desta sessão.',
     referral: 'Falta o encaminhamento com CID e assinatura conferida.',
+    referral_expired: 'O encaminhamento está vencido. Peça um novo ao paciente.',
+    referral_sessions: 'As sessões autorizadas no encaminhamento já foram usadas. Peça um novo ao paciente.',
     plan_start: 'Informe a data de início do plano: o serviço tem carência.',
     waiting_period: 'O paciente está em carência neste serviço.',
     monthly_limit: 'O limite de sessões do mês neste plano foi atingido.',
@@ -39,6 +41,10 @@ export interface PlanRuleInput {
     date: string;
     patient: PatientPlanFacts;
     hasReferral: boolean;
+    /** The referrals on file are all past their validity on the date of the session. */
+    referralExpired?: boolean;
+    /** The referral in force authorizes fewer sessions than this one would make. */
+    referralUsedUp?: boolean;
     hasToken: boolean;
     /** Position of this session among the patient's plan sessions of the month (1 = first). */
     sessionNumber: number;
@@ -81,6 +87,8 @@ export function evaluatePlanRules(input: PlanRuleInput): PlanRuleResult {
     if (plan.requiresPassword && !patient.hasPassword) pendencies.push('password');
     if (plan.requiresToken && !input.hasToken) pendencies.push('token');
     if (plan.requiresReferral && !input.hasReferral) pendencies.push('referral');
+    else if (plan.requiresReferral && input.referralExpired) pendencies.push('referral_expired');
+    else if (plan.requiresReferral && input.referralUsedUp) pendencies.push('referral_sessions');
     if (period && !startedOn) pendencies.push('plan_start');
     if (inWaiting) pendencies.push('waiting_period');
     if (overLimit) pendencies.push('monthly_limit');
@@ -99,3 +107,34 @@ export function sessionNumbers(sessions: ReadonlyArray<{ id: string; startsAt: s
     for (const session of ordered) if (particularIds.has(session.id)) numbers.set(session.id, counted + 1);
     return numbers;
 }
+
+/** A referral the Recepção already checked (signature confirmed). */
+export interface ReferralFact {
+    /** Date written on the referral, YYYY-MM-DD; null when not filled in. */
+    issuedOn: string | null;
+    /** Last covered day; null: the referral does not state one and never expires. */
+    validUntil: string | null;
+    /** Plan sessions the referral authorizes; null: not stated, no limit. */
+    sessionsAuthorized: number | null;
+    /** Day the file was received (YYYY-MM-DD): where the count starts when the referral has no date. */
+    receivedOn: string;
+}
+
+/**
+ * The referral in force on the date of a session: among the checked referrals not past their validity, the
+ * most recent one (by its date, else by when it was received). `expired` is true when there are checked
+ * referrals and every one is past its validity. A referral without validity never expires.
+ */
+export function currentReferral(referrals: readonly ReferralFact[], date: string): { current: ReferralFact | null; expired: boolean } {
+    const valid = referrals.filter((item) => !item.validUntil || item.validUntil >= date);
+    const start = (item: ReferralFact) => item.issuedOn ?? item.receivedOn;
+    const current = [...valid].sort((a, b) => start(b).localeCompare(start(a)) || b.receivedOn.localeCompare(a.receivedOn))[0] ?? null;
+    return { current, expired: referrals.length > 0 && valid.length === 0 };
+}
+
+/** The day the sessions of a referral start to be counted. */
+export const referralCountsFrom = (referral: ReferralFact): string => referral.issuedOn ?? referral.receivedOn;
+
+/** The referral authorizes N sessions and this one is number `position` since it began: past N, it is used up. */
+export const referralUsedUp = (referral: ReferralFact, position: number): boolean =>
+    referral.sessionsAuthorized !== null && position > referral.sessionsAuthorized;
