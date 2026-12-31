@@ -20,7 +20,9 @@ export type Context = {
 /** The private buckets of the application (kept equal to the export list by `test/billing-script.test.ts`). */
 export const STORAGE_BUCKETS = ['documents', 'session-audio', 'patient-consents', 'patient-referrals', 'professional-invoices', 'monthly-pix-receipts'];
 export type StorageOp = { op: string; bucket: string; path: string; caller: string };
-export type Logged = { method: string; table: string; query: string; body: string; caller: string };
+/** A request that left the application for an outside service (answered with a harmless 200 when the test asks for it). */
+export type Outbound = { method: string; url: string; headers: Record<string, string>; body: string; caller: string };
+export type Logged = { method: string; table: string; query: string; body: string; caller: string; status?: number };
 
 export const CONTEXT_PATH = process.env.CRM_TWO_COMPANY_CONTEXT;
 export const REPORT_PATH = process.env.CRM_TWO_COMPANY_REPORT;
@@ -97,6 +99,8 @@ export function createHarness() {
     const state = { caller: '' };
     const realFetch = globalThis.fetch;
     const storageLog: StorageOp[] = [];
+    const outbound: Outbound[] = [];
+    const options = { recordOutbound: false };
     // An in-memory Storage: one seed file per company in every bucket, text that names the company.
     const objects = new Map<string, string>();
     const seedObjects = () => {
@@ -153,11 +157,21 @@ export function createHarness() {
                 const body = typeof init?.body === 'string' ? init.body : '';
                 return storage(new URL(url), (init?.method ?? request?.method ?? 'GET').toUpperCase(), body);
             }
-            if (!url.startsWith(`${FAKE_ORIGIN}/rest/v1/`)) throw new Error(`blocked outgoing request: ${new URL(url).origin}`);
+            if (!url.startsWith(`${FAKE_ORIGIN}/rest/v1/`)) {
+                if (!options.recordOutbound) throw new Error(`blocked outgoing request: ${new URL(url).origin}`);
+                const headers: Record<string, string> = {};
+                new Headers(init?.headers ?? request?.headers).forEach((value, key) => { headers[key] = value; });
+                outbound.push({ method: (init?.method ?? request?.method ?? 'GET').toUpperCase(), url, headers, body: typeof init?.body === 'string' ? init.body : '', caller: state.caller });
+                const id = `wamid.isolation.${Date.now()}.${outbound.length}`;
+                return respond({ messages: [{ id }], messaging_product: 'whatsapp', ok: true, key: { id } });
+            }
             const target = new URL(url.replace(`${FAKE_ORIGIN}/rest/v1/`, `${REST_URL}/`));
             const body = typeof init?.body === 'string' ? init.body : '';
-            log.push({ method: (init?.method ?? request?.method ?? 'GET').toUpperCase(), table: target.pathname.slice(1), query: target.search, body, caller: state.caller });
-            return realFetch(target, init);
+            const entry: Logged = { method: (init?.method ?? request?.method ?? 'GET').toUpperCase(), table: target.pathname.slice(1), query: target.search, body, caller: state.caller };
+            log.push(entry);
+            const response = await realFetch(target, init);
+            entry.status = response.status;
+            return response;
         }) as typeof fetch;
     };
     const uninstall = () => {
@@ -228,6 +242,15 @@ export function createHarness() {
     const isScoped = (entry: Logged, me: Tag) =>
         [context.orgs[me], context.users[me], 'id=eq.system'].some((own) => entry.query.includes(own) || entry.body.includes(own));
 
+    /** Writes since `from` that were accepted and put one of the other company's row ids into a row (a reference across companies). Database functions check their own arguments and the audit trail records the attempt, so both are left out, and so are the free-form settings, which hold whatever the company types. */
+    const foreignWrites = (from: number, me: Tag) => {
+        const ids = new Set<string>();
+        for (const [key, row] of Object.entries(context.rows)) if (key.endsWith(`|${other(me)}`)) for (const value of Object.values(row)) if (/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(value))) ids.add(String(value));
+        for (const value of [context.orgs[other(me)], context.users[other(me)]]) ids.delete(value);
+        return log.slice(from).filter((entry) => entry.method !== 'GET' && entry.method !== 'HEAD' && entry.method !== 'DELETE' && (entry.status ?? 500) < 300 && !entry.table.startsWith('rpc/') && entry.table !== 'audit_logs' && entry.table !== 'app_settings' && [...ids].some((id) => entry.body.includes(id)))
+            .map((entry) => `${entry.method} ${entry.table}`);
+    };
+
     /** Storage operations since `from` that touch a path outside the company's own folder (or list a whole bucket). */
     const storageOutside = (from: number, me: Tag) => storageLog.slice(from).filter((entry) => {
         const own = [`${context.orgs[me]}/`, `refunds/${context.orgs[me]}/`];
@@ -239,5 +262,5 @@ export function createHarness() {
         return objects.get(`${bucket}/${context.orgs[tag]}/seed.txt`) !== expected;
     });
 
-    return { context, log, state, storageLog, storageOutside, storageDamaged, install, uninstall, idOf, col, idFor, inputObject, argumentsFor, valuesOf, isScoped };
+    return { context, log, state, storageLog, outbound, options, foreignWrites, storageOutside, storageDamaged, install, uninstall, idOf, col, idFor, inputObject, argumentsFor, valuesOf, isScoped };
 }

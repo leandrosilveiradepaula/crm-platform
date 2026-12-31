@@ -82,6 +82,7 @@ describe.skipIf(!CONTEXT_PATH)('two companies: services cannot cross over', () =
                 if (attack.result !== undefined && attack.result !== null && text.includes(context.orgs[them]) && !text.includes('QB9')
                     && !stringify(args).includes(context.orgs[them])) leaks.push(`${method.label} as ${me}: returned company ${them}'s id`);
                 if (log.length > before) attackReached.add(method.label);
+                for (const write of new Set(h.foreignWrites(before, me))) leaks.push(`${method.label} as ${me}: wrote company ${them}'s id into a row (${write})`);
                 for (const entry of h.storageOutside(storageBefore, me)) leaks.push(`${method.label} as ${me}: storage ${entry.op} on ${entry.bucket}/${entry.path}, outside the company's folder`);
                 for (const entry of log.slice(before)) {
                     if (!context.tables.includes(entry.table)) continue;
