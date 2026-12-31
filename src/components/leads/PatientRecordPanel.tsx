@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getPatientRecord, type PatientRecord } from '@/app/(dashboard)/leads/patient-record-actions';
+import { PatientPackages } from '@/components/leads/PatientPackages';
 import { formatPrice } from '@/config/scheduling';
 import { LEDGER_METHOD_LABEL } from '@/services/PaymentLedgerService';
 
@@ -41,6 +42,7 @@ export function PatientRecordPanel({ leadId, part }: { leadId: string; part: 'ag
             <div className="rounded-[var(--radius-control)] border border-border bg-card p-3"><dt className="text-muted-foreground">Cobranças em aberto</dt><dd className="font-semibold text-foreground">{finance.openCharges.length ? finance.openCharges.map((charge) => formatPrice(charge.amountCents / 100)).join(' + ') : 'Nenhuma'}</dd></div>
         </dl>
         {finance.credit.inReviewCount > 0 && <p className="ds-type-label text-warning-readable">{finance.credit.inReviewCount} crédito(s) aguardando conferência do Financeiro.</p>}
+        <PatientPackages leadId={leadId} />
         <h4 className="ds-type-label font-semibold text-foreground">Últimos 12 meses</h4>
         {!finance.ledger.length ? <p className="ds-type-label text-muted-foreground">Nenhum pagamento ou devolução no período.</p>
             : <ul aria-label="Pagamentos e devoluções do paciente" className="space-y-2">

@@ -70,6 +70,11 @@ export class PixProofAlertService {
         if (parts.error) throw new Error('partials unavailable');
         const chargeOf = new Map(credits.flatMap((credit) => credit.matched_charge_id ? [[credit.id, credit.matched_charge_id]] : []));
         for (const part of (parts.data ?? []) as Array<{ credit_id: string; charge_id: string }>) chargeOf.set(part.credit_id, part.charge_id);
+        // A credit that paid a prepaid package belongs to the patient who bought it.
+        const sales = await db.from('patient_package_sales').select('bank_credit_id,patient_id')
+            .eq('organization_id', organizationId).in('bank_credit_id', credits.map((credit) => credit.id));
+        if (sales.error) throw new Error('package sales unavailable');
+        for (const sale of (sales.data ?? []) as Array<{ bank_credit_id: string; patient_id: string }>) owners.set(sale.bank_credit_id, sale.patient_id);
         if (!chargeOf.size) return owners;
         const charges = await db.from('monthly_billing_charges').select('id,patient_id')
             .eq('organization_id', organizationId).in('id', [...new Set(chargeOf.values())]);

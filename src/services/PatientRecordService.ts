@@ -58,14 +58,15 @@ export class PatientRecordService {
     static async exportFinancial(organizationId: string, leadId: string) {
         if (!ID.test(leadId)) throw new Error('PATIENT_RECORD_INVALID_PATIENT');
         const db = createAdminClient();
-        const [charges, lots, settlements, policies, appointments] = await Promise.all([
+        const [charges, lots, settlements, policies, appointments, packages] = await Promise.all([
             db.from('monthly_billing_charges').select('id,due_on,amount_cents,status,created_at,paid_at').eq('organization_id', organizationId).eq('patient_id', leadId).order('created_at').limit(5000),
             db.from('patient_credit_lots').select('original_cents,available_cents,status,created_at').eq('organization_id', organizationId).eq('patient_id', leadId).order('created_at').limit(5000),
             db.from('patient_credit_settlements').select('amount_cents,settled_at').eq('organization_id', organizationId).eq('patient_id', leadId).order('settled_at').limit(5000),
             db.from('patient_payment_policies').select('*').eq('organization_id', organizationId).eq('lead_id', leadId).limit(50),
             db.from('appointments').select('id,paid_resolution').eq('organization_id', organizationId).eq('lead_id', leadId).not('paid_resolution', 'is', null).limit(5000),
+            db.from('patient_package_sales').select('label,amount_cents,status,created_at,paid_at,canceled_at').eq('organization_id', organizationId).eq('patient_id', leadId).order('created_at').limit(500),
         ]);
-        for (const result of [charges, lots, settlements, policies, appointments]) {
+        for (const result of [charges, lots, settlements, policies, appointments, packages]) {
             if (result.error || !Array.isArray(result.data)) throw new Error('Não foi possível reunir os dados financeiros do paciente.');
         }
         const chargeIds = charges.data!.map((row) => String(row.id));
@@ -77,7 +78,7 @@ export class PatientRecordService {
         if (partials.error || refunds.error) throw new Error('Não foi possível reunir os dados financeiros do paciente.');
         const withoutTenant = (rows: Array<Record<string, unknown>>) => rows.map(({ organization_id: _tenant, ...rest }) => rest);
         return {
-            charges: charges.data, creditLots: lots.data, creditSettlements: settlements.data,
+            charges: charges.data, creditLots: lots.data, creditSettlements: settlements.data, packageSales: packages.data,
             paymentPolicies: withoutTenant(policies.data as Array<Record<string, unknown>>),
             partialPayments: partials.data ?? [], refunds: refunds.data ?? [],
             resolutions: appointments.data,
