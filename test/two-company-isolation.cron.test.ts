@@ -19,7 +19,8 @@ const SECRET = 'isolation-cron-secret-0123456789';
 const TAGS: Tag[] = ['A', 'B'];
 const PHONE_ID: Record<Tag, string> = { A: '710000000000001', B: '710000000000002' };
 const TOKEN: Record<Tag, string> = { A: 'iso-cron-token-A', B: 'iso-cron-token-B' };
-const ROUTES = ['agenda-alerts', 'appointment-reminders', 'lead-inactivity', 'monthly-pix-issuance', 'professional-payouts'];
+// Inactivity first: the reminders write a fresh message to the same conversation.
+const ROUTES = ['lead-inactivity', 'agenda-alerts', 'appointment-reminders', 'monthly-pix-issuance', 'professional-payouts'];
 
 vi.mock('next/server', async (importOriginal) => {
     const original = await importOriginal<typeof import('next/server')>();
@@ -82,8 +83,21 @@ describe.skipIf(!CONTEXT_PATH || !RUN)('two companies: scheduled jobs keep them 
             await ChannelConnectionService.save(org, 'whatsapp', context.users[tag], { externalId: PHONE_ID[tag], appSecret: `iso-app-secret-${tag}-0123456789`, accessToken: TOKEN[tag] });
             const conversation = h.idOf('omnichannel_conversations', tag)!;
             const lead = h.col('omnichannel_conversations', tag, 'lead_id');
-            const a = await db.from('omnichannel_conversations').update({ channel: 'whatsapp', external_id: `Z${tag}7cronphone`, status: 'active', last_inbound_at: iso(-60_000), is_simulated: false, lead_id: lead }).eq('id', conversation).eq('organization_id', org);
+            const a = await db.from('omnichannel_conversations').update({ channel: 'whatsapp', external_id: `Z${tag}7cron${Date.now().toString(36)}`, status: 'active', last_inbound_at: iso(-60_000), is_simulated: false, lead_id: lead }).eq('id', conversation).eq('organization_id', org);
             expect(a.error, `conversation of ${tag}`).toBeNull();
+            // The lead has waited a long time for the contact's answer, so the inactivity job moves it out of the funnel.
+            const old = iso(-30 * 86_400_000);
+            const c = await db.from('leads').update({ status: 'Novo', created_at: old, lost_reason: null }).eq('id', lead!).eq('organization_id', org);
+            expect(c.error, `lead of ${tag}`).toBeNull();
+            // Anything else in the conversation is older still, so the probe is the last word.
+            // (Earlier tests may have opened other conversations for the same lead: they are aged too, and this one is the latest.)
+            const others = await db.from('omnichannel_conversations').select('id').eq('lead_id', lead!).eq('organization_id', org);
+            const ids = ((others.data ?? []) as { id: string }[]).map((row) => row.id);
+            await db.from('omnichannel_conversations').update({ last_message_at: iso(3600_000) }).eq('id', conversation).eq('organization_id', org);
+            const e = await db.from('omnichannel_messages').update({ created_at: iso(-31 * 86_400_000) }).in('conversation_id', ids).eq('organization_id', org);
+            expect(e.error, `older messages of ${tag}`).toBeNull();
+            const d = await db.from('omnichannel_messages').insert([{ organization_id: org, conversation_id: conversation, direction: 'outbound', sender_type: 'human', content: `Z${tag}7 inactivity probe`, created_at: old }]);
+            expect(d.error, `message of ${tag}`).toBeNull();
             // Due soon, still unanswered; the lead's last contact is old, so the inactivity job has something to move.
             const b = await db.from('appointments').update({ status: 'confirmed', starts_at: iso(3 * 3600_000), ends_at: iso(4 * 3600_000), conversation_id: conversation, lead_id: lead, reminder_sent_at: null, contact_confirmed_at: null })
                 .eq('id', h.idOf('appointments', tag)!).eq('organization_id', org);
@@ -118,6 +132,11 @@ describe.skipIf(!CONTEXT_PATH || !RUN)('two companies: scheduled jobs keep them 
             const counts = (statuses[name] as { counts: Record<string, unknown> | null }).counts ?? {};
             const organizations = (name === 'monthly-pix-issuance' ? (counts.issuance as Record<string, number> | undefined)?.organizations : counts.organizations) as number | undefined;
             if (organizations !== 2) leaks.push(`cron ${name} reached ${organizations ?? 0} companies, expected 2`);
+        }
+        const { createAdminClient } = await import('@/lib/supabase/admin');
+        for (const tag of TAGS) {
+            const { data } = await createAdminClient().from('leads').select('status').eq('id', h.col('omnichannel_conversations', tag, 'lead_id')!).eq('organization_id', context.orgs[tag]).maybeSingle();
+            if (!data || data.status === 'Novo') leaks.push(`the inactivity job did not move company ${tag}'s waiting lead (status ${data?.status ?? 'missing'})`);
         }
         // Everything that left for an outside service belongs to one company only: its token, its number id and its data.
         const seen = new Set<Tag>();
