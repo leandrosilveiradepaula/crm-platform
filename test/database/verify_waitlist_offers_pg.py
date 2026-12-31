@@ -85,7 +85,7 @@ OFFER = "INSERT INTO public.waitlist_offers (organization_id, slot_id, entry_id,
 service.execute(OFFER, (org, open_slot, first, lead))
 raises("waitlist_offers_once", lambda: service.execute(OFFER, (org, open_slot, first, lead)))
 other_entry, other_lead = entry()
-raises("waitlist_offers_slot_fkey", lambda: service.execute(OFFER, (other_org, open_slot, other_entry, other_lead)))
+raises("CRM_CROSS_ORGANIZATION_REFERENCE", lambda: service.execute(OFFER, (other_org, open_slot, other_entry, other_lead)))
 raises("waitlist_offers_status_check", lambda: service.execute("UPDATE public.waitlist_offers SET status = 'maybe' WHERE entry_id = %s", (first,)))
 raises("waitlist_offers_detail_check", lambda: service.execute("UPDATE public.waitlist_offers SET detail = %s WHERE entry_id = %s", ("x" * 201, first)))
 service.execute("UPDATE public.waitlist_offers SET status = 'accepted', answered_at = now() WHERE entry_id = %s", (first,))

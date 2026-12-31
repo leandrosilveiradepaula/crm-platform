@@ -52,6 +52,32 @@ def snapshot(db, tables, org):
     return out
 
 
+def cross_references(db):
+    """Rows that point at a row of another company: every foreign key between two company tables, checked in SQL."""
+    edges = db.execute("""
+        SELECT c.conrelid::regclass::text, a.attname, c.confrelid::regclass::text, pa.attname
+        FROM pg_constraint c
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+        JOIN pg_attribute pa ON pa.attrelid = c.confrelid AND pa.attnum = c.confkey[1]
+        WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.connamespace = 'public'::regnamespace
+          AND EXISTS (SELECT 1 FROM pg_attribute x WHERE x.attrelid = c.conrelid AND x.attname = 'organization_id' AND NOT x.attisdropped)
+          AND EXISTS (SELECT 1 FROM pg_attribute y WHERE y.attrelid = c.confrelid AND y.attname = 'organization_id' AND NOT y.attisdropped)
+    """).fetchall()
+    found = {}
+    for child, column, parent, parent_column in edges:
+        count = db.execute(f'SELECT count(*) FROM {child} c JOIN {parent} p ON p."{parent_column}" = c."{column}" '
+                           f'WHERE c.organization_id IS DISTINCT FROM p.organization_id AND c.organization_id IN (%s, %s) AND p.organization_id IS NOT NULL',
+                           (ORG["A"], ORG["B"])).fetchone()[0]
+        if count:
+            found[f"{child}.{column} -> {parent}.{parent_column}"] = count
+    return len(edges), found
+
+
+def new_crossings(found, known):
+    """References across companies that were not there before this stage (a reused database may hold older ones)."""
+    return [f"{edge}: {count - known.get(edge, 0)} new row(s) point at another company" for edge, count in found.items() if count > known.get(edge, 0)]
+
+
 db = psycopg.connect(DSN, autocommit=True)
 try:
     urllib.request.urlopen(urllib.request.Request(f"{REST}/organizations?limit=1"), timeout=5)
@@ -73,6 +99,24 @@ for table in covered:
     for tag, org in ORG.items():
         assert db.execute(f'SELECT count(*) FROM public."{table}" WHERE organization_id = %s', (org,)).fetchone()[0] >= 1, (table, tag)
 
+edges, crossing = cross_references(db)
+print(f"foreign keys between company tables checked: {edges}")
+# Every such reference carries the trigger that refuses a row pointing at another company (migration 20270215000000).
+unguarded = db.execute("""
+    SELECT c.conrelid::regclass::text || '.' || a.attname
+    FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+    WHERE c.contype = 'f' AND cardinality(c.conkey) = 1 AND c.connamespace = 'public'::regnamespace
+      AND EXISTS (SELECT 1 FROM pg_attribute x WHERE x.attrelid = c.conrelid AND x.attname = 'organization_id' AND NOT x.attisdropped)
+      AND EXISTS (SELECT 1 FROM pg_attribute y WHERE y.attrelid = c.confrelid AND y.attname = 'organization_id' AND NOT y.attisdropped)
+      AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.conrelid AND t.tgname = left('zz_same_org_' || a.attname, 63) AND NOT t.tgisinternal)
+""").fetchall()
+for (name,) in unguarded:
+    print("  REFERENCE WITHOUT THE SAME-COMPANY TRIGGER:", name)
+assert not unguarded, "call public.guard_same_organization_references() in the migration that adds the table"
+assert edges >= 80, f"only {edges} foreign keys checked"
+if crossing:
+    print("  references across companies already in this database (an earlier run):", json.dumps(crossing))
+
 TESTS = [("services", "test/two-company-isolation.sweep.test.ts"), ("actions, routes, links, webhook", "test/two-company-isolation.surface.test.ts")]
 failures = []
 
@@ -86,7 +130,7 @@ def vitest(file, report, **extra):
 with tempfile.TemporaryDirectory() as folder:
     context = Path(folder, "context.json")
     context.write_text(json.dumps({"orgs": seed["orgs"], "users": seed["users"], "tables": seed["tables"], "rows": seed["rows"]}), encoding="utf-8")
-    for me, victim in (("A", "B"), ("B", "A")):
+    for me, victim in (("A", "B"), ("B", "A")) if os.environ.get("CRM_TWO_COMPANY_ONLY") != "cron" else ():
         for label, file in TESTS:
             report = Path(folder, f"{me}-{Path(file).stem}.json")
             # Both companies get a WhatsApp number and the same patient phone before anything is measured
@@ -107,8 +151,28 @@ with tempfile.TemporaryDirectory() as folder:
                 print("  LEAK:", leak)
             for table in changed:
                 print(f"  COMPANY {victim} DATA CHANGED:", table, before[table], "->", after[table])
-            if code != 0 or changed or data.get("leaks"):
+            _, now_crossing = cross_references(db)
+            added = new_crossings(now_crossing, crossing)
+            crossing = now_crossing
+            for item in added:
+                print("  CROSS-COMPANY REFERENCE:", item)
+            if code != 0 or changed or data.get("leaks") or added:
                 failures.append(f"as {me}: {label}")
+
+    # The scheduled jobs walk every company in one run, so they run once with both seeded.
+    report = Path(folder, "cron.json")
+    before = {tag: snapshot(db, covered, ORG[tag]) for tag in ("A", "B")}
+    code = vitest("test/two-company-isolation.cron.test.ts", report, CRM_TWO_COMPANY_PHASE="cron", CRM_TWO_COMPANY_ME="A")
+    data = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
+    print("[cron] " + json.dumps({k: v for k, v in data.items() if k not in ("leaks", "unscopedRequests")}))
+    for leak in data.get("leaks", []):
+        print("  LEAK:", leak)
+    _, now_crossing = cross_references(db)
+    added = new_crossings(now_crossing, crossing)
+    for item in added:
+        print("  CROSS-COMPANY REFERENCE:", item)
+    if code != 0 or data.get("leaks") or added:
+        failures.append("scheduled jobs")
 
 if failures:
     raise SystemExit("CRM_TWO_COMPANY_ISOLATION=FAIL " + "; ".join(failures))

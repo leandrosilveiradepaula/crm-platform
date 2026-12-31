@@ -96,6 +96,7 @@ describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhoo
         const text = `${stringify(outcome.result)} ${outcome.error}`;
         if (markerOf(them).test(text)) leaks.push(`${label}: answered with a company ${them} marker`);
         if (text.includes(context.orgs[them]) && !text.includes('QB9') && !(options.echoes ?? '').includes(context.orgs[them])) leaks.push(`${label}: answered with company ${them}'s id`);
+        if (label.includes('attacks')) for (const write of new Set(h.foreignWrites(before, ME))) leaks.push(`${label}: wrote company ${them}'s id into a row (${write})`);
         // Only the attacks: the file paths of a company's own rows are synthetic text here, so its own calls are not judged by path.
         if (label.includes('attacks')) for (const entry of h.storageOutside(storageBefore, ME)) leaks.push(`${label}: storage ${entry.op} on ${entry.bucket}/${entry.path}, outside the company's folder`);
         const where = label.replace(/ \(.*\)$/, '');

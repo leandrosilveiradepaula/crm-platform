@@ -5,7 +5,7 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'test/database/**'
-      - 'test/two-company-isolation.sweep.test.ts'
+      - 'test/two-company-isolation.*.test.ts'
       - 'src/services/**'
       - 'src/app/**'
       - 'src/lib/**'
