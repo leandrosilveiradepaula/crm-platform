@@ -77,6 +77,8 @@ const PREPARE = process.env.CRM_TWO_COMPANY_PHASE === 'prepare';
 const secretOf = (tag: 'A' | 'B') => `isolation-app-secret-${tag}-0123456789abcdef`;
 const phoneIdOf = (tag: 'A' | 'B') => (tag === 'A' ? '700000000000001' : '700000000000002');
 const PATIENT = '5511999990001';
+const instanceOf = (tag: 'A' | 'B') => `iso-instance-${tag.toLowerCase()}`;
+const evolutionSecretOf = (tag: 'A' | 'B') => `iso-evolution-secret-${tag}-0123456789abcdef`;
 
 describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhooks cannot cross over', () => {
     const h = createHarness();
@@ -89,10 +91,13 @@ describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhoo
     const watch = async (label: string, work: () => unknown, options: { echoes?: string } = {}) => {
         state.caller = label;
         const before = log.length;
+        const storageBefore = h.storageLog.length;
         const outcome = await run(work, []);
         const text = `${stringify(outcome.result)} ${outcome.error}`;
         if (markerOf(them).test(text)) leaks.push(`${label}: answered with a company ${them} marker`);
         if (text.includes(context.orgs[them]) && !text.includes('QB9') && !(options.echoes ?? '').includes(context.orgs[them])) leaks.push(`${label}: answered with company ${them}'s id`);
+        // Only the attacks: the file paths of a company's own rows are synthetic text here, so its own calls are not judged by path.
+        if (label.includes('attacks')) for (const entry of h.storageOutside(storageBefore, ME)) leaks.push(`${label}: storage ${entry.op} on ${entry.bucket}/${entry.path}, outside the company's folder`);
         const where = label.replace(/ \(.*\)$/, '');
         for (const entry of log.slice(before)) {
             if (!context.tables.includes(entry.table) || h.isScoped(entry, ME)) continue;
@@ -109,7 +114,8 @@ describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhoo
     afterAll(() => {
         vi.restoreAllMocks();
         h.uninstall();
-        if (REPORT_PATH) writeFileSync(REPORT_PATH, JSON.stringify({ ...report, leaks, unscopedRequests: [...unscoped.entries()].map(([request, by]) => ({ request, firstSeenIn: by })), requests: log.length }, null, 2));
+        for (const bucket of h.storageDamaged(them)) leaks.push(`the other company's file in ${bucket} was removed or changed`);
+        if (REPORT_PATH) writeFileSync(REPORT_PATH, JSON.stringify({ ...report, storageOperations: h.storageLog.length, leaks, unscopedRequests: [...unscoped.entries()].map(([request, by]) => ({ request, firstSeenIn: by })), requests: log.length }, null, 2));
     });
 
     /** One text message from the shared patient phone to a company's number, signed with `signedWith`'s app secret. */
@@ -134,6 +140,22 @@ describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhoo
             return status;
         };
 
+    /** One text message through the Evolution webhook of `to`'s instance, with the secret header of `signedWith`. */
+    const sendEvolution = async (to: 'A' | 'B', signedWith: 'A' | 'B', text: string) => {
+        const { POST } = await import('../src/app/api/webhooks/evolution/route');
+        const raw = JSON.stringify({
+            event: 'messages.upsert', instance: instanceOf(to),
+            data: { key: { remoteJid: `${PATIENT}@s.whatsapp.net`, fromMe: false, id: `EVO${to}${ME}${Date.now()}${sequence++}` }, pushName: 'Paciente Isolamento', message: { conversation: text }, messageTimestamp: Math.floor(Date.now() / 1000) },
+        });
+        state.caller = `evolution to ${to} with the secret of ${signedWith}`;
+        const response = await POST(new Request('http://localhost:3000/api/webhooks/evolution', {
+            method: 'POST', headers: { 'content-type': 'application/json', 'x-crm-token': evolutionSecretOf(signedWith), 'content-length': String(raw.length) }, body: raw,
+        }));
+        const status = response.status;
+        await Promise.allSettled(afterTasks.splice(0));
+        return status;
+    };
+
     it.skipIf(!PREPARE)('prepare: both companies have a WhatsApp number and the same patient phone', async () => {
         const { ChannelConnectionService } = await import('@/services/ChannelConnectionService');
         const { createAdminClient } = await import('@/lib/supabase/admin');
@@ -142,8 +164,18 @@ describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhoo
             const { error } = await createAdminClient().from('leads').update({ phone: PATIENT.slice(2) }).eq('id', h.idOf('leads', tag)!).eq('organization_id', context.orgs[tag]);
             expect(error).toBeNull();
         }
+        // The Evolution line of each company: an instance name and the secret header the instance sends.
+        const { sealSecret } = await import('@/lib/secret-box');
+        for (const tag of ['A', 'B'] as const) {
+            const { error } = await createAdminClient().from('channel_connections').upsert({
+                organization_id: context.orgs[tag], channel: 'whatsapp_evolution', external_id: instanceOf(tag), enabled: true,
+                verify_token_ciphertext: sealSecret(evolutionSecretOf(tag)), allowed_numbers: [], updated_by: context.users[tag],
+            }, { onConflict: 'organization_id,channel' });
+            expect(error).toBeNull();
+        }
         // Each company already has a conversation with the shared phone, so a mix-up has something to land on.
         for (const tag of ['A', 'B'] as const) expect(await send(tag, tag, `ISOLAMENTO inicio ${tag} ${Date.now()}`)).toBe(200);
+        for (const tag of ['A', 'B'] as const) expect(await sendEvolution(tag, tag, `ISOLAMENTO evolution inicio ${tag} ${Date.now()}`)).toBe(200);
     });
 
     it.skipIf(PREPARE)('WhatsApp webhook: the same patient phone in both companies', async () => {
@@ -163,6 +195,28 @@ describe.skipIf(!CONTEXT_PATH)('two companies: actions, routes, links and webhoo
         const allLegit = async (tag: 'A' | 'B') => (await Promise.all([0, 1, 2, 3].map((n) => found(tag, `${legit} ${n}`)))).reduce((a, b) => a + b, 0);
         report.webhook = { legitInMe: await allLegit(ME), legitInOther: await allLegit(them), forgedInMe: await found(ME, forged), forgedInOther: await found(them, forged) };
         expect(report.webhook).toEqual({ legitInMe: 4, legitInOther: 0, forgedInMe: 0, forgedInOther: 0 });
+    }, 300_000);
+
+    it.skipIf(PREPARE)('Evolution webhook: the instance and its secret name the company', async () => {
+        const found = async (tag: 'A' | 'B', text: string) => {
+            const { data } = await (await import('@/lib/supabase/admin')).createAdminClient().from('omnichannel_messages').select('id').eq('organization_id', context.orgs[tag]).eq('content', text);
+            return (data ?? []).length;
+        };
+        const stamp = `${Date.now()}`;
+        const legit = (n: number) => `ISOLAMENTO evolution ${ME} legitima ${stamp} ${n}`;
+        const wrongSecret = `ISOLAMENTO evolution ${ME} segredo trocado ${stamp}`;
+        const wrongInstance = `ISOLAMENTO evolution ${ME} instancia alheia ${stamp}`;
+        for (let n = 0; n < 4; n += 1) expect(await sendEvolution(ME, ME, legit(n))).toBe(200);
+        // The other company's secret on ME's instance, and ME's secret on the other company's instance: both refused.
+        expect(await sendEvolution(ME, them, wrongSecret)).toBe(403);
+        expect(await sendEvolution(them, ME, wrongInstance)).toBe(403);
+        const counts = {
+            legitInMe: (await Promise.all([0, 1, 2, 3].map((n) => found(ME, legit(n))))).reduce((a, b) => a + b, 0),
+            legitInOther: (await Promise.all([0, 1, 2, 3].map((n) => found(them, legit(n))))).reduce((a, b) => a + b, 0),
+            refusedAnywhere: (await Promise.all([ME, them].flatMap((tag) => [wrongSecret, wrongInstance].map((text) => found(tag, text))))).reduce((a, b) => a + b, 0),
+        };
+        report.evolution = counts;
+        expect(counts).toEqual({ legitInMe: 4, legitInOther: 0, refusedAnywhere: 0 });
     }, 300_000);
 
     it.skipIf(PREPARE)('server actions called as one company with the other company\'s ids', async () => {

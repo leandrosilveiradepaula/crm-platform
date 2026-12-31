@@ -73,6 +73,7 @@ describe.skipIf(!CONTEXT_PATH)('two companies: services cannot cross over', () =
                 // 1) as `me`, with the other company's ids and the other company's id inside the inputs
                 state.caller = `${method.label} (${me} attacks ${them})`;
                 const before = log.length;
+                const storageBefore = h.storageLog.length;
                 const args = h.argumentsFor(method.source, them, me);
                 const attack = await run(method.fn, args);
                 const text = `${stringify(attack.result)} ${attack.error}`;
@@ -81,6 +82,7 @@ describe.skipIf(!CONTEXT_PATH)('two companies: services cannot cross over', () =
                 if (attack.result !== undefined && attack.result !== null && text.includes(context.orgs[them]) && !text.includes('QB9')
                     && !stringify(args).includes(context.orgs[them])) leaks.push(`${method.label} as ${me}: returned company ${them}'s id`);
                 if (log.length > before) attackReached.add(method.label);
+                for (const entry of h.storageOutside(storageBefore, me)) leaks.push(`${method.label} as ${me}: storage ${entry.op} on ${entry.bucket}/${entry.path}, outside the company's folder`);
                 for (const entry of log.slice(before)) {
                     if (!context.tables.includes(entry.table)) continue;
                     if (!h.isScoped(entry, me)) unscoped.set(`${entry.method} ${entry.table}`, method.label);
@@ -94,8 +96,10 @@ describe.skipIf(!CONTEXT_PATH)('two companies: services cannot cross over', () =
             }
         }
 
+        for (const bucket of h.storageDamaged(other(ME))) leaks.push(`the other company's file in ${bucket} was removed or changed`);
         if (REPORT_PATH) {
             writeFileSync(REPORT_PATH, JSON.stringify({
+                storageOperations: h.storageLog.length,
                 methods: methods.length,
                 reachedDatabase: attackReached.size,
                 returnedOwnData: reached.size,

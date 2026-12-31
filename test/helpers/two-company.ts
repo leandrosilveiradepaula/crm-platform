@@ -5,7 +5,7 @@
  * `CRM_TWO_COMPANY_CONTEXT`. Every test calls the application as one company (`me`) while handing it the
  * other company's ids, and checks that nothing of the other company comes back or changes.
  */
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export type Tag = 'A' | 'B';
@@ -17,6 +17,9 @@ export type Context = {
     tables: string[];
     rows: Record<string, Record<string, string>>;
 };
+/** The private buckets of the application (kept equal to the export list by `test/billing-script.test.ts`). */
+export const STORAGE_BUCKETS = ['documents', 'session-audio', 'patient-consents', 'patient-referrals', 'professional-invoices', 'monthly-pix-receipts'];
+export type StorageOp = { op: string; bucket: string; path: string; caller: string };
 export type Logged = { method: string; table: string; query: string; body: string; caller: string };
 
 export const CONTEXT_PATH = process.env.CRM_TWO_COMPANY_CONTEXT;
@@ -93,15 +96,63 @@ export function createHarness() {
     const log: Logged[] = [];
     const state = { caller: '' };
     const realFetch = globalThis.fetch;
+    const storageLog: StorageOp[] = [];
+    // An in-memory Storage: one seed file per company in every bucket, text that names the company.
+    const objects = new Map<string, string>();
+    const seedObjects = () => {
+        objects.clear();
+        for (const tag of ['A', 'B'] as Tag[]) for (const bucket of STORAGE_BUCKETS) {
+            objects.set(`${bucket}/${context.orgs[tag]}/seed.txt`, `Z${tag}7${createHash('sha1').update(bucket).digest('hex').slice(0, 5)}`);
+        }
+    };
+    const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const storage = async (url: URL, method: string, body: string): Promise<Response> => {
+        const parts = url.pathname.replace(/^\/storage\/v1\//, '').split('/').map(decodeURIComponent);
+        const log = (op: string, bucket: string, path: string) => storageLog.push({ op, bucket, path, caller: state.caller });
+        const json = (): Record<string, unknown> => { try { return JSON.parse(body || '{}'); } catch { return {}; } };
+        const [kind, second, third] = parts;
+        if (kind !== 'object') return respond({ error: 'not emulated' }, 404);
+        if (second === 'list') {
+            const bucket = third; const { prefix = '' } = json() as { prefix?: string };
+            log('list', bucket, String(prefix));
+            const base = prefix ? `${bucket}/${prefix}/` : `${bucket}/`;
+            const seen = new Map<string, { name: string; id: string | null }>();
+            for (const key of objects.keys()) if (key.startsWith(base)) { const [head, ...rest] = key.slice(base.length).split('/'); seen.set(head, { name: head, id: rest.length ? null : `id-${head}` }); }
+            return respond([...seen.values()]);
+        }
+        if (second === 'move' || second === 'copy') {
+            const { bucketId, sourceKey, destinationKey } = json() as { bucketId: string; sourceKey: string; destinationKey: string };
+            log(second, bucketId, String(sourceKey)); log(second, bucketId, String(destinationKey));
+            return respond({ message: 'Successfully moved' });
+        }
+        if (second === 'sign') {
+            if (parts.length === 3) { const { paths = [] } = json() as { paths?: string[] }; for (const path of paths) log('sign', third, path); return respond(paths.map((path) => ({ path, signedURL: `/object/sign/${third}/${path}?token=t`, error: null }))); }
+            const path = parts.slice(3).join('/'); log('sign', third, path); return respond({ signedURL: `/object/sign/${third}/${path}?token=t` });
+        }
+        if (second === 'upload' && third === 'sign') { const bucket = parts[3]; const path = parts.slice(4).join('/'); log('sign-upload', bucket, path); return respond({ url: `/object/upload/sign/${bucket}/${path}?token=t` }); }
+        if (second === 'info') { const bucket = third; const path = parts.slice(3).join('/'); log('info', bucket, path); return objects.has(`${bucket}/${path}`) ? respond({ id: 'x', name: path }) : respond({ error: 'not found' }, 404); }
+        if (method === 'DELETE') { const { prefixes = [] } = json() as { prefixes?: string[] }; for (const path of prefixes) { log('remove', second, path); objects.delete(`${second}/${path}`); } return respond([]); }
+        const authenticated = second === 'authenticated';
+        const bucket = authenticated ? third : second; const path = parts.slice(authenticated ? 3 : 2).join('/');
+        if (method === 'POST' || method === 'PUT') { log('upload', bucket, path); objects.set(`${bucket}/${path}`, 'uploaded'); return respond({ Key: `${bucket}/${path}`, Id: 'id' }); }
+        log(method === 'HEAD' ? 'exists' : 'download', bucket, path);
+        const found = objects.get(`${bucket}/${path}`);
+        return found === undefined ? respond({ error: 'not found', statusCode: '404' }, 404) : new Response(found, { status: 200 });
+    };
 
     const install = () => {
         process.env.NEXT_PUBLIC_SUPABASE_URL = FAKE_ORIGIN;
         process.env.SUPABASE_SERVICE_ROLE_KEY = sign({ role: 'service_role', iss: 'isolation-sweep' });
         process.env.SESSION_SECRET ??= 'isolation-sweep-session-secret-0123456789abcdef';
         process.env.CRM_SECRETS_KEY ??= Buffer.alloc(32, 7).toString('base64');
+        seedObjects();
         globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
             const request = input instanceof Request ? input : null;
             const url = String(request?.url ?? input);
+            if (url.startsWith(`${FAKE_ORIGIN}/storage/v1/`)) {
+                const body = typeof init?.body === 'string' ? init.body : '';
+                return storage(new URL(url), (init?.method ?? request?.method ?? 'GET').toUpperCase(), body);
+            }
             if (!url.startsWith(`${FAKE_ORIGIN}/rest/v1/`)) throw new Error(`blocked outgoing request: ${new URL(url).origin}`);
             const target = new URL(url.replace(`${FAKE_ORIGIN}/rest/v1/`, `${REST_URL}/`));
             const body = typeof init?.body === 'string' ? init.body : '';
@@ -150,6 +201,8 @@ export function createHarness() {
         if (/^(organizationId|orgId|organization_id)$/.test(name)) return context.orgs[me];
         if (/(^|[a-z])(userId|actorId|createdBy|updatedBy|performedBy|authorId|senderId|agentId|ownerId|assignedTo|sellerId)$/i.test(name) || name === 'user') return context.users[me];
         if (/(Id|_id)$/.test(name) || name === 'id') return idFor(name, whose);
+        // A file path of `whose`: the object every bucket holds for that company.
+        if (/(^|[a-z])(path|Path)$/.test(name)) return `${context.orgs[whose]}/seed.txt`;
         if (/token|code|slug|secret|key|hash/i.test(name)) return whose === me ? `Z${me}7token` : 'QB9token';
         if (/(date|day|month|from|to|since|until|start|end)/i.test(name)) return '2027-01-15';
         if (/(limit|count|page|size|days|amount|value|total|minutes|offset)/i.test(name)) return 1;
@@ -175,5 +228,16 @@ export function createHarness() {
     const isScoped = (entry: Logged, me: Tag) =>
         [context.orgs[me], context.users[me], 'id=eq.system'].some((own) => entry.query.includes(own) || entry.body.includes(own));
 
-    return { context, log, state, install, uninstall, idOf, col, idFor, inputObject, argumentsFor, valuesOf, isScoped };
+    /** Storage operations since `from` that touch a path outside the company's own folder (or list a whole bucket). */
+    const storageOutside = (from: number, me: Tag) => storageLog.slice(from).filter((entry) => {
+        const own = [`${context.orgs[me]}/`, `refunds/${context.orgs[me]}/`];
+        return !own.some((prefix) => entry.path.startsWith(prefix) || (entry.op === 'list' && `${entry.path}/` === prefix));
+    });
+    /** Objects of `tag` that are gone or changed since the start. */
+    const storageDamaged = (tag: Tag) => STORAGE_BUCKETS.filter((bucket) => {
+        const expected = `Z${tag}7${createHash('sha1').update(bucket).digest('hex').slice(0, 5)}`;
+        return objects.get(`${bucket}/${context.orgs[tag]}/seed.txt`) !== expected;
+    });
+
+    return { context, log, state, storageLog, storageOutside, storageDamaged, install, uninstall, idOf, col, idFor, inputObject, argumentsFor, valuesOf, isScoped };
 }
