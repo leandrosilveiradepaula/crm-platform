@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/server-authorization';
 import { recordFinancialAudit, requireFinancialAudit } from '@/lib/financial-audit';
-import { ProfessionalPayoutService } from '@/services/ProfessionalPayoutService';
+import { ProfessionalPayoutService, type PayoutStatementLine } from '@/services/ProfessionalPayoutService';
 
 type Result<T = object> = ({ success: true } & T) | { success: false; error: string };
 const fail = (error: unknown, fallback: string): { success: false; error: string } =>
@@ -31,6 +31,30 @@ export async function resendPayoutAlert(id: string): Promise<Result<{ alert: str
         return { success: true, alert };
     } catch (error) {
         return fail(error, 'Não foi possível avisar o profissional.');
+    }
+}
+
+/** The sessions behind one payout (no patient on any line). */
+export async function loadPayoutStatement(id: string): Promise<Result<{ lines: PayoutStatementLine[]; timeZone: string }>> {
+    try {
+        const { organizationId } = await requirePermission('billing:view');
+        const statement = await ProfessionalPayoutService.statement(organizationId, id);
+        if (!statement) return { success: false, error: 'Repasse não encontrado.' };
+        return { success: true, lines: statement.lines, timeZone: statement.timeZone };
+    } catch (error) {
+        return fail(error, 'Não foi possível abrir o demonstrativo.');
+    }
+}
+
+/** Sends the statement to the professional's WhatsApp as text. */
+export async function sendPayoutStatement(id: string): Promise<Result> {
+    try {
+        const context = await requirePermission('billing:confirm');
+        await ProfessionalPayoutService.sendStatement(context.organizationId, id);
+        await recordFinancialAudit(context, 'payout.statement_send', id);
+        return { success: true };
+    } catch (error) {
+        return fail(error, 'Não foi possível enviar o demonstrativo.');
     }
 }
 

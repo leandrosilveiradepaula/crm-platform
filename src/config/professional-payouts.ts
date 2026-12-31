@@ -109,6 +109,62 @@ export const percentForSession = (settings: ProfessionalPayoutSettings, professi
 export const payoutAmountCents = (baseCents: number, percentValue: number): number =>
     Math.max(0, Math.floor((Math.max(0, baseCents) * Math.round(percentValue * 100)) / 10_000));
 
+/** One attended session as the statement of a payout shows it: no patient, only date, service, place and money. */
+export interface PayoutLine {
+    appointmentId: string;
+    professionalId: string;
+    coverage: PayoutCoverage;
+    startsAt: string;
+    serviceName: string;
+    place: PayoutPlace;
+    /** Null on the three money fields: the session had no registered value and is left out of the total. */
+    baseCents: number | null;
+    percent: number | null;
+    amountCents: number | null;
+}
+
+export interface PayoutLineSession {
+    id: string; professionalId: string; startsAt: string; serviceId: string | null; serviceName: string; modality: string | null; place: string | null;
+}
+
+/** What one session adds to a payout: a plan session counts at the plan's value for the clinic, a private one at what was set for the patient. */
+export function payoutLineOf(settings: ProfessionalPayoutSettings, session: PayoutLineSession, price: { kind: string; amount: number | string; clinic: number | string | null } | undefined): PayoutLine {
+    const coverage: PayoutCoverage = price?.kind === 'plan' ? 'plan' : 'particular';
+    const place = payoutPlaceOf(session.modality, session.place);
+    // A plan session whose value for the clinic was never registered is "without value", not a session worth zero.
+    const raw = price ? (price.kind === 'plan' ? price.clinic : price.amount) : null;
+    const value = raw === null || raw === '' ? NaN : Number(raw);
+    const line: PayoutLine = {
+        appointmentId: session.id, professionalId: session.professionalId, coverage, startsAt: session.startsAt, serviceName: session.serviceName.slice(0, 120), place,
+        baseCents: null, percent: null, amountCents: null,
+    };
+    if (Number.isFinite(value) && value >= 0) {
+        // The percentage depends on the service and on where the session was held; each session is rounded down on its own.
+        const percent = percentForSession(settings, session.professionalId, session.serviceId, place);
+        line.baseCents = value;
+        line.percent = percent;
+        line.amountCents = payoutAmountCents(value, percent);
+    }
+    return line;
+}
+
+export interface PayoutTotals { sessions: number; unpriced: number; baseCents: number; amountCents: number; lines: PayoutLine[] }
+
+/** Lines grouped by professional and coverage; the totals of a payout are always the sum of its lines. */
+export function totalsByPayout(lines: PayoutLine[]): Map<string, PayoutTotals> {
+    const byKey = new Map<string, PayoutTotals>();
+    for (const line of lines) {
+        const key = `${line.professionalId}|${line.coverage}`;
+        const entry = byKey.get(key) ?? { sessions: 0, unpriced: 0, baseCents: 0, amountCents: 0, lines: [] };
+        entry.sessions++;
+        if (line.baseCents === null || line.amountCents === null) entry.unpriced++;
+        else { entry.baseCents += line.baseCents; entry.amountCents += line.amountCents; }
+        entry.lines.push(line);
+        byKey.set(key, entry);
+    }
+    return byKey;
+}
+
 /** First day of the month before `year-month`, as YYYY-MM-DD. */
 export function previousMonthStart(year: number, month: number): string {
     const date = new Date(Date.UTC(year, month - 2, 1));
