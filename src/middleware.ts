@@ -3,9 +3,24 @@ import type { NextRequest } from 'next/server'
 import { getIronSession } from 'iron-session'
 import { sessionOptions, SessionData } from '@/lib/session'
 import { isPublicRoute } from '@/lib/public-routes'
+import { buildCsp, isEmbeddablePath, newNonce } from '@/config/csp'
 
 export async function middleware(request: NextRequest) {
-    const response = NextResponse.next()
+    // A new nonce per request: the framework reads it from the policy in the request headers and puts it on its own scripts.
+    const nonce = newNonce()
+    const csp = buildCsp({ nonce, embeddable: isEmbeddablePath(request.nextUrl.pathname), development: process.env.NODE_ENV === 'development', scriptRule: process.env.CRM_CSP_SCRIPT_RULE !== 'off' })
+    const withPolicy = (headers: Headers) => {
+        headers.set('x-nonce', nonce)
+        headers.set('Content-Security-Policy', csp)
+        return headers
+    }
+    const answer = (init?: { request: { headers: Headers } }) => {
+        const next = NextResponse.next(init ?? { request: { headers: withPolicy(new Headers(request.headers)) } })
+        next.headers.set('Content-Security-Policy', csp)
+        return next
+    }
+
+    const response = answer()
 
     const session = await getIronSession<SessionData>(
         request,
@@ -46,11 +61,7 @@ export async function middleware(request: NextRequest) {
         requestHeaders.set('X-Supabase-Token', accessToken)
     }
 
-    return NextResponse.next({
-        request: {
-            headers: requestHeaders,
-        }
-    })
+    return answer({ request: { headers: withPolicy(requestHeaders) } })
 }
 
 export const config = {

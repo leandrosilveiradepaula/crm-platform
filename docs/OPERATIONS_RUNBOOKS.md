@@ -87,3 +87,13 @@ O sistema lê com a chave atual e, se falhar, com `CRM_SECRETS_KEY_PREVIOUS`; gr
 Vazamento da chave: trocar na hora **e** pedir às clínicas que gerem de novo as credenciais externas (tokens da Meta, chave de IA), porque a cifra antiga deixou de proteger.
 
 `SESSION_SECRET` é outra coisa: trocar encerra todas as sessões abertas e invalida os códigos de recuperação ainda não usados (o código é guardado como HMAC com esse segredo) e os contadores de tentativas. Avisar as pessoas para gerarem códigos novos em Configurações → Segurança.
+
+## 7. Uma página parou de funcionar depois de uma atualização (política de scripts)
+
+As páginas só executam scripts do próprio site e os que o sistema inicia com um código novo a cada visita (nonce). Se alguma tela deixar de reagir (botões sem efeito, tela só com o esqueleto) e o console do navegador mostrar "Executing inline script violates the following Content Security Policy", desligue só a regra de scripts, sem mexer no resto da proteção:
+
+1. Na Vercel, em Settings → Environment Variables, crie `CRM_CSP_SCRIPT_RULE` com o valor `off` (Production).
+2. Faça um novo deploy (variável nova só vale em deploy novo).
+3. Avise o desenvolvimento com a página e a mensagem do console; depois de corrigido, apague a variável e faça novo deploy.
+
+Com `off`, continuam valendo: sem plug-ins, sem base alterada, formulários só para o próprio site e sem enquadramento por outros sites.

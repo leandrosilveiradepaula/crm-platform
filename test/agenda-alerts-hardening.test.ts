@@ -4,6 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cronJobSql, isPushEndpoint } from '../src/config/agenda-alerts';
 import { createTtlCache } from '../src/lib/ttl-cache';
 
+// Hoisted to the top of the file by vitest, so they are written there (vitest 5 refuses them inside a describe).
+const stats = vi.hoisted(() => ({ renders: 0, lookups: 0, settings: {} as Record<string, unknown> }));
+vi.mock('next/og', () => ({
+    ImageResponse: class { constructor(public element: unknown, public options: unknown) {} arrayBuffer() { stats.renders += 1; return Promise.resolve(new ArrayBuffer(8)); } },
+}));
+vi.mock('@/services/SettingsService', () => ({
+    SettingsService: { getOrgSettings: async (org: string) => { stats.lookups += 1; return stats.settings[org] ?? null; } },
+}));
+
 const read = (path: string) => readFileSync(path, 'utf8');
 
 describe('push endpoints: only the real push services', () => {
@@ -98,13 +107,6 @@ describe('service worker: a notification opens only a page of the app', () => {
 describe('the public app icon: kept, and the platform icon for anyone else', () => {
     const ORG = '0b1c2d3e-0000-4000-8000-000000000000';
     const OTHER = '0b1c2d3e-0000-4000-8000-000000000001';
-    const stats = vi.hoisted(() => ({ renders: 0, lookups: 0, settings: {} as Record<string, unknown> }));
-    vi.mock('next/og', () => ({
-        ImageResponse: class { constructor(public element: unknown, public options: unknown) {} arrayBuffer() { stats.renders += 1; return Promise.resolve(new ArrayBuffer(8)); } },
-    }));
-    vi.mock('@/services/SettingsService', () => ({
-        SettingsService: { getOrgSettings: async (org: string) => { stats.lookups += 1; return stats.settings[org] ?? null; } },
-    }));
     const call = async (org: string, size: string) => {
         const { GET } = await import('../src/app/app-icon/[org]/[size]/route');
         return GET(new Request('https://crm.example.com/x'), { params: Promise.resolve({ org, size }) });

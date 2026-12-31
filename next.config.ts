@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 /**
- * The safe part of a Content-Security-Policy: no plug-ins, no rewritten base address. The script and
- * style rules are left out on purpose: the framework writes inline scripts, and a rule that blocks
- * them would break every page without a per-request nonce setup (a later step).
+ * The static part of a Content-Security-Policy: no plug-ins, no rewritten base address. The script rule
+ * needs a new nonce per request, so the middleware (src/middleware.ts, rules in src/config/csp.ts) sets
+ * the complete policy on every page and replaces this one; this copy only covers what the middleware
+ * does not run for. Style rules are left out on purpose: components set inline styles.
  */
 const CSP_BASE = "object-src 'none'; base-uri 'self'";
 
