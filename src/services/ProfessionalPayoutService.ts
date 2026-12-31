@@ -14,11 +14,14 @@ import { EvolutionService } from './EvolutionService';
 import { sniffMime } from './PixReceiptService';
 import { SchedulingService } from './SchedulingService';
 import { AlertService } from './AlertService';
+import { PayoutUnpricedService, latestPriceSnapshots, type UnpricedSession } from './PayoutUnpricedService';
 import { WhatsAppService } from './WhatsAppService';
 
 const BUCKET = 'professional-invoices';
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_SESSIONS = 20_000;
+/** The Financeiro is warned this many days before the closing day. */
+const UNPRICED_WARNING_DAYS = 3;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MIMES: readonly string[] = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 const extension = (mime: string) => mime === 'image/jpeg' ? 'jpg' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'pdf';
@@ -88,13 +91,15 @@ export class ProfessionalPayoutService {
         return value;
     }
 
-    static async report(organizationId: string): Promise<{ settings: ProfessionalPayoutSettings; professionals: Array<{ id: string; name: string; hasPhone: boolean }>; services: Array<{ id: string; name: string }>; rows: PayoutRow[]; glosas: GlosaItem[] }> {
-        const [settings, scheduling, { data, error }, glosas] = await Promise.all([
+    static async report(organizationId: string): Promise<{ settings: ProfessionalPayoutSettings; professionals: Array<{ id: string; name: string; hasPhone: boolean }>; services: Array<{ id: string; name: string }>; rows: PayoutRow[]; glosas: GlosaItem[]; unpriced: { sessions: UnpricedSession[]; total: number } }> {
+        const [settings, scheduling, { data, error }, glosas, unpriced] = await Promise.all([
             ProfessionalPayoutService.settings(organizationId),
             SchedulingService.settings(organizationId),
             createAdminClient().from('professional_payouts').select(COLUMNS).eq('organization_id', organizationId)
                 .order('period_start', { ascending: false }).order('professional_name', { ascending: true }).order('coverage', { ascending: true }).limit(500),
             ProfessionalPayoutService.glosas(organizationId),
+            // A failed read of this warning never hides the payouts themselves.
+            PayoutUnpricedService.report(organizationId).catch(() => ({ sessions: [], total: 0 })),
         ]);
         if (error || !Array.isArray(data)) throw new Error('PAYOUTS_UNAVAILABLE');
         return {
@@ -103,6 +108,7 @@ export class ProfessionalPayoutService {
             services: scheduling.services.map((item) => ({ id: item.id, name: item.name })),
             rows: (data as DbRow[]).map(toRow),
             glosas,
+            unpriced: { sessions: unpriced.sessions, total: unpriced.total },
         };
     }
 
@@ -245,6 +251,7 @@ export class ProfessionalPayoutService {
             const until = zonedTimeToUtc(today.year, today.month, 1, 0, 0, scheduling.timeZone);
             created = await ProfessionalPayoutService.createPeriod(organizationId, settings, scheduling.professionals, scheduling.services, periodStart, from, until, reached, addDays(todayDate, settings.invoiceDueDays));
         }
+        await ProfessionalPayoutService.warnUnpriced(organizationId, settings, today);
         const alerted = await ProfessionalPayoutService.alertPending(organizationId, scheduling.professionals)
             + await ProfessionalPayoutService.remindPending(organizationId, settings, scheduling.professionals, now);
         return { created, alerted };
@@ -259,16 +266,7 @@ export class ProfessionalPayoutService {
         const sessions = data as Array<{ id: string; professional_id: string; service_id: string | null; modality: string | null; place: string | null; starts_at: string }>;
         if (!sessions.length) return 0;
 
-        const latest = new Map<string, { kind: string; amount: number | string; clinic: number | string | null }>();
-        for (const part of chunks(sessions.map((row) => row.id))) {
-            const { data: snapshots, error: snapshotError } = await db.from('appointment_price_snapshots')
-                .select('appointment_id,coverage_kind,amount_cents,clinic_session_price_cents').eq('organization_id', organizationId).in('appointment_id', part)
-                .order('revision', { ascending: false });
-            if (snapshotError || !Array.isArray(snapshots)) throw new Error('PAYOUTS_PRICES_UNAVAILABLE');
-            for (const snapshot of snapshots as Array<{ appointment_id: string; coverage_kind: string; amount_cents: number | string; clinic_session_price_cents: number | string | null }>) {
-                if (!latest.has(snapshot.appointment_id)) latest.set(snapshot.appointment_id, { kind: snapshot.coverage_kind, amount: snapshot.amount_cents, clinic: snapshot.clinic_session_price_cents });
-            }
-        }
+        const latest = await latestPriceSnapshots(organizationId, sessions.map((row) => row.id));
         const serviceNames = new Map(services.map((item) => [item.id, item.name]));
         // One line per session (what the statement shows); the totals of a payout are the sum of its lines.
         const byKey = totalsByPayout(sessions.map((session) => payoutLineOf(settings, {
@@ -328,6 +326,22 @@ export class ProfessionalPayoutService {
                 baseCents: line.base_cents === null ? null : Number(line.base_cents), percent: line.percent === null ? null : Number(line.percent), amountCents: line.amount_cents === null ? null : Number(line.amount_cents),
             })),
         };
+    }
+
+    /**
+     * Before the closing day the Financeiro is warned once, and once more on the last day, about attended sessions of the
+     * month about to close that still have no value: once the payout is closed its values are frozen. The alert closes
+     * itself when the sessions are priced or the payout is created.
+     */
+    private static async warnUnpriced(organizationId: string, settings: ProfessionalPayoutSettings, today: { year: number; month: number; day: number }): Promise<void> {
+        const closing = Math.min(closingDayFor(settings, 'particular'), closingDayFor(settings, 'plan'));
+        const first = Math.max(1, closing - UNPRICED_WARNING_DAYS);
+        if (today.day >= closing || (today.day !== first && today.day !== closing - 1)) return;
+        const periodStart = previousMonthStart(today.year, today.month);
+        const total = await PayoutUnpricedService.count(organizationId, periodStart);
+        const ref = periodStart.slice(0, 7);
+        if (total > 0) await AlertService.tryRaise(organizationId, 'payout_unpriced', { ref });
+        else await AlertService.tryResolve(organizationId, 'payout_unpriced', [ref]);
     }
 
     private static async alertPending(organizationId: string, professionals: SchedulingProfessional[]): Promise<number> {

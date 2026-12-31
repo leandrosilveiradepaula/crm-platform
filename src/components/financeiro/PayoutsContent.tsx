@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -22,6 +23,7 @@ export function PayoutsContent({ report, error }: { report: Report | null; error
         {error && <p role="alert" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body">{error}</p>}
         {report && <>
             <Settings report={report} canChange={canChange} />
+            <Unpriced unpriced={report.unpriced} closingDay={Math.min(report.settings.closingDay, report.settings.planClosingDay ?? report.settings.closingDay)} />
             <Glosas items={report.glosas} canChange={canChange} />
             {report.rows.length === 0
                 ? <p role="status" className="rounded-[var(--radius-panel)] border border-border bg-card p-4 ds-type-body text-muted-foreground">Nenhum repasse ainda. O primeiro é criado no dia de fechamento, com as sessões atendidas no mês anterior.</p>
@@ -101,6 +103,31 @@ function Settings({ report, canChange }: { report: Report; canChange: boolean })
         {missingPhone.length > 0 && <p role="note" className="text-metadata-ui text-warning-readable">Sem WhatsApp cadastrado (Configurações → Agenda → Profissionais): {missingPhone.map((item) => item.name).join(', ')}.</p>}
         <p role="note" className="text-metadata-ui text-muted-foreground">O valor é o percentual sobre as sessões atendidas do mês: o valor particular de cada sessão ou, em convênio, o valor do plano registrado em “Valor da consulta”. Sessões sem valor registrado ficam de fora e são mostradas na linha. O dia de fechamento é o mesmo para todos os profissionais, com um dia próprio opcional para o convênio (por exemplo, depois que o plano paga). O aviso informa o prazo da nota e é repetido até 3 vezes enquanto a nota não chegar; ao receber a nota, o profissional é informado da data prevista de pagamento. O aviso sai pelo WhatsApp conectado da clínica. Com o número oficial, só vai se o profissional escreveu nas últimas 24 horas; com a linha Evolution, sai sempre. A nota deve ser enviada em PDF ou foto.</p>
         {canChange && <div className="flex items-center gap-3"><Button type="button" size="sm" disabled={busy} onClick={() => void save()}>Salvar regras</Button>{message && <span role="status" className="ds-type-label">{message}</span>}</div>}
+    </section>;
+}
+
+/** Attended sessions with no value yet: they can still be priced in the Agenda; once the payout closes its values are frozen. */
+function Unpriced({ unpriced, closingDay }: { unpriced: Report['unpriced']; closingDay: number }) {
+    const { can } = usePermissions();
+    const inAgenda = can('leads:edit');
+    if (!unpriced.total) return null;
+    const date = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' });
+    return <section className="space-y-2 rounded-[var(--radius-panel)] border border-border bg-card p-4" aria-labelledby="payout-unpriced">
+        <h2 id="payout-unpriced" className="ds-type-body font-semibold">Sessões atendidas sem valor ({unpriced.total})</h2>
+        <p className="text-metadata-ui text-muted-foreground">Estas sessões ainda não têm valor registrado e ficariam fora do repasse. {inAgenda ? 'Abra a consulta na Agenda e registre o valor' : 'Peça à Recepção para registrar o valor na Agenda'} antes do fechamento (dia {closingDay} de cada mês): depois que o repasse é fechado, os valores ficam congelados e uma sessão com valor registrado depois não entra nele.</p>
+        <div className="overflow-x-auto"><table className="w-full ds-type-label">
+            <caption className="sr-only">Sessões atendidas sem valor registrado</caption>
+            <thead><tr className="text-left text-muted-foreground">
+                <th scope="col" className="p-2">Sessão</th><th scope="col" className="p-2">Profissional</th><th scope="col" className="p-2">Motivo</th>{inAgenda && <th scope="col" className="p-2">Agenda</th>}
+            </tr></thead>
+            <tbody>{unpriced.sessions.map((item) => <tr key={item.appointmentId} className="border-t border-border align-top">
+                <td className="p-2">{date.format(new Date(`${item.day}T00:00:00Z`))}<span className="block text-muted-foreground">{item.patientName}{item.serviceName ? ` · ${item.serviceName}` : ''}</span></td>
+                <td className="p-2">{item.professionalName}</td>
+                <td className="p-2 text-warning-readable">{item.reason === 'plan_without_value' ? 'Plano sem o valor da consulta' : 'Sem valor registrado'}</td>
+                {inAgenda && <td className="p-2"><Link className="underline" href={`/agenda?semana=${item.day}&dia=${item.day}`}>Abrir o dia<span className="sr-only"> de {item.patientName}, {item.professionalName}</span></Link></td>}
+            </tr>)}</tbody>
+        </table></div>
+        {unpriced.total > unpriced.sessions.length && <p role="note" className="text-metadata-ui text-muted-foreground">Mostrando {unpriced.sessions.length} de {unpriced.total}.</p>}
     </section>;
 }
 

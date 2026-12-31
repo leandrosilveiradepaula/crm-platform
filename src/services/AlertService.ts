@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { PixProofService } from './PixProofService';
+import { PayoutUnpricedService } from './PayoutUnpricedService';
 import {
     ALERT_KIND_CONFIG, ALERT_PANEL_LIMIT, RULE_ALERT_KIND, alertShowsPatient, alertVisibleTo, alertView, sortAlerts,
     type AlertKind, type AlertRow, type AlertView,
@@ -211,6 +212,16 @@ export class AlertService {
         waitlist_slot_open: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; starts_at: string }>(
             organizationId, 'waitlist_open_slots', 'id,status,starts_at', refs,
             (row) => row.status === 'open' && Date.parse(row.starts_at) > Date.now()),
+        payout_unpriced: async (organizationId, refs) => {
+            const alive = new Set<string>();
+            for (const ref of refs) {
+                if (!/^\d{4}-\d{2}$/.test(ref)) continue;
+                // A failed read keeps the alert open rather than hiding a problem.
+                const total = await PayoutUnpricedService.count(organizationId, `${ref}-01`).catch(() => 1);
+                if (total > 0) alive.add(ref);
+            }
+            return alive;
+        },
         payout_send_failed: (organizationId, refs) => stillOpenWhere<{ id: string; status: string; alert_status: string | null }>(
             organizationId, 'professional_payouts', 'id,status,alert_status', refs,
             (row) => row.status === 'waiting_invoice' && (row.alert_status === 'failed' || row.alert_status === 'no_phone')),
