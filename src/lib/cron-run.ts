@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
-import type { CronJobName, CronRunStatus } from '@/config/operations';
+import { CRON_JOBS, SLOW_RUN_SHARE, type CronJobName, type CronRunStatus } from '@/config/operations';
 
 /**
  * Records one run of a scheduled job in `cron_runs`: when, how it ended, counts
@@ -35,8 +35,10 @@ export function summarize(value: unknown, depth = 0): unknown {
 
 export class CronRun {
     private failures: string[] = [];
-    private readonly started = new Date();
-    constructor(private readonly job: CronJobName, private readonly clock: () => Date = () => new Date()) {}
+    private readonly started: Date;
+    constructor(private readonly job: CronJobName, private readonly clock: () => Date = () => new Date()) {
+        this.started = clock();
+    }
 
     /**
      * Runs one step that must not stop the others. A failure is remembered (the run ends as
@@ -53,6 +55,11 @@ export class CronRun {
 
     /** Ends the run as ok, or partial when a step failed. */
     async finish(result?: unknown): Promise<void> {
+        const limitMs = CRON_JOBS[this.job].maxSeconds * 1000;
+        const usedMs = this.clock().getTime() - this.started.getTime();
+        if (usedMs >= limitMs * SLOW_RUN_SHARE) {
+            this.failures.push(`slow: ${Math.round(usedMs / 1000)}s of ${limitMs / 1000}s`);
+        }
         await this.write(this.failures.length ? 'partial' : 'ok', result);
     }
 
@@ -64,12 +71,14 @@ export class CronRun {
 
     private async write(status: CronRunStatus, result?: unknown): Promise<void> {
         try {
+            const finished = this.clock();
+            const counts = summarize(result);
             const { error } = await createAdminClient().from('cron_runs').insert({
                 job: this.job,
                 status,
                 started_at: this.started.toISOString(),
-                finished_at: this.clock().toISOString(),
-                summary: summarize(result) ?? {},
+                finished_at: finished.toISOString(),
+                summary: { ...(counts && typeof counts === 'object' ? counts : {}), durationMs: finished.getTime() - this.started.getTime() },
                 error: this.failures.length ? this.failures.join(' | ').slice(0, 300) : null,
             });
             if (error) throw error;

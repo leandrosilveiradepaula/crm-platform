@@ -4,6 +4,7 @@ import { startCronRun } from '@/lib/cron-run';
 import { LeadInactivityService } from '@/services/LeadInactivityService';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
 

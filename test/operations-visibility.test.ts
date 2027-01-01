@@ -66,6 +66,36 @@ describe('run recorder', () => {
         expect(String(runs()[0].error)).not.toContain('maria@');
     });
 
+    it('records the duration and marks a run that used most of its time limit as partial', async () => {
+        let now = Date.parse('2027-01-01T09:00:00Z');
+        const clock = () => new Date(now);
+        const quick = new CronRun('agenda-alerts', clock);
+        now += 10_000;
+        await quick.finish({ sent: 1 });
+        expect(runs()[0]).toMatchObject({ status: 'ok', error: null, summary: { sent: 1, durationMs: 10_000 } });
+
+        now = Date.parse('2027-01-01T10:00:00Z');
+        const slow = new CronRun('agenda-alerts', clock);
+        now += 50_000; // 50 s of the 60 s limit
+        await slow.finish({ sent: 2 });
+        expect(runs()[1]).toMatchObject({ status: 'partial', error: 'slow: 50s of 60s', summary: { durationMs: 50_000 } });
+
+        now = Date.parse('2027-01-01T11:00:00Z');
+        const cut = new CronRun('professional-payouts', clock);
+        now += 119_000;
+        await cut.fail(new Error('timeout'));
+        expect(runs()[2]).toMatchObject({ status: 'failed' });
+        expect(String(runs()[2].error)).not.toContain('slow');
+    });
+
+    it('every cron route declares the same time limit the status view uses', async () => {
+        const { readFileSync } = await import('node:fs');
+        for (const [job, { maxSeconds }] of Object.entries(CRON_JOBS)) {
+            const source = readFileSync(`src/app/api/cron/${job}/route.ts`, 'utf8');
+            expect(source.match(/export const maxDuration = (\d+)/)?.[1], job).toBe(String(maxSeconds));
+        }
+    });
+
     it('a failed run keeps the short error', async () => {
         const run = new CronRun('professional-payouts');
         await run.fail(new Error('x'.repeat(500)));
