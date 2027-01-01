@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Prepaid packages: the Finance follow-up screen and the patient's tab, fixture data and no CRM credentials:
-// content, confirmation with the statement, cancellation, selling, read-only, errors, both themes, two sizes and axe WCAG A/AA.
+// content, confirmation with the statement, cancellation, selling, catalog, Pix by WhatsApp, read-only, errors, both themes, two sizes and axe WCAG A/AA.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -89,6 +89,39 @@ try {
             await cancelDialog.getByText(/fica sem uso no extrato/).waitFor();
             await cancelDialog.getByRole('button', { name: 'Cancelar o pacote' }).click();
             await cancelDialog.waitFor({ state: 'detached' });
+            // The catalog fills in the sale form; the value can still be adjusted.
+            const pickTab = page.getByRole('region', { name: 'Pacotes de sessões' });
+            await pickTab.getByLabel('Pacote do catálogo').selectOption({ index: 2 });
+            assert.equal(await pickTab.getByLabel('Nome do pacote').inputValue(), 'Pacote de 5 sessões');
+            assert.equal(await pickTab.getByLabel('Valor (R$)').inputValue(), '500,00');
+            // Sending the Pix by WhatsApp asks first and says that it does not confirm payment.
+            const firstOpen = page.getByRole('list', { name: 'Pacotes aguardando pagamento' }).getByRole('listitem').first();
+            await firstOpen.getByRole('button', { name: 'Enviar Pix por WhatsApp' }).click();
+            await firstOpen.getByRole('button', { name: 'Cancelar', exact: true }).click();
+            await firstOpen.getByRole('button', { name: 'Enviar Pix por WhatsApp' }).click();
+            await firstOpen.getByRole('button', { name: 'Confirmar envio' }).click();
+            await firstOpen.getByText('Pix enviado. O crédito só vale depois da conferência no extrato.').waitFor();
+            await open('&case=send-manual');
+            await page.getByRole('list', { name: 'Pacotes aguardando pagamento' }).getByRole('button', { name: 'Enviar Pix por WhatsApp' }).first().click();
+            await page.getByRole('button', { name: 'Confirmar envio' }).click();
+            assert.equal(await page.getByRole('link', { name: 'Abrir WhatsApp' }).getAttribute('href'), 'https://wa.me/5511999990000?text=Pix');
+            await open('&case=send-error');
+            await page.getByRole('list', { name: 'Pacotes aguardando pagamento' }).getByRole('button', { name: 'Enviar Pix por WhatsApp' }).first().click();
+            await page.getByRole('button', { name: 'Confirmar envio' }).click();
+            await page.getByText(/Registre antes a autorização de cobranças por WhatsApp/).waitFor();
+            // The catalog of the clinic is edited and saved on the follow-up screen; a refusal is shown.
+            await open();
+            const catalog = page.getByRole('region', { name: 'Catálogo de pacotes' });
+            assert.equal(await catalog.getByRole('listitem').count(), 2);
+            await catalog.getByRole('button', { name: 'Adicionar pacote' }).click();
+            await catalog.getByLabel('Nome do pacote').last().fill('Pacote de 20 sessões');
+            await catalog.getByLabel('Valor (R$)').last().fill('1700,00');
+            await catalog.getByRole('button', { name: 'Salvar catálogo' }).click();
+            await catalog.getByText('Catálogo salvo.').waitFor();
+            await open('&case=catalog-error');
+            await page.getByRole('region', { name: 'Catálogo de pacotes' }).getByRole('button', { name: 'Salvar catálogo' }).click();
+            await page.getByRole('region', { name: 'Catálogo de pacotes' }).getByText('Há dois pacotes com o nome "Pacote".').waitFor();
+            await open();
             // Selling from the patient tab shows the new package with its Pix.
             const sellTab = page.getByRole('region', { name: 'Pacotes de sessões' });
             await sellTab.getByLabel('Nome do pacote').fill('Pacote de 4 sessões');
@@ -107,7 +140,8 @@ try {
             await page.getByText(/ainda não cadastrada: sem ela não é possível vender/).waitFor();
             // Read-only: no sale form, no confirm and no cancel; the data is still there.
             await open('&role=view');
-            assert.equal(await page.getByRole('button', { name: /Confirmar crédito|Cancelar pacote|Vender pacote/ }).count(), 0);
+            assert.equal(await page.getByRole('button', { name: /Confirmar crédito|Cancelar pacote|Vender pacote|Enviar Pix|Salvar catálogo|Adicionar pacote/ }).count(), 0);
+            await page.getByRole('region', { name: 'Catálogo de pacotes' }).getByText('Pacote de 10 sessões · R$ 900,00').waitFor();
             assert.equal(await page.getByLabel('Nome do pacote').count(), 0);
             await page.getByRole('list', { name: 'Pacotes aguardando pagamento' }).waitFor();
             // Failures to load say so and show no list.
@@ -122,7 +156,7 @@ try {
             await page.close();
         }
     }
-    console.log('PASS: pacotes de sessões (acompanhamento, conferência pelo extrato, cancelamento, venda, só leitura, erros), temas claro e escuro, desktop e celular, axe A/AA');
+    console.log('PASS: pacotes de sessões (acompanhamento, conferência pelo extrato, cancelamento, venda, catálogo, envio do Pix por WhatsApp, só leitura, erros), temas claro e escuro, desktop e celular, axe A/AA');
 } finally {
     if (browser) await browser.close();
     if (server.exitCode === null && server.signalCode === null) {

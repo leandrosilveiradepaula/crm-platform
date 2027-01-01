@@ -5,7 +5,19 @@ const fixture = vi.hoisted(() => ({
     rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
     rpcResult: {} as Record<string, { data: unknown; error: { message: string } | null }>,
     eq: [] as { table: string; column: string; value: unknown }[],
+    upserts: [] as { table: string; value: Record<string, unknown> }[],
+    sent: [] as { patientId: string; text: string; metadata: Record<string, unknown> }[],
+    sendResult: { ok: true, mode: 'text' } as Record<string, unknown>,
 }));
+
+vi.mock('@/services/WhatsAppService', () => ({ WhatsAppService: {
+    sendBillingMessage: async (_org: string, patientId: string, compose: (contact: { name: string; patientName: string; forGuardian: boolean }) => { text: string },
+        sender: { metadata: Record<string, unknown> }) => {
+        const message = compose({ name: 'Maria Responsável', patientName: 'Pessoa Teste', forGuardian: true });
+        fixture.sent.push({ patientId, text: message.text, metadata: sender.metadata });
+        return fixture.sendResult;
+    },
+} }));
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
@@ -14,7 +26,8 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     },
     from: (table: string) => {
         const query = {
-            select: () => query, order: () => query, in: () => query, limit: () => query,
+            select: () => query, order: () => query, in: () => query, limit: () => query, contains: () => query, gte: () => query,
+            upsert: async (value: Record<string, unknown>) => { fixture.upserts.push({ table, value }); return { error: null }; },
             eq: (column: string, value: unknown) => { fixture.eq.push({ table, column, value }); return query; },
             maybeSingle: async () => ({ data: (fixture.tables[table] ?? [])[0] ?? null, error: null }),
             then: (done: (value: { data: unknown; error: null }) => unknown) => Promise.resolve({ data: fixture.tables[table] ?? [], error: null }).then(done),
@@ -23,7 +36,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({
     },
 }) }));
 
-import { parsePackageSale } from '../src/config/patient-packages';
+import { packagePixText, parsePackageCatalog, parsePackageSale, sanitizePackageCatalog } from '../src/config/patient-packages';
 import { PatientPackageService } from '../src/services/PatientPackageService';
 
 const ORG = 'org-a';
@@ -38,7 +51,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-    fixture.tables = {}; fixture.rpcCalls = []; fixture.rpcResult = {}; fixture.eq = [];
+    fixture.tables = {}; fixture.rpcCalls = []; fixture.rpcResult = {}; fixture.eq = []; fixture.upserts = []; fixture.sent = []; fixture.sendResult = { ok: true, mode: 'text' };
     fixture.tables.leads = [{ id: PATIENT, contact_name: 'Pessoa Teste', company: null }];
     fixture.tables.app_settings = [{ value: { monthlyBilling: { pixRecipient: RECIPIENT } } }];
 });
@@ -156,5 +169,92 @@ describe('confirming and cancelling', () => {
         await expect(PatientPackageService.cancel(ORG, USER, SALE)).resolves.toBe(false);
         fixture.rpcResult.cancel_patient_package_sale = { data: null, error: { message: 'BILLING_ACTOR_NOT_ALLOWED' } };
         await expect(PatientPackageService.cancel(ORG, USER, SALE)).rejects.toThrow(/Seu perfil/);
+    });
+});
+
+describe('package catalog', () => {
+    it('reads the typed list with names and amounts in reais and keeps the order', () => {
+        expect(parsePackageCatalog([{ label: ' Pacote  de 5 sessões ', amount: '450,00' }, { label: 'Pacote de 10 sessões', amount: '900,00' }]))
+            .toEqual({ ok: true, items: [{ label: 'Pacote de 5 sessões', amountCents: 45_000 }, { label: 'Pacote de 10 sessões', amountCents: 90_000 }] });
+        expect(parsePackageCatalog([])).toEqual({ ok: true, items: [] });
+    });
+
+    it('refuses a repeated name, a bad line, a list that is too long and anything that is not a list', () => {
+        expect(parsePackageCatalog([{ label: 'Pacote', amount: '10,00' }, { label: 'PACOTE', amount: '20,00' }])).toMatchObject({ ok: false, error: expect.stringContaining('dois pacotes') });
+        expect(parsePackageCatalog([{ label: '', amount: '10,00' }]).ok).toBe(false);
+        expect(parsePackageCatalog([{ label: 'Pacote', amount: '0,10' }]).ok).toBe(false);
+        expect(parsePackageCatalog(Array.from({ length: 21 }, (_, index) => ({ label: `Pacote ${index}`, amount: '10,00' }))).ok).toBe(false);
+        expect(parsePackageCatalog('x').ok).toBe(false);
+        expect(parsePackageCatalog([null]).ok).toBe(false);
+    });
+
+    it('drops what is stored malformed, repeated or out of range instead of showing it', () => {
+        expect(sanitizePackageCatalog({ items: [
+            { label: 'Pacote A', amountCents: 10_000 }, { label: 'pacote a', amountCents: 20_000 }, { label: 'Sem valor', amountCents: 'x' },
+            { label: 'Barato', amountCents: 5 }, { label: '', amountCents: 10_000 }, null, { label: 'Pacote B', amountCents: 20_000.5 }, { label: 'Pacote C', amountCents: 30_000 },
+        ] })).toEqual([{ label: 'Pacote A', amountCents: 10_000 }, { label: 'Pacote C', amountCents: 30_000 }]);
+        expect(sanitizePackageCatalog(null)).toEqual([]);
+        expect(sanitizePackageCatalog({ items: 'x' })).toEqual([]);
+    });
+
+    it('saves the whole list for the organization only, and refuses a bad list without writing', async () => {
+        await expect(PatientPackageService.saveCatalog(ORG, [{ label: 'Pacote', amount: '100,00' }])).resolves.toEqual([{ label: 'Pacote', amountCents: 10_000 }]);
+        expect(fixture.upserts).toHaveLength(1);
+        expect(fixture.upserts[0]).toMatchObject({ table: 'app_settings', value: { organization_id: ORG, key: 'package_catalog', value: { items: [{ label: 'Pacote', amountCents: 10_000 }] } } });
+        await expect(PatientPackageService.saveCatalog(ORG, [{ label: 'Pacote', amount: 'abc' }])).rejects.toThrow(/valor do pacote/);
+        expect(fixture.upserts).toHaveLength(1);
+    });
+
+    it('is read with the organization filter and comes with the follow-up report', async () => {
+        fixture.tables.app_settings = [{ value: { items: [{ label: 'Pacote A', amountCents: 10_000 }] } }];
+        await expect(PatientPackageService.catalog(ORG)).resolves.toEqual([{ label: 'Pacote A', amountCents: 10_000 }]);
+        expect(fixture.eq).toContainEqual({ table: 'app_settings', column: 'key', value: 'package_catalog' });
+        expect(fixture.eq).toContainEqual({ table: 'app_settings', column: 'organization_id', value: ORG });
+        expect((await PatientPackageService.report(ORG)).catalog).toEqual([{ label: 'Pacote A', amountCents: 10_000 }]);
+    });
+});
+
+describe('sending the Pix of a package by WhatsApp', () => {
+    it('has the name, the amount, the copy-and-paste Pix and says the proof does not confirm payment', () => {
+        const text = packagePixText({ label: 'Pacote de 10 sessões', amountCents: 90_000, pixPayload: 'PIXCODE' }, { name: 'Maria Responsável', patientName: 'Pessoa Teste', forGuardian: true });
+        expect(text).toContain('Olá, Maria!');
+        expect(text).toContain('pacote "Pacote de 10 sessões" de Pessoa');
+        expect(text).toMatch(/R\$\s?900,00/);
+        expect(text).toContain('PIXCODE');
+        expect(text).toContain('só vale depois que o Financeiro conferir');
+        expect(packagePixText({ label: 'P', amountCents: 100, pixPayload: 'X' }, { name: 'Ana', patientName: 'Ana', forGuardian: false })).not.toContain(' de Ana');
+    });
+
+    it('sends only a sale that waits for payment, to the patient of the sale, recording which sale it was', async () => {
+        fixture.tables.patient_package_sales = [row()];
+        await expect(PatientPackageService.sendPix(ORG, USER, SALE)).resolves.toEqual({ ok: true, mode: 'crm' });
+        expect(fixture.sent).toHaveLength(1);
+        expect(fixture.sent[0]).toMatchObject({ patientId: PATIENT, metadata: { automation: 'package_pix', package_sale_id: SALE } });
+        expect(fixture.sent[0].text).toContain('PIXPAYLOAD');
+    });
+
+    it('does not send a paid or cancelled sale, a malformed id or one that does not exist', async () => {
+        fixture.tables.patient_package_sales = [row({ status: 'paid', paid_at: '2027-02-11T12:00:00Z' })];
+        await expect(PatientPackageService.sendPix(ORG, USER, SALE)).resolves.toMatchObject({ ok: false, message: expect.stringContaining('não está mais aguardando') });
+        await expect(PatientPackageService.sendPix(ORG, USER, 'x')).resolves.toMatchObject({ ok: false });
+        fixture.tables.patient_package_sales = [];
+        await expect(PatientPackageService.sendPix(ORG, USER, SALE)).resolves.toMatchObject({ ok: false, message: 'Pacote não encontrado.' });
+        expect(fixture.sent).toEqual([]);
+    });
+
+    it('does not send again while a message for the same sale went out in the last 24 hours', async () => {
+        fixture.tables.patient_package_sales = [row()];
+        fixture.tables.omnichannel_messages = [{ id: 'm1' }];
+        await expect(PatientPackageService.sendPix(ORG, USER, SALE)).resolves.toMatchObject({ ok: false, message: expect.stringContaining('últimas 24 horas') });
+        expect(fixture.sent).toEqual([]);
+    });
+
+    it('turns a refusal into a clear message and offers the reviewed link when there is a number to open', async () => {
+        fixture.tables.patient_package_sales = [row()];
+        fixture.sendResult = { ok: false, code: 'consent_missing_or_revoked', attempted: false };
+        await expect(PatientPackageService.sendPix(ORG, USER, SALE)).resolves.toEqual({ ok: false, message: expect.stringContaining('autorização') });
+        fixture.sendResult = { ok: false, code: 'whatsapp_not_connected', attempted: false, manual: { phone: '5511988887777', text: 'Olá & pix' } };
+        const manual = await PatientPackageService.sendPix(ORG, USER, SALE);
+        expect(manual).toMatchObject({ ok: true, mode: 'manual', url: 'https://wa.me/5511988887777?text=Ol%C3%A1%20%26%20pix' });
     });
 });

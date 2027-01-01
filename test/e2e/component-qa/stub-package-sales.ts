@@ -25,3 +25,18 @@ export async function confirmPackagePayment(): Promise<Result> {
     return params().get('case') === 'confirm-error' ? { success: false, error: 'O valor do crédito não é igual ao valor do pacote. Confira o extrato.' } : { success: true };
 }
 export async function cancelPackage(): Promise<Result> { return { success: true }; }
+
+export async function getPackageCatalog() {
+    return { success: true as const, items: [{ label: 'Pacote de 10 sessões', amountCents: 90000 }, { label: 'Pacote de 5 sessões', amountCents: 50000 }] };
+}
+export async function savePackageCatalog(items: Array<{ label: string; amount: string }>) {
+    if (params().get('case') === 'catalog-error') return { success: false as const, error: 'Há dois pacotes com o nome "Pacote".' };
+    return { success: true as const, items: items.map((item) => ({ label: item.label, amountCents: Math.round(Number(item.amount.replace(',', '.')) * 100) })) };
+}
+export type SendPackagePixResult = { ok: true; mode: 'crm' } | { ok: true; mode: 'manual'; url: string; notice: string } | { ok: false; message: string };
+export async function sendPackagePix(): Promise<SendPackagePixResult> {
+    const mode = params().get('case');
+    if (mode === 'send-error') return { ok: false, message: 'Registre antes a autorização de cobranças por WhatsApp, do paciente ou do responsável financeiro.' };
+    if (mode === 'send-manual') return { ok: true, mode: 'manual', notice: 'O WhatsApp do CRM não está conectado. Abra o WhatsApp, confira a mensagem e envie por lá.', url: 'https://wa.me/5511999990000?text=Pix' };
+    return { ok: true, mode: 'crm' };
+}
