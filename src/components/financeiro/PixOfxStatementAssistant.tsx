@@ -230,10 +230,10 @@ export function PixOfxStatementAssistant({ report, ofx, loadError, proofPatients
                                 {credit.references && <p className="mt-1 break-words ds-type-label text-muted-foreground">{credit.references}</p>}
                                 {!credit.hasFitId && <p className="mt-1 ds-type-label text-muted-foreground">Sem identificador confiável do banco (FITID): confira com atenção.</p>}
                                 {credit.blockReason === 'matched' && <p className="mt-2 ds-type-label font-medium text-primary">
-                                    {credit.matchKind === null ? 'Recebimento parcial registrado' : 'Conciliado'}
+                                    {credit.matchKind === null ? 'Recebimento parcial registrado' : credit.matchKind === 'package_sale' ? 'Pagamento de pacote de sessões' : 'Conciliado'}
                                     {matchedPatient ? ` de ${matchedPatient}` : ''}{credit.confirmedAt ? ` em ${times.format(new Date(credit.confirmedAt))}` : ''}.
                                 </p>}
-                                {credit.blockReason === 'matched' && credit.matchKind !== 'manual_link' && <UnlinkPixCreditButton creditId={credit.id}
+                                {credit.blockReason === 'matched' && credit.matchKind !== 'manual_link' && credit.matchKind !== 'package_sale' && <UnlinkPixCreditButton creditId={credit.id}
                                     description={`Crédito de ${formatPrice(credit.amountCents / 100)} de ${displayDate(credit.postedOn)}${matchedPatient ? `, ${matchedPatient}` : ''}`} />}
                                 {!credit.blockReason && credit.reviewReasons.map((reason) => <p key={reason} className="mt-2 ds-type-label text-warning-readable">{REVIEW[reason]}</p>)}
                                 {credit.blockReason && credit.blockReason !== 'matched' && <p className="mt-2 ds-type-label text-warning-readable">{BLOCKED[credit.blockReason]}</p>}

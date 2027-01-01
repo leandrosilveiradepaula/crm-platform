@@ -39,6 +39,7 @@ const CONFIRM_MESSAGES: Record<PixOfxConfirmFailure, string> = {
     amount_mismatch: 'O valor do crédito não é igual ao saldo restante da cobrança. Confira o extrato e os recebimentos parciais já registrados.',
     not_partial: 'O crédito não é menor que o saldo restante da cobrança.',
     charge_not_open: 'Esta cobrança não está mais em aberto. Atualize o relatório.',
+    sale_not_open: 'Este pacote não está mais aguardando pagamento. Atualize a tela.',
     not_found: 'Crédito ou cobrança não encontrados. Atualize a tela.',
     unavailable: 'Não foi possível registrar a conciliação. Confira o crédito no banco e atualize o relatório.',
 };

@@ -115,6 +115,11 @@ export class PatientReceivableService {
                 .eq('organization_id', organizationId).in('credit_id', credits.slice(index, index + CHUNK).map((credit) => credit.id));
             if (error || !Array.isArray(data)) throw new Error('RECEIVABLES_UNAVAILABLE');
             for (const row of data as Array<{ credit_id: string }>) used.add(row.credit_id);
+            // A credit that paid a prepaid package is not money a charge may be waiting for.
+            const packages = await db.from('patient_package_sales').select('bank_credit_id')
+                .eq('organization_id', organizationId).in('bank_credit_id', credits.slice(index, index + CHUNK).map((credit) => credit.id));
+            if (packages.error || !Array.isArray(packages.data)) throw new Error('RECEIVABLES_UNAVAILABLE');
+            for (const row of packages.data as Array<{ bank_credit_id: string }>) used.add(row.bank_credit_id);
         }
         const free = new Set(credits.filter((credit) => !used.has(credit.id)).map((credit) => Number(credit.amount_cents)));
         for (const charge of charges) if (free.has(charge.balanceCents)) found.add(charge.id);

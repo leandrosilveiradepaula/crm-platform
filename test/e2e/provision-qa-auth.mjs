@@ -25,7 +25,7 @@ export const QA_ACCOUNTS = Object.freeze([
             '/contracts', '/proposals', '/products', '/sales', '/sales-orders',
             '/reports', '/goals', '/goals-commissions', '/automations', '/inbox', '/atendimento',
             '/service-desk', '/service-desk/knowledge', '/integrations', '/settings',
-            '/price-lists', '/design-preview', '/hoje', '/agenda', '/financeiro', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/extrato', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/repasses', '/financeiro/despesas', '/financeiro/resultado', '/financeiro/dmed', '/atendimento/estatisticas', '/atendimento/equipe', '/assistente', '/fluxos',
+            '/price-lists', '/design-preview', '/hoje', '/agenda', '/financeiro', '/financeiro/saldos', '/financeiro/inadimplencia', '/financeiro/extrato', '/financeiro/recebimentos', '/financeiro/conciliacao', '/financeiro/comprovantes', '/financeiro/convenios', '/financeiro/pacotes', '/financeiro/repasses', '/financeiro/despesas', '/financeiro/resultado', '/financeiro/dmed', '/atendimento/estatisticas', '/atendimento/equipe', '/assistente', '/fluxos',
         ],
     },
     {

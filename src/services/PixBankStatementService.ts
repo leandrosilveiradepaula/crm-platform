@@ -50,7 +50,8 @@ export type PixOfxCreditItem = {
     references: string;
     hasFitId: boolean;
     matchedChargeId: string | null;
-    matchKind: 'ofx_confirmation' | 'manual_link' | null;
+    /** 'package_sale': the credit paid a prepaid session package, not a charge. */
+    matchKind: 'ofx_confirmation' | 'manual_link' | 'package_sale' | null;
     confirmedAt: string | null;
     blockReason: PixOfxBlockReason | null;
     reviewReasons: PixOfxReviewReason[];
@@ -78,7 +79,7 @@ export type PixOfxImportResult = {
 
 export type PixOfxConfirmFailure =
     | PixOfxBlockReason | 'review_required' | 'before_charge' | 'amount_mismatch' | 'not_partial' | 'charge_not_open'
-    | 'not_found' | 'unavailable';
+    | 'sale_not_open' | 'not_found' | 'unavailable';
 
 export type PixOfxUnlinkFailure = 'invalid' | 'final_first' | 'not_allowed' | 'not_linked' | 'not_found' | 'unavailable';
 const UNLINK_ERRORS: Array<[string, PixOfxUnlinkFailure]> = [
@@ -94,6 +95,7 @@ const CONFIRM_ERRORS: Array<[string, PixOfxConfirmFailure]> = [
     ['PIX_OFX_AMOUNT_MISMATCH', 'amount_mismatch'],
     ['PIX_OFX_NOT_PARTIAL', 'not_partial'],
     ['MONTHLY_BILLING_PIX_NOT_OPEN', 'charge_not_open'],
+    ['PACKAGE_SALE_NOT_OPEN', 'sale_not_open'],
     ['PIX_OFX_CREDIT_NOT_FOUND', 'not_found'],
 ];
 
@@ -282,6 +284,14 @@ export class PixBankStatementService {
             organizationId, userId, creditId, chargeId, acknowledged);
     }
 
+    /** The credit pays a prepaid package; the credit of the patient is created in the same transaction. */
+    static confirmPackageSale(
+        organizationId: string, userId: string, creditId: unknown, saleId: unknown, acknowledged: unknown = [],
+    ): Promise<PixOfxMatchResult> {
+        return PixBankStatementService.match('confirm_patient_package_sale_from_ofx', 'p_confirmed_by',
+            organizationId, userId, creditId, saleId, acknowledged, 'p_sale_id');
+    }
+
     /**
      * A credit smaller than the balance of an open charge is kept as a partial
      * payment and settles nothing. A credit equal to the remaining balance
@@ -311,7 +321,7 @@ export class PixBankStatementService {
 
     private static async match(
         procedure: string, actorParameter: string, organizationId: string, userId: string,
-        creditId: unknown, chargeId: unknown, acknowledged: unknown,
+        creditId: unknown, chargeId: unknown, acknowledged: unknown, subjectParameter = 'p_charge_id',
     ): Promise<PixOfxMatchResult> {
         if (typeof creditId !== 'string' || !UUID.test(creditId) || typeof chargeId !== 'string' || !UUID.test(chargeId)) {
             return { ok: false, reason: 'not_found' };
@@ -319,7 +329,7 @@ export class PixBankStatementService {
         const dismissed = PIX_OFX_REVIEW_REASONS.filter((reason) => Array.isArray(acknowledged) && acknowledged.includes(reason));
         const db = createAdminClient();
         const { data, error } = await db.rpc(procedure, {
-            p_organization_id: organizationId, p_charge_id: chargeId, p_credit_id: creditId,
+            p_organization_id: organizationId, [subjectParameter]: chargeId, p_credit_id: creditId,
             [actorParameter]: userId, p_acknowledged_reasons: dismissed,
         });
         if (!error && data === true) return { ok: true };

@@ -351,6 +351,81 @@ raises("permission denied", lambda: as_service(lambda: admin.execute("UPDATE pub
 admin.execute("DELETE FROM public.appointments WHERE id=%s", (st_appt,))
 assert scalar(admin, "SELECT count(*) FROM public.professional_payout_items WHERE payout_id=%s AND appointment_id IS NULL", st_id) == 2
 admin.execute("UPDATE public.professional_payouts SET deductions_applied_at = now() WHERE deductions_applied_at IS NULL")
+# 6g. Prepaid package: sold with its own Pix; paid only by a free statement credit of the same value that is not older than the sale;
+# the credit of the patient is created in the same transaction; that statement credit can pay nothing else afterwards; server-only.
+pk_patient, pk_other_patient = uuid.uuid4(), uuid.uuid4()
+for who in (pk_patient, pk_other_patient):
+    as_service(lambda who=who: admin.execute("INSERT INTO public.leads (id, organization_id, contact_name, company, payment_method) VALUES (%s,%s,'Paciente Pacote','','mensal')", (who, org)))
+def sell(patient, cents=91230, label="Pacote de 10 sessoes", who=user, txid=None, payload="x" * 60):
+    return as_service(lambda: scalar(admin, "SELECT public.create_patient_package_sale(%s,%s,%s,%s,%s,%s,%s)", org, patient, label, cents, txid or uuid.uuid4().hex[:25], payload, who))
+def confirm_package(sale, credit, who=user, ack=()):
+    return as_service(lambda: scalar(admin, "SELECT public.confirm_patient_package_sale_from_ofx(%s,%s,%s,%s,%s)", org, sale, credit, who, list(ack)))
+def december_cash():
+    return admin.execute("SELECT public.finance_cash_year(%s, 2026) -> 11", (org,)).fetchone()[0]
+def sale_row(sale):
+    return admin.execute("SELECT status, bank_credit_id, paid_by IS NOT NULL FROM public.patient_package_sales WHERE id=%s", (sale,)).fetchone()
+pk_sale = sell(pk_patient)
+assert sale_row(pk_sale) == ("open", None, False)
+assert scalar(admin, "SELECT count(*) FROM public.patient_credit_lots WHERE patient_id=%s", pk_patient) == 0
+(pk_credit,), (pk_wrong,) = import_credits(91230), import_credits(91231)
+raises("PIX_OFX_AMOUNT_MISMATCH", lambda: confirm_package(pk_sale, pk_wrong))
+admin.execute("UPDATE public.patient_package_sales SET created_at = '2026-12-03T12:00:00Z' WHERE id=%s", (pk_sale,))
+raises("PIX_OFX_CREDIT_BEFORE_CHARGE", lambda: confirm_package(pk_sale, pk_credit))
+admin.execute("UPDATE public.patient_package_sales SET created_at = '2026-12-01T12:00:00Z' WHERE id=%s", (pk_sale,))
+raises("BILLING_ACTOR_NOT_ALLOWED", lambda: confirm_package(pk_sale, pk_credit, who=other))
+assert sale_row(pk_sale) == ("open", None, False)
+cash_before = december_cash()
+assert confirm_package(pk_sale, pk_credit) is True
+assert sale_row(pk_sale) == ("paid", pk_credit, True)
+assert admin.execute("SELECT original_cents, available_cents, status, source_appointment_id, source_package_sale_id FROM public.patient_credit_lots WHERE patient_id=%s", (pk_patient,)).fetchall() == [(91230, 91230, "available", None, pk_sale)]
+assert scalar(admin, "SELECT public.pix_ofx_credit_block_reason(%s,%s)", org, pk_credit) == "matched"
+assert admin.execute("SELECT match_kind, block_reason FROM public.list_pix_ofx_credits(%s,%s,%s,100) WHERE credit_id=%s", (org, DAY, DAY, pk_credit)).fetchone() == ("package_sale", "matched")
+# The money counts as received from that patient, and it is no longer "unmatched".
+cash_after = december_cash()
+assert cash_after["privateCents"] == cash_before["privateCents"] + 91230
+assert cash_after["unmatchedCents"] == cash_before["unmatchedCents"] - 91230 and cash_after["unmatchedCount"] == cash_before["unmatchedCount"] - 1
+assert scalar(admin, "SELECT sum(amount_cents) FROM public.finance_private_receipts(%s,'2026-12-01','2027-01-01') WHERE patient_id=%s", org, pk_patient) == 91230
+# The credit is the patient's: it reduces a later charge.
+assert as_service(lambda: scalar(admin, "SELECT public.quote_plan_credit(%s,%s,50000,'{}')", org, pk_patient)) == 50000
+# The statement credit pays nothing else, neither a charge nor another package, and the sale cannot be paid twice.
+pk_charge, _ = charge(91230)
+raises("PIX_OFX_CREDIT_BLOCKED:matched", lambda: as_service(lambda: full(pk_charge, pk_credit)))
+pk_second = sell(pk_other_patient)
+raises("PIX_OFX_CREDIT_BLOCKED:matched", lambda: confirm_package(pk_second, pk_credit))
+assert admin.execute("SELECT count(*) FROM public.patient_package_sales WHERE bank_credit_id=%s", (pk_credit,)).fetchone()[0] == 1
+raises("duplicate key", lambda: admin.execute("UPDATE public.patient_package_sales SET status='paid', paid_by=%s, paid_at=now(), bank_credit_id=%s WHERE id=%s", (user, pk_credit, pk_second)))
+# A cancelled sale is not paid by a later credit; only a sale waiting for payment can be cancelled, by finance or admin.
+(pk_late,) = import_credits(70070)
+pk_cancel = sell(pk_other_patient, cents=70070)
+raises("BILLING_ACTOR_NOT_ALLOWED", lambda: as_service(lambda: scalar(admin, "SELECT public.cancel_patient_package_sale(%s,%s,%s)", org, pk_cancel, other)))
+assert as_service(lambda: scalar(admin, "SELECT public.cancel_patient_package_sale(%s,%s,%s)", org, pk_cancel, user)) is True
+assert as_service(lambda: scalar(admin, "SELECT public.cancel_patient_package_sale(%s,%s,%s)", org, pk_cancel, user)) is False
+assert as_service(lambda: scalar(admin, "SELECT public.cancel_patient_package_sale(%s,%s,%s)", org, pk_sale, user)) is False
+raises("PACKAGE_SALE_NOT_OPEN", lambda: confirm_package(pk_cancel, pk_late))
+assert scalar(admin, "SELECT public.pix_ofx_credit_block_reason(%s,%s)", org, pk_late) is None
+# Input and limits are checked in the database too.
+for bad in (dict(cents=50), dict(cents=10_000_001), dict(label="  "), dict(label="x" * 81), dict(txid="not valid!"), dict(payload="short")):
+    raises("INVALID_PACKAGE_SALE", lambda bad=bad: sell(pk_patient, **bad))
+raises("PACKAGE_SALE_PATIENT_NOT_FOUND", lambda: sell(uuid.uuid4()))
+raises("BILLING_ACTOR_NOT_ALLOWED", lambda: sell(pk_patient, who=other))
+for _ in range(5): sell(pk_patient, cents=100)
+raises("PACKAGE_SALE_TOO_MANY_OPEN", lambda: sell(pk_patient, cents=100))
+# A lot comes from exactly one source; the table is readable by the server and written only by the functions.
+raises("patient_credit_lots_source_check", lambda: admin.execute("INSERT INTO public.patient_credit_lots (organization_id, patient_id, original_cents, available_cents, status) VALUES (%s,%s,100,100,'available')", (org, pk_patient)))
+raises("patient_credit_lots_source_check", lambda: admin.execute("INSERT INTO public.patient_credit_lots (organization_id, patient_id, source_package_sale_id, source_appointment_id, original_cents, available_cents, status) SELECT %s,%s,%s,id,100,100,'available' FROM public.appointments WHERE organization_id=%s LIMIT 1", (org, pk_patient, pk_sale, org)))
+raises("duplicate key", lambda: admin.execute("INSERT INTO public.patient_credit_lots (organization_id, patient_id, source_package_sale_id, original_cents, available_cents, status) VALUES (%s,%s,%s,100,100,'available')", (org, pk_patient, pk_sale)))
+assert as_service(lambda: scalar(admin, "SELECT count(*) FROM public.patient_package_sales WHERE organization_id=%s", org)) >= 7
+for statement in ("INSERT INTO public.patient_package_sales (organization_id, patient_id, label, amount_cents, pix_txid, pix_payload, created_by) VALUES (%s,%s,'x',100,'T1','" + "x" * 60 + "',%s)",
+                  "UPDATE public.patient_package_sales SET label='y' WHERE organization_id=%s AND id::text <> %s", "DELETE FROM public.patient_package_sales WHERE organization_id=%s AND id::text <> %s"):
+    args = (org, pk_patient, user) if statement.startswith("INSERT") else (org, "none")
+    raises("permission denied", lambda statement=statement, args=args: as_service(lambda: admin.execute(statement, args)))
+for role in ("anon", "authenticated"):
+    admin.execute(f"SET ROLE {role}")
+    raises("permission denied", lambda: admin.execute("SELECT count(*) FROM public.patient_package_sales"))
+    admin.execute("RESET ROLE")
+for function in ("create_patient_package_sale(uuid,uuid,text,integer,text,text,uuid)", "confirm_patient_package_sale_from_ofx(uuid,uuid,uuid,uuid,text[])", "cancel_patient_package_sale(uuid,uuid,uuid)", "pix_ofx_credit_in_package_sale(uuid)"):
+    assert scalar(admin, f"SELECT has_function_privilege('anon', 'public.{function}', 'EXECUTE') OR has_function_privilege('authenticated', 'public.{function}', 'EXECUTE')") is False
+    assert scalar(admin, f"SELECT has_function_privilege('service_role', 'public.{function}', 'EXECUTE')") is True
 # Alert center: one open alert per (kind, ref), a "handled" shared by the target profile, auto resolution, escalation.
 def raise_alert(kind, ref, audience, users=(), escalate=None):
     return as_service(lambda: scalar(admin, "SELECT public.raise_alert(%s,%s,%s,%s,%s,'warning','Titulo','Corpo',NULL,NULL,'/atendimento',%s)",

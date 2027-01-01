@@ -69,6 +69,8 @@ jobs:
         run: node test/e2e/run-plan-usage-component.mjs
       - name: Payout statement (sessions behind the total, themes, sizes, WCAG A/AA)
         run: node test/e2e/run-payout-statement-component.mjs
+      - name: Prepaid session packages (follow-up, statement confirmation, patient tab, themes, sizes, WCAG A/AA)
+        run: node test/e2e/run-package-sales-component.mjs
       - name: Two-step sign-in screens (content, flow, themes, sizes, WCAG A/AA)
         run: node test/e2e/run-mfa-component.mjs
       - name: Diff check
