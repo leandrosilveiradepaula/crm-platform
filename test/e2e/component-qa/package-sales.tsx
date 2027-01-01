@@ -18,7 +18,7 @@ const report = {
         { ...sale('o3', { patientName: 'Outra pessoa', label: 'Pacote mensal', amountCents: 30000 }), candidates: [] },
     ],
     recent: [sale('r1', { status: 'paid', paidAt: '2027-02-05T12:00:00.000Z' }), sale('r2', { status: 'canceled', canceledAt: '2027-02-04T12:00:00.000Z', patientName: 'Paciente de teste' })],
-    openTruncated: false, pixRecipientReady: new URLSearchParams(location.search).get('case') !== 'no-pix', timeZone: 'America/Sao_Paulo',
+    openTruncated: false, catalog: [{ label: 'Pacote de 10 sessões', amountCents: 90000 }, { label: 'Pacote de 5 sessões', amountCents: 50000 }], pixRecipientReady: new URLSearchParams(location.search).get('case') !== 'no-pix', timeZone: 'America/Sao_Paulo',
 };
 const error = new URLSearchParams(location.search).get('case') === 'load-error';
 createRoot(document.getElementById('root')!).render(<WorkspaceLayoutProvider layout="care"><div className="space-y-6 p-4">

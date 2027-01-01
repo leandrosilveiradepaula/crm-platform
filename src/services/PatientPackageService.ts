@@ -3,8 +3,13 @@ import QRCode from 'qrcode';
 import { buildPixPayload } from '@/config/pix';
 import { isPixRecipientReady, PAYMENT_SETTINGS_KEY, sanitizePaymentSettings } from '@/config/payment';
 import { SCHEDULING_SETTINGS_KEY, sanitizeSchedulingSettings } from '@/config/scheduling';
-import { PACKAGE_MAX_OPEN, parsePackageSale, type PackageSaleStatus } from '@/config/patient-packages';
+import {
+    PACKAGE_CATALOG_KEY, PACKAGE_MAX_OPEN, packagePixText, parsePackageCatalog, parsePackageSale, sanitizePackageCatalog,
+    type PackageCatalogItem, type PackageSaleStatus,
+} from '@/config/patient-packages';
+import { BILLING_SEND_REFUSALS } from '@/lib/finance/billing-send';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { WhatsAppService } from '@/services/WhatsAppService';
 import { PixBankStatementService, type PixOfxMatchResult, type PixOfxReviewReason } from '@/services/PixBankStatementService';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,6 +20,8 @@ const PATIENT_LIMIT = 20;
 const CANDIDATES_PER_SALE = 5;
 const CREDITS_LISTED = 900;
 const DAY_MS = 86_400_000;
+/** The Pix of one sale is not sent again inside this window, so a double click or a colleague does not message the patient twice. */
+const RESEND_BLOCK_MS = DAY_MS;
 
 export type PackageSale = {
     id: string;
@@ -41,7 +48,13 @@ export type PackageReport = {
     openTruncated: boolean;
     pixRecipientReady: boolean;
     timeZone: string;
+    catalog: PackageCatalogItem[];
 };
+
+export type SendPackagePixResult =
+    | { ok: true; mode: 'crm' }
+    | { ok: true; mode: 'manual'; url: string; notice: string }
+    | { ok: false; message: string };
 
 type Row = {
     id: string; patient_id: string; label: string; amount_cents: number; status: PackageSaleStatus;
@@ -171,6 +184,54 @@ export class PatientPackageService {
             openTruncated: openRows.length > OPEN_LIMIT,
             pixRecipientReady: isPixRecipientReady(sanitizePaymentSettings(settings.data?.value).monthlyBilling.pixRecipient),
             timeZone: sanitizeSchedulingSettings(scheduling.data?.value).timeZone,
+            catalog: await PatientPackageService.catalog(organizationId),
+        };
+    }
+
+    /** The packages the clinic sells with a fixed name and amount. Empty when none was registered. */
+    static async catalog(organizationId: string): Promise<PackageCatalogItem[]> {
+        const { data, error } = await createAdminClient().from('app_settings').select('value')
+            .eq('organization_id', organizationId).eq('key', PACKAGE_CATALOG_KEY).maybeSingle();
+        if (error) throw new Error('PACKAGE_SALES_UNAVAILABLE');
+        return sanitizePackageCatalog(data?.value);
+    }
+
+    /** Replaces the whole catalog. It only fills in the sale form; sales already made keep their name and amount. */
+    static async saveCatalog(organizationId: string, input: unknown): Promise<PackageCatalogItem[]> {
+        const parsed = parsePackageCatalog(input);
+        if (!parsed.ok) throw new Error(parsed.error);
+        const { error } = await createAdminClient().from('app_settings').upsert({
+            organization_id: organizationId, key: PACKAGE_CATALOG_KEY, value: { items: parsed.items }, updated_at: new Date().toISOString(),
+        }, { onConflict: 'organization_id,key' });
+        if (error) throw new Error('Não foi possível salvar o catálogo de pacotes.');
+        return parsed.items;
+    }
+
+    /**
+     * Sends the Pix of a sale that still waits for payment to who is billed, when a person asks. It needs the recorded
+     * WhatsApp billing authorization; without a connection or outside the 24-hour window it returns a reviewed
+     * link instead. Sending never confirms anything: only the statement credit does.
+     */
+    static async sendPix(organizationId: string, userId: string, saleId: unknown, now = Date.now()): Promise<SendPackagePixResult> {
+        if (typeof saleId !== 'string' || !UUID.test(saleId)) return { ok: false, message: 'Pacote não encontrado.' };
+        const sale = await PatientPackageService.one(organizationId, saleId);
+        if (!sale) return { ok: false, message: 'Pacote não encontrado.' };
+        if (sale.status !== 'open' || !sale.pixPayload) return { ok: false, message: 'Este pacote não está mais aguardando pagamento. Atualize a tela.' };
+        const pixPayload = sale.pixPayload;
+        const recent = await createAdminClient().from('omnichannel_messages').select('id')
+            .eq('organization_id', organizationId).eq('direction', 'outbound').contains('metadata', { package_sale_id: saleId })
+            .gte('created_at', new Date(now - RESEND_BLOCK_MS).toISOString()).limit(1).maybeSingle();
+        if (recent.error) return { ok: false, message: 'Não foi possível conferir se o Pix já foi enviado. Nada foi enviado.' };
+        if (recent.data) return { ok: false, message: 'O Pix deste pacote já foi enviado nas últimas 24 horas. Confira a conversa do paciente.' };
+        const result = await WhatsAppService.sendBillingMessage(organizationId, sale.patientId,
+            (contact) => ({ text: packagePixText({ label: sale.label, amountCents: sale.amountCents, pixPayload }, contact), template: null }),
+            { userId, metadata: { automation: 'package_pix', package_sale_id: saleId } });
+        if (result.ok) return { ok: true, mode: 'crm' };
+        const reason = BILLING_SEND_REFUSALS[result.code];
+        if (!result.manual) return { ok: false, message: reason };
+        return {
+            ok: true, mode: 'manual', notice: `${reason} Abra o WhatsApp, confira a mensagem e envie por lá.`,
+            url: `https://wa.me/${result.manual.phone}?text=${encodeURIComponent(result.manual.text)}`,
         };
     }
 

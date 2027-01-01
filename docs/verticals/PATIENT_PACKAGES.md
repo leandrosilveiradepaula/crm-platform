@@ -13,16 +13,20 @@ Um pacote é um **valor em reais, com nome**, pago antes das consultas ("Pacote 
 
 | Passo | Quem | Onde |
 |-------|------|------|
-| Vender: nome e valor | `billing:confirm` (admin e financeiro) | Ficha do paciente → aba financeira → **Pacotes de sessões** |
+| Cadastrar o catálogo (nome e valor de cada pacote da clínica) | `billing:confirm` | **Financeiro → Pacotes → Catálogo de pacotes** |
+| Vender: nome e valor (digitados ou escolhidos do catálogo) | `billing:confirm` (admin e financeiro) | Ficha do paciente → aba financeira → **Pacotes de sessões** |
 | Pix do pacote (QR e copia e cola, TxID próprio) | gerado pelo CRM com a chave cadastrada nas configurações de pagamento | mesma aba |
+| Enviar o Pix ao paciente por WhatsApp | `billing:confirm` | ficha do paciente ou **Financeiro → Pacotes** |
 | Conferir: crédito do extrato de mesmo valor | `billing:confirm` | **Financeiro → Pacotes** |
 | Cancelar enquanto aguarda pagamento | `billing:confirm` | **Financeiro → Pacotes** |
 | Ver | `billing:view` | as duas telas |
 
-- O envio do Pix ao paciente é feito pela equipe (copiar ou enviar o QR). O CRM não envia a venda pelo WhatsApp.
+- **Catálogo:** até 20 pacotes com nome e valor, guardados nas configurações da organização (`app_settings`, chave `package_catalog`; sem tabela nova). Escolher um item na ficha só preenche o nome e o valor; a venda é conferida como uma digitada e o valor ainda pode ser ajustado. Mudar o catálogo não altera pacotes já vendidos. Nomes repetidos não são aceitos.
+- **Envio por WhatsApp:** só quando uma pessoa pede, em dois passos (perguntar e confirmar). Vai para quem paga (o responsável financeiro, quando há um), com a autorização de cobrança por WhatsApp já registrada para o número atual; sem ela nada é enviado. Sem conexão ou fora da janela de 24 horas da API oficial, o CRM devolve um link `wa.me` com a mensagem pronta, para conferir e enviar pelo WhatsApp aberto. A mensagem leva o nome e o valor do pacote e o Pix copia e cola, e diz que o crédito só vale depois da conferência no extrato. O envio **não confirma pagamento**. O mesmo Pix não é enviado de novo pelo CRM em 24 horas (a conversa do paciente guarda a venda na mensagem). Só pacotes aguardando pagamento podem ser enviados.
+- Copiar o código ou mostrar o QR continua disponível na ficha.
 - Sem chave Pix, nome e cidade da clínica nas configurações de pagamento, não há como vender (a tela avisa).
 - Cada paciente pode ter até 5 pacotes aguardando pagamento.
-- Toda venda, conferência e cancelamento grava a auditoria financeira **antes** (`package.sell`, `package.confirm`, `package.cancel`).
+- Toda venda, conferência e cancelamento grava a auditoria financeira **antes** (`package.sell`, `package.confirm`, `package.cancel`, `package.send_whatsapp`, `package.catalog_save`).
 
 ## Como o pagamento é conferido
 
@@ -53,7 +57,6 @@ Na tela **Conciliação Pix**, o crédito aparece como "Pagamento de pacote de s
 
 ## Fora do escopo (decidir quando houver necessidade)
 
-- Catálogo de pacotes com preço fixo (hoje o nome e o valor são digitados).
 - Contagem de sessões, validade e desconto por sessão.
 - Devolução do saldo não usado do pacote (hoje trata o Financeiro, fora do CRM).
-- Envio do Pix do pacote pelo WhatsApp e lembrete de pacote não pago.
+- Lembrete automático de pacote não pago (hoje o envio é sempre por pedido de uma pessoa).

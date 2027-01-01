@@ -10,7 +10,7 @@ export type FinancialAuditAction =
   | 'review.credit' | 'refund.record' | 'receipt.extract'
   | 'delinquency.export' | 'statement.view' | 'statement.export' | 'statement.send'
   | 'expense.create' | 'expense.pay' | 'expense.reopen' | 'expense.delete' | 'dmed.view' | 'dmed.export'
-  | 'package.sell' | 'package.confirm' | 'package.cancel';
+  | 'package.sell' | 'package.confirm' | 'package.cancel' | 'package.send_whatsapp' | 'package.catalog_save';
 
 /** Shown when the log cannot be written and the action was therefore not done. */
 export const FINANCIAL_AUDIT_FAILED = 'Não foi possível registrar a auditoria. Nada foi alterado.';

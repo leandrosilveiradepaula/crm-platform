@@ -3,9 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { financialAuditBlock, requireFinancialAudit } from '@/lib/financial-audit';
 import { requirePermission } from '@/lib/server-authorization';
-import { PatientPackageService, type PackageSale } from '@/services/PatientPackageService';
+import type { PackageCatalogItem } from '@/config/patient-packages';
+import { PatientPackageService, type PackageSale, type SendPackagePixResult } from '@/services/PatientPackageService';
 import type { PixOfxConfirmFailure } from '@/services/PixBankStatementService';
 
+export type { SendPackagePixResult };
 type Result<T = object> = ({ success: true } & T) | { success: false; error: string };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail = (error: unknown, fallback: string): { success: false; error: string } =>
@@ -87,5 +89,41 @@ export async function cancelPackage(saleId: string): Promise<Result> {
         return { success: true };
     } catch (error) {
         return fail(error, 'Não foi possível cancelar o pacote.');
+    }
+}
+
+/** The catalog that fills in the sale form. Reading needs the financial view. */
+export async function getPackageCatalog(): Promise<Result<{ items: PackageCatalogItem[] }>> {
+    try {
+        const { organizationId } = await requirePermission('billing:view');
+        return { success: true, items: await PatientPackageService.catalog(organizationId) };
+    } catch (error) {
+        return fail(error, 'Não foi possível carregar o catálogo de pacotes.');
+    }
+}
+
+/** Replaces the catalog. Admin and finance only; the audit row is written first. */
+export async function savePackageCatalog(items: Array<{ label: string; amount: string }>): Promise<Result<{ items: PackageCatalogItem[] }>> {
+    try {
+        const context = await requirePermission('billing:confirm');
+        await requireFinancialAudit(context, 'package.catalog_save');
+        const saved = await PatientPackageService.saveCatalog(context.organizationId, items);
+        refresh();
+        return { success: true, items: saved };
+    } catch (error) {
+        return fail(error, 'Não foi possível salvar o catálogo de pacotes.');
+    }
+}
+
+/** Sends the Pix of a package waiting for payment to who is billed. Nothing is sent without a person asking. */
+export async function sendPackagePix(saleId: string): Promise<SendPackagePixResult> {
+    const context = await requirePermission('billing:confirm');
+    if (typeof saleId !== 'string' || !ID.test(saleId)) return { ok: false, message: 'Pacote não encontrado.' };
+    const blocked = await financialAuditBlock(context, 'package.send_whatsapp', saleId);
+    if (blocked) return { ok: false, message: blocked.error };
+    try {
+        return await PatientPackageService.sendPix(context.organizationId, context.userId, saleId);
+    } catch {
+        return { ok: false, message: 'Não foi possível enviar o Pix do pacote.' };
     }
 }

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PACKAGE_STATUS_LABELS } from '@/config/patient-packages';
 import { formatPrice } from '@/config/scheduling';
 import type { PackageSale } from '@/services/PatientPackageService';
+import { SendPackagePixButton } from './SendPackagePixButton';
 
 /** One sale of a package; while it waits for payment it shows the Pix to copy or scan. */
 export function PackageSaleCard({ sale, timeZone = 'America/Sao_Paulo' }: { sale: PackageSale; timeZone?: string }) {
@@ -42,6 +43,7 @@ export function PackageSaleCard({ sale, timeZone = 'America/Sao_Paulo' }: { sale
                 {copied ? <Check className="mr-1 h-4 w-4" /> : <Copy className="mr-1 h-4 w-4" />}
                 {copied ? 'Copiado' : 'Copiar código Pix'}
             </Button>
+            <SendPackagePixButton saleId={sale.id} patientName={sale.patientName} />
             <p className="text-muted-foreground">O crédito só aparece para o paciente depois que o Financeiro conferir o pagamento no extrato.</p>
             {error && <p role="alert" className="text-destructive-readable">{error}</p>}
         </div>}

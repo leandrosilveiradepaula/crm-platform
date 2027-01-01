@@ -3,15 +3,16 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { cancelPackage, confirmPackagePayment } from '@/app/(dashboard)/financeiro/pacotes/actions';
+import { cancelPackage, confirmPackagePayment, savePackageCatalog } from '@/app/(dashboard)/financeiro/pacotes/actions';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { PACKAGE_STATUS_LABELS } from '@/config/patient-packages';
+import { PACKAGE_CATALOG_MAX, PACKAGE_LABEL_MAX, PACKAGE_STATUS_LABELS, type PackageCatalogItem } from '@/config/patient-packages';
 import { formatPrice } from '@/config/scheduling';
 import { usePermissions } from '@/hooks/usePermissions';
 import { calendarDate } from '@/lib/finance/statement';
 import type { PackageCandidate, PackageReport, PackageSale } from '@/services/PatientPackageService';
+import { SendPackagePixButton } from './SendPackagePixButton';
 import { ACKNOWLEDGEMENTS } from './statement-acknowledgements';
 
 const cardClass = 'rounded-[var(--radius-panel)] border border-border bg-card p-4';
@@ -103,6 +104,59 @@ function CancelButton({ sale }: { sale: PackageSale }) {
     </>;
 }
 
+const inputClass = 'mt-1 block w-full rounded-[var(--radius-control)] border border-input bg-background px-3 py-2 text-foreground';
+const centsText = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
+
+/** The packages the clinic sells with a fixed name and amount; they fill in the sale form on the patient's record. */
+function CatalogEditor({ catalog, canChange }: { catalog: PackageCatalogItem[]; canChange: boolean }) {
+    const router = useRouter();
+    const [rows, setRows] = useState(() => catalog.map((item) => ({ label: item.label, amount: centsText(item.amountCents) })));
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [saved, setSaved] = useState(false);
+    const edit = (index: number, patch: Partial<{ label: string; amount: string }>) => {
+        setSaved(false);
+        setRows((current) => current.map((row, at) => at === index ? { ...row, ...patch } : row));
+    };
+    const save = async () => {
+        setSaving(true);
+        setError(null);
+        setSaved(false);
+        const result = await savePackageCatalog(rows).catch(() => ({ success: false as const, error: 'Não foi possível salvar o catálogo de pacotes.' }));
+        setSaving(false);
+        if (!result.success) { setError(result.error); return; }
+        setRows(result.items.map((item) => ({ label: item.label, amount: centsText(item.amountCents) })));
+        setSaved(true);
+        router.refresh();
+    };
+    return <section aria-label="Catálogo de pacotes" className={`${cardClass} space-y-3`}>
+        <div>
+            <h2 className="ds-type-body font-semibold text-foreground">Catálogo de pacotes</h2>
+            <p className="ds-type-label text-muted-foreground">Nome e valor de cada pacote que a clínica vende. Na ficha do paciente, escolher um item preenche a venda; o valor ainda pode ser ajustado. Pacotes já vendidos não mudam.</p>
+        </div>
+        {!rows.length && <p className="ds-type-label text-muted-foreground">Nenhum pacote no catálogo.</p>}
+        {rows.length > 0 && <ul aria-label="Pacotes do catálogo" className="space-y-2">
+            {rows.map((row, index) => canChange
+                ? <li key={index} className="grid gap-2 ds-type-label sm:grid-cols-[1fr_9rem_auto] sm:items-end">
+                    <label>Nome do pacote<input className={inputClass} value={row.label} maxLength={PACKAGE_LABEL_MAX} disabled={saving}
+                        onChange={(event) => edit(index, { label: event.target.value })} /></label>
+                    <label>Valor (R$)<input className={inputClass} value={row.amount} inputMode="decimal" maxLength={10} disabled={saving}
+                        onChange={(event) => edit(index, { amount: event.target.value })} /></label>
+                    <Button type="button" variant="ghost" size="sm" disabled={saving}
+                        onClick={() => { setSaved(false); setRows((current) => current.filter((_, at) => at !== index)); }}>Remover</Button>
+                </li>
+                : <li key={index} className="ds-type-label text-foreground">{row.label} · R$ {row.amount}</li>)}
+        </ul>}
+        {error && <p role="alert" className="ds-type-label text-destructive-readable">{error}</p>}
+        {saved && <p role="status" className="ds-type-label text-foreground">Catálogo salvo.</p>}
+        {canChange && <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={saving || rows.length >= PACKAGE_CATALOG_MAX}
+                onClick={() => { setSaved(false); setRows((current) => [...current, { label: '', amount: '' }]); }}>Adicionar pacote</Button>
+            <Button type="button" size="sm" disabled={saving} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar catálogo'}</Button>
+        </div>}
+    </section>;
+}
+
 export function PackageSalesContent({ report, error }: { report: PackageReport | null; error: string | null }) {
     const { can } = usePermissions();
     const canChange = can('billing:confirm');
@@ -116,6 +170,7 @@ export function PackageSalesContent({ report, error }: { report: PackageReport |
                 Para vender um pacote, abra a ficha do paciente, aba financeira. O Pix usa a chave cadastrada nas configurações de pagamento
                 {!report.pixRecipientReady && <strong className="text-warning-readable"> (ainda não cadastrada: sem ela não é possível vender)</strong>}.
             </p>
+            <CatalogEditor catalog={report.catalog} canChange={canChange} />
             {report.openTruncated && <p role="alert" className={`${cardClass} ds-type-body text-warning-readable`}>Há mais pacotes aguardando pagamento do que a tela mostra.</p>}
             <section className="space-y-2">
                 <h2 className="ds-type-body font-semibold text-foreground">Aguardando pagamento</h2>
@@ -131,6 +186,7 @@ export function PackageSalesContent({ report, error }: { report: PackageReport |
                             {sale.candidates.length > 0
                                 ? <p className="mt-2 ds-type-label text-foreground">Há {sale.candidates.length === 1 ? 'um crédito' : `${sale.candidates.length} créditos`} do mesmo valor no extrato, ainda sem uso.</p>
                                 : <p className="mt-2 ds-type-label text-muted-foreground">Nenhum crédito do mesmo valor no extrato importado. Importe o extrato em Conciliação Pix.</p>}
+                            <div className="mt-2"><SendPackagePixButton saleId={sale.id} patientName={sale.patientName} /></div>
                             {canChange && <div className="mt-2 flex flex-wrap gap-2">
                                 {sale.candidates.map((candidate) => <ConfirmButton key={candidate.creditId} sale={sale} candidate={candidate} />)}
                                 <CancelButton sale={sale} />

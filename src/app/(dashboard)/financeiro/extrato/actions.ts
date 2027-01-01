@@ -1,26 +1,15 @@
 'use server';
 
 import { statementText } from '@/lib/finance/statement';
+import { BILLING_SEND_REFUSALS } from '@/lib/finance/billing-send';
 import { financialAuditBlock } from '@/lib/financial-audit';
 import { requirePermission } from '@/lib/server-authorization';
 import { PatientReceivableService } from '@/services/PatientReceivableService';
-import { WhatsAppService, type BillingSendCode } from '@/services/WhatsAppService';
+import { WhatsAppService } from '@/services/WhatsAppService';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const REFUSALS: Record<BillingSendCode, string> = {
-    patient_unavailable: 'Não foi possível conferir o cadastro do paciente. Nada foi enviado.',
-    phone_missing: 'Não há um telefone válido para o WhatsApp.',
-    consent_missing_or_revoked: 'Registre antes a autorização de cobranças por WhatsApp, do paciente ou do responsável financeiro.',
-    phone_changed_since_consent: 'O telefone mudou desde a autorização. Confirme a autorização para o número atual.',
-    whatsapp_unavailable: 'Não foi possível verificar a conexão do WhatsApp.',
-    whatsapp_not_connected: 'O WhatsApp do CRM não está conectado.',
-    number_not_allowed_by_test_mode: 'Modo de teste ligado: este número não está na lista autorizada em Configurações → Canais.',
-    conversation_unavailable: 'Não foi possível abrir a conversa do paciente.',
-    approved_template_required_outside_24h: 'Já passaram 24 horas da última mensagem do contato.',
-    message_too_long: 'O extrato excede o limite de uma mensagem. Baixe o PDF.',
-    provider_send_failed: 'O envio falhou. Confira a conversa antes de tentar novamente.',
-};
+const REFUSALS = { ...BILLING_SEND_REFUSALS, message_too_long: 'O extrato excede o limite de uma mensagem. Baixe o PDF.' };
 
 export type SendStatementResult =
     | { ok: true; mode: 'crm' }
