@@ -6,11 +6,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Same values as src/config/operations.ts (a test keeps the two in step).
 export const CRON_JOBS = {
-    'lead-inactivity': { everyHours: 24 },
-    'appointment-reminders': { everyHours: 24 },
-    'monthly-pix-issuance': { everyHours: 24 },
-    'professional-payouts': { everyHours: 24 },
-    'agenda-alerts': { everyHours: 24 },
+    'lead-inactivity': { everyHours: 24, maxSeconds: 120 },
+    'appointment-reminders': { everyHours: 24, maxSeconds: 120 },
+    'monthly-pix-issuance': { everyHours: 24, maxSeconds: 120 },
+    'professional-payouts': { everyHours: 24, maxSeconds: 120 },
+    'agenda-alerts': { everyHours: 24, maxSeconds: 60 },
 };
 export const STALE_FACTOR = 1.5;
 export const FAILURE_DAYS = 7;

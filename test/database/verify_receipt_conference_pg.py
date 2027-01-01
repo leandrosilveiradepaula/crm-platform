@@ -314,6 +314,9 @@ assert (rpc("finance_cash_year", org, last_year)[9]["unmatchedCents"], rpc("fina
 
 # One past month: a private session, a refused plan session, an unpriced one, a payout, expenses and a refund.
 month_start = (TODAY.replace(day=1) - timedelta(days=1)).replace(day=1)
+if month_start.year == last_year:
+    # In January the previous month is last December, which already holds the year-end charges above.
+    month_start = date(last_year, 10, 1)
 when = datetime(month_start.year, month_start.month, 10, 15, tzinfo=timezone.utc)
 client = patient()
 private_turn, _ = appointment(client, starts=when, cents=15000)
